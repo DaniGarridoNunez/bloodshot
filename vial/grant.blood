@@ -1,0 +1,88 @@
+/// Grants what the deck and the desk may only wish for: files, panels, and each other.
+namespace vial
+
+pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept: vial.Settings) needs { ui.WindowHost, ui.desktop.Host, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let changed = false
+    if s.deck.prefs != kept.deck { kept.deck = s.deck.prefs.clone(); changed = true }
+
+    let asked: Vec<vial.deck.Wish> = std.mem.take(mut s.deck.wishes)
+    for w in move asked {
+        match move w {
+            .Folder => try { tell(mut r, mut s, .Deck(.Folder(vial.new_folder()?))) } catch { _ => {} }
+            .Edit(done) => {
+                let e = reel.Edit.fresh(done.take, done.events)
+                e.camera = kept.deck.look
+                e.look = kept.look.clone()
+                e.pointer = kept.pointer
+                e.motion = kept.motion
+                let p = vial.Project { dir: done.dir, take: done.take, events: done.events, edit: e }
+                try { vial.save(p)? } catch { _ => {} }
+                edit(mut s, move p)
+            }
+            .Browse => match pick("Open", vial.movies(), ["vial"]) {
+                .Some(dir) => vial.open(mut s, dir)
+                .None => {}
+            }
+            .Quit => r.request_quit()
+        }
+    }
+
+    for i in 0..s.desk.len() {
+        let dir = s.desk[i].dir.clone()
+        let asked: Vec<vial.desk.Wish> = std.mem.take(mut s.desk[i].wishes)
+        for w in move asked {
+            match move w {
+                .Keep(e) => {
+                    try { vial.keep(dir, e)? } catch { _ => {} }
+                    kept.look = e.look.clone()
+                    kept.pointer = e.pointer
+                    kept.motion = e.motion
+                    changed = true
+                }
+                .SaveAs(name) => match (try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) })? } catch { _ => .None }) {
+                    .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
+                    .None => {}
+                }
+                .Image => match pick("Choose", "${vial.movies()}/../../Pictures", ["png", "jpg", "jpeg", "heic", "webp"]) {
+                    .Some(path) => tell(mut r, mut s, .Desk(.Image(path)))
+                    .None => {}
+                }
+                .Reveal(path) => try { ui.desktop.reveal_file(path)? } catch { _ => {} }
+                .Copy(path) => try { ui.desktop.clipboard_write_files([path])? } catch { _ => {} }
+                .Close => {
+                    lens.Host.close()
+                    s.desk.clear()
+                    tell(mut r, mut s, .Deck(.Show))
+                    break
+                }
+            }
+        }
+        break
+    }
+    if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
+}
+
+/// Opens a recording from disk in the editor.
+pub fn open(mut s: vial.App, dir: str) needs { lens.Host, std.sys.Fs } {
+    try { edit(mut s, vial.load(dir)?) } catch { vial.NotARecording {} => {} }
+}
+
+priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host } {
+    s.desk.clear()
+    s.desk.push(vial.desk.Desk.open(p.dir, p.take, p.events, p.edit))
+}
+
+priv fn pick(prompt: str, directory: str, kinds: Vec<str>) -> Option<str> needs { ui.desktop.Host } {
+    let opts = ui.desktop.OpenFileOptions { prompt: .Some(prompt.clone()), directory: .Some(directory.clone()), allowed_extensions: kinds.clone(), can_choose_directories: false }
+    match (try { ui.desktop.open_files(opts)? } catch { _ => .None }) {
+        .Some(paths) => if paths.len() > 0 { .Some(paths[0].clone()) } else { .None }
+        .None => .None
+    }
+}
+
+/// Answers a wish through the same door as everything else.
+priv fn tell(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, move m: vial.Msg) needs { ui.WindowHost, lens.Host } {
+    let c = ui.Cmds.new<vial.Msg>()
+    vial.update(mut s, move m, mut c)
+    r.invalidate_all()
+}
