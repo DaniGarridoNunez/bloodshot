@@ -10,6 +10,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         match move w {
             .Folder => tell(mut r, mut s, .Deck(.Folder(try { .Some(vial.new_folder()?) } catch { _ => .None })))
             .Edit(done) => {
+                done.take.created_ms = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
                 let e = reel.Edit.fresh(done.take, done.events)
                 e.camera = done.look
                 e.look = kept.look.clone()

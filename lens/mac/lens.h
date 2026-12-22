@@ -6,6 +6,8 @@ typedef const uint8_t *Bytes;
 
 void lens_boot(void);
 size_t lens_error(uint8_t *out, size_t cap);
+// Sets what `lens_error` answers. UTF-8, any thread.
+void lens_fail(const char *why);
 
 uint32_t lens_allowed(uint32_t what);
 void lens_ask(uint32_t what);

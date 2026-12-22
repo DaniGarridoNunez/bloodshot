@@ -9,7 +9,13 @@ Package {
         macos: Link {
             c_sources: [
                 "mac/around.m"
-                "mac/stub_capture.m"
+                "mac/host.m"
+                "mac/camera.m"
+                "mac/mic.m"
+                "mac/movie.m"
+                "mac/pointer.m"
+                "mac/record.m"
+                "mac/tray.m"
 
                 "mac/stub_compose.m"
             ]
