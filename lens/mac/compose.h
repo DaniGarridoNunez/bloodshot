@@ -2,6 +2,7 @@
 #pragma once
 #define Style MacStyle // MacTypes.h has a `Style` of its own
 #import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <VideoToolbox/VideoToolbox.h>
 #undef Style

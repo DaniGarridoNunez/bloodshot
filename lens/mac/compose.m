@@ -144,29 +144,74 @@ static Cursor cursor_shape(double hot_x, double hot_y, double w, double h, id<MT
     return (Cursor) { .rect = simd_make_float4(-hot_x - CURSOR_PAD, -hot_y - CURSOR_PAD, w + 2 * CURSOR_PAD, h + 2 * CURSOR_PAD), .texels = simd_make_float2(t.width, t.height) };
 }
 
-static id<MTLTexture> standard_arrow(Cursor *shape) {
-    // The arrow of the Mac, tip at (1.2, 1.2).
-    id<MTLTexture> t = cursor_texture(15, 22, 12, ^(CGContextRef c) {
-        const CGPoint p[] = { { 1.2, 1.2 }, { 1.2, 17.1 }, { 4.95, 13.6 }, { 7.4, 19.3 }, { 10.0, 18.2 }, { 7.6, 12.6 }, { 12.7, 12.3 } };
-        CGContextAddLines(c, p, 7);
-        CGContextClosePath(c);
-        CGPathRef path = CGContextCopyPath(c);
-        CGContextSetLineJoin(c, kCGLineJoinRound);
-        CGContextSetLineWidth(c, 2.2);
-        CGContextSetRGBStrokeColor(c, 1, 1, 1, 1);
-        CGContextStrokePath(c);
-        CGContextAddPath(c, path);
-        CGContextSetRGBFillColor(c, 0, 0, 0, 1);
-        CGContextFillPath(c);
-        CGPathRelease(path);
+static NSData *pixels_of(size_t w, size_t h, void (^draw)(CGContextRef)) {
+    NSMutableData *out = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(out.mutableBytes, w, h, 8, w * 4, space, (uint32_t)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    draw(c);
+    CGContextRelease(c);
+    return out;
+}
+
+// macOS hands out many pointers at two pixels a point, which is soft in a zoomed 4K picture, but keeps
+// the drawings they came from. Returns the one that `image` shows, or NULL.
+static CGPDFDocumentRef drawing_of(CGImageRef image, double hot_x, double hot_y, double w, double h) {
+    NSURL *root = [NSURL fileURLWithPath:@"/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/Resources/cursors"];
+    size_t pw = CGImageGetWidth(image), ph = CGImageGetHeight(image);
+    NSData *want = pixels_of(pw, ph, ^(CGContextRef c) { CGContextDrawImage(c, CGRectMake(0, 0, pw, ph), image); });
+    CGPDFDocumentRef found = NULL;
+    // Edges may differ by their smoothing, whole fingers may not.
+    double least = 5;
+    for (NSURL *folder in [NSFileManager.defaultManager contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil options:0 error:NULL]) {
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfURL:[folder URLByAppendingPathComponent:@"info.plist"] error:NULL];
+        if ([info[@"hotx"] doubleValue] != hot_x || [info[@"hoty"] doubleValue] != hot_y) continue;
+        CGPDFDocumentRef file = CGPDFDocumentCreateWithURL((__bridge CFURLRef)[folder URLByAppendingPathComponent:@"cursor.pdf"]);
+        CGPDFPageRef page = CGPDFDocumentGetPage(file, 1);
+        CGSize size = CGPDFPageGetBoxRect(page, kCGPDFMediaBox).size;
+        double miss = INFINITY;
+        if (size.width == w && size.height == h) {
+            NSData *have = pixels_of(pw, ph, ^(CGContextRef c) {
+                CGContextScaleCTM(c, pw / w, ph / h);
+                CGContextDrawPDFPage(c, page);
+            });
+            // Premultiplied colour alone, because the picture has a shadow and the drawing has none.
+            const uint8_t *x = want.bytes, *y = have.bytes;
+            miss = 0;
+            for (size_t i = 0; i < pw * ph; i++) miss += abs(x[4 * i] - y[4 * i]) + abs(x[4 * i + 1] - y[4 * i + 1]) + abs(x[4 * i + 2] - y[4 * i + 2]);
+            miss /= 3 * pw * ph;
+        }
+        if (miss < least) {
+            least = miss;
+            CGPDFDocumentRelease(found);
+            found = file;
+        } else CGPDFDocumentRelease(file);
+    }
+    return found;
+}
+
+static id<MTLTexture> pointer_texture(CGImageRef image, double hot_x, double hot_y, double w, double h) {
+    double density = CGImageGetWidth(image) / w;
+    CGPDFDocumentRef drawn = density < 4 ? drawing_of(image, hot_x, hot_y, w, h) : NULL;
+    id<MTLTexture> t = cursor_texture(w, h, drawn ? 10 : fmax(density, 4), ^(CGContextRef c) {
+        CGContextTranslateCTM(c, 0, h);
+        CGContextScaleCTM(c, 1, -1);
+        if (drawn) CGContextDrawPDFPage(c, CGPDFDocumentGetPage(drawn, 1));
+        else CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
     });
-    *shape = cursor_shape(1.2, 1.2, 15, 22, t);
+    CGPDFDocumentRelease(drawn);
     return t;
 }
 
 NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes) {
-    Cursor arrow;
-    id<MTLTexture> arrow_texture = standard_arrow(&arrow);
+    NSCursor *system = NSCursor.arrowCursor;
+    NSBitmapImageRep *finest = nil;
+    for (NSBitmapImageRep *r in system.image.representations) if (r.pixelsWide > finest.pixelsWide) finest = r;
+    NSSize size = system.image.size;
+    NSPoint hot = system.hotSpot;
+    id<MTLTexture> arrow_texture = pointer_texture(finest.CGImage, hot.x, hot.y, size.width, size.height);
+    Cursor arrow = cursor_shape(hot.x, hot.y, size.width, size.height, arrow_texture);
+
     NSMutableArray<id<MTLTexture>> *all = [NSMutableArray array];
     NSString *list = [NSString stringWithContentsOfFile:[folder stringByAppendingPathComponent:@"cursors.txt"] encoding:NSUTF8StringEncoding error:NULL];
     for (NSString *line in [list componentsSeparatedByString:@"\n"]) {
@@ -182,11 +227,7 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes) {
         CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
         if (source) CFRelease(source);
         if (!image) continue;
-        all[n] = cursor_texture(w, h, fmax(CGImageGetWidth(image) / w, 4), ^(CGContextRef c) {
-            CGContextTranslateCTM(c, 0, h);
-            CGContextScaleCTM(c, 1, -1);
-            CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
-        });
+        all[n] = pointer_texture(image, hot_x, hot_y, w, h);
         CGImageRelease(image);
         ((Cursor *)shapes.mutableBytes)[n] = cursor_shape(hot_x, hot_y, w, h, all[n]);
     }
