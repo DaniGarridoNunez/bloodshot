@@ -153,14 +153,21 @@ pub struct Row {
     pub label: str
     pub keys: str = ""
     pub on: bool = false
+    pub does: vial.deck.Does
 }
+
+/// What choosing a line does. The numbers count in `Deck.cameras` or `mics`, and in `recent`.
+@derive(Copy, Eq, Show)
+pub enum Does { Without, Use(u64), Browse, Recent(u64), Quiet, Hide, Quit }
 
 fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let what = match of {
         .More => {
-            let out: Vec<vial.deck.Row> = [vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O" }]
-            for dir in d.recent { out.push(vial.deck.Row { symbol: "film", label: title(dir) }) }
-            out.push(vial.deck.Row { symbol: "power", label: "Quit Vial", keys: "⌘Q" })
+            let out: Vec<vial.deck.Row> = [vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O", does: .Browse }]
+            for i in 0..d.recent.len() { out.push(vial.deck.Row { symbol: "film", label: title(d.recent[i]), does: .Recent(i) }) }
+            out.push(vial.deck.Row { symbol: "bell.slash", label: "Hide Notifications", keys: if d.prefs.quiet { "On" } else { "Off" }, does: .Quiet })
+            out.push(vial.deck.Row { symbol: "eye.slash", label: "Hide This Bar", keys: "esc", does: .Hide })
+            out.push(vial.deck.Row { symbol: "power", label: "Quit Vial", keys: "⌘Q", does: .Quit })
             return out
         }
         .Camera => lens.CAMERA
@@ -169,11 +176,11 @@ fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let all = if of == .Camera { d.cameras } else { d.mics }
     let none = if of == .Camera { if all.len() == 0 { "No camera found" } else { "No Camera" } } else if all.len() == 0 { "No microphone found" } else { "No Microphone" }
     let out: Vec<vial.deck.Row> = []
-    out.push(a_choice(none, !d.on(what)))
-    for i in 0..all.len() { out.push(a_choice(lens.text(all[i].name), d.on(what) && d.device(what) == .Some(i))) }
+    out.push(a_choice(none, !d.on(what), .Without))
+    for i in 0..all.len() { out.push(a_choice(lens.text(all[i].name), d.on(what) && d.device(what) == .Some(i), .Use(i))) }
     out
 }
-priv fn a_choice(label: str, on: bool) -> vial.deck.Row { vial.deck.Row { symbol: if on { "checkmark" } else { "" }, label: label.clone(), on } }
+priv fn a_choice(label: str, on: bool, does: vial.deck.Does) -> vial.deck.Row { vial.deck.Row { symbol: if on { "checkmark" } else { "" }, label: label.clone(), on, does } }
 
 /// What a recording is called: its folder's name.
 fn title(dir: str) -> str {
@@ -462,10 +469,10 @@ pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
     if d.stage is .Tape { shot, .. } && shot.source == .Area { out.push(d.overlay(.Edge, shot.at.inset(-3.0), .Status, true)) }
     if d.shows_bubble() { out.push(d.overlay(.Bubble, bubble_window(d.bubble.at(d.now)), .Status, false)) }
     let bar = d.bar.at(d.now)
-    out.push(d.glass(.Bar, bar, bar.h / 2.0, .NonActivating))
-    if d.stage is .Ready(.Menu { of, .. }) { out.push(d.glass(.Menu, d.menu_rect(of), 16.0, .NoKey)) }
+    out.push(d.glass(.Bar, bar, bar.h / 2.0, .NonActivating, !(d.stage is .Hidden)))
+    if d.stage is .Ready(.Menu { of, .. }) { out.push(d.glass(.Menu, d.menu_rect(of), 16.0, .NoKey, true)) }
     if d.stage is .Count { shot, .. } {
-        out.push(d.glass(.Count, vial.deck.Rect.around(shot.at.clip(shot.home).middle(), DISC, DISC), DISC / 2.0, .NoKey))
+        out.push(d.glass(.Count, vial.deck.Rect.around(shot.at.clip(shot.home).middle(), DISC, DISC), DISC / 2.0, .NoKey, true))
     }
     if d.hinted() && d.hint is .Some(h) {
         let (say, keys) = d.hint_text(h.part)
@@ -474,9 +481,9 @@ pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
     out
 }
 
-priv fn Deck.glass(d: vial.deck.Deck, win: vial.deck.Win, r: vial.deck.Rect, radius: f32, focus: ui.PanelFocus) -> vial.kit.Pane<vial.deck.Win> {
+priv fn Deck.glass(d: vial.deck.Deck, win: vial.deck.Win, r: vial.deck.Rect, radius: f32, focus: ui.PanelFocus, visible: bool) -> vial.kit.Pane<vial.deck.Win> {
     let (size, origin) = d.at_rest(r)
-    vial.kit.Pane { win, title: "Vial", glass: .Some(radius), spec: ui.app.WindowSpec { kind: .FloatingPanel { size, origin: .Some(origin), focus } } }
+    vial.kit.Pane { win, title: "Vial", glass: .Some(radius), spec: ui.app.WindowSpec { kind: .FloatingPanel { size, origin: .Some(origin), focus, visible } } }
 }
 
 priv fn Deck.overlay(d: vial.deck.Deck, win: vial.deck.Win, r: vial.deck.Rect, level: ui.WindowLevel, ignores_mouse: bool) -> vial.kit.Pane<vial.deck.Win> {

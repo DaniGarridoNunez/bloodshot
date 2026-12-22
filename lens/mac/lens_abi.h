@@ -190,7 +190,7 @@ typedef struct Capture {
     float w;
     float h;
     uint32_t system;
-    uint32_t zero;
+    uint32_t quiet;
 } Capture;
 _Static_assert(sizeof(Capture) == 40, "Capture: size");
 _Static_assert(_Alignof(Capture) == 8, "Capture: align");
@@ -202,7 +202,7 @@ _Static_assert(offsetof(Capture, y) == 20, "Capture.y: offset");
 _Static_assert(offsetof(Capture, w) == 24, "Capture.w: offset");
 _Static_assert(offsetof(Capture, h) == 28, "Capture.h: offset");
 _Static_assert(offsetof(Capture, system) == 32, "Capture.system: offset");
-_Static_assert(offsetof(Capture, zero) == 36, "Capture.zero: offset");
+_Static_assert(offsetof(Capture, quiet) == 36, "Capture.quiet: offset");
 
 typedef struct Rec {
     double elapsed;

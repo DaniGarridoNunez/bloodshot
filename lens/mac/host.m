@@ -39,6 +39,7 @@ size_t lens_error(uint8_t *out, size_t cap) {
 }
 
 void lens_boot(void) {
+    listen_for_files();
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     fake_devices = [env[@"VIAL_FAKE"] isEqual:@"1"];
     pointer_script = env[@"VIAL_POINTER"];

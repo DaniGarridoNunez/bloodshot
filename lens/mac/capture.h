@@ -20,6 +20,7 @@ extern bool fake_devices;
 extern NSString *pointer_script, *screen_movie;
 
 double host_now(void);
+void listen_for_files(void);
 static inline NSString *text(Bytes s, size_t n) {
     return [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding];
 }

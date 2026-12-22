@@ -15,6 +15,11 @@ pub fn menubar(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut sh
         lens.PICK_ICON => tell(mut r, mut s, if live { .Deck(.Toggle) } else { .Fresh })
         lens.PICK_NEW => tell(mut r, mut s, .Fresh)
         lens.PICK_OPEN => s.deck.wishes.push(.Browse)
+        lens.PICK_FRONT => if s.desk.len() == 0 { tell(mut r, mut s, .Deck(.Show)) }
+        lens.PICK_FILE => {
+            let path: [u8; 1024] = [0u8; 1024]
+            tell(mut r, mut s, .Open(std.text.from_utf8_lossy(path[0..lens.Host.tray_file(mut path)])))
+        }
         lens.PICK_QUIT => tell(mut r, mut s, .Quit)
         _ => {}
     }
