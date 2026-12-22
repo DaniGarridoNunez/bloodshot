@@ -1,0 +1,162 @@
+/// Everything the inspector can change: sliders are `Knob`s, one-press choices are `Choice`s.
+namespace vial.desk
+
+@derive(Copy, Eq, Show)
+pub enum Knob {
+    Pad, Corners, Shadow, Blur
+    PointerSize, Smooth
+    CamSize, Crop, Round, Border, CamShadow, Shrink
+    MotionBlur, System, Mic
+    Level, Speed
+}
+
+pub struct KnobSpec {
+    pub label: str
+    pub lo: f32
+    pub hi: f32
+}
+
+pub fn Knob.spec(k: vial.desk.Knob) -> vial.desk.KnobSpec {
+    match k {
+        .Pad => vial.desk.KnobSpec { label: "Padding", lo: 0.0, hi: 0.25 }
+        .Corners => vial.desk.KnobSpec { label: "Corners", lo: 0.0, hi: 40.0 }
+        .Shadow => vial.desk.KnobSpec { label: "Shadow", lo: 0.0, hi: 1.0 }
+        .Blur => vial.desk.KnobSpec { label: "Blur", lo: 0.0, hi: 1.0 }
+        .PointerSize => vial.desk.KnobSpec { label: "Size", lo: 0.5, hi: 5.0 }
+        .Smooth => vial.desk.KnobSpec { label: "Smoothing", lo: 0.0, hi: 1.0 }
+        .CamSize => vial.desk.KnobSpec { label: "Size", lo: 0.08, hi: 0.6 }
+        .Crop => vial.desk.KnobSpec { label: "Crop", lo: 1.0, hi: 3.0 }
+        .Round => vial.desk.KnobSpec { label: "Roundness", lo: 0.0, hi: 1.0 }
+        .Border => vial.desk.KnobSpec { label: "Border", lo: 0.0, hi: 12.0 }
+        .CamShadow => vial.desk.KnobSpec { label: "Shadow", lo: 0.0, hi: 1.0 }
+        .Shrink => vial.desk.KnobSpec { label: "Size while zoomed", lo: 0.4, hi: 1.0 }
+        .MotionBlur => vial.desk.KnobSpec { label: "Motion blur", lo: 0.0, hi: 1.0 }
+        .System => vial.desk.KnobSpec { label: "System sound", lo: 0.0, hi: 2.0 }
+        .Mic => vial.desk.KnobSpec { label: "Microphone", lo: 0.0, hi: 2.0 }
+        .Level => vial.desk.KnobSpec { label: "Zoom", lo: reel.MIN_LEVEL, hi: reel.MAX_LEVEL }
+        // Doublings, so 0.5x to 1x is as long a drag as 4x to 8x.
+        .Speed => vial.desk.KnobSpec { label: "Speed", lo: -2.0, hi: 4.0 }
+    }
+}
+
+/// The value as a person reads it.
+pub fn Knob.show(k: vial.desk.Knob, x: f32) -> str {
+    match k {
+        .Corners | .Border => "${x.round().to_i32()}"
+        .Level | .PointerSize | .Crop => times(x)
+        .Speed => times(std.f32.exp2(x))
+        .Pad => "${(x * 400.0).round().to_i32()}%"
+        _ => "${(x * 100.0).round().to_i32()}%"
+    }
+}
+
+/// `1.5x`, `2x`, `0.25x`.
+pub fn times(x: f32) -> str {
+    let c = (x * 100.0).round().to_u32()
+    let (whole, part) = (c / 100, c % 100)
+    if part == 0 { "$whole×" } else if part % 10 == 0 { "$whole.${part / 10}×" } else { "$whole.${if part < 10 { "0" } else { "" }}$part×" }
+}
+
+pub fn Knob.get(k: vial.desk.Knob, e: reel.Edit, pick: Option<vial.desk.Pick>) -> f32 {
+    match k {
+        .Pad => e.look.pad
+        .Corners => e.look.radius
+        .Shadow => e.look.shadow
+        .Blur => e.look.blur
+        .PointerSize => e.pointer.size
+        .Smooth => e.pointer.smooth
+        .CamSize => e.camera.size
+        .Crop => e.camera.crop
+        .Round => e.camera.round
+        .Border => e.camera.border
+        .CamShadow => e.camera.shadow
+        .Shrink => e.camera.shrink
+        .MotionBlur => e.motion.blur
+        .System => e.sound.system
+        .Mic => e.sound.mic
+        .Level => if pick is .Some(p) { e.zooms[p.i].level } else { 0.0 }
+        .Speed => if pick is .Some(p) { std.f32.log2(e.clips[p.i].speed.to_f32()) } else { 0.0 }
+    }
+}
+
+pub fn Knob.set(k: vial.desk.Knob, mut e: reel.Edit, pick: Option<vial.desk.Pick>, x: f32) {
+    match k {
+        .Pad => e.look.pad = x
+        .Corners => e.look.radius = x
+        .Shadow => e.look.shadow = x
+        .Blur => e.look.blur = x
+        .PointerSize => e.pointer.size = x
+        .Smooth => e.pointer.smooth = x
+        .CamSize => e.camera.size = x
+        .Crop => e.camera.crop = x
+        .Round => e.camera.round = x
+        .Border => e.camera.border = x
+        .CamShadow => e.camera.shadow = x
+        .Shrink => e.camera.shrink = x
+        .MotionBlur => e.motion.blur = x
+        .System => e.sound.system = catch_one(x)
+        .Mic => e.sound.mic = catch_one(x)
+        .Level => if pick is .Some(p) {
+            let focus = e.zooms[p.i].focus
+            e.set_zoom(p.i, x, focus)
+        }
+        .Speed => if pick is .Some(p) { e.set_speed(p.i, std.f32.exp2(round_speed(x)).to_f64()) }
+    }
+}
+
+/// Volume sticks a little at "as recorded".
+priv fn catch_one(x: f32) -> f32 { if (x - 1.0).abs() < 0.05 { 1.0 } else { x } }
+/// Speed sticks a little at each doubling.
+priv fn round_speed(x: f32) -> f32 { if (x - x.round()).abs() < 0.08 { x.round() } else { x } }
+
+/// One press, one change.
+@derive(Copy, Eq, Show)
+pub enum Choice {
+    Mesh(u32)
+    Color(u32)
+    Aspect(reel.Aspect)
+    ShowPointer(bool)
+    Click(reel.ClickFx)
+    HideIdle(bool)
+    ShowCamera(bool)
+    Shape(reel.CamShape)
+    /// The camera's middle on the canvas.
+    Spot { x: f32, y: f32 }
+    Mirror(bool)
+    BorderColor(u32)
+    Pace(reel.Pace)
+    /// Pick zooms again from what the pointer did.
+    Rezoom
+    /// Follow the pointer, or hold the middle of the picture.
+    Follow(bool)
+    Shot(reel.Shot)
+    Speed(f64)
+}
+
+/// Six solid backdrops, and the camera border's inks.
+pub const COLORS: [u32; 6] = [0x0E0E10, 0x3A3A40, 0xF2F2F4, 0x1D3A5F, 0x5B1A2B, 0x24483A]
+
+pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
+    let i = if d.pick is .Some(p) { p.i } else { 0 }
+    match c {
+        .Mesh(n) => d.edit.look.backdrop = .Mesh { index: n }
+        .Color(rgb) => d.edit.look.backdrop = .Color { rgb }
+        .Aspect(a) => d.edit.look.aspect = a
+        .ShowPointer(on) => d.edit.pointer.show = on
+        .Click(fx) => d.edit.pointer.click = fx
+        .HideIdle(on) => d.edit.pointer.hide_idle = on
+        .ShowCamera(on) => d.edit.camera.show = on
+        .Shape(s) => d.edit.camera.shape = s
+        .Spot { x, y } => { d.edit.camera.x = x; d.edit.camera.y = y }
+        .Mirror(on) => d.edit.camera.mirror = on
+        .BorderColor(rgb) => d.edit.camera.border_rgb = rgb
+        .Pace(p) => d.edit.motion.pace = p
+        .Rezoom => { d.edit.rezoom(d.take, d.events); d.pick = .None }
+        .Follow(on) => {
+            let z = d.edit.zooms[i]
+            d.edit.set_zoom(i, z.level, if on { .Follow } else { d.gaze(z) })
+        }
+        .Shot(s) => d.edit.set_scene(i, s)
+        .Speed(x) => d.edit.set_speed(i, x)
+    }
+}

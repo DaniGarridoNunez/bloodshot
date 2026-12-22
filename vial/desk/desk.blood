@@ -5,6 +5,22 @@ namespace vial.desk
 
 /// The texture slot of the composed picture.
 pub const PREVIEW: u32 = 1u32
+/// Frames baked for each second of the video.
+pub const FPS: u32 = 60u32
+
+@derive(Copy, Eq, Show)
+pub enum Page { Backdrop, Pointer, Camera, Motion }
+
+/// A block on the timeline.
+@derive(Copy, Eq, Show)
+pub struct Pick {
+    pub lane: vial.desk.Lane
+    pub i: u64
+}
+
+/// What a pointer did over the timeline or the picture.
+@derive(Copy, Eq, Show)
+pub enum Touch { Down, Move, Up, Leave, Cancel }
 
 @derive(Eq, Show)
 pub enum Msg {
@@ -13,6 +29,39 @@ pub enum Msg {
     /// The answer to `Wish.Image`.
     Image(str)
     Close
+    /// The window's size in points and its pixels per point.
+    Sized { w: f32, h: f32, scale: f32 }
+
+    Play
+    /// Moves the playhead by seconds.
+    Step(f64)
+    Go(f64)
+    Split
+    AddZoom
+    Delete
+    Undo
+    Redo
+    /// Lets go of the drag, the open panel or the selection, whichever is in hand.
+    Escape
+    Take(vial.desk.Pick)
+    /// Slides the selected block, or one end of it, by seconds.
+    Nudge { part: vial.desk.Part, by: f64 }
+
+    Page(vial.desk.Page)
+    Turn { knob: vial.desk.Knob, to: f32, hold: vial.kit.Hold }
+    Choose(vial.desk.Choice)
+    PickImage
+
+    /// Points inside the timeline.
+    Line { touch: vial.desk.Touch, x: f32, y: f32 }
+    /// Shares of the picture.
+    Stage { touch: vial.desk.Touch, x: f32, y: f32 }
+    Pan(f32)
+    Scale { by: f64, x: f32 }
+    /// Shows the whole video.
+    Fit
+
+    Ship(vial.desk.ShipMsg)
 }
 
 /// Something only the app can do.
@@ -37,11 +86,62 @@ pub struct Desk {
     pub events: Vec<reel.Event>
     pub edit: reel.Edit
     pub wishes: Vec<vial.desk.Wish> = []
+
+    past: reel.History = reel.History.new()
+    /// The document and playhead when the change in progress began.
+    old: reel.Edit
+    old_at: f64 = 0.0
+    changing: bool = false
+    /// What the host was last given, and whether that was the flat picture for aiming.
+    sent: reel.Edit
+    sent_flat: bool = false
+    sent_any: bool = false
+    frames: Vec<reel.Frame> = []
+
+    w: f32 = 1360.0
+    h: f32 = 860.0
+    scale: f32 = 2.0
+    page: vial.desk.Page = .Backdrop
+    pick: Option<vial.desk.Pick> = .None
+    ship: vial.desk.Ship
+
+    /// The playhead in output seconds.
+    at: f64 = 0.0
+    playing: bool = false
+    /// The host still has to be told about `at`.
+    sought: bool = false
+
+    axis: vial.desk.Axis
+    glide: vial.desk.Glide = vial.desk.Glide {}
+    /// The timeline shows the whole video, however long it gets.
+    whole: bool = true
+    /// Keeps the playhead in sight while it plays.
+    follow: bool = true
+    grip: Option<vial.desk.Grip> = .None
+    hover: vial.desk.Hover = vial.desk.Hover {}
+    /// What a press on the picture would take hold of, while the pointer is over it.
+    near: Option<vial.desk.Held> = .None
+    /// Where a block would snap, in output seconds.
+    snap: Option<f64> = .None
+    clicks: Vec<f64>
+
+    strip: vial.desk.Strip
+    now: f64 = 0.0
+    /// The host may still have something new to show until then.
+    awake: f64 = 0.0
+    /// A picture has been handed out, so the slot may be drawn.
+    live: bool = false
 }
 
 pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) -> vial.desk.Desk needs { lens.Host } {
     lens.Host.open(dir, take.scale, take.cam_start)
-    vial.desk.Desk { dir: dir.clone(), take: take.clone(), events: std.slice.to_vec(events), edit: e.clone() }
+    vial.desk.Desk {
+        dir: dir.clone(), take: take.clone(), events: std.slice.to_vec(events), edit: e.clone(), old: e.clone(), sent: e.clone()
+        ship: vial.desk.Ship {}
+        axis: vial.desk.Axis.whole(e.duration(), 1360.0 - EDGE * 2.0)
+        clicks: [ev.t for ev in events if ev.kind == reel.DOWN]
+        strip: vial.desk.Strip.start(take)
+    }
 }
 
 pub fn Desk.pane(d: vial.desk.Desk) -> vial.kit.Pane<()> {
@@ -53,33 +153,208 @@ pub fn Desk.pane(d: vial.desk.Desk) -> vial.kit.Pane<()> {
     }
 }
 
-pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    v.col("room", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.room()) }) }) { mut v => }
+fn Desk.room(d: vial.desk.Desk) -> vial.desk.Room { vial.desk.Room.of(d.w, d.h, d.take.cam_w > 0) }
+fn Desk.picture(d: vial.desk.Desk) -> ui.Rect { vial.desk.fit(d.room().stage, reel.aspect(d.take, d.edit.look)) }
+
+// Changing the document.
+
+/// Every change starts here and ends in `keep`. What happens in between is one undo step.
+fn Desk.begin(mut d: vial.desk.Desk) {
+    if d.changing { return }
+    d.changing = true
+    d.old = d.edit.clone()
+    d.old_at = d.at
+}
+
+fn Desk.keep(mut d: vial.desk.Desk) {
+    d.changing = false
+    if d.edit == d.old { return }
+    d.reseat()
+    d.past.push(d.old)
+    d.wishes.push(.Keep(d.edit.clone()))
+}
+
+/// Puts the playhead back on the moment of the take it was on, wherever that moment is now.
+fn Desk.reseat(mut d: vial.desk.Desk) {
+    if d.edit.clips == d.old.clips { return }
+    d.seek(d.edit.to_out(d.old.to_src(d.old_at)))
+    if !d.changing { d.reframe(false) }
+}
+
+fn Desk.seek(mut d: vial.desk.Desk, t: f64) {
+    d.at = std.num.clamp<f64>(t, 0.0, d.edit.duration())
+    d.sought = true
+}
+
+/// Goes one step through the history.
+fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
+    if d.changing { return }
+    let was = d.edit.clone()
+    if !(if back { d.past.undo(mut d.edit) } else { d.past.redo(mut d.edit) }) { return }
+    d.old = move was
+    d.old_at = d.at
+    d.reseat()
+    d.pick = .None
+    d.wishes.push(.Keep(d.edit.clone()))
+}
+
+fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
+    if on && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
+    d.playing = on
+    d.follow = on
+    d.send(d.aiming())
+    lens.Host.play(on)
+}
+
+fn Desk.delete(mut d: vial.desk.Desk) {
+    let .Some(p) = d.pick else { return }
+    d.begin()
+    match p.lane {
+        .Clips => { let _ = d.edit.remove_clip(p.i) }
+        .Zooms => d.edit.remove_zoom(p.i)
+        .Scenes => d.edit.remove_scene(p.i)
+    }
+    d.pick = .None
+    d.keep()
+}
+
+fn Desk.escape(mut d: vial.desk.Desk) {
+    if d.grip is .Some(_) { d.cancel() }
+    else if d.ship.open { d.ship.open = false }
+    else { d.pick = .None }
 }
 
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     match move m {
-        .Close => d.wishes.push(.Close)
-        .Target(_) | .Image(_) => {}
+        // An export that runs is not thrown away by one press.
+        .Close => if d.ship.phase is .Working && !d.ship.leaving { d.ship.leaving = true; d.ship.open = true } else { d.wishes.push(.Close) }
+        .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
+        .Play => { let on = !d.playing; d.play(on) }
+        .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
+        .Go(t) => { d.seek(t); d.reveal() }
+        .Split => {
+            d.begin()
+            if d.edit.split(d.at) { d.pick = .None }
+            d.keep()
+        }
+        .AddZoom => d.add(.Zooms, d.at)
+        .Delete => d.delete()
+        .Undo => d.travel(true)
+        .Redo => d.travel(false)
+        .Escape => d.escape()
+        .Take(p) => d.pick = .Some(p)
+        .Nudge { part, by } => d.nudge(part, by)
+        .Page(p) => { d.page = p; d.pick = .None }
+        .Turn { knob, to, hold } => {
+            let held = d.changing
+            d.begin()
+            // An `Up` on its own is a key press: a whole change. After a drag it only ends it.
+            if !(hold is .Up) || !held { knob.set(mut d.edit, d.pick, to); d.reseat() }
+            if hold is .Up { d.keep(); if held { c.focus(ui.Id.none()) } }
+        }
+        .Choose(x) => { d.begin(); d.choose(x); d.keep() }
+        .PickImage => d.wishes.push(.Image)
+        .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
+        .Line { touch, x, y } => d.line(touch, x, y)
+        .Stage { touch, x, y } => d.touch(touch, x, y)
+        .Pan(dx) => d.pan(dx)
+        .Scale { by, x } => d.zoom_axis(by, x)
+        .Fit => d.reframe(true)
+        .Ship(s) => d.shipping(s)
+        .Target(path) => if path != "" { d.launch(move path) }
     }
 }
 
+// Talking to the host.
+
+/// The picture is shown without its zoom so that a point can be chosen on all of it.
+fn Desk.aiming(d: vial.desk.Desk) -> bool {
+    if d.playing { return false }
+    let .Some(p) = d.pick else { return false }
+    p.lane is .Zooms && !(d.edit.zooms[p.i].focus is .Follow)
+}
+
+/// Hands the host whatever changed since the last time. `flat` leaves out the selected zoom.
+fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
+    let all = !d.sent_any
+    if all || flat != d.sent_flat || d.edit != d.sent {
+        let shown = d.edit.clone()
+        if flat { if d.pick is .Some(p) { shown.remove_zoom(p.i) } }
+        d.frames = reel.bake(d.take, d.events, shown, FPS)
+        lens.Host.frames(d.frames, FPS)
+        if all || d.edit.look != d.sent.look || d.edit.pointer != d.sent.pointer || d.edit.camera != d.sent.camera || d.edit.motion != d.sent.motion {
+            if all || d.edit.look.backdrop != d.sent.look.backdrop {
+                lens.Host.backdrop(if d.edit.look.backdrop is .Image(path) { path.clone() } else { "" })
+            }
+            lens.Host.style(reel.style(d.take, d.edit))
+        }
+        if all || d.edit.clips != d.sent.clips || d.edit.sound != d.sent.sound {
+            let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in d.edit.clips]
+            lens.Host.cut(cuts, d.edit.sound.system, d.edit.sound.mic)
+        }
+        d.sent = d.edit.clone()
+        d.sent_flat = flat
+        d.sent_any = true
+        d.awake = d.now + 1.0
+    }
+    if d.sought {
+        lens.Host.seek(d.at)
+        d.sought = false
+        d.awake = d.now + 1.0
+    }
+}
+
+fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.aiming() != d.sent_flat || d.edit != d.sent }
+
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
-pub fn Desk.beat(d: vial.desk.Desk) -> u64 { 0 }
+pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
+    if d.playing || d.now < d.awake || d.glide.moving() || d.stale() { 8 }
+    else if d.strip.waiting(d.now) || d.ship.phase is .Working { 60 }
+    else { 0 }
+}
 
 /// Reads what the host has to say. `now` is in seconds and only ever grows.
-pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {}
+pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
+    // After a sleep the first step must not leap.
+    let dt = std.num.clamp<f64>(now - d.now, 0.0, 0.05)
+    // The first picture takes as long as the take takes to open.
+    if d.now == 0.0 { d.awake = now + 10.0 }
+    d.now = now
+    d.send(d.aiming())
+    if d.playing {
+        let p = lens.Play { at: 0.0, playing: 0, ready: 0 }
+        lens.Host.player(mut p)
+        d.at = p.at
+        d.playing = p.playing == 1
+        if d.follow { d.reveal() }
+    }
+    d.drift(dt)
+    d.strip.listen(now)
+    d.watch()
+}
 
 /// New pictures to bind this turn.
-pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs { lens.Host } { [] }
+pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs { lens.Host } {
+    let r = d.picture()
+    let px: f32 = d.scale
+    let buffer = lens.Host.preview((r.w * px).to_u32() & ~1u32, (r.h * px).to_u32() & ~1u32)
+    if buffer == 0 { return [] }
+    d.awake = if d.live { std.num.max<f64>(d.awake, d.now + 0.25) } else { d.now + 0.5 }
+    d.live = true
+    [vial.kit.Texture { win: (), slot: PREVIEW, buffer }]
+}
 
 /// Finished filmstrip pictures to upload this turn. The app answers each with `uploaded`.
-pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens.Host } { [] }
-pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {}
+pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens.Host } { d.strip.take() }
+pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) { d.strip.images[index.to_u64()] = image }
 
 pub struct Upload {
     pub index: u32
     pub rgba: Vec<u8>
     pub w: u32
     pub h: u32
+}
+
+pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    v.space()
 }

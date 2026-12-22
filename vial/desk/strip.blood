@@ -1,0 +1,78 @@
+/// Small pictures and loudness along the whole take, as they arrive from the host.
+namespace vial.desk
+
+/// Pixel height of one picture: twice the clip lane.
+priv const TALL: u32 = 108u32
+priv const LOUD: u64 = 3000
+
+pub struct Strip {
+    w: u32
+    /// One for each picture, `none` until it arrived.
+    images: Vec<ui.ImageId>
+    got: u32 = 0
+    /// Loudness 0..1 spread evenly over the take. Empty until known.
+    system: Vec<f32> = []
+    mic: Vec<f32> = []
+    want_system: bool
+    want_mic: bool
+    /// The host gave up if nothing came by then.
+    until: f64 = 0.0
+}
+
+pub fn Strip.start(take: reel.Take) -> vial.desk.Strip needs { lens.Host } {
+    let n = std.num.clamp<f64>(take.duration * 2.0, 24.0, 160.0).to_u64()
+    let w = (TALL * take.w / take.h) & ~1u32
+    lens.Host.strip(n.to_u32(), w, TALL)
+    vial.desk.Strip { w, images: [ui.ImageId.none() for _ in 0..n], want_system: take.system, want_mic: take.mic }
+}
+
+fn Strip.waiting(s: vial.desk.Strip, now: f64) -> bool {
+    (s.got.to_u64() < s.images.len() || s.want_system || s.want_mic) && now < s.until
+}
+
+fn Strip.listen(mut s: vial.desk.Strip, now: f64) needs { lens.Host } {
+    if s.until == 0.0 { s.until = now + 60.0 }
+    if s.want_system { s.want_system = !hear(lens.TRACK_SYSTEM, mut s.system) }
+    if s.want_mic { s.want_mic = !hear(lens.TRACK_MIC, mut s.mic) }
+}
+
+priv fn hear(track: u32, mut into: Vec<f32>) -> bool needs { lens.Host } {
+    let out: Vec<f32> = [0.0 for _ in 0..LOUD]
+    if !lens.Host.wave(track, mut out) { return false }
+    into = move out
+    true
+}
+
+/// At most four pictures a turn, so that a turn stays short.
+fn Strip.take(mut s: vial.desk.Strip) -> Vec<vial.desk.Upload> needs { lens.Host } {
+    let out: Vec<vial.desk.Upload> = []
+    while out.len() < 4 && s.got.to_u64() < s.images.len() {
+        let rgba: Vec<u8> = [0u8 for _ in 0..(s.w * TALL * 4u32)]
+        let i = lens.Host.strip_take(mut rgba)
+        if i < 0 { break }
+        s.got += 1
+        out.push(vial.desk.Upload { index: i.to_u32(), rgba: move rgba, w: s.w, h: TALL })
+    }
+    out
+}
+
+/// The picture nearest to source second `t`.
+fn Strip.near(s: vial.desk.Strip, t: f64, length: f64) -> ui.ImageId {
+    let n = s.images.len()
+    s.images[std.num.min<u64>((t / length * n.to_f64()).to_u64(), n - 1)]
+}
+
+/// The loudest moment between two source seconds, at the volumes now set.
+fn Strip.loud(s: vial.desk.Strip, a: f64, b: f64, length: f64, sound: reel.Sound) -> f32 {
+    std.num.max<f32>(peak(s.system, a / length, b / length) * sound.system, peak(s.mic, a / length, b / length) * sound.mic)
+}
+
+priv fn peak(v: Vec<f32>, a: f64, b: f64) -> f32 {
+    let n = v.len()
+    if n == 0 { return 0.0 }
+    let i = std.num.min<u64>((a * n.to_f64()).to_u64(), n - 1)
+    let end = std.num.clamp<u64>((b * n.to_f64()).to_u64(), i + 1, n)
+    let top: f32 = 0.0
+    for k in i..end { top = std.num.max<f32>(top, v[k]) }
+    top
+}
