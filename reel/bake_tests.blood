@@ -399,6 +399,24 @@ test "a zoom looks at the picture, wherever the padding puts it" {
     assert (f.cy - (card[1] + card[3] * 0.75)).abs() < 1e-4
 }
 
+test "a magnified view at rest shows no backdrop, and a small picture sits in its middle" {
+    let take = take_of(12.0)
+    let e = reel.Edit.fresh(take, [])
+    e.look.pad = 0.08
+    e.zooms = [zoom(1.0, 11.0)]
+    // Into the top left corner, and then to the bottom right one.
+    let events = reach(0.5, 0.4, 0.5, 0.5, 0.0, 0.0)
+    events.append_copy(reach(6.0, 0.8, 0.0, 0.0, 1.0, 1.0))
+    let frames = reel.bake(take, events, e, 60)
+    let card = reel.style(take, e).card.to_array()
+    let half = 0.5 / frames[300].zoom
+    assert (frames[300].cx - half - card[0]).abs() < 1e-3 && (frames[300].cy - half - card[1]).abs() < 1e-3
+    assert (frames[600].cx + half - card[0] - card[2]).abs() < 1e-3 && (frames[600].cy + half - card[1] - card[3]).abs() < 1e-3
+    // On a tall canvas the picture is less high than the view.
+    e.look.aspect = .Tall
+    assert (reel.bake(take, events, e, 60)[300].cy - 0.5).abs() < 1e-4
+}
+
 priv fn filmed(duration: f64) -> reel.Take { reel.Take { cam_w: 1920, cam_h: 1080, ..take_of(duration) } }
 
 test "the camera keeps its shape and stays on the canvas" (seed: u64) {
