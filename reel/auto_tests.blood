@@ -1,0 +1,157 @@
+namespace reel
+
+priv fn event(t: f64, kind: u32, x: f32, y: f32) -> reel.Event { reel.Event { t, x, y, kind, arg: 0 } }
+
+/// A press and release for each `(second, x, y)`.
+priv fn clicks(at: Vec<(f64, f32, f32)>) -> Vec<reel.Event> {
+    let out: Vec<reel.Event> = []
+    for c in at {
+        out.push(event(c.0, reel.DOWN, c.1, c.2))
+        out.push(event(c.0 + 0.02, reel.UP, c.1, c.2))
+    }
+    out
+}
+
+/// Random clicks, moves, keys and scrolls about four times a second.
+priv fn busy_events(duration: f64, mut r: std.rand.Rng) -> Vec<reel.Event> {
+    let out: Vec<reel.Event> = []
+    let t: f64 = 0.0
+    while t < duration {
+        out.push(event(t, r.below(5).to_u32(), r.range_f32(-0.1, 1.1), r.range_f32(-0.1, 1.1)))
+        t += r.unit() * 0.5
+    }
+    out
+}
+
+/// `n` events of one kind at one spot, `gap` seconds apart.
+priv fn many(kind: u32, from: f64, gap: f64, n: u64, x: f32, y: f32) -> Vec<reel.Event> {
+    [event(from + i.to_f64() * gap, kind, x, y) for i in 0..n]
+}
+
+/// Presses at one spot, moves to the other in 1/60 s steps and lets go there.
+priv fn drag(from: f64, seconds: f64, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<reel.Event> {
+    let n = (seconds * 60.0).to_u64()
+    let all: Vec<reel.Event> = [event(from, reel.DOWN, x0, y0)]
+    for i in 1..n {
+        let k = i.to_f32() / n.to_f32()
+        all.push(event(from + i.to_f64() / 60.0, reel.MOVE, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k))
+    }
+    all.push(event(from + seconds, reel.UP, x1, y1))
+    all
+}
+
+/// The zooms of a 60 second take as text: "start-end xlevel", to a tenth.
+priv fn zooms_of(events: Vec<reel.Event>) -> str {
+    let sorted = events.clone()
+    sorted.sort_by { p, q => p.t.cmp(q.t) }
+    let parts = [zoom_text(z) for z in reel.auto_zooms(take_of(60.0), sorted)]
+    std.text.join(parts, ", ")
+}
+
+priv fn zoom_text(z: reel.Zoom) -> str { "${tenth(z.at.a)}-${tenth(z.at.b)} x${tenth(z.level.to_f64())}" }
+priv fn tenth(x: f64) -> str {
+    let n = (x * 10.0 + 0.5).to_u64()
+    "${n / 10}.${n % 10}"
+}
+
+test "nothing happened, nothing zooms" { assert zooms_of([]) == "" }
+
+test "one click zooms in a second early and lingers" {
+    assert zooms_of(clicks([(10.0, 0.4, 0.4)])) == "9.0-11.8 x2.0"
+}
+
+test "clicks close in time and place are one zoom" {
+    assert zooms_of(clicks([(10.0, 0.4, 0.4), (12.0, 0.45, 0.42), (15.0, 0.42, 0.5)])) == "9.0-16.8 x2.0"
+}
+
+test "clicks far apart in time are two zooms" {
+    assert zooms_of(clicks([(10.0, 0.4, 0.4), (20.0, 0.4, 0.4)])) == "9.0-11.8 x2.0, 19.0-21.8 x2.0"
+}
+
+test "two zooms with a short gap become one that pans" {
+    assert zooms_of(clicks([(10.0, 0.1, 0.1), (14.0, 0.9, 0.9)])) == "9.0-15.8 x2.0"
+}
+
+test "a gap long enough to look around stays" {
+    assert zooms_of(clicks([(10.0, 0.1, 0.1), (14.6, 0.9, 0.9)])) == "9.0-11.8 x2.0, 13.6-16.4 x2.0"
+}
+
+test "clicks spread over a wider region get a lower level" {
+    assert zooms_of(clicks([(10.0, 0.2, 0.5), (12.0, 0.6, 0.5)])) == "9.0-13.8 x1.6"
+}
+
+test "typing after a click keeps the zoom alive" {
+    let events = clicks([(10.0, 0.4, 0.4)])
+    events.append_copy(many(reel.KEY, 10.5, 0.2, 50, 0.4, 0.4))
+    assert zooms_of(events) == "9.0-22.1 x2.0"
+}
+
+test "typing without a click starts nothing" {
+    assert zooms_of(many(reel.KEY, 10.0, 0.2, 50, 0.4, 0.4)) == ""
+}
+
+test "scrolling keeps a zoom alive but never starts one" {
+    let scroll = many(reel.SCROLL, 12.0, 0.1, 31, 0.4, 0.4)
+    assert zooms_of(scroll) == ""
+    scroll.append_copy(clicks([(10.0, 0.4, 0.4)]))
+    assert zooms_of(scroll) == "9.0-16.8 x2.0"
+}
+
+test "a drag is held until it ends" {
+    assert zooms_of(drag(10.0, 4.0, 0.3, 0.5, 0.5, 0.5)) == "9.0-15.8 x2.0"
+}
+
+test "a wide drag lowers the level, and one across the whole screen does not zoom" {
+    assert zooms_of(drag(10.0, 2.0, 0.2, 0.5, 0.6, 0.5)) == "9.0-13.8 x1.6"
+    assert zooms_of(drag(10.0, 2.0, 0.05, 0.1, 0.95, 0.9)) == ""
+}
+
+test "a click in the first moments does not zoom, but work that goes on from there does" {
+    assert zooms_of(clicks([(0.3, 0.4, 0.4)])) == ""
+    assert zooms_of(clicks([(1.5, 0.4, 0.4)])) == ""
+    let typing = clicks([(0.5, 0.4, 0.4)])
+    typing.append_copy(many(reel.KEY, 1.0, 0.25, 21, 0.4, 0.4))
+    assert zooms_of(typing) == "1.0-7.8 x2.0"
+}
+
+test "the click that stops the recording does not zoom, and no zoom outlives the take" {
+    assert zooms_of(clicks([(59.5, 0.4, 0.4)])) == ""
+    assert zooms_of(clicks([(58.5, 0.4, 0.4)])) == "57.5-60.0 x2.0"
+}
+
+test "clicks outside the picture count for nothing" {
+    assert zooms_of(clicks([(10.0, -0.1, 0.4), (20.0, 0.5, 1.2)])) == ""
+}
+
+test "racing across the screen does not zoom" {
+    assert zooms_of(clicks([(10.0, 0.1, 0.1), (10.7, 0.9, 0.1), (11.4, 0.9, 0.9), (12.1, 0.1, 0.9)])) == ""
+    assert zooms_of(clicks([(10.0, 0.1, 0.1), (10.8, 0.9, 0.9)])) == ""
+}
+
+test "work that settles after a race is still framed" {
+    let events = clicks([(10.0, 0.1, 0.1), (10.5, 0.9, 0.1), (11.0, 0.9, 0.9)])
+    events.append_copy(many(reel.KEY, 12.0, 0.25, 21, 0.9, 0.9))
+    assert zooms_of(events) == "10.0-18.8 x2.0"
+}
+
+test "a click storm from side to side does not zoom" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let storm: Vec<(f64, f32, f32)> = []
+    let t: f64 = 10.0
+    let left = false
+    while t < 20.0 {
+        left = !left
+        storm.push((t, if left { r.range_f32(0.0, 0.25) } else { r.range_f32(0.75, 1.0) }, r.unit_f32()))
+        t += 0.1 + r.unit() * 0.3
+    }
+    assert zooms_of(clicks(storm)) == ""
+}
+
+test "zooms are sorted, apart, inside the take and marked auto" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(5.0 + r.unit() * 300.0)
+    let zooms = reel.auto_zooms(take, busy_events(take.duration, mut r))
+    assert fault("zooms", [z.at for z in zooms], take.duration) == ""
+    assert zooms.all({ z => z.auto && z.focus == .Follow && z.at.a >= 1.0 && z.level >= 1.5 && z.level <= 2.0 })
+    for i in 1..zooms.len() { assert zooms[i].at.a - zooms[i - 1].at.b >= 1.7 }
+}

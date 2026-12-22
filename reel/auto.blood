@@ -1,5 +1,125 @@
 /// Chooses where to zoom from what the pointer and keyboard did.
+///
+/// Clicks close in time and place share a framing, as an editor would shoot them. Framings with little
+/// time between them become one zoom that pans, because going out and in again makes viewers queasy.
 namespace reel
 
+/// Level for a framing that is all in one spot. Text is easy to read and there is still context.
+priv const LEVEL: f32 = 2.0
+/// A framing that needs less than this is dropped. It would look like a mistake, not a zoom.
+priv const LEAST_LEVEL: f32 = 1.5
+/// Room kept on each side of the clicks, as a share of the picture. About a button and its label.
+priv const MARGIN: f32 = 0.12
+/// Seconds from the start of a zoom to its first click. The calmest `Pace` has arrived by then.
+priv const LEAD: f64 = 1.0
+/// Seconds the view stays after the last thing that happened, so its result can be seen.
+priv const LINGER: f64 = 1.8
+/// Shortest time worth spending zoomed out between two zooms: enough to get out, look and go back.
+priv const REST: f64 = 1.7
+/// Things further apart than this belong to different framings.
+priv const PAUSE: f64 = LEAD + LINGER + REST
+/// The viewer sees the whole picture for this long before anything moves.
+priv const INTRO: f64 = 1.0
+/// A click this close to the end is most likely the one that stops the recording.
+priv const OUTRO: f64 = 1.0
+/// A view that has to leave a spot sooner than this never settles on it.
+priv const DWELL: f64 = 1.5
+
+/// Things done in one part of the picture, from `a` to `b`, inside the box `x0, y0, x1, y1`.
+@derive(Copy)
+priv struct Framing {
+    a: f64
+    b: f64
+    x0: f32
+    y0: f32
+    x1: f32
+    y1: f32
+}
+
 /// Zooms for a whole take: sorted, disjoint, every one `auto`.
-pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> { [] }
+pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
+    let list = framings(events)
+    let zooms: Vec<reel.Zoom> = []
+    let rushed = false
+    for i in 0..list.len() {
+        let s = list[i]
+        // Clicks that race across the screen can't be followed: skip each spot that is left at once,
+        // and the spots after it until something clearly settles.
+        let racing = rushed && s.a - list[i - 1].b < DWELL
+        let leaving = i + 1 < list.len() && list[i + 1].a - s.a < DWELL
+        let brief = s.b - s.a < (if racing { 2.0 * DWELL } else { DWELL })
+        rushed = brief && (racing || leaving)
+        let level = framing_level(s)
+        if rushed || level < LEAST_LEVEL || s.b < INTRO + LEAD || s.a > take.duration - OUTRO { continue }
+
+        let a = std.f64.max(s.a - LEAD, INTRO)
+        // No time to get back out before the end: stay.
+        let b = if s.b + LINGER + LEAD > take.duration { take.duration } else { s.b + LINGER }
+        let n = zooms.len()
+        if n > 0 && a - zooms[n - 1].at.b < REST {
+            zooms[n - 1].at.b = b
+            zooms[n - 1].level = std.f32.min(zooms[n - 1].level, level)
+        } else {
+            zooms.push(reel.Zoom { at: reel.Span { a, b }, level, auto: true })
+        }
+    }
+    zooms
+}
+
+/// The magnification that shows the whole box with its margin.
+priv fn framing_level(s: reel.Framing) -> f32 {
+    std.f32.min(LEVEL, 1.0 / (std.f32.max(s.x1 - s.x0, s.y1 - s.y0) + 2.0 * MARGIN))
+}
+
+/// The smallest framing that holds both.
+priv fn both(p: reel.Framing, q: reel.Framing) -> reel.Framing {
+    reel.Framing {
+        a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b)
+        x0: std.f32.min(p.x0, q.x0), y0: std.f32.min(p.y0, q.y0)
+        x1: std.f32.max(p.x1, q.x1), y1: std.f32.max(p.y1, q.y1)
+    }
+}
+
+priv fn framings(events: [reel.Event]) -> Vec<reel.Framing> {
+    let list: Vec<reel.Framing> = []
+    // The button that is down now, and everywhere it has been dragged.
+    let press: Option<reel.Framing> = .None
+    for e in events {
+        let here = reel.Framing { a: e.t, b: e.t, x0: e.x, y0: e.y, x1: e.x, y1: e.y }
+        let inside = e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0
+        match e.kind {
+            reel.DOWN => {
+                if press is .Some(p) { add_framing(mut list, p) }
+                press = if inside { .Some(here) } else { .None }
+            }
+            reel.MOVE => {
+                if press is .Some(p) && inside { press = .Some(both(p, here)) }
+            }
+            reel.UP => {
+                if press is .Some(p) {
+                    add_framing(mut list, if inside { both(p, here) } else { reel.Framing { b: e.t, ..p } })
+                    press = .None
+                }
+            }
+            _ => {
+                let n = list.len()
+                if n > 0 && e.t - list[n - 1].b <= PAUSE { list[n - 1].b = e.t }
+            }
+        }
+    }
+    if press is .Some(p) { add_framing(mut list, p) }
+    list
+}
+
+/// Joins `s` to the newest framing when one view can hold both, or starts a new one.
+priv fn add_framing(mut list: Vec<reel.Framing>, s: reel.Framing) {
+    let n = list.len()
+    if n > 0 && s.a - list[n - 1].b <= PAUSE {
+        let joined = both(list[n - 1], s)
+        if framing_level(joined) >= LEAST_LEVEL {
+            list[n - 1] = joined
+            return
+        }
+    }
+    list.push(s)
+}
