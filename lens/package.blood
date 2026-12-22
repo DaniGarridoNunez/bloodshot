@@ -13,6 +13,7 @@ Package {
                 "mac/camera.m"
                 "mac/mic.m"
                 "mac/movie.m"
+                "mac/person.m"
                 "mac/pointer.m"
                 "mac/record.m"
                 "mac/stand_in.m"

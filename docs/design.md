@@ -133,7 +133,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=1` | Adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
+| `VIAL_FAKE=1` | Adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `key` or `scroll`. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |

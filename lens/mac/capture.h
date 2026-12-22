@@ -31,6 +31,11 @@ void rec_camera(CVPixelBufferRef picture, double at);
 void rec_mic(const float *samples, size_t n, double at);
 bool mic_is_open(void);
 
+// Picture `frame` of the stand-in for a camera, into a 420v buffer of 1920 by 1080. Blocks for about a
+// millisecond. Sixteen lights on the clock behind the person show the last 16 bits of `frame`.
+enum { PERSON_FPS = 30 };
+void draw_person(CVPixelBufferRef into, int64_t frame);
+
 // The movie `screen_movie`, playing in place of the main display. `show` gets each picture and its host time.
 @interface StandIn : NSObject
 + (double)scale; // pixels per point
