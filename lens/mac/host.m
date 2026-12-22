@@ -1,0 +1,206 @@
+// Start-up, the error text, permissions and the lists of things to record.
+#import "capture.h"
+#import <os/lock.h>
+
+bool fake_devices;
+NSString *pointer_script;
+
+static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+static NSString *why;
+static NSArray<NSData *> *targets, *cameras, *mics;
+static uint64_t gen;
+static bool screen_allowed;
+static double screen_checked;
+
+double host_now(void) { return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())); }
+
+NSString *text(Bytes s, size_t n) {
+    return [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding];
+}
+
+// Fills `out` with whole characters and a zero after them.
+void put_text(uint8_t *out, size_t cap, NSString *s) {
+    memset(out, 0, cap);
+    [s getBytes:out maxLength:cap - 1 usedLength:NULL encoding:NSUTF8StringEncoding options:0
+          range:NSMakeRange(0, s.length) remainingRange:NULL];
+}
+
+void lens_fail(const char *text) {
+    NSString *s = @(text);
+    os_unfair_lock_lock(&lock);
+    why = s;
+    os_unfair_lock_unlock(&lock);
+}
+
+size_t lens_error(uint8_t *out, size_t cap) {
+    os_unfair_lock_lock(&lock);
+    NSString *s = why;
+    os_unfair_lock_unlock(&lock);
+    NSUInteger n = 0;
+    [s getBytes:out maxLength:cap usedLength:&n encoding:NSUTF8StringEncoding options:0
+          range:NSMakeRange(0, s.length) remainingRange:NULL];
+    return n;
+}
+
+void lens_boot(void) {
+    NSDictionary *env = NSProcessInfo.processInfo.environment;
+    fake_devices = [env[@"VIAL_FAKE"] isEqual:@"1"];
+    pointer_script = env[@"VIAL_POINTER"];
+    screen_allowed = CGPreflightScreenCaptureAccess();
+}
+
+// Permissions
+
+static AVMediaType media(uint32_t what) { return what == CAMERA ? AVMediaTypeVideo : AVMediaTypeAudio; }
+static NSString *const asked = @"vial.asked.screen";
+
+uint32_t lens_allowed(uint32_t what) {
+    if (what == SCREEN) {
+        // Asking the system takes 7 ms, so the answer is a second old at most and never waited for.
+        os_unfair_lock_lock(&lock);
+        bool ok = screen_allowed, stale = host_now() - screen_checked > 1;
+        if (stale) screen_checked = host_now();
+        os_unfair_lock_unlock(&lock);
+        if (stale) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            bool now = CGPreflightScreenCaptureAccess();
+            os_unfair_lock_lock(&lock);
+            screen_allowed = now;
+            os_unfair_lock_unlock(&lock);
+        });
+        // The system does not tell "never asked" from "refused".
+        return ok ? GRANTED : [NSUserDefaults.standardUserDefaults boolForKey:asked] ? DENIED : UNKNOWN;
+    }
+    if (fake_devices) return GRANTED;
+    switch ([AVCaptureDevice authorizationStatusForMediaType:media(what)]) {
+        case AVAuthorizationStatusAuthorized: return GRANTED;
+        case AVAuthorizationStatusNotDetermined: return UNKNOWN;
+        default: return DENIED;
+    }
+}
+
+void lens_ask(uint32_t what) {
+    uint32_t now = lens_allowed(what);
+    if (now == GRANTED) return;
+    if (now == DENIED) {
+        NSString *pane = @[@"ScreenCapture", @"Camera", @"Microphone"][what];
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:
+            [@"x-apple.systempreferences:com.apple.preference.security?Privacy_" stringByAppendingString:pane]]];
+    } else if (what == SCREEN) {
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:asked];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ CGRequestScreenCaptureAccess(); });
+    } else {
+        [AVCaptureDevice requestAccessForMediaType:media(what) completionHandler:^(BOOL ok) {}];
+    }
+}
+
+// Lists
+
+static NSData *target(Target t, NSString *name, NSString *app) {
+    put_text(t.name, sizeof t.name, name);
+    put_text(t.app, sizeof t.app, app);
+    return [NSData dataWithBytes:&t length:sizeof t];
+}
+
+static NSArray<NSData *> *list_targets(NSDictionary<NSNumber *, NSString *> *names) {
+    NSMutableArray *out = NSMutableArray.new;
+    CGDirectDisplayID ids[16];
+    uint32_t n = 0;
+    CGGetActiveDisplayList(16, ids, &n); // the main display comes first
+    float scales[16];
+    for (uint32_t i = 0; i < n; i++) {
+        CGRect r = CGDisplayBounds(ids[i]);
+        CGDisplayModeRef mode = CGDisplayCopyDisplayMode(ids[i]);
+        scales[i] = (float)CGDisplayModeGetPixelWidth(mode) / CGDisplayModeGetWidth(mode);
+        CGDisplayModeRelease(mode);
+        [out addObject:target((Target){.id = ids[i], .kind = DISPLAY, .display = ids[i], .x = r.origin.x, .y = r.origin.y,
+                                       .w = r.size.width, .h = r.size.height, .scale = scales[i]},
+                              names[@(ids[i])] ?: @"Display", @"")];
+    }
+    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    for (NSDictionary *w in windows) { // front to back
+        CGRect r;
+        CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)w[(id)kCGWindowBounds], &r);
+        if ([w[(id)kCGWindowLayer] intValue] != 0 || [w[(id)kCGWindowOwnerPID] intValue] == getpid()
+            || [w[(id)kCGWindowAlpha] doubleValue] < 0.1 || [w[(id)kCGWindowSharingState] intValue] == 0
+            || r.size.width < 100 || r.size.height < 60) continue;
+        uint32_t on = 0;
+        double most = -1;
+        for (uint32_t i = 0; i < n; i++) {
+            CGRect both = CGRectIntersection(r, CGDisplayBounds(ids[i]));
+            double area = CGRectIsNull(both) ? 0 : both.size.width * both.size.height;
+            if (area > most) most = area, on = i;
+        }
+        NSString *app = w[(id)kCGWindowOwnerName] ?: @"", *title = w[(id)kCGWindowName];
+        [out addObject:target((Target){.id = [w[(id)kCGWindowNumber] unsignedIntValue], .kind = WINDOW, .display = ids[on],
+                                       .x = r.origin.x, .y = r.origin.y, .w = r.size.width, .h = r.size.height, .scale = scales[on]},
+                              title.length ? title : app, app)];
+    }
+    return out;
+}
+
+static NSData *device(NSString *id, NSString *name) {
+    Device d;
+    put_text(d.id, sizeof d.id, id);
+    put_text(d.name, sizeof d.name, name);
+    return [NSData dataWithBytes:&d length:sizeof d];
+}
+
+static NSArray<NSData *> *list_devices(uint32_t what) {
+    NSArray *types = what == CAMERA
+        ? @[AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal, AVCaptureDeviceTypeContinuityCamera]
+        : @[AVCaptureDeviceTypeMicrophone];
+    NSArray<AVCaptureDevice *> *found = [AVCaptureDeviceDiscoverySession
+        discoverySessionWithDeviceTypes:types mediaType:media(what) position:AVCaptureDevicePositionUnspecified].devices;
+    NSString *first = [AVCaptureDevice defaultDeviceWithMediaType:media(what)].uniqueID;
+    NSMutableArray *out = NSMutableArray.new;
+    for (AVCaptureDevice *d in found) {
+        NSData *row = device(d.uniqueID, d.localizedName);
+        [d.uniqueID isEqual:first] ? [out insertObject:row atIndex:0] : [out addObject:row];
+    }
+    // Ahead of the real ones, so a test that takes the first never opens a real one.
+    if (fake_devices) [out insertObject:what == CAMERA ? device(@"fake:camera", @"Test Camera") : device(@"fake:mic", @"Test Microphone") atIndex:0];
+    return out;
+}
+
+void lens_scan(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("lens.scan", DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL);
+        for (NSNotificationName name in @[AVCaptureDeviceWasConnectedNotification, AVCaptureDeviceWasDisconnectedNotification,
+                                          NSApplicationDidChangeScreenParametersNotification])
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+                                                        usingBlock:^(NSNotification *n) { lens_scan(); }];
+    });
+    NSMutableDictionary *names = NSMutableDictionary.new;
+    for (NSScreen *s in NSScreen.screens) names[@(s.CGDirectDisplayID)] = s.localizedName;
+    dispatch_async(queue, ^{
+        NSArray *t = list_targets(names), *c = list_devices(CAMERA), *m = list_devices(MIC);
+        os_unfair_lock_lock(&lock);
+        targets = t, cameras = c, mics = m;
+        gen++;
+        os_unfair_lock_unlock(&lock);
+    });
+}
+
+uint64_t lens_scan_gen(void) {
+    os_unfair_lock_lock(&lock);
+    uint64_t g = gen;
+    os_unfair_lock_unlock(&lock);
+    return g;
+}
+
+static size_t copy_rows(NSArray<NSData *> *__strong *list, void *out, size_t size, size_t cap) {
+    os_unfair_lock_lock(&lock);
+    NSArray<NSData *> *rows = *list;
+    os_unfair_lock_unlock(&lock);
+    size_t n = MIN(cap, rows.count);
+    for (size_t i = 0; i < n; i++) memcpy((char *)out + i * size, rows[i].bytes, size);
+    return n;
+}
+
+size_t lens_targets(Target *out, size_t cap) { return copy_rows(&targets, out, sizeof *out, cap); }
+size_t lens_devices(uint32_t what, Device *out, size_t cap) {
+    return copy_rows(what == CAMERA ? &cameras : &mics, out, sizeof *out, cap);
+}
