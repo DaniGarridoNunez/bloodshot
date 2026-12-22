@@ -412,7 +412,8 @@ test "a scene fills the canvas with the camera, or hides it, without a jump" {
     let e = reel.Edit.fresh(take, [])
     e.scenes = [reel.Scene { at: span(2.0, 6.0), shot: .Full }, reel.Scene { at: span(6.0, 10.0), shot: .Hidden }, reel.Scene { at: span(14.0, 17.0), shot: .Hidden }]
     let frames = reel.bake(take, [], e, 60)
-    let full = frames[350]
+    // Within a second there is no sliver of the screen left around it.
+    let full = frames[172]
     assert full.cam_w == 1.0 && full.cam_h == 1.0 && full.cam_x == 0.5 && full.cam_y == 0.5 && full.cam_r == 0.0
     assert frames[590].cam_alpha == 0.0
     assert frames[830].cam_alpha == 1.0 && frames[830].cam_h == frames[0].cam_h
