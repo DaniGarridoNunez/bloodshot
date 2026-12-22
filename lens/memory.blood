@@ -1,0 +1,146 @@
+/// A `Host` with no Mac behind it, for tests of everything above it.
+namespace lens
+
+/// What the fake Mac is like and what it was asked to do. Read and changed through `Fake`.
+pub struct World {
+    pub screen: u32 = GRANTED
+    pub camera: u32 = GRANTED
+    pub mic: u32 = GRANTED
+    pub targets: Vec<lens.Target> = []
+    pub cameras: Vec<lens.Device> = []
+    pub mics: Vec<lens.Device> = []
+    pub gen: u64 = 1
+    pub rec: lens.Rec = lens.Rec { elapsed: 0.0, cam_start: 0.0, phase: IDLE, w: 0, h: 0, scale: 2.0, cam_w: 0, cam_h: 0, dropped: 0, system: 0, mic: 0 }
+    pub events: Vec<reel.Event> = []
+    pub play: lens.Play = lens.Play { at: 0.0, playing: 0, ready: 0 }
+    pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    pub error: str = ""
+    /// Every call that changes something, oldest first, as `name` or `name argument`.
+    pub calls: Vec<str> = []
+    pub frames: Vec<reel.Frame> = []
+    pub cuts: Vec<lens.Cut> = []
+}
+
+pub service Fake {
+    /// Reads or changes the fake Mac.
+    fn world(change: |mut lens.World| -> ())
+}
+
+priv fn fill<T: std.Copy>(from: [T], mut out: [T]) -> u64 {
+    let n = std.num.min<u64>(from.len, out.len)
+    for i in 0..n { out[i] = from[i] }
+    n
+}
+
+pub layer Host.Memory: Host, Fake {
+    let mac: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.new_mutex<World>(World {})
+
+    fn world(change: |mut lens.World| -> ()) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => change(mut w) })
+    }
+    fn boot() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("boot") })
+    }
+    fn error(mut out: [u8]) -> u64 {
+        let said = std.sync.Shared.with_mutex<World, str>(mac, { mut w => w.error.clone() })
+        fill(std.bytes.of_str(said), mut out)
+    }
+    fn allowed(what: u32) -> u32 {
+        std.sync.Shared.with_mutex<World, u32>(mac, { mut w => if what == SCREEN { w.screen } else if what == CAMERA { w.camera } else { w.mic } })
+    }
+    fn ask(what: u32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("ask $what") })
+    }
+    fn scan() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("scan") })
+    }
+    fn scan_gen() -> u64 {
+        std.sync.Shared.with_mutex<World, u64>(mac, { mut w => w.gen })
+    }
+    fn targets(mut out: [lens.Target]) -> u64 {
+        fill(std.sync.Shared.with_mutex<World, Vec<lens.Target>>(mac, { mut w => w.targets.clone() }), mut out)
+    }
+    fn devices(what: u32, mut out: [lens.Device]) -> u64 {
+        fill(std.sync.Shared.with_mutex<World, Vec<lens.Device>>(mac, { mut w => if what == CAMERA { w.cameras.clone() } else { w.mics.clone() } }), mut out)
+    }
+    fn cam_open(id: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("cam_open $id") })
+    }
+    fn cam_close() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("cam_close") })
+    }
+    fn cam_frame(b: lens.Bubble) -> u64 { 0 }
+    fn mic_open(id: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("mic_open $id") })
+    }
+    fn mic_close() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("mic_close") })
+    }
+    fn mic_level() -> f32 { 0.0 }
+    fn rec_start(c: lens.Capture, dir: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_start ${c.kind} ${c.id} $dir"); w.rec.phase = STARTING; w.rec.elapsed = 0.0 })
+    }
+    fn rec_pause(on: bool) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_pause $on"); w.rec.phase = if on { PAUSED } else { ROLLING } })
+    }
+    fn rec_stop() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_stop"); w.rec.phase = FINISHING })
+    }
+    fn rec_cancel() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_cancel"); w.rec.phase = IDLE })
+    }
+    fn rec(mut out: lens.Rec) {
+        out = std.sync.Shared.with_mutex<World, lens.Rec>(mac, { mut w => w.rec })
+    }
+    fn rec_events(from: u64, mut out: [reel.Event]) -> u64 {
+        let all = std.sync.Shared.with_mutex<World, Vec<reel.Event>>(mac, { mut w => w.events.clone() })
+        if from >= all.len() { 0 } else { fill(all[from..], mut out) }
+    }
+    fn open(dir: str, scale: f32, cam_start: f64) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("open $dir"); w.play = lens.Play { at: 0.0, playing: 0, ready: 1 } })
+    }
+    fn close() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("close") })
+    }
+    fn cut(cuts: [lens.Cut], system: f32, mic: f32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.cuts = std.slice.to_vec(cuts) })
+    }
+    fn frames(frames: [reel.Frame], fps: u32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.frames = std.slice.to_vec(frames) })
+    }
+    fn style(s: reel.Style) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("style") })
+    }
+    fn backdrop(path: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("backdrop $path") })
+    }
+    fn play(on: bool) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $on"); w.play.playing = if on { 1 } else { 0 } })
+    }
+    fn seek(at: f64) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("seek $at"); w.play.at = at })
+    }
+    fn player(mut out: lens.Play) {
+        out = std.sync.Shared.with_mutex<World, lens.Play>(mac, { mut w => w.play })
+    }
+    fn preview(w: u32, h: u32) -> u64 { 0 }
+    fn strip(n: u32, w: u32, h: u32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("strip $n") })
+    }
+    fn strip_take(mut rgba: [u8]) -> i32 { -1 }
+    fn wave(track: u32, mut out: [f32]) -> bool { false }
+    fn export(e: lens.Export, path: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export ${e.w}x${e.h}@${e.fps} $path"); w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 } })
+    }
+    fn export_cancel() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_cancel"); w.job.phase = IDLE })
+    }
+    fn job(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.job })
+    }
+    fn still(at: f64, w: u32, h: u32, path: str) -> bool { false }
+    fn tray(state: u32, seconds: u32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("tray $state $seconds") })
+    }
+    fn tray_took() -> u32 { PICK_NONE }
+}

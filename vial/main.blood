@@ -1,36 +1,78 @@
-/// Vial, a screen recorder for the Mac.
+/// Vial, a screen recorder for the Mac. This file owns the windows and joins the deck, which
+/// records, to the desk, which edits.
 namespace vial
 
-@derive(Copy, Eq)
-pub enum Win { Hud }
+@derive(Copy, Eq, Show)
+pub enum Win { Deck(vial.deck.Win), Desk }
 
-@derive(Copy, Eq)
-pub enum Msg { Quit }
-
-pub struct State { n: u32 = 0 }
-
-fn shell(s: vial.State, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
-    sh.window_with(vial.Win.Hud, "Vial", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size { w: 520.0, h: 72.0 }, origin: .None } })
+pub enum Msg {
+    Beat
+    Deck(vial.deck.Msg)
+    Desk(vial.desk.Msg)
 }
 
-fn draw(w: vial.Win, s: vial.State, mut v: ui.View<vial.Msg>) {
-    let pill = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.srgb(230, 36, 64, 1.0)), pad: ui.Insets.xy(16.0, 9.0) })
-    v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.button_styled("quit", "Quit", pill, vial.Msg.Quit)
+pub struct App {
+    pub deck: vial.deck.Deck
+    /// The open editor. At most one: a list because Blood cannot change what is inside an `Option`.
+    pub desk: Vec<vial.desk.Desk> = []
+    pub now: f64 = 0.0
+}
+
+fn shell(s: vial.App, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
+    let beat = s.deck.beat()
+    if s.desk.len() > 0 {
+        let p = s.desk[0].pane()
+        sh.window_with(vial.Win.Desk, p.title, p.spec)
+        sh.on_close(.Desk(.Close))
+        beat = quicker(beat, s.desk[0].beat())
+    } else {
+        for p in s.deck.panes() { sh.window_with(vial.Win.Deck(p.win), p.title, p.spec) }
+    }
+    if beat > 0 { sh.every("beat", std.time.millis(beat.to_i64()), .Beat) }
+}
+
+/// The shorter of two waits, where 0 means none is wanted.
+fn quicker(a: u64, b: u64) -> u64 {
+    if a == 0 { b } else if b == 0 { a } else { std.num.min<u64>(a, b) }
+}
+
+fn draw(w: vial.Win, s: vial.App, mut v: ui.View<vial.Msg>) {
+    match w {
+        .Deck(win) => v.scope("deck", { move m => vial.Msg.Deck(move m) }) { mut v => vial.deck.draw(win, s.deck, mut v) }
+        .Desk => v.scope("desk", { move m => vial.Msg.Desk(move m) }) { mut v =>
+            for d in s.desk { vial.desk.draw(d, mut v) }
+        }
     }
 }
 
-fn update(mut s: vial.State, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) {
-    match move m { .Quit => c.quit() }
+fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs { lens.Host } {
+    match move m {
+        .Beat => {
+            s.deck.tick(s.now)
+            for i in 0..s.desk.len() { s.desk[i].tick(s.now) }
+        }
+        .Deck(m) => {
+            let own = ui.Cmds.new<vial.deck.Msg>()
+            s.deck.update(move m, mut own)
+            while own.pop() is .Some(e) { c.push((move e).map({ move m => vial.Msg.Deck(move m) })) }
+        }
+        .Desk(m) => if s.desk.len() > 0 {
+            let own = ui.Cmds.new<vial.desk.Msg>()
+            s.desk[0].update(move m, mut own)
+            while own.pop() is .Some(e) { c.push((move e).map({ move m => vial.Msg.Desk(move m) })) }
+        }
+    }
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, lens.Host } {
+    provide { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, lens.Mac, lens.Host.Live } {
         lens.Host.boot()
-        let s = vial.State {}
+        let s = vial.App { deck: vial.deck.Deck.new(vial.deck.Prefs {}) }
         let r = ui.app.Runner.open<vial.Win, vial.Msg>()
         defer r.close()
-        while r.next(mut s, vial.shell, vial.draw, vial.update) {}
+        while r.next(mut s, vial.shell, vial.draw, { mut s, move m, mut c => vial.update(mut s, move m, mut c) }) {
+            s.now = r.now_ns().to_f64() / 1e9
+        }
     }
     0u8
 }

@@ -1,0 +1,77 @@
+namespace tools.gallery
+
+@derive(Copy, Eq)
+enum Win { Glass, Room }
+
+@derive(Copy)
+enum Msg { Tick, Seg(u64), Drag(f32), Flip, Nothing }
+
+@derive(Copy)
+struct State {
+    n: u32 = 0
+    seg: u64 = 0
+    level: f32 = 0.4
+    on: bool = true
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Glass, "Glass", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size { w: 620.0, h: 56.0 }, origin: .Some(ui.app.Point { x: 300.0, y: 960.0 }) } })
+    sh.window_with(.Room, "Room", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 420.0, h: 420.0 }, initial_origin: .Some(ui.app.Point { x: 300.0, y: 500.0 }), toolbar: .Unified { sidebar_w: 0.0 } } })
+    sh.every("tick", std.time.millis(50), .Tick)
+}
+
+fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
+    let kinds: [vial.kit.Seg; 3] = [vial.kit.Seg { symbol: "display", label: "Display" }, vial.kit.Seg { symbol: "macwindow", label: "Window" }, vial.kit.Seg { symbol: "rectangle.dashed", label: "Area" }]
+    match w {
+        .Glass => v.row("bar", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+            vial.kit.segments(mut v, "seg", kinds, s.seg, 92.0, 36.0, { i => Msg.Seg(i) })
+            vial.kit.icon(mut v, "cam", "Camera", "video.fill", s.on, .Flip)
+            vial.kit.icon(mut v, "mic", "Microphone", "mic.fill", true, .Nothing)
+            vial.kit.icon(mut v, "snd", "System sound", "speaker.wave.2.fill", false, .Nothing)
+            vial.kit.pill(mut v, "rec", "Record", "record.circle.fill", .Accent, .Nothing)
+        }
+        .Room => v.col("room", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: v.style(ui.Style { bg: .Some(vial.kit.room()), pad: ui.Insets { left: 20.0, top: 60.0, right: 20.0, bottom: 20.0 } }) }) { mut v =>
+            vial.kit.heading(mut v, "h1", "Frame")
+            vial.kit.slider(mut v, "pad", "Padding", "${(s.level * 100.0).to_u32()}", 280.0, s.level, 0.0, 1.0, { x, _ => Msg.Drag(x) })
+            vial.kit.slider(mut v, "rad", "Corners", "12", 280.0, 0.12, 0.0, 1.0, { x, _ => Msg.Drag(x) })
+            vial.kit.switch(mut v, "sw", "Hide when still", 280.0, s.on, .Flip)
+            vial.kit.switch(mut v, "sw2", "Mirror", 280.0, !s.on, .Flip)
+            v.row("pills", ui.Box { gap: 8.0 }) { mut v =>
+                vial.kit.pill(mut v, "a", "Export", "square.and.arrow.up", .Accent, .Nothing)
+                vial.kit.pill(mut v, "b", "Split", "scissors", .Glass, .Nothing)
+                vial.kit.pill(mut v, "c", "Cancel", "", .Bare, .Nothing)
+            }
+        }
+    }
+}
+
+fn update(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) {
+    match move m {
+        .Tick => s.n += 1
+        .Seg(i) => s.seg = i
+        .Drag(x) => s.level = x
+        .Flip => s.on = !s.on
+        .Nothing => {}
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.MacUnsafeHost } {
+        let s = State {}
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        let glass: bool = false
+        while r.next(mut s, tools.gallery.shell, tools.gallery.draw, tools.gallery.update) {
+            if !glass {
+                glass = true
+                let _ = r.with_window(.Glass) { mut w => { let _ = w.set_glass(ui.GlassKnobs.glass(.Regular, 28.0)) } }
+            }
+            if s.n == 20 {
+                let _ = r.with_window(.Room) { mut w => { let _ = w.screenshot("build/room.png") } }
+                let _ = r.with_window(.Glass) { mut w => { let _ = w.screenshot("build/glass.png") } }
+            }
+            if s.n == 60 { r.request_quit() }
+        }
+    }
+    0u8
+}

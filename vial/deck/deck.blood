@@ -1,0 +1,86 @@
+/// Everything up to the moment a recording stops.
+///
+/// The deck draws, listens and talks to `lens`. It cannot touch files or open panels: it puts a
+/// `Wish` in `wishes` and the app grants it.
+namespace vial.deck
+
+@derive(Copy, Eq, Show)
+pub enum Win { Bar, Bubble, Picker(u32), Count }
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// The answer to `Wish.Folder`: an empty folder to record into.
+    Folder(str)
+    /// The global hotkey or the menu bar item: start when idle, stop when recording.
+    Toggle
+    /// Bring the bar back.
+    Show
+    Quit
+}
+
+/// Remembered between launches.
+@derive(Eq, Show, std.Json)
+pub struct Prefs {
+    pub source: reel.Source = .Display
+    /// Device ids. Empty for none.
+    pub camera: str = ""
+    pub mic: str = ""
+    pub system: bool = true
+    /// How the bubble looks while recording, and how a new edit starts.
+    pub look: reel.Camera = reel.Camera {}
+}
+
+/// A finished recording.
+pub struct Done {
+    pub dir: str
+    pub take: reel.Take
+    pub events: Vec<reel.Event>
+}
+
+/// Something only the app can do.
+pub enum Wish {
+    /// A new, empty recording folder. Answered with `Msg.Folder`.
+    Folder
+    /// Open this in the editor.
+    Edit(vial.deck.Done)
+    /// Let the person choose an earlier recording.
+    Browse
+    Quit
+}
+
+pub struct Deck {
+    pub prefs: vial.deck.Prefs
+    pub wishes: Vec<vial.deck.Wish> = []
+}
+
+pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck { vial.deck.Deck { prefs: prefs.clone() } }
+
+/// The windows that should exist now.
+pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
+    [vial.kit.Pane {
+        win: .Bar, title: "Vial", glass: .Some(28.0)
+        spec: ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size { w: 620.0, h: 56.0 }, origin: .None } }
+    }]
+}
+
+pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        vial.kit.pill(mut v, "quit", "Quit", "", .Glass, .Quit)
+    }
+}
+
+pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<vial.deck.Msg>) needs { lens.Host } {
+    match move m {
+        .Quit => d.wishes.push(.Quit)
+        .Folder(_) | .Toggle | .Show => {}
+    }
+}
+
+/// Milliseconds the deck would like between two `tick`s, 0 for none.
+pub fn Deck.beat(d: vial.deck.Deck) -> u64 { 0 }
+
+/// Reads what the host has to say. `now` is in seconds and only ever grows.
+pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {}
+
+/// New pictures to bind this turn.
+pub fn Deck.textures(mut d: vial.deck.Deck) -> Vec<vial.kit.Texture<vial.deck.Win>> needs { lens.Host } { [] }

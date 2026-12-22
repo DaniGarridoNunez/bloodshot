@@ -1,0 +1,87 @@
+/// The real Mac: the C functions of `mac/lens.h`, and the layer that hands `Host` calls to them.
+/// They are apart because Blood lets a test replace a service, but not an `extern` one.
+namespace lens
+
+pub extern service Mac {
+    fn boot() = "lens_boot"
+    fn error(mut out: [u8]) -> u64 = "lens_error"
+    fn allowed(what: u32) -> u32 = "lens_allowed"
+    fn ask(what: u32) = "lens_ask"
+    fn scan() = "lens_scan"
+    fn scan_gen() -> u64 = "lens_scan_gen"
+    fn targets(mut out: [lens.Target]) -> u64 = "lens_targets"
+    fn devices(what: u32, mut out: [lens.Device]) -> u64 = "lens_devices"
+    fn cam_open(id: [u8]) = "lens_cam_open"
+    fn cam_close() = "lens_cam_close"
+    fn cam_frame(b: lens.Bubble) -> u64 = "lens_cam_frame"
+    fn mic_open(id: [u8]) = "lens_mic_open"
+    fn mic_close() = "lens_mic_close"
+    fn mic_level() -> f32 = "lens_mic_level"
+    fn rec_start(c: lens.Capture, dir: [u8]) = "lens_rec_start"
+    fn rec_pause(on: bool) = "lens_rec_pause"
+    fn rec_stop() = "lens_rec_stop"
+    fn rec_cancel() = "lens_rec_cancel"
+    fn rec(mut out: lens.Rec) = "lens_rec"
+    fn rec_events(from: u64, mut out: [reel.Event]) -> u64 = "lens_rec_events"
+    fn open(dir: [u8], scale: f32, cam_start: f64) = "lens_open"
+    fn close() = "lens_close"
+    fn cut(cuts: [lens.Cut], system: f32, mic: f32) = "lens_cut"
+    fn frames(frames: [reel.Frame], fps: u32) = "lens_frames"
+    fn style(s: reel.Style) = "lens_style"
+    fn backdrop(path: [u8]) = "lens_backdrop"
+    fn play(on: bool) = "lens_play"
+    fn seek(at: f64) = "lens_seek"
+    fn player(mut out: lens.Play) = "lens_player"
+    fn preview(w: u32, h: u32) -> u64 = "lens_preview"
+    fn strip(n: u32, w: u32, h: u32) = "lens_strip"
+    fn strip_take(mut rgba: [u8]) -> i32 = "lens_strip_take"
+    fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
+    fn export(e: lens.Export, path: [u8]) = "lens_export"
+    fn export_cancel() = "lens_export_cancel"
+    fn job(mut out: lens.Job) = "lens_job"
+    fn still(at: f64, w: u32, h: u32, path: [u8]) -> bool = "lens_still"
+    fn tray(state: u32, seconds: u32) = "lens_tray"
+    fn tray_took() -> u32 = "lens_tray_took"
+}
+
+pub layer Host.Live: Host needs { Mac } {
+    fn boot() { Mac.boot() }
+    fn error(mut out: [u8]) -> u64 { Mac.error(mut out) }
+    fn allowed(what: u32) -> u32 { Mac.allowed(what) }
+    fn ask(what: u32) { Mac.ask(what) }
+    fn scan() { Mac.scan() }
+    fn scan_gen() -> u64 { Mac.scan_gen() }
+    fn targets(mut out: [lens.Target]) -> u64 { Mac.targets(mut out) }
+    fn devices(what: u32, mut out: [lens.Device]) -> u64 { Mac.devices(what, mut out) }
+    fn cam_open(id: str) { Mac.cam_open(id) }
+    fn cam_close() { Mac.cam_close() }
+    fn cam_frame(b: lens.Bubble) -> u64 { Mac.cam_frame(b) }
+    fn mic_open(id: str) { Mac.mic_open(id) }
+    fn mic_close() { Mac.mic_close() }
+    fn mic_level() -> f32 { Mac.mic_level() }
+    fn rec_start(c: lens.Capture, dir: str) { Mac.rec_start(c, dir) }
+    fn rec_pause(on: bool) { Mac.rec_pause(on) }
+    fn rec_stop() { Mac.rec_stop() }
+    fn rec_cancel() { Mac.rec_cancel() }
+    fn rec(mut out: lens.Rec) { Mac.rec(mut out) }
+    fn rec_events(from: u64, mut out: [reel.Event]) -> u64 { Mac.rec_events(from, mut out) }
+    fn open(dir: str, scale: f32, cam_start: f64) { Mac.open(dir, scale, cam_start) }
+    fn close() { Mac.close() }
+    fn cut(cuts: [lens.Cut], system: f32, mic: f32) { Mac.cut(cuts, system, mic) }
+    fn frames(frames: [reel.Frame], fps: u32) { Mac.frames(frames, fps) }
+    fn style(s: reel.Style) { Mac.style(s) }
+    fn backdrop(path: str) { Mac.backdrop(path) }
+    fn play(on: bool) { Mac.play(on) }
+    fn seek(at: f64) { Mac.seek(at) }
+    fn player(mut out: lens.Play) { Mac.player(mut out) }
+    fn preview(w: u32, h: u32) -> u64 { Mac.preview(w, h) }
+    fn strip(n: u32, w: u32, h: u32) { Mac.strip(n, w, h) }
+    fn strip_take(mut rgba: [u8]) -> i32 { Mac.strip_take(mut rgba) }
+    fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }
+    fn export(e: lens.Export, path: str) { Mac.export(e, path) }
+    fn export_cancel() { Mac.export_cancel() }
+    fn job(mut out: lens.Job) { Mac.job(mut out) }
+    fn still(at: f64, w: u32, h: u32, path: str) -> bool { Mac.still(at, w, h, path) }
+    fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
+    fn tray_took() -> u32 { Mac.tray_took() }
+}

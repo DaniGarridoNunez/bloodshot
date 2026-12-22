@@ -9,6 +9,9 @@ Package {
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
         Dep { name: "reel" }
         Dep { name: "lens", allow_ffi: true }
+        Dep { name: "vial.kit" }
+        Dep { name: "vial.deck" }
+        Dep { name: "vial.desk" }
     ]
     ffi: Ffi {}
 }
