@@ -126,6 +126,15 @@ pub struct Pointer {
 @derive(Copy, Eq, Show, std.Json)
 pub enum CamShape { Circle, Squircle, Wide, Portrait }
 
+/// What happens to the room behind the person.
+@derive(Copy, Eq, Show, std.Json)
+pub enum CamBack {
+    Keep
+    Blur
+    /// Cut out. The person stands in front of the picture, with no bubble around them.
+    Remove
+}
+
 @derive(Copy, Eq, Show, std.Json)
 pub struct Camera {
     pub show: bool = true
@@ -146,6 +155,11 @@ pub struct Camera {
     pub shadow: f32 = 0.5
     /// Size while zoomed in, as a share of `size`, 0.4..1.
     pub shrink: f32 = 0.7
+    /// Make way when the pointer comes to work under the camera.
+    pub dodge: bool = true
+    /// With `Remove` the camera picture keeps its own aspect: `shape`, `round`, `border` and `shadow`
+    /// say nothing.
+    pub back: reel.CamBack = .Keep
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -163,6 +177,8 @@ pub struct Motion {
 pub struct Sound {
     pub system: f32 = 1.0
     pub mic: f32 = 1.0
+    /// Take noise and room out of the microphone.
+    pub clean: bool = false
 }
 
 /// Shortcuts shown on screen while they are pressed. `reel.labels` says which and when.

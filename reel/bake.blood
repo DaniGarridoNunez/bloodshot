@@ -10,7 +10,7 @@ pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32) -> Ve
     if e.pointer.loop { fill_return(mut r) }
     fill_clicks(events, e.pointer.click, mut r)
     fill_view(take, e, mut r)
-    if e.camera.show && take.cam_w > 0 { fill_camera(take, e, mut r) }
+    if e.camera.show && take.cam_w > 0 { fill_camera(take, events, e, mut r) }
     r.frames
 }
 
