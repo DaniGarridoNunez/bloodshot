@@ -40,7 +40,7 @@ fn shell(s: vial.App, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
     } else {
         for p in s.deck.panes() {
             sh.window_with(vial.Win.Deck(p.win), p.title, p.spec)
-            if p.win == .Bar || p.win == .Menu { sh.on_change({ info => .Deck(.Focus(p.win, info.focused)) }) }
+            if p.win == .Bar { sh.on_change({ info => .Deck(.Focus(info.focused)) }) }
         }
     }
     sh.every("beat", std.time.millis(beat.to_i64()), .Beat)

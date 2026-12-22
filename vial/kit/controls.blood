@@ -76,7 +76,7 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
             for i in 0..items.len {
                 let ink = vial.kit.white(if i == at { vial.kit.FULL } else { vial.kit.HALF })
                 v.row_ix(i, ui.Box { w: .Fixed { pt: item_w }, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
-                    corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(if i == at { 0.0 } else { 0.06 }))
+                    corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(if i == at { 0.0 } else { 0.06 })), pressed_bg: .Some(vial.kit.white(0.12))
                 }) }) { mut v =>
                     v.on_click(pick(i))
                     v.describe(if i == at { ui.CHECKED } else { 0u8 }, items[i].label)

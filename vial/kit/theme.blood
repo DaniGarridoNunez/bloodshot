@@ -15,6 +15,9 @@ pub const HELD: f32 = 0.16
 pub fn white(strength: f32) -> ui.Color { ui.Color.srgb(255, 255, 255, linear(strength)) }
 pub fn black(strength: f32) -> ui.Color { ui.Color.srgb(0, 0, 0, 1.0 - linear(1.0 - strength)) }
 
+/// Dims what is behind a window that shows through. There the Mac blends, and `amount` is what it says.
+pub fn shade(amount: f32) -> ui.Color { ui.Color.srgb(0, 0, 0, amount) }
+
 priv fn linear(s: f32) -> f32 {
     if s <= 0.0 { 0.0 } else { std.f32.pow((s + 0.055) / 1.055, 2.4) }
 }

@@ -6,7 +6,7 @@ fn count(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     let t = std.num.clamp<f64>(d.now - (since ?? d.now), 0.0, 3.0 * STEP - 0.001)
     let at = (t / STEP).to_u64()
     let part = (t / STEP - at.to_f64()).to_f32()
-    v.stack("count", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.stack("count", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.shade(DARK)) }) }) { mut v =>
         v.canvas("ring", ui.Size { w: DISC, h: DISC }) { mut c, _ =>
             let middle = ui.canvas.Pt { x: DISC / 2.0, y: DISC / 2.0 }
             // What is left, from the top round to the left.

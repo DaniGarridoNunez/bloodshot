@@ -75,6 +75,8 @@ pub struct Marquee {
     pub screen: u32 = 0
     pub at: Option<vial.deck.Rect> = .None
     pub pull: Option<vial.deck.Pull> = .None
+    /// Where the pointer is, while nothing is pulled.
+    pub aim: Option<vial.deck.Spot> = .None
 }
 
 /// A drag on the area: `grip` of `was` was taken at `from`. `old` comes back after a slip.
@@ -99,8 +101,8 @@ pub enum Msg {
     /// Bring the bar back.
     Show
     Quit
-    /// A window of the deck became the one that keys go to, or stopped being it.
-    Focus(vial.deck.Win, bool)
+    /// The bar became the window that keys go to, or stopped being it.
+    Focus(bool)
 
     /// Return, or the button it stands for.
     Go
@@ -116,6 +118,7 @@ pub enum Msg {
 
     /// Choosing what to record. Spots are points of the whole desktop.
     Light(Option<u64>)
+    Aim(vial.deck.Spot)
     Press(u32, vial.deck.Spot)
     Haul(vial.deck.Spot)
     Release
@@ -239,8 +242,8 @@ pub struct Deck {
     grow: vial.deck.Glide
     /// Until then the next control's hint need not wait, because the last one's was on show.
     warm: f64 = 0.0
-    /// Whether keys go to the bar, and to the menu.
-    keys: [bool; 2] = [true, false]
+    /// Whether keys go to the bar.
+    keys: bool = true
 
     /// The bubble's window is open, and has a picture to draw.
     open: bool = false
@@ -275,7 +278,7 @@ pub fn Deck.leave(mut d: vial.deck.Deck) needs { lens.Host } {
 }
 
 pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<vial.deck.Msg>) needs { lens.Host } {
-    match m { .Focus(_, _) | .Hint(_, _) | .Unhint(_) | .Folder(_) => {}, _ => d.hint = .None }
+    match m { .Focus(_) | .Hint(_, _) | .Unhint(_) | .Folder(_) => {}, _ => d.hint = .None }
     match move m {
         .Quit => d.wishes.push(.Quit)
         .Show => if d.stage is .Away { d.stage = .Ready(.Bare) }
@@ -286,7 +289,11 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             _ => go(mut d)
         }
         .Folder(dir) => if d.stage is .Folder(shot) { roll(mut d, shot, move dir) }
-        .Focus(w, on) => if w == .Bar { d.keys[0] = on } else if w == .Menu { d.keys[1] = on }
+        .Focus(on) => {
+            d.keys = on
+            // The person went to do something else.
+            if !on && d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
+        }
         .Go => go(mut d)
         .Back => back(mut d)
         .Source(s) => if d.stage is .Ready(_) { d.prefs.source = s; d.stage = .Ready(.Bare) }
@@ -308,6 +315,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             .Windows(_) => d.stage = .Windows(id)
             _ => {}
         }
+        .Aim(p) => if d.stage is .Area(a) { d.stage = .Area(vial.deck.Marquee { aim: .Some(p), ..a }) }
         .Press(screen, p) => if d.stage is .Area(a) { d.stage = .Area(a.press(screen, p)) }
         .Haul(p) => if d.stage is .Area(a) { d.stage = .Area(a.haul(p, d.screen(a.screen))) }
         .Release => if d.stage is .Area(a) { d.stage = .Area(a.release()) }
@@ -482,8 +490,6 @@ pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
         .Count { shot, since: .None } => d.stage = .Count { shot, since: .Some(now) }
         .Count { shot, since: .Some(t) } => if now - t >= 3.0 * STEP { fetch(mut d, shot) }
         .Tape { .. } | .Closing(_) => follow(mut d)
-        // A click into another app takes the keys away from both.
-        .Ready(.Menu { .. }) => if !d.keys[0] && !d.keys[1] { d.stage = .Ready(.Bare) }
         _ => {}
     }
     if d.hint is .Some(h) {

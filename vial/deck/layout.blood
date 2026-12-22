@@ -13,6 +13,8 @@ priv const LITTLE: u64 = 2_000_000_000
 /// From a window to the edge of the screen's free part, and from the bar to what grows out of it.
 priv const EDGE: f32 = 14.0
 priv const GAP: f32 = 8.0
+/// Laid over the glass, so white words read over a white page. The glass alone turns pale without the keys.
+pub const DARK: f32 = 0.42
 /// Around the camera picture, for its shadow.
 pub const HALO: f32 = 20.0
 pub const DISC: f32 = 168.0
@@ -118,7 +120,7 @@ fn Marquee.press(a: vial.deck.Marquee, screen: u32, p: vial.deck.Spot) -> vial.d
         return vial.deck.Marquee { pull: .Some(vial.deck.Pull { grip, from: p, was: r, old: here }), ..a }
     }
     let was = vial.deck.Rect { x: p.x, y: p.y, w: 0.0, h: 0.0 }
-    vial.deck.Marquee { screen, at: here, pull: .Some(vial.deck.Pull { grip: vial.deck.Grip { r: true, b: true }, from: p, was, old: here }) }
+    vial.deck.Marquee { screen, at: here, aim: .None, pull: .Some(vial.deck.Pull { grip: vial.deck.Grip { r: true, b: true }, from: p, was, old: here }) }
 }
 
 fn Marquee.haul(a: vial.deck.Marquee, p: vial.deck.Spot, home: vial.deck.Rect) -> vial.deck.Marquee {
@@ -432,7 +434,7 @@ pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
     if d.shows_bubble() { out.push(d.overlay(.Bubble, bubble_window(d.bubble.at(d.now)), .Status, false)) }
     let bar = d.bar.at(d.now)
     out.push(d.glass(.Bar, bar, bar.h / 2.0, .NonActivating))
-    if d.stage is .Ready(.Menu { of, .. }) { out.push(d.glass(.Menu, d.menu_rect(of), 16.0, .NonActivating)) }
+    if d.stage is .Ready(.Menu { of, .. }) { out.push(d.glass(.Menu, d.menu_rect(of), 16.0, .NoKey)) }
     if d.stage is .Count { shot, .. } {
         out.push(d.glass(.Count, vial.deck.Rect.around(shot.at.clip(shot.home).middle(), DISC, DISC), DISC / 2.0, .NoKey))
     }
