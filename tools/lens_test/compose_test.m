@@ -1005,6 +1005,60 @@ static void edges(void) {
     check(caught && j.phase == IDLE && ![NSFileManager.defaultManager fileExistsAtPath:path], @"cancelled while finishing, no file is left");
 }
 
+// Pictures shown just before a key frame are stored after it and lean on the group before.
+static void scrubbed(void) {
+    Style s = bare();
+    lens_style(&s);
+    Cut all = { 0, 12, 1 };
+    lay(&all, 1, 60, 0, NULL);
+    int missing = 0;
+    for (int i = 0; i < 16; i++) {
+        int at = (i / 2 + 1) * FPS + (i % 2 ? -2 : 1);
+        lens_seek((double)at / FPS);
+        missing += !spin(1, ^bool {
+            uint64_t b = lens_preview(1280, 800);
+            if (!b) return false;
+            Pixels p = pixels_copy((CVPixelBufferRef)b);
+            int n = number_in(p);
+            free(p.at);
+            return n == at;
+        });
+    }
+    check(missing == 0, @"stepping back and forth over 8 key frames, %d of 16 pictures never come", missing);
+}
+
+static void damaged(void) {
+    lens_close();
+    NSString *before = take_folder;
+    take_folder = in_folder(@"damaged");
+    [NSFileManager.defaultManager copyItemAtPath:before toPath:take_folder error:NULL];
+    NSFileHandle *h = [NSFileHandle fileHandleForUpdatingAtPath:in_take(@"screen.mov")];
+    uint64_t size = [h seekToEndOfFile];
+    for (int i = 1; i < 6; i++) {
+        [h seekToFileOffset:size * i / 6];
+        [h writeData:[NSMutableData dataWithLength:3000]];
+    }
+    [h closeFile];
+    open_take();
+    check(wait_ready(), @"a film damaged in five places opens");
+    Style s = bare();
+    lens_style(&s);
+    Cut all = { 0, 12, 1 };
+    lay(&all, 1, 60, 0, NULL);
+    NSString *path = in_folder(@"damaged.mp4");
+    Job j;
+    export_to(path, (Export) { 1280, 800, 60, HEVC, 0.6f }, &j);
+    __block int n = 0, wrong = 0;
+    read_film(path, ^(CVPixelBufferRef b, double t) {
+        Pixels p = pixels_copy(b);
+        wrong += number_in(p) != n++;
+        free(p.at);
+    });
+    // Each spot spoils at most the rest of its group of 60.
+    check(j.phase == DONE && n == 720 && wrong > 0 && wrong < 300, @"and exports whole, picking up at the next key frame (%d of %d pictures spoiled)", wrong, n);
+    take_folder = before;
+}
+
 // A take the way a real recording leaves it, without camera, sound or cursors.
 static void recorded(void) {
     lens_close();
@@ -1069,7 +1123,7 @@ static const Group groups[] = {
     { @"play", { preview, playing, strip_and_wave } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
-    { @"odd", { edges, recorded } },
+    { @"odd", { edges, scrubbed, damaged, recorded } },
 };
 
 #include "compose_show.h"

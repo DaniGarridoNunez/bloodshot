@@ -45,7 +45,6 @@ static Pixels editor(int w, int h, bool light) {
         double y = 62 + i * 28;
         [[NSString stringWithFormat:@"%3lu", i + 1] drawAtPoint:NSMakePoint(268, y) withAttributes:@{ NSFontAttributeName: mono, NSForegroundColorAttributeName: [NSColor colorWithWhite:light ? 0.72 : 0.33 alpha:1] }];
         bool note = [s hasPrefix:@"///"];
-        [s enumerateSubstringsInRange:NSMakeRange(0, s.length) options:NSStringEnumerationByWords usingBlock:^(NSString *w, NSRange r, NSRange e, BOOL *stop) {}];
         NSMutableAttributedString *a = [[NSMutableAttributedString alloc] initWithString:s attributes:@{ NSFontAttributeName: mono }];
         uint32_t base = note ? faint : ink;
         [a addAttribute:NSForegroundColorAttributeName value:[NSColor colorWithSRGBRed:(base >> 16) / 255.0 green:(base >> 8 & 255) / 255.0 blue:(base & 255) / 255.0 alpha:1] range:NSMakeRange(0, s.length)];
@@ -168,7 +167,7 @@ static void stills(NSString *out) {
     shot(to(@"5-mint.png"), 0.5);
 
     // A picture for a backdrop, sharp and blurred.
-    NSString *wall = @"/System/Library/Desktop Pictures/.thumbnails";
+    NSString *wall = nil;
     for (NSString *f in [NSFileManager.defaultManager contentsOfDirectoryAtPath:@"/System/Library/Desktop Pictures" error:NULL]) if ([f.pathExtension isEqual:@"heic"]) wall = [@"/System/Library/Desktop Pictures" stringByAppendingPathComponent:f];
     lens_backdrop(bytes(wall), strlen(wall.UTF8String));
     s.bg_kind = BG_IMAGE;

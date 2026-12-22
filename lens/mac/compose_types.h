@@ -65,7 +65,6 @@ typedef struct {
     simd_float4 cb;
     simd_float4 cr;
     float scale;           // From code values to what the texture stores.
-    float levels;
     unsigned rows;         // Luma rows for each chroma row.
 } Planes;
 

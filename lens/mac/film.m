@@ -157,6 +157,9 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     uint32_t in_flight;
     uint8_t *pending;        // 1 for each picture the decoder was asked to hand over.
     uint8_t *broken;         // 1 for each picture the decoder refused.
+    uint8_t *retried;        // 1 for each picture that failed and got a new session.
+    bool lost;               // Something failed. The system may have ended the decoder, so make a new one.
+    uint32_t session;        // Counts them. One that was lost may still answer, or never.
     bool stopped;
 }
 
@@ -167,6 +170,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     pthread_cond_init(&changed, NULL);
     pending = calloc(f->count, 1);
     broken = calloc(f->count, 1);
+    retried = calloc(f->count, 1);
     dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
     dispatch_async(dispatch_queue_create("vial.decode", attr), ^{ [self run]; });
     return self;
@@ -177,6 +181,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     pthread_cond_destroy(&changed);
     free(pending);
     free(broken);
+    free(retried);
 }
 
 - (bool)is_wanted:(uint32_t)at {
@@ -222,13 +227,23 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     pthread_mutex_unlock(&lock);
 }
 
-- (void)take:(CVPixelBufferRef)buffer at:(uint32_t)at asked:(bool)asked {
+- (void)take:(CVPixelBufferRef)buffer at:(uint32_t)at asked:(bool)asked status:(OSStatus)status from:(uint32_t)from {
     Still *p = buffer ? [[Still alloc] initWithBuffer:buffer at:at] : nil;
     pthread_mutex_lock(&lock);
+    if (from != session) {
+        pthread_mutex_unlock(&lock);
+        return;
+    }
     in_flight--;
+    bool damaged = status == kVTVideoDecoderBadDataErr || status == kVTVideoDecoderReferenceMissingErr;
+    // Any other failure may be the session's, so the picture gets one more try in a new one.
+    bool suspect = !damaged && (status != noErr || (asked && !p));
+    bool again = suspect && !retried[at];
+    lost |= again;
+    retried[at] = suspect;
     if (asked) {
         pending[at] = 0;
-        if (!p) broken[at] = 1;
+        if (!p) broken[at] = !again;
         else if ([self is_wanted:at]) {
             for (int i = 0; i < MOST_WANTED; i++) if (!held[i]) { held[i] = p; break; }
         }
@@ -256,24 +271,40 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
     };
     VTDecompressionSessionRef vt = NULL;
-    OSStatus made = VTDecompressionSessionCreate(NULL, film->format, NULL, (__bridge CFDictionaryRef)out, NULL, &vt);
-    uint32_t next = UINT32_MAX;
+    uint32_t next = UINT32_MAX, began = 0;
     pthread_mutex_lock(&lock);
-    if (made != noErr) memset(broken, 1, film->count);
-    pthread_cond_broadcast(&changed);
     while (!stopped) {
+        if (lost) {
+            VTDecompressionSessionInvalidate(vt);
+            CFRelease(vt);
+            vt = NULL;
+            session++;
+            in_flight = 0;
+            memset(pending, 0, film->count);
+            lost = false;
+        }
+        if (!vt) {
+            next = UINT32_MAX;
+            if (VTDecompressionSessionCreate(NULL, film->format, NULL, (__bridge CFDictionaryRef)out, NULL, &vt) != noErr) {
+                memset(broken, 1, film->count);
+                pthread_cond_broadcast(&changed);
+                break;
+            }
+        }
         int64_t target = [self target];
-        if (made != noErr || target < 0 || in_flight >= MOST_IN_FLIGHT) {
+        if (target < 0 || in_flight >= MOST_IN_FLIGHT) {
             pthread_cond_wait(&changed, &lock);
             continue;
         }
         uint32_t key = film->samples[target].key;
-        if (next > target || next < key) next = key;
-        uint32_t now = next++;
-        Sample s = film->samples[now];
+        if (next > target || next < key) next = began = key;
+        Sample s = film->samples[next++];
+        // Shown before the key frame this began at, so it leans on pictures from before that.
+        if (s.key < began) continue;
         bool asked = [self is_wanted:s.shown] && ![self find:s.shown] && !pending[s.shown];
         if (asked) pending[s.shown] = 1;
         in_flight++;
+        uint32_t from = session;
         pthread_mutex_unlock(&lock);
 
         @autoreleasepool {
@@ -283,16 +314,16 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
             size_t size = s.size;
             CMBlockBufferCreateWithMemoryBlock(NULL, NULL, size, NULL, NULL, 0, size, kCMBlockBufferAssureMemoryNowFlag, &bytes);
             CMBlockBufferGetDataPointer(bytes, 0, NULL, NULL, &into);
-            OSStatus ok = pread(film->fd, into, size, s.offset) == (ssize_t)size ? noErr : -1;
+            OSStatus ok = pread(film->fd, into, size, s.offset) == (ssize_t)size ? noErr : kVTVideoDecoderBadDataErr;
             if (ok == noErr) ok = CMSampleBufferCreateReady(NULL, bytes, film->format, 1, 0, NULL, 1, &size, &sample);
             if (ok == noErr) {
                 VTDecodeFrameFlags how = kVTDecodeFrame_EnableAsynchronousDecompression | (asked ? 0 : kVTDecodeFrame_DoNotOutputFrame);
                 ok = VTDecompressionSessionDecodeFrameWithOutputHandler(vt, sample, how, NULL, ^(OSStatus status, VTDecodeInfoFlags flags, CVImageBufferRef image, CMTime pts, CMTime dur) {
-                    [self take:image at:s.shown asked:asked];
+                    [self take:image at:s.shown asked:asked status:status from:from];
                 });
             }
             // A call that fails never reaches its handler.
-            if (ok != noErr) [self take:NULL at:s.shown asked:asked];
+            if (ok != noErr) [self take:NULL at:s.shown asked:asked status:ok from:from];
             if (sample) CFRelease(sample);
             CFRelease(bytes);
         }
