@@ -14,7 +14,7 @@ info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_st
 W, H = info["streams"][0]["width"], info["streams"][0]["height"]
 times = [float(f["pts_time"]) for f in info["frames"]]
 row = int((y + h * (1 - 12 / 600)) * H)
-line = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-vf", f"crop={W}:2:0:{row & ~1},format=gray", "-fps_mode",
+line = subprocess.run(["ffmpeg", "-v", "fatal", "-i", video, "-vf", f"crop={W}:2:0:{row & ~1},format=gray", "-fps_mode",
     "passthrough", "-f", "rawvideo", "-"], stdout=subprocess.PIPE, check=True).stdout
 for i, t in enumerate(times):
     pixels = line[i * W * 2:i * W * 2 + W]

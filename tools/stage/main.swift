@@ -1,15 +1,15 @@
-// A stand-in app to record, so that a test never films a real desktop.
+// A made-up app to record, so that a test never films a real desktop.
 //
-//     stage X Y W H SECONDS
+//     stage X Y W H SECONDS        opens it in a window at a top left point and prints the window number
+//     stage OUT.mov SECONDS [STEPS] draws a desktop with the app on it into a movie, for VIAL_SCREEN
 //
-// Opens a borderless window at a top left point, prints its window number and leaves after SECONDS.
-// The strip of squares along its bottom edge is the time in milliseconds, 20 bits, highest first,
-// white for one. A test reads the time a picture was taken straight out of the pixels.
+// The strip of squares along the bottom edge of the app is the time in milliseconds, 20 bits, highest
+// first, white for one. A test reads the time a picture was taken straight out of the pixels.
+// STEPS is a VIAL_POINTER script. A press on a row ticks it off. With it, the strip is left out.
+import AVFoundation
 import AppKit
 
 let bits = 20
-let args = CommandLine.arguments.dropFirst().compactMap(Double.init)
-guard args.count == 5 else { fatalError("stage X Y W H SECONDS") }
 
 func rgb(_ hex: Int) -> NSColor {
 	NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
@@ -17,6 +17,8 @@ func rgb(_ hex: Int) -> NSColor {
 
 final class Stage: NSView {
 	var now = 0.0
+	/// When and where the script presses, from the app's top left. Nil when nobody is at the pointer.
+	var presses: [(t: Double, at: NSPoint)]?
 	let rows = [
 		("Launch plan", "Everything that has to land before Friday"),
 		("Interview notes", "Six people, one clear pattern"),
@@ -55,15 +57,17 @@ final class Stage: NSView {
 		text("Everything that has to land before Friday", x, 88, 14, .regular, rgb(0x8A857C))
 		block(w - 130, 50, 96, 32, 9, rgb(0x2F6BFF))
 		text("Share", w - 103, 57, 14, .semibold, .white)
-		for (i, row) in rows.dropFirst().enumerated() {
+		for (i, item) in rows.dropFirst().enumerated() {
 			let y = 134 + Double(i) * 56
 			if y > h - 90 { break }
 			block(x, y, w - x - 34, 44, 10, .white)
-			let done = now * 0.8 > Double(i + 1)
+			let row = NSRect(x: x, y: y, width: w - x - 34, height: 44)
+			let done = presses.map { $0.filter { $0.t < now && row.contains($0.at) }.count % 2 == 1 } ?? (now * 0.8 > Double(i + 1))
 			block(x + 14, y + 13, 18, 18, 6, done ? rgb(0x2F6BFF) : rgb(0xE4E1DA))
-			text(row.0, x + 44, y + 6, 14, .semibold, rgb(0x2A2825))
-			text(row.1, x + 44, y + 24, 11, .regular, rgb(0x9A958B))
+			text(item.0, x + 44, y + 6, 14, .semibold, rgb(0x2A2825))
+			text(item.1, x + 44, y + 24, 11, .regular, rgb(0x9A958B))
 		}
+		if presses != nil { return }
 		block(x + (now * 160).truncatingRemainder(dividingBy: max(w - x - 80, 1)), h - 58, 36, 14, 7, rgb(0xE4572E))
 		let ms = Int(now * 1000), cell = w / Double(bits)
 		for i in 0..<bits {
@@ -73,20 +77,93 @@ final class Stage: NSView {
 	}
 }
 
-let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
-let top = NSScreen.screens[0].frame.height
-let window = NSWindow(contentRect: NSRect(x: args[0], y: top - args[1] - args[3], width: args[2], height: args[3]), styleMask: [.borderless], backing: .buffered, defer: false)
-let stage = Stage()
-window.title = "Stage"
-window.contentView = stage
-window.orderFrontRegardless()
-let start = Date()
-Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in
-	stage.now = Date().timeIntervalSince(start)
-	stage.needsDisplay = true
-	if stage.now > args[4] { exit(0) }
+func openWindow(_ a: [Double]) {
+	let app = NSApplication.shared
+	app.setActivationPolicy(.accessory)
+	let top = NSScreen.screens[0].frame.height
+	let window = NSWindow(contentRect: NSRect(x: a[0], y: top - a[1] - a[3], width: a[2], height: a[3]), styleMask: [.borderless], backing: .buffered, defer: false)
+	let stage = Stage()
+	window.title = "Stage"
+	window.contentView = stage
+	window.orderFrontRegardless()
+	let start = Date()
+	Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in
+		stage.now = Date().timeIntervalSince(start)
+		stage.needsDisplay = true
+		if stage.now > a[4] { exit(0) }
+	}
+	print(window.windowNumber)
+	fflush(stdout)
+	app.run()
 }
-print(window.windowNumber)
-fflush(stdout)
-app.run()
+
+/// The size of the main display, with the app where `StandIn.window` says it is.
+func draw(movie: URL, seconds: Double, steps: String?) throws {
+	let screen = CGDisplayBounds(CGMainDisplayID()).size, scale = 2.0
+	let place = NSRect(x: (screen.width - 1200) / 2, y: (screen.height - 800) / 2, width: 1200, height: 800)
+	let stage = Stage(frame: NSRect(origin: .zero, size: place.size))
+	stage.presses = try steps.map { try String(contentsOfFile: $0, encoding: .utf8).split(separator: "\n").compactMap { line in
+		let f = line.split(separator: " ")
+		guard f.count == 4, f[3] == "down", let t = Double(f[0]), let x = Double(f[1]), let y = Double(f[2]) else { return nil }
+		return (t, NSPoint(x: x - place.minX, y: y - place.minY))
+	} }
+	let w = Int(screen.width * scale), h = Int(screen.height * scale)
+	try? FileManager.default.removeItem(at: movie)
+	let writer = try AVAssetWriter(url: movie, fileType: .mov)
+	let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+		AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: w, AVVideoHeightKey: h,
+		AVVideoCompressionPropertiesKey: [AVVideoQualityKey: 0.9],
+		AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+	])
+	let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+		kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
+		kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+	])
+	writer.add(input)
+	writer.startWriting()
+	writer.startSession(atSourceTime: .zero)
+	let desktop = NSGradient(colors: [rgb(0x1C2B4A), rgb(0x5B3E7A), rgb(0xD8735C)])!
+	for frame in 0..<Int(seconds * 60) {
+		while !input.isReadyForMoreMediaData { usleep(1000) }
+		autoreleasepool {
+			var pixels: CVPixelBuffer!
+			CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &pixels)
+			CVPixelBufferLockBaseAddress(pixels, [])
+			let g = CGContext(data: CVPixelBufferGetBaseAddress(pixels), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixels), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+			g.translateBy(x: 0, y: CGFloat(h))
+			g.scaleBy(x: scale, y: -scale)
+			NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: true)
+			desktop.draw(in: NSRect(origin: .zero, size: screen), angle: 60)
+			let shape = NSBezierPath(roundedRect: place, xRadius: stage.presses == nil ? 0 : 12, yRadius: stage.presses == nil ? 0 : 12)
+			NSGraphicsContext.saveGraphicsState()
+			let shadow = NSShadow()
+			shadow.shadowColor = .black.withAlphaComponent(0.45)
+			shadow.shadowBlurRadius = 60
+			shadow.shadowOffset = NSSize(width: 0, height: -36)
+			shadow.set()
+			shape.fill()
+			NSGraphicsContext.restoreGraphicsState()
+			shape.addClip()
+			g.translateBy(x: place.minX, y: place.minY)
+			stage.now = Double(frame) / 60
+			stage.draw(stage.bounds)
+			CVPixelBufferUnlockBaseAddress(pixels, [])
+			adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame), timescale: 60))
+		}
+	}
+	input.markAsFinished()
+	let done = DispatchSemaphore(value: 0)
+	writer.finishWriting { done.signal() }
+	done.wait()
+	if let e = writer.error { throw e }
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+let numbers = args.compactMap(Double.init)
+if numbers.count == 5 {
+	openWindow(numbers)
+} else if args.count >= 2, let seconds = Double(args[1]) {
+	try draw(movie: URL(fileURLWithPath: args[0]), seconds: seconds, steps: args.count > 2 ? args[2] : nil)
+} else {
+	fatalError("stage X Y W H SECONDS, or stage OUT.mov SECONDS [STEPS]")
+}
