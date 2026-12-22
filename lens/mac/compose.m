@@ -53,7 +53,15 @@ static id<MTLRenderPipelineState> drawing(NSString *name, MTLPixelFormat format)
         MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
         d.vertexFunction = shader_function(@"cover");
         d.fragmentFunction = shader_function(name);
-        d.colorAttachments[0].pixelFormat = format;
+        MTLRenderPipelineColorAttachmentDescriptor *a = d.colorAttachments[0];
+        a.pixelFormat = format;
+        if ([name isEqual:@"ink"]) {
+            a.blendingEnabled = true;
+            a.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+            // The share of backdrop goes down with it, but an opaque picture stays opaque.
+            a.sourceAlphaBlendFactor = MTLBlendFactorZero;
+            a.destinationAlphaBlendFactor = format == MTLPixelFormatRGBA16Float ? MTLBlendFactorOneMinusSourceAlpha : MTLBlendFactorOne;
+        }
         return [gpu() newRenderPipelineStateWithDescriptor:d error:NULL];
     });
 }
@@ -68,6 +76,8 @@ void warm_up(void) {
     drawing(@"mesh", MTLPixelFormatRGBA16Float);
     drawing(@"compose covers", MTLPixelFormatBGRA8Unorm);
     kernel_state(@"weave");
+    drawing(@"ink", MTLPixelFormatBGRA8Unorm);
+    [Ink warmUp];
 }
 
 id<MTLTexture> plane_texture(CVPixelBufferRef buffer, size_t plane, MTLPixelFormat format) {
@@ -297,6 +307,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
     id<MTLTexture> backdrop_image;
     Style backdrop_style;
     id<MTLTexture> nothing;
+    Ink *ink;
 }
 
 - (instancetype)init {
@@ -304,6 +315,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
     queue = [gpu() newCommandQueue];
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:1 height:1 mipmapped:NO];
     nothing = [gpu() newTextureWithDescriptor:d];
+    ink = [Ink new];
     return self;
 }
 
@@ -437,6 +449,10 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     [e setFragmentTexture:shot.cam_alpha > 0 ? camera->plane[1] : nothing atIndex:4];
     [e setFragmentTexture:take->cursors[shape] atIndex:5];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    if (plan->labels.length) {
+        [e setRenderPipelineState:drawing(@"ink", out.pixelFormat)];
+        [ink draw:plan frame:[plan at:t] size:size on:e];
+    }
     [e endEncoding];
     [work addCompletedHandler:^(id<MTLCommandBuffer> done) { (void)screen; (void)camera; }];
 }

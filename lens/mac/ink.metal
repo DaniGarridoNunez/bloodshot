@@ -1,4 +1,4 @@
-// What is drawn over the picture: the colour of what hides it.
+// What is drawn over the picture: the colour of what hides it, and text.
 
 // Finds the control points for each hidden box from the picture around it. Nothing under any hidden
 // box is ever read, so nothing about it can be told from the colour.
@@ -30,4 +30,13 @@ kernel void weave(uint2 at [[thread_position_in_grid]], constant Loom &l [[buffe
     // A step away from the page, so that one sees that something is hidden here.
     c = dot(c, float3(0.2126, 0.7152, 0.0722)) > 0.5 ? c * 0.93 : mix(c, 1, 0.09);
     out[at.y * WEAVE * WEAVE + at.x] = float4(decode(c), 1);
+}
+
+static float4 texel(texture2d<float> t, int2 at) {
+    return any(at < 0) || at.x >= int(t.get_width()) || at.y >= int(t.get_height()) ? 0 : t.read(uint2(at));
+}
+
+// A text that changes into another one. What both have in common stays as it is.
+fragment float4 ink(float4 at [[position]], constant Sheet &s [[buffer(0)]], texture2d<float> was [[texture(0)]], texture2d<float> now [[texture(1)]]) {
+    return s.alpha * mix(texel(was, int2(at.xy) - s.at[0]), texel(now, int2(at.xy) - s.at[1]), s.later);
 }

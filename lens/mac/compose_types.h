@@ -67,6 +67,13 @@ typedef struct {
     unsigned hidden;
 } Loom;
 
+// Two laid out texts, one changing into the other.
+typedef struct {
+    simd_int2 at[2];       // Top left, in output pixels.
+    float later;           // Share of the second one.
+    float alpha;
+} Sheet;
+
 typedef struct {
     simd_float4 rgb[5];
     float aspect;

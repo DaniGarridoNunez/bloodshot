@@ -735,6 +735,129 @@ static void covers(void) {
     lens_veils(NULL, 0);
 }
 
+// Hands over texts that each have their own words.
+static void say(const Text *list, NSArray<NSString *> *words) {
+    NSMutableData *bytes = [NSMutableData data], *all = [NSMutableData data];
+    for (NSUInteger i = 0; i < words.count; i++) {
+        NSData *d = [words[i] dataUsingEncoding:NSUTF8StringEncoding];
+        Text t = list[i];
+        t.from = (uint32_t)bytes.length, t.len = (uint32_t)d.length;
+        [all appendBytes:&t length:sizeof t];
+        [bytes appendData:d];
+    }
+    lens_labels(all.bytes, words.count, bytes.bytes, bytes.length);
+}
+
+// The part of the picture that is not the same in both, as left, top, right and bottom.
+static CGRect changed(Pixels a, Pixels b) {
+    int x0 = a.w, y0 = a.h, x1 = 0, y1 = 0;
+    for (int y = 0; y < a.h; y++) for (int x = 0; x < a.w; x++) if (apart(px(a, x, y), px(b, x, y)) > 40) x0 = MIN(x0, x), y0 = MIN(y0, y), x1 = MAX(x1, x + 1), y1 = MAX(y1, y + 1);
+    return x1 > x0 ? CGRectMake(x0, y0, x1 - x0, y1 - y0) : CGRectZero;
+}
+
+// Where `words` are drawn at output second `t`.
+static CGRect drawn(double t, uint32_t w, uint32_t h, const Text *list, NSArray<NSString *> *words) {
+    say(list, words);
+    Pixels with = still(t, w, h);
+    lens_labels(NULL, 0, NULL, 0);
+    Pixels without = still(t, w, h);
+    CGRect r = changed(with, without);
+    free(with.at);
+    free(without.at);
+    return r;
+}
+
+static void texts(void) {
+    const int W = 1920, H = 1200;
+    Cut all = { 0, 4, 1 };
+    Style s = bare();
+    s.card = (blood_f32x4) { 0.1f, 0.1f, 0.8f, 0.8f };
+    s.bg0 = rgb(0xF0F0F0);
+    lens_style(&s);
+    __block float zoom = 1, cam = 0, cam_x = 0.85f;
+    void (^shape)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) { f->zoom = zoom, f->cam_alpha = cam > 0, f->cam_h = cam, f->cam_w = cam * H / W, f->cam_x = cam_x, f->cam_y = 0.95f - cam / 2, f->cam_r = 0.05f; };
+    lay(&all, 1, 60, 1, shape);
+
+    const Text one = { .a = 1, .b = 2, .kind = 0 }, key = { .a = 1, .b = 2, .kind = 1 };
+    NSString *brief = @"So that is it.", *full = @"A spring lands where it was sent, at any frame rate, and that is what makes it feel right.";
+    CGRect small = drawn(1.5, W, H, &one, @[ brief ]), big = drawn(1.5, W, H, &one, @[ full ]);
+    check(fabs(CGRectGetMidX(small) - W / 2.0) <= 1 && fabs(CGRectGetMidX(big) - W / 2.0) <= 1 && CGRectGetMaxY(small) == CGRectGetMaxY(big) && CGRectGetMaxY(big) < H, @"a caption stands in the middle at the bottom");
+    double line = big.size.height - small.size.height;
+    check(line > 0.045 * H && line < 0.065 * H && big.size.width < 0.6 * W, @"a long one takes a second line (%.0f and %.0f pixels high, %.0f wide)", small.size.height, big.size.height, big.size.width);
+    NSMutableString *endless = [NSMutableString string];
+    for (int i = 0; i < 12; i++) [endless appendString:full];
+    CGRect cut = drawn(1.5, W, H, &one, @[ endless ]), given = drawn(1.5, W, H, &one, @[ @"One\ntwo" ]);
+    check(cut.size.height <= big.size.height && cut.size.width < 0.65 * W && given.size.height == big.size.height && given.size.width < small.size.width, @"never more than two lines, broken where it was asked for");
+    CGRect tall = drawn(1.5, 1080, 1920, &one, @[ full ]);
+    check(tall.size.width < 0.9 * 1080 && tall.size.width > 0.6 * 1080 && tall.size.height < 0.09 * 1920, @"it fits a tall video (%.0f by %.0f of 1080 by 1920)", tall.size.width, tall.size.height);
+
+    // The plate lets a tenth of what is under it through.
+    int off = 0;
+    say(&one, @[ full ]);
+    Pixels rest = still(1.5, W, H);
+    zoom = 2.5f;
+    lay(&all, 1, 60, 1, shape);
+    Pixels near = still(1.5, W, H);
+    for (int y = big.origin.y + 2; y < CGRectGetMaxY(big) - 2; y++) for (int x = big.origin.x + 24; x < CGRectGetMaxX(big) - 24; x++) off = MAX(off, apart(px(rest, x, y), px(near, x, y)));
+    check(off <= 26, @"a zoom leaves it as it is (differs by %d)", off);
+    free(rest.at);
+    free(near.at);
+    zoom = 1;
+    lay(&all, 1, 60, 1, shape);
+
+    // How dark its plate is, left of the first letter, tells how much of it there is.
+    double px0 = small.origin.x + 10, py0 = CGRectGetMidY(small);
+    for (int fast = 0; fast < 2; fast++) {
+        Cut c = { 0, 4, fast ? 2 : 1 };
+        lay(&c, 1, 60, 1, shape);
+        say(&one, @[ brief ]);
+        double from = 1 / c.speed, to = 2 / c.speed, t[] = { from - 0.02, from + 0.065, from + 0.15, to - 0.02, to + 0.065, to + 0.16 };
+        int g[6];
+        for (int i = 0; i < 6; i++) {
+            Pixels p = still(t[i], W, H);
+            g[i] = px(p, px0, py0).g;
+            free(p.at);
+        }
+        check(g[0] > 230 && g[1] > 80 && g[1] < 190 && g[2] < 45 && g[3] < 45 && g[4] > 80 && g[4] < 190 && g[5] > 230, @"at speed %.0f it comes and goes in 0.15 s (%d %d %d, %d %d %d)", c.speed, g[0], g[1], g[2], g[3], g[4], g[5]);
+    }
+    lay(&all, 1, 60, 1, shape);
+    CGRect rising = drawn(1.065, W, H, &one, @[ brief ]);
+    check(rising.origin.y > small.origin.y + 2 && rising.origin.y < small.origin.y + 0.02 * H, @"it rises a little as it comes (%.0f pixels to go)", rising.origin.y - small.origin.y);
+
+    for (int apart = 0; apart < 3; apart++) {
+        Text pair[] = { { .a = 0.5, .b = 1, .kind = 0 }, { .a = 1 + (double[]) { 0, 0.25, 0.7 }[apart], .b = 2.5, .kind = 0 } };
+        say(pair, @[ brief, @"And this is the next one." ]);
+        int lightest = 0;
+        for (double t = 0.95; t < pair[1].a + 0.2; t += 1 / 60.0) {
+            Pixels p = still(t, W / 2, H / 2);
+            lightest = MAX(lightest, px(p, px0 / 2, py0 / 2).g);
+            free(p.at);
+        }
+        if (apart < 2) check(lightest < 45, @"%s, the plate does not blink (%d at most)", apart ? "with a short gap" : "one right after the other", lightest);
+        else check(lightest > 230, @"with a long gap it goes and comes back (%d)", lightest);
+    }
+
+    CGRect two = drawn(1.5, W, H, &key, @[ @"⌘K" ]), three = drawn(1.5, W, H, &key, @[ @"⇧⌘K" ]), four = drawn(1.5, W, H, &key, @[ @"⌃⇧⌘K" ]);
+    check(fabs(four.size.width - three.size.width - (three.size.width - two.size.width)) <= 1 && three.size.width - two.size.width > two.size.height, @"each key has a cap of its own (%.0f, %.0f and %.0f wide)", two.size.width, three.size.width, four.size.width);
+    check(fabs(CGRectGetMidX(two) - W / 2.0) <= 1 && two.size.height > 0.07 * H && two.size.height < 0.1 * H, @"keys stand in the middle, %.0f pixels high", two.size.height);
+    Text both[] = { one, key };
+    CGRect stack = drawn(1.5, W, H, both, @[ full, @"⌘K" ]);
+    double above = big.origin.y - stack.origin.y - two.size.height;
+    check(CGRectGetMaxY(stack) == CGRectGetMaxY(big) && above > 0 && above < 0.04 * H, @"they stand above a caption (%.0f pixels apart)", above);
+
+    // The camera at rest, large in either corner, so large that nothing is left beside it, and in a tall video.
+    const struct { float cam, x; int w, h; } places[] = { { 0.24f, 0.88f, W, H }, { 0.45f, 0.82f, W, H }, { 0.45f, 0.18f, W, H }, { 0.4f, 0.7f, W, H }, { 0.2f, 0.7f, 1080, 1920 } };
+    int hit = 0;
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
+        cam = places[i].cam, cam_x = places[i].x;
+        lay(&all, 1, 60, 1, shape);
+        CGRect bubble = CGRectMake((cam_x - cam * H / W / 2) * places[i].w, (0.95 - cam) * places[i].h, cam * H / W * places[i].w, cam * places[i].h);
+        CGRect r = drawn(1.5, places[i].w, places[i].h, both, @[ full, @"⌘K" ]);
+        hit += CGRectIntersectsRect(r, bubble) || r.size.width < 0.3 * places[i].w || r.origin.x < 0 || CGRectGetMaxX(r) > places[i].w;
+    }
+    check(hit == 0, @"nothing is written over or under the camera, wherever it is (%d of 5)", hit);
+}
+
 static Style full_style(void) {
     Style s = bare();
     s.card = (blood_f32x4) { 0.07f, 0.0889f, 0.86f, 0.8222f };
@@ -1220,6 +1343,7 @@ typedef struct {
 static const Group groups[] = {
     { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
+    { @"text", { texts } },
     { @"play", { preview, playing, strip_and_wave } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
