@@ -152,6 +152,7 @@ they take the path a real click takes and never move the real pointer.
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
 | `open <folder.vial>` | Opens a recording in the editor |
+| `toggle` | Does what the hotkey does: starts, or stops a recording |
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
