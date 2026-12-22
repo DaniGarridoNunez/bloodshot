@@ -36,7 +36,7 @@ void lens_rec(Rec *out);
 size_t lens_rec_events(uint64_t from, Event *out, size_t cap);
 double lens_film_seconds(Bytes path, size_t n);
 
-void lens_open(Bytes dir, size_t n, float scale, double cam_start);
+void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, bool mic);
 void lens_close(void);
 void lens_cut(const Cut *cuts, size_t n, float system, float mic);
 void lens_frames(const Frame *frames, size_t n, uint32_t fps);

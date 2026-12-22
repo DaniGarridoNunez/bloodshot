@@ -1,0 +1,27 @@
+#!/bin/sh
+# Builds the compositing half of lens with its test and runs every check. With arguments it only runs
+# the test with those: `bench` for speed, `stills FOLDER` for pictures to look at.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build
+# Whatever the capture half is right now: it is linked, never called.
+files=$(sed -n 's|^ *"\(mac/.*\.m\)"$|lens/\1|p' lens/package.blood)
+frameworks=$(sed -n 's/.*frameworks: \[\(.*\)\].*/\1/p' lens/package.blood | tr -d '",' | xargs -n1 printf ' -framework %s')
+clang -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations -Wno-missing-field-initializers \
+    -Ilens/mac $files tools/lens_test/compose_test.m -o build/compose_test $frameworks
+test $# -eq 0 || exec build/compose_test "$@"
+
+take=$(mktemp -d "${TMPDIR:-/tmp}/vial-take.XXXXXX")
+trap 'rm -rf "$take"' EXIT
+build/compose_test make "$take"
+# These judge pixels, so they may share the machine. `play` judges time and gets it to itself.
+bad=0
+running=""
+for group in look movie rest odd; do
+    build/compose_test $group "$take" > "$take/$group.log" 2>&1 &
+    running="$running $!"
+done
+for pid in $running; do wait "$pid" || bad=1; done
+cat "$take/look.log" "$take/movie.log" "$take/rest.log" "$take/odd.log"
+build/compose_test play "$take" || bad=1
+exit $bad

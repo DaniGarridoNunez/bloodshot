@@ -40,7 +40,7 @@ pub struct Desk {
 }
 
 pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) -> vial.desk.Desk needs { lens.Host } {
-    lens.Host.open(dir, take.scale, take.cam_start)
+    lens.Host.open(dir, take.scale, take.cam_start, take.system, take.mic)
     vial.desk.Desk { dir: dir.clone(), take: take.clone(), events: std.slice.to_vec(events), edit: e.clone() }
 }
 

@@ -1,0 +1,409 @@
+#include <metal_stdlib>
+using namespace metal;
+
+struct Corner {
+    float4 position [[position]];
+    float2 uv;
+};
+
+// One triangle that covers the target.
+vertex Corner cover(uint i [[vertex_id]]) {
+    float2 uv = float2((i << 1) & 2, i & 2);
+    return { float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), uv };
+}
+
+static float3 decode(float3 c) {
+    return select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
+}
+
+static float3 encode(float3 c) {
+    c = saturate(c);
+    return select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
+}
+
+static float3 to_oklab(float3 c) {
+    float3 lms = float3(dot(c, float3(0.4122214708, 0.5363325363, 0.0514459929)),
+                        dot(c, float3(0.2119034982, 0.6806995451, 0.1073969566)),
+                        dot(c, float3(0.0883024619, 0.2817188376, 0.6299787005)));
+    lms = pow(max(lms, 0), 1.0 / 3);
+    return float3(dot(lms, float3(0.2104542553, 0.7936177850, -0.0040720468)),
+                  dot(lms, float3(1.9779984951, -2.4285922050, 0.4505937099)),
+                  dot(lms, float3(0.0259040371, 0.7827717662, -0.8086757660)));
+}
+
+static float3 from_oklab(float3 c) {
+    float3 lms = float3(dot(c, float3(1, 0.3963377774, 0.2158037573)),
+                        dot(c, float3(1, -0.1055613458, -0.0638541728)),
+                        dot(c, float3(1, -0.0894841775, -1.2914855480)));
+    lms = lms * lms * lms;
+    return float3(dot(lms, float3(4.0767416621, -3.3077115913, 0.2309699292)),
+                  dot(lms, float3(-1.2684380046, 2.6097574011, -0.3413193965)),
+                  dot(lms, float3(-0.0041960863, -0.7034186147, 1.7076147010)));
+}
+
+// Interleaved gradient noise, 0..1. Its error is spread evenly over any 3 by 3 pixels.
+static float noise(float2 p) {
+    return fract(52.9829189 * fract(dot(floor(p), float2(0.06711056, 0.00583715))));
+}
+
+// Point k of a sequence that fills the unit square evenly at every length.
+static float2 spread(uint k) {
+    return fract(0.5 + float(k) * float2(0.7548776662, 0.5698402910));
+}
+
+static float cubic(float x) {
+    x = abs(x);
+    return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
+}
+
+// A Catmull-Rom kernel widened to `r` texels per output pixel, so nothing is skipped when a picture
+// shrinks and nothing is softened when it does not.
+static float4 resample(texture2d<float> t, float2 at, float r) {
+    r = max(r, 1.0);
+    int2 last = int2(t.get_width(), t.get_height()) - 1;
+    int2 lo = int2(ceil(at - 0.5 - 2 * r)), hi = int2(floor(at - 0.5 + 2 * r));
+    float4 sum = 0;
+    float total = 0;
+    for (int y = lo.y; y <= hi.y; y++) {
+        float4 row = 0;
+        float weight = 0;
+        for (int x = lo.x; x <= hi.x; x++) {
+            float w = cubic((x + 0.5 - at.x) / r);
+            row += w * t.read(uint2(clamp(int2(x, y), 0, last)));
+            weight += w;
+        }
+        float w = cubic((y + 0.5 - at.y) / r);
+        sum += w * row;
+        total += w * weight;
+    }
+    return sum / total;
+}
+
+constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
+
+struct Film {
+    texture2d<float> luma;
+    texture2d<float> chroma;
+};
+
+// The picture at texel `at`, `r` texels to an output pixel, in linear light.
+static float3 sharp_at(Film f, constant Source &s, float2 at, float r) {
+    float4 v;
+    if (s.planar) {
+        float2 half_at = (at - s.chroma) / 2 + 0.5;
+        v = float4(resample(f.luma, at, r).r, resample(f.chroma, half_at, r / 2).rg, 1);
+    } else {
+        v = float4(resample(f.luma, at, r).rgb, 1);
+    }
+    return max(s.to_srgb * decode(saturate((s.to_rgb * v).rgb)), 0);
+}
+
+// The same with one tap for each plane, for pictures that are being averaged along a path.
+static float3 quick_at(Film f, constant Source &s, float2 at) {
+    float4 v;
+    if (s.planar) {
+        float2 half_at = (at - s.chroma) / 2 + 0.5;
+        v = float4(f.luma.sample(smooth, at / s.size).r, f.chroma.sample(smooth, half_at / s.size * 2).rg, 1);
+    } else {
+        v = float4(f.luma.sample(smooth, at / s.size).rgb, 1);
+    }
+    return max(s.to_srgb * decode(saturate((s.to_rgb * v).rgb)), 0);
+}
+
+static float round_box(float2 p, float2 size, float r) {
+    float2 q = abs(p) - size + r;
+    return length(max(q, 0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// A corner whose curvature grows from nothing, as tight at its middle as a circle of radius `r`.
+static float smooth_box(float2 p, float2 size, float r) {
+    float e = min(1.528 * r, min(size.x, size.y));
+    float2 q = abs(p) - size + e;
+    if (min(q.x, q.y) <= 0) return max(q.x, q.y) - e;
+    const float n = 3.26;
+    float f = pow(pow(q.x, n) + pow(q.y, n), 1 / n);
+    float2 slope = pow(q / f, n - 1);
+    return (f - e) / length(slope);
+}
+
+// How much light a rounded box blocks at `p` when its shadow is blurred by `sigma`. The corner is
+// opened up with the blur, which puts a sharp corner at a quarter as a true Gaussian does.
+static float cast(float2 p, float2 size, float r, float sigma) {
+    float wide = min(max(r, 0.0) + 1.63 * sigma, min(size.x, size.y));
+    float d = round_box(p, size, wide) / (sigma * M_SQRT2_F);
+    // erfc, Abramowitz and Stegun 7.1.27.
+    float a = abs(d);
+    float t = 1 + a * (0.278393 + a * (0.230389 + a * (0.000972 + a * 0.078108)));
+    float tail = 0.5 / (t * t * t * t);
+    return d > 0 ? tail : 1 - tail;
+}
+
+// A tight shadow where the box meets the backdrop and wide ones for the room around it.
+static float shade(float2 p, float2 size, float r, float unit, float strength) {
+    float lit = 1;
+    lit *= 1 - strength * 0.36 * cast(p - float2(0, 0.0015) * unit, size, r, 0.0022 * unit);
+    lit *= 1 - strength * 0.42 * cast(p - float2(0, 0.0095) * unit, size, r, 0.0120 * unit);
+    lit *= 1 - strength * 0.55 * cast(p - float2(0, 0.0290) * unit, size - 0.008 * unit, r, 0.0400 * unit);
+    return lit;
+}
+
+// Path samples for a layer that travels `d` pixels: one a pixel, so there are no ghosts to see.
+static uint steps(float d) {
+    return uint(clamp(ceil(d), 6.0, 72.0));
+}
+
+static float2 onto(float2 p, float2 middle, float2 center, float zoom) {
+    return (p - middle) / zoom + center;
+}
+
+struct Painter {
+    constant Shot &s;
+    float2 p;
+    float jitter;
+
+    // Instant k of n while the shutter is open. Jitter shows only where the steps are over a pixel.
+    float instant(uint k, uint n, float d) const {
+        return (k + (d > n ? jitter : 0.5)) / n;
+    }
+
+    float3 backdrop(texture2d<float> t) const {
+        float2 middle = s.size / 2;
+        float2 now = onto(p, middle, s.now.back_center, s.now.back_zoom);
+        float d = distance((now - s.was.back_center) * s.was.back_zoom + middle, p);
+        uint n = d < 0.5 || t.get_width() == 1 ? 1 : uint(clamp(ceil(d / 1.5), 2.0, 48.0));
+        float3 sum = 0;
+        float2 scale = float2(t.get_width(), t.get_height()) / s.size / s.now.back_zoom;
+        float lod = log2(max(max(scale.x, scale.y), 1.0));
+        for (uint k = 0; k < n; k++) {
+            float a = n == 1 ? 1 : instant(k, n, d);
+            float2 q = onto(p, middle, mix(s.was.back_center, s.now.back_center, a), mix(s.was.back_zoom, s.now.back_zoom, a));
+            sum += t.sample(smooth, q / s.size, level(lod)).rgb;
+        }
+        return sum / n;
+    }
+
+    // The recorded picture, premultiplied.
+    float4 picture(Film f, float2 per, float2 mid, float mid_zoom, float d) const {
+        float4 out = 0;
+        float blurred = smoothstep(1.0, 3.0, d);
+        if (blurred < 1) {
+            float2 q = onto(p, s.size / 2, mid, mid_zoom) - s.card.xy;
+            float a = saturate(0.5 - round_box(q, s.card.zw, s.radius) * mid_zoom);
+            if (a > 0) out = (1 - blurred) * a * float4(sharp_at(f, s.screen, (q + s.card.zw) * per, per.y / mid_zoom), 1);
+        }
+        if (blurred > 0) {
+            uint n = steps(d);
+            float4 sum = 0;
+            for (uint k = 0; k < n; k++) {
+                float a = instant(k, n, d);
+                float zoom = mix(s.was.zoom, s.now.zoom, a);
+                float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(s.was.center, s.now.center, a), zoom) - s.card.xy;
+                float in = saturate(0.5 - round_box(q, s.card.zw, s.radius) * zoom);
+                if (in > 0) sum += in * float4(quick_at(f, s.screen, (q + s.card.zw) * per), 1);
+            }
+            out += blurred * sum / n;
+        }
+        return out;
+    }
+
+    // A thin line round a faint disc, with a soft dark edge so that white shows on white.
+    float4 ring(float2 mid, float zoom) const {
+        float d = (length(onto(p, s.size / 2, mid, zoom) - s.ring) - s.ring_radius) * zoom;
+        float w = s.ring_width * zoom / 2, soft = 1.2 * w + 1.5;
+        float a = s.ring_rgba.a * max(1 - smoothstep(w - 0.75, w + 0.75, abs(d)), 0.03 * saturate(0.5 - d));
+        float dark = s.ring_rgba.a * 0.6 * exp(-d * d / (2 * soft * soft));
+        return float4(s.ring_rgba.rgb * a, a + (1 - a) * dark);
+    }
+
+    float4 pointer(texture2d<float> t) const {
+        float2 middle = s.size / 2;
+        float2 from = (s.was.tip - s.was.center) * s.was.zoom + middle;
+        float2 to = (s.now.tip - s.now.center) * s.now.zoom + middle;
+        float from_size = s.was.cur_scale * s.was.zoom, to_size = s.now.cur_scale * s.now.zoom;
+        float big = max(from_size, to_size);
+        float2 lo = min(from, to) + min(s.cursor.xy, 0) * big - 1;
+        float2 hi = max(from, to) + max(s.cursor.xy + s.cursor.zw, 0) * big + 1;
+        if (any(p < lo) || any(p > hi)) return 0;
+        float d = distance(from, to);
+        uint n = d < 0.5 ? 1 : steps(d);
+        float4 sum = 0;
+        for (uint k = 0; k < n; k++) {
+            float a = n == 1 ? 1 : instant(k, n, d);
+            float size = mix(from_size, to_size, a);
+            float2 uv = ((p - mix(from, to, a)) / size - s.cursor.xy) / s.cursor.zw;
+            if (any(uv < 0) || any(uv > 1)) continue;
+            float r = s.cursor_texels.y / (s.cursor.w * size);
+            sum += n == 1 && r < 1 ? max(resample(t, uv * s.cursor_texels, 1), 0) : t.sample(smooth, uv, level(log2(max(r, 1.0))));
+        }
+        return sum / n * s.cur_alpha;
+    }
+
+    float cam_edge(float2 q, float2 size, float r) const {
+        return s.cam_squircle > 0.5 ? smooth_box(q, size, r) : round_box(q, size, r);
+    }
+
+    // Lays the bubble over `under`.
+    float3 bubble(Film f, float3 under) const {
+        float4 from = s.was.cam, to = s.now.cam;
+        float reach = 0.13 * s.size.y;
+        if (any(p < min(from.xy - from.zw, to.xy - to.zw) - reach) || any(p > max(from.xy + from.zw, to.xy + to.zw) + reach)) return under;
+
+        // The part of the bubble under this pixel was here when the shutter opened.
+        float2 before = from.xy + (p - to.xy) * from.zw / to.zw;
+        float d = distance(before, p);
+        uint n = d < 0.75 ? 1 : steps(d);
+        float2 texels = (s.cam_uv.zw - s.cam_uv.xy) * s.camera.size;
+        float r = abs(texels.y) / (2 * to.w);
+        float4 sum = 0;
+        for (uint k = 0; k < n; k++) {
+            float a = n == 1 ? 1 : instant(k, n, d);
+            float4 cam = mix(from, to, a);
+            float radius = mix(s.was.cam_radius, s.now.cam_radius, a);
+            float2 q = p + (n == 1 ? 0 : spread(k) - 0.5) - cam.xy;
+            float edge = cam_edge(q, cam.zw, radius);
+            float in = saturate(0.5 - edge);
+            if (in <= 0) continue;
+            float2 at = s.cam_uv.xy * s.camera.size + (q / cam.zw * 0.5 + 0.5) * texels;
+            float3 c = n == 1 ? sharp_at(f, s.camera, at, r) : quick_at(f, s.camera, at);
+            if (s.cam_border > 0) c = mix(c, s.cam_border_rgba.rgb, s.cam_border_rgba.a * saturate(0.5 + edge + s.cam_border));
+            sum += in * float4(c, 1);
+        }
+        sum /= n;
+        float4 mid = mix(from, to, 0.5);
+        float lit = shade(p - mid.xy, mid.zw, mix(s.was.cam_radius, s.now.cam_radius, 0.5), min(s.size.y, 5 * mid.w), s.cam_shadow);
+        float3 over = under * lit * (1 - sum.a) + sum.rgb;
+        return mix(under, over, s.cam_alpha);
+    }
+};
+
+fragment float4 compose(Corner in [[stage_in]], constant Shot &s [[buffer(0)]],
+                        texture2d<float> back [[texture(0)]],
+                        texture2d<float> screen_luma [[texture(1)]], texture2d<float> screen_chroma [[texture(2)]],
+                        texture2d<float> cam_luma [[texture(3)]], texture2d<float> cam_chroma [[texture(4)]],
+                        texture2d<float> cursor [[texture(5)]]) {
+    float2 p = in.position.xy, middle = s.size / 2;
+    float grain = noise(p);
+    Painter paint { s, p, grain };
+
+    // How far the canvas point under this pixel moved while the shutter was open.
+    float2 now = onto(p, middle, s.now.center, s.now.zoom);
+    float d = distance((now - s.was.center) * s.was.zoom + middle, p);
+    float2 mid = (s.was.center + s.now.center) / 2;
+    float zoom = (s.was.zoom + s.now.zoom) / 2;
+
+    float4 card = paint.picture({ screen_luma, screen_chroma }, s.screen.size / (2 * s.card.zw), mid, zoom, d);
+    float3 color = card.rgb;
+    if (card.a < 1) {
+        float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw, s.radius, s.size.y, s.shadow) : 1;
+        color += (1 - card.a) * lit * paint.backdrop(back);
+    }
+    if (s.ring_rgba.a > 0) {
+        float4 r = paint.ring(mid, zoom);
+        color = color * (1 - r.a) + r.rgb;
+    }
+    if (s.cur_alpha > 0) {
+        float4 c = paint.pointer(cursor);
+        color = color * (1 - c.a) + c.rgb;
+    }
+    if (s.cam_alpha > 0) color = paint.bubble({ cam_luma, cam_chroma }, color);
+
+    color = encode(color);
+    // Half a step each way turns banding into grain and leaves exact colours exact.
+    if (s.levels > 0) return float4(color + (grain - 0.5) * 0.98 / s.levels, 1);
+    // Left to `planes`, which is told how much of the smooth backdrop shows here.
+    return float4(color, 1 - card.a);
+}
+
+// Five colours melted together: soft pools placed by the seed, bent by slow waves, mixed where the
+// eye sees even steps.
+fragment float4 mesh(Corner in [[stage_in]], constant Mesh &m [[buffer(0)]]) {
+    float2 p = float2(in.uv.x * m.aspect, in.uv.y);
+    float turn = m.seed * 6.2831853;
+    float2 q = p;
+    q += 0.17 * float2(sin(2.1 * p.y + turn * 1.0), cos(1.9 * p.x + turn * 1.7));
+    q += 0.09 * float2(sin(4.3 * q.y + turn * 2.3 + 1.0), cos(3.7 * q.x - turn * 1.3));
+
+    const float2 home[4] = { float2(0.12, 0.10), float2(0.88, 0.22), float2(0.74, 0.94), float2(0.16, 0.90) };
+    const float reach[4] = { 0.62, 0.56, 0.60, 0.50 };
+    float3 sum = to_oklab(m.rgb[0].rgb) * 0.22;
+    float total = 0.22;
+    for (int i = 0; i < 4; i++) {
+        float a = turn + i * 1.9;
+        float2 at = home[i] + 0.16 * float2(cos(a), sin(a * 1.3));
+        float2 to = (q - at * float2(m.aspect, 1)) / (reach[i] * float2(mix(1.0, m.aspect, 0.55), 1));
+        float w = exp(-1.9 * dot(to, to));
+        sum += w * to_oklab(m.rgb[i + 1].rgb);
+        total += w;
+    }
+    return float4(max(from_oklab(sum / total), 0), 1);
+}
+
+// Fills the target with the middle of a picture.
+fragment float4 fill(Corner in [[stage_in]], constant float2 &part [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    float2 size = float2(t.get_width(), t.get_height());
+    float r = length(dfdy(in.uv)) * part.y * size.y;
+    return max(resample(t, ((in.uv - 0.5) * part + 0.5) * size, r), 0);
+}
+
+constexpr sampler folded(filter::linear, mip_filter::linear, address::mirrored_repeat);
+
+fragment float4 blur(Corner in [[stage_in]], constant Blur &b [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    int n = int(ceil(3 * b.sigma));
+    float3 sum = 0;
+    float total = 0;
+    for (int i = -n; i <= n; i++) {
+        float w = exp(-0.5 * i * i / (b.sigma * b.sigma));
+        sum += w * t.sample(folded, in.uv + i * b.step, level(b.lod)).rgb;
+        total += w;
+    }
+    return float4(sum / total, 1);
+}
+
+// Encoded RGB to luma and chroma. Chroma sits on the left luma column, between rows when halved.
+// Only the backdrop is dithered: flat windows round to flat codes, which cost an encoder nothing.
+kernel void planes(uint2 at [[thread_position_in_grid]], constant Planes &p [[buffer(0)]],
+                   texture2d<float> rgb [[texture(0)]],
+                   texture2d<float, access::write> luma [[texture(1)]], texture2d<float, access::write> chroma [[texture(2)]]) {
+    uint2 last = uint2(rgb.get_width(), rgb.get_height()) - 1;
+    uint2 corner = uint2(at.x * 2, at.y * p.rows);
+    float4 sum = 0;
+    for (uint y = 0; y < p.rows; y++) {
+        for (int x = -1; x < 2; x++) {
+            uint2 px = uint2(uint(clamp(int(corner.x) + x, 0, int(last.x))), corner.y + y);
+            float4 c = rgb.read(px);
+            sum += (x == 0 ? 0.5 : 0.25) * c;
+            if (x < 0) continue;
+            float grain = (noise(float2(px)) - 0.5) * c.a;
+            luma.write(round(dot(float4(c.rgb, 1), p.y) + grain) * p.scale, px);
+        }
+    }
+    float4 c = sum / p.rows;
+    float2 grain = (float2(noise(float2(at) + 17), noise(float2(at) + 43)) - 0.5) * c.a;
+    c.a = 1;
+    chroma.write(float4(round(float2(dot(c, p.cb), dot(c, p.cr)) + grain) * p.scale, 0, 0), at);
+}
+
+// Encoded RGB to palette entries. Each pixel takes one of the two colours it lies between, as often
+// as it lies near each, and the choice depends only on where it is, so still parts stay still.
+kernel void index(uint2 at [[thread_position_in_grid]], constant Palette &p [[buffer(0)]],
+                  texture2d<float> rgb [[texture(0)]], texture2d<uint, access::write> out [[texture(1)]]) {
+    float3 c = to_oklab(decode(saturate(rgb.read(at).rgb)));
+    uint near = 0;
+    float best = INFINITY;
+    for (uint i = 0; i < p.count; i++) {
+        float d = distance_squared(c, p.rgb[i].rgb);
+        if (d < best) { best = d; near = i; }
+    }
+    uint other = near;
+    float share = 0;
+    float cost = best;
+    for (uint i = 0; i < p.count; i++) {
+        float3 along = p.rgb[i].rgb - p.rgb[near].rgb;
+        float len = dot(along, along);
+        if (len == 0) continue;
+        float t = clamp(dot(c - p.rgb[near].rgb, along) / len, 0.0, 0.5);
+        float miss = distance_squared(c, p.rgb[near].rgb + t * along) + 0.06 * t * len;
+        if (miss < cost) { cost = miss; other = i; share = t; }
+    }
+    out.write(noise(float2(at)) < share ? other : near, at);
+}
