@@ -34,6 +34,8 @@ pub const UP: u32 = 2u32
 pub const SCROLL: u32 = 3u32
 /// A key went down. Which one is kept only when it is part of a shortcut or has no letter.
 pub const KEY: u32 = 4u32
+/// The person asked for a zoom here, with a hotkey made for it.
+pub const MARK: u32 = 5u32
 
 /// One thing the pointer or keyboard did: 24 bytes, sorted by `t`.
 @repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
