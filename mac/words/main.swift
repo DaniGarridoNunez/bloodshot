@@ -43,9 +43,11 @@ func locale(for wish: String) async throws -> Locale {
 func fetch(for transcriber: SpeechTranscriber, _ locale: Locale) async throws {
     // A program may hold on to a few languages only.
     for old in await AssetInventory.reservedLocales where old != locale { await AssetInventory.release(reservedLocale: old) }
+    // Even a language that is here has to be requested, and the inventory calls it missing until then.
+    let here = await SpeechTranscriber.installedLocales.contains { $0.identifier == locale.identifier }
     guard let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) else { return }
-    say("model 0")
-    let watch = request.progress.observe(\.fractionCompleted) { p, _ in say("model \(p.fractionCompleted)") }
+    if !here { say("model 0") }
+    let watch = request.progress.observe(\.fractionCompleted) { p, _ in if !here { say("model \(p.fractionCompleted)") } }
     defer { watch.invalidate() }
     do { try await request.downloadAndInstall() } catch {
         throw Failure(why: "The language could not be downloaded. \(error.localizedDescription)")

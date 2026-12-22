@@ -1,1 +1,1 @@
-Workspace { members: ["reel", "lens", "vial", "vial/kit", "vial/deck", "vial/desk", "tools/abi", "tools/gallery"] }
+Workspace { members: ["reel", "lens", "vial", "vial/kit", "vial/deck", "vial/desk", "tools/abi", "tools/gallery", "tools/words_test"] }
