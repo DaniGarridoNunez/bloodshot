@@ -104,7 +104,7 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
         let cue = p.cues[p.next].clone()
         p.next += 1
         match cue.act {
-            .Quit => r.request_quit()
+            .Quit => tell(mut r, mut s, .Quit)
             .Open(dir) => vial.open(mut s, dir)
             .Shot(path) => with_named(mut r, s, cue.win) { mut w => { let _ = w.screenshot(path) } }
             .Event { kind, mods, a, b } => with_named(mut r, s, cue.win) { mut w => { let _ = w.post_event(kind, mods, a, b) } }

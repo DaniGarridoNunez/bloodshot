@@ -212,6 +212,7 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
                     else { vial.deck.Notice { text: "Allow the $name in the window that opened.", back: "Not Now" } }
             }
         })
+        .Ready(.Found) => .Some(vial.deck.Notice { text: "Vial closed while recording. The recording is safe.", go: "Open", back: "Later" })
         .Screens(_) => .Some(vial.deck.Notice { text: "Choose a display", back: "Cancel" })
         .Windows(_) => .Some(vial.deck.Notice { text: if d.targets.any({ t => t.kind == lens.WINDOW }) { "Choose a window" } else { "No window is open" }, back: "Cancel" })
         .Area(a) => .Some(vial.deck.Notice { text: if a.at is .Some(_) { "Adjust the area" } else { "Drag to choose an area" }, back: "Cancel" })

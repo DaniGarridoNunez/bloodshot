@@ -9,6 +9,13 @@ pub struct Project {
     pub edit: reel.Edit
 }
 
+/// What is known of a recording that is still running, in `draft.json`.
+@derive(Eq, Show, std.Json)
+pub struct Draft {
+    pub take: reel.Take
+    pub camera: reel.Camera
+}
+
 /// Remembered between launches.
 @derive(Eq, Show, std.Json)
 pub struct Settings {
@@ -37,11 +44,48 @@ pub fn new_folder() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fail
     dir
 }
 
-/// Writes everything but the movies, which `lens` already wrote.
+/// The first edit of a recording: its own zooms and camera, and the look of the last edit.
+pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Camera, s: vial.Settings) -> vial.Project {
+    let e = reel.Edit.fresh(take, events)
+    e.camera = camera
+    e.look = s.look.clone()
+    e.pointer = s.pointer
+    e.motion = s.motion
+    vial.Project { dir: dir.clone(), take: take.clone(), events: events.clone(), edit: e }
+}
+
+/// Writes everything but the movies, which `lens` already wrote. The recording is whole then.
 pub fn save(p: vial.Project) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write_atomic("${p.dir}/events.bin", reel.pack_events(p.events))?
     vial.keep(p.dir, p.edit)?
     std.sys.Fs.write_atomic("${p.dir}/take.json", p.take.encode())?
+    for part in ["draft.json", "events.part"] { try { std.sys.Fs.remove("${p.dir}/$part")? } catch { _ => {} } }
+}
+
+pub fn draft(dir: str, d: vial.Draft) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("$dir/draft.json", std.json.encode(d))?
+}
+
+/// Makes whole every recording that Vial did not get to finish. Returns the latest of them.
+pub fn rescue(s: vial.Settings) -> Option<str> needs { std.sys.Fs, std.sys.Env, lens.Host } {
+    let last: Option<str> = .None
+    for e in try { std.sys.Fs.list(vial.movies())? } catch { _ => [] } {
+        let dir = "${vial.movies()}/${e.name}"
+        try {
+            if std.sys.Fs.exists("$dir/take.json")? { continue }
+            let d = std.json.decode<vial.Draft>(std.sys.Fs.read_text("$dir/draft.json")?)?
+            d.take.duration = lens.Host.film_seconds("$dir/screen.mov")
+            if d.take.duration == 0.0 { continue }
+            let events = try { reel.loose_events(std.sys.Fs.read("$dir/events.part")?) } catch { _ => [] }
+            // The events are on disk at once, the picture a second later.
+            let kept: Vec<reel.Event> = []
+            for e in events { if e.t <= d.take.duration { kept.push(e) } }
+            vial.save(vial.begin(dir, d.take, kept, d.camera, s))?
+            if last is .Some(l) && l > dir { continue }
+            last = .Some(dir)
+        } catch { _ => {} }
+    }
+    last
 }
 
 pub fn keep(dir: str, e: reel.Edit) needs { std.sys.Fs } fails { std.sys.IoError } {

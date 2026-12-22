@@ -61,10 +61,19 @@ pub fn unpack_events(b: [u8]) -> Vec<reel.Event> fails { Unreadable } {
     if b.len < HEAD || !b[0..4].eq(MAGIC) || std.bytes.load_u32_le(b, 4) != VERSION { fail reel.Unreadable {} }
     let n = (b.len - HEAD) / ROW
     if (b.len - HEAD) % ROW != 0 || std.bytes.load_u64_le(b, 8) != n { fail reel.Unreadable {} }
+    let out = reel.loose_events(b[HEAD..])
+    if out.len() != n { fail reel.Unreadable {} }
+    out
+}
+
+/// Rows without a head, as `lens` writes them while it records. Reads up to the first one that is
+/// cut short or makes no sense.
+pub fn loose_events(b: [u8]) -> Vec<reel.Event> {
+    let n = b.len / ROW
     let out: Vec<reel.Event> = Vec.with_capacity(n)
     let last: f64 = 0.0
     for i in 0..n {
-        let at = HEAD + i * ROW
+        let at = i * ROW
         let e = reel.Event {
             t: std.f64.from_bits(std.bytes.load_u64_le(b, at))
             x: std.f32.from_bits(std.bytes.load_u32_le(b, at + 8))
@@ -72,7 +81,7 @@ pub fn unpack_events(b: [u8]) -> Vec<reel.Event> fails { Unreadable } {
             kind: std.bytes.load_u32_le(b, at + 16)
             arg: std.bytes.load_u32_le(b, at + 20)
         }
-        if !(e.t >= last && e.t.is_finite() && e.x.is_finite() && e.y.is_finite()) { fail reel.Unreadable {} }
+        if !(e.t >= last && e.t.is_finite() && e.x.is_finite() && e.y.is_finite()) { break }
         last = e.t
         out.push(e)
     }

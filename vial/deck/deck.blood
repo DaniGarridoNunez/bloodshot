@@ -49,6 +49,8 @@ pub enum Over {
     Menu { of: vial.deck.Menu, row: Option<u64> }
     /// `lens.SCREEN`, `lens.CAMERA` or `lens.MIC` may not be used yet.
     Need(u32)
+    /// `Deck.found` is a recording that Vial did not get to finish the last time it ran.
+    Found
 }
 
 @derive(Copy, Eq, Show)
@@ -100,6 +102,7 @@ pub enum Msg {
     Toggle
     /// Bring the bar back.
     Show
+    /// A recording is finished and saved first.
     Quit
     /// The bar became the window that keys go to, or stopped being it.
     Focus(bool)
@@ -178,6 +181,9 @@ pub struct Done {
 pub enum Wish {
     /// A new, empty recording folder. Answered with `Msg.Folder`.
     Folder
+    /// Note what is known of a recording that goes on, so it can be opened even if Vial dies. It has
+    /// no events and no length yet.
+    Draft(vial.deck.Done)
     /// Open this in the editor.
     Edit(vial.deck.Done)
     /// Let the person choose an earlier recording.
@@ -215,6 +221,7 @@ pub struct Deck {
     pub wishes: Vec<vial.deck.Wish> = []
     /// The folders of the latest recordings, newest first. The app keeps it.
     pub recent: Vec<str> = []
+    pub found: str = ""
     pub stage: vial.deck.Stage = .Ready(.Bare)
     /// Why it went wrong, in one sentence.
     pub trouble: str = ""
@@ -257,6 +264,10 @@ pub struct Deck {
     /// The bubble was closed during this recording.
     tucked: bool = false
     dir: str = ""
+    /// Quit once the recording is saved.
+    leaving: bool = false
+    /// The camera width in the last `Wish.Draft`. The camera may start later than the screen.
+    drafted: Option<u32> = .None
     rec: lens.Rec
     events: Vec<reel.Event> = []
     dropped: u32 = 0
@@ -277,6 +288,12 @@ pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck needs { lens.Host } {
     d
 }
 
+/// Offers a recording that was cut short, once, before anything else.
+pub fn Deck.offer(mut d: vial.deck.Deck, dir: str) {
+    d.found = dir.clone()
+    if d.stage is .Ready(.Bare) { d.stage = .Ready(.Found) }
+}
+
 /// Gives the screen to the editor.
 pub fn Deck.leave(mut d: vial.deck.Deck) needs { lens.Host } {
     d.stage = .Away
@@ -286,7 +303,12 @@ pub fn Deck.leave(mut d: vial.deck.Deck) needs { lens.Host } {
 pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<vial.deck.Msg>) needs { lens.Host } {
     match m { .Focus(_) | .Hint(_, _) | .Unhint(_) | .Folder(_) => {}, _ => d.hint = .None }
     match move m {
-        .Quit => d.wishes.push(.Quit)
+        .Quit => match d.stage {
+            .Tape { .. } => { d.leaving = true; stop(mut d) }
+            .Closing(_) => d.leaving = true
+            .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
+            _ => d.wishes.push(.Quit)
+        }
         .Show => if d.stage is .Away { d.stage = .Ready(.Bare) }
         .Toggle => match d.stage {
             .Tape { .. } => stop(mut d)
@@ -350,6 +372,7 @@ priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
         .Ready(.Bare) => record(mut d)
         .Ready(.Menu { of, row: .Some(i) }) => choose(mut d, of, i)
         .Ready(.Need(what)) => lens.Host.ask(what)
+        .Ready(.Found) => { d.stage = .Ready(.Bare); d.wishes.push(.Open(d.found.clone())) }
         .Screens(.Some(id)) => for i in 0..d.screens.len() {
             if d.screens[i].id == id { d.stage = .Count { shot: d.whole(i), since: .None } }
         }
@@ -375,7 +398,7 @@ priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
 /// What Escape means here.
 priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
     match d.stage {
-        .Ready(.Menu { .. }) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
+        .Ready(.Menu { .. }) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
         .Ready(.Need(what)) => if what != lens.SCREEN {
             if what == lens.CAMERA { d.prefs.camera = "" } else { d.prefs.mic = "" }
             d.stage = .Ready(.Bare)
@@ -438,6 +461,7 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
             d.rec = lens.blank()
             d.dropped = 0
             d.tucked = false
+            d.drafted = .None
             let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 } }
             lens.Host.rec_start(match shot.source {
                 .Display => c
@@ -459,17 +483,25 @@ priv fn stop(mut d: vial.deck.Deck) needs { lens.Host } {
 /// Hands the recording to the editor.
 priv fn finish(mut d: vial.deck.Deck, shot: vial.deck.Shot) needs { lens.Host } {
     drain(mut d)
+    let done = d.so_far(shot)
+    done.events = std.mem.take(mut d.events)
+    d.wishes.push(.Edit(move done))
+    d.stage = .Away
+    if d.leaving { d.wishes.push(.Quit) }
+}
+
+/// The recording as it is now, without its events.
+priv fn Deck.so_far(d: vial.deck.Deck, shot: vial.deck.Shot) -> vial.deck.Done {
     let r = d.rec
     let look = place_in(d.prefs.look, shot)
     look.show = !d.tucked
-    d.wishes.push(.Edit(vial.deck.Done {
-        dir: d.dir.clone(), look, events: std.mem.take(mut d.events)
+    vial.deck.Done {
+        dir: d.dir.clone(), look, events: []
         take: reel.Take {
             name: title(d.dir), source: shot.source, w: r.w, h: r.h, scale: r.scale, duration: r.elapsed
             cam_w: r.cam_w, cam_h: r.cam_h, cam_start: r.cam_start, system: r.system == 1, mic: r.mic == 1
         }
-    }))
-    d.stage = .Away
+    }
 }
 
 /// Takes what happened since the last time, so the end of a long recording has nothing to wait for.
@@ -519,13 +551,17 @@ priv fn follow(mut d: vial.deck.Deck) needs { lens.Host } {
     }
     let shot = match d.stage { .Tape { shot, .. } | .Closing(shot) => shot, _ => return }
     if d.rec.phase == lens.FINISHING { d.stage = .Closing(shot) }
+    if d.rec.phase == lens.ROLLING && d.drafted != .Some(d.rec.cam_w) {
+        d.drafted = .Some(d.rec.cam_w)
+        d.wishes.push(.Draft(d.so_far(shot)))
+    }
     if d.rec.phase == lens.DONE || d.rec.phase == lens.FAILED {
         let why: [u8; 400] = [0u8; 400]
         let n = lens.Host.error(mut why)
         d.trouble = lens.text(why[0..n])
         // It can be saved and still have ended for a reason worth telling.
-        if d.rec.phase == lens.FAILED { d.stage = .Broken { saved: .None } }
-            else if n > 0 { d.stage = .Broken { saved: .Some(shot) } }
+        if d.rec.phase == lens.FAILED { d.stage = .Broken { saved: .None }; if d.leaving { d.wishes.push(.Quit) } }
+            else if n > 0 && !d.leaving { d.stage = .Broken { saved: .Some(shot) } }
             else { finish(mut d, shot) }
     }
 }
