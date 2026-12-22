@@ -309,6 +309,22 @@ test "the camera is dragged on the picture and settles in the corner" {
     }
 }
 
+test "a camera in the corner stays there whatever its size and the video's shape" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let (x, y) = d.place(2, 2)
+        send(mut d, .Choose(.Spot { x, y }))
+        send(mut d, .Choose(.Aspect(.Tall)))
+        assert (d.edit.camera.x - d.place(2, 2).0).abs() < 1e-5 && (d.edit.camera.y - y).abs() < 1e-5
+        for size in [0.3f32, 0.6, 0.12] { send(mut d, .Turn { knob: .CamSize, to: size, hold: .Move }) }
+        send(mut d, .Turn { knob: .CamSize, to: 0.12, hold: .Up })
+        assert (d.edit.camera.x - d.place(2, 2).0).abs() < 1e-5 && (d.edit.camera.y - d.place(2, 2).1).abs() < 1e-5
+        send(mut d, .Choose(.Spot { x: 0.5, y: 0.5 }))
+        send(mut d, .Choose(.Shape(.Wide)))
+        assert d.edit.camera.x == 0.5 && d.edit.camera.y == 0.5
+    }
+}
+
 test "an export runs while editing goes on, and ends with the file" {
     provide { lens.Host.Memory } {
         let d = desk()

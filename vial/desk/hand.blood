@@ -61,10 +61,37 @@ fn Desk.place(d: vial.desk.Desk, col: u64, row: u64) -> (f32, f32) {
 }
 
 /// The camera's size when nothing is zoomed.
-fn Desk.cam_size(d: vial.desk.Desk) -> (f32, f32) {
-    let h = d.edit.camera.size
-    let ratio: f32 = match d.edit.camera.shape { .Circle | .Squircle => 1.0, .Wide => 16.0 / 9.0, .Portrait => 0.75 }
+fn Desk.cam_size(d: vial.desk.Desk) -> (f32, f32) { bubble_size(d.edit.camera, d.aspect()) }
+
+priv fn bubble_size(c: reel.Camera, wide: f32) -> (f32, f32) {
+    let ratio: f32 = match c.shape { .Circle | .Squircle => 1.0, .Wide => 16.0 / 9.0, .Portrait => 0.75 }
+    let h = std.num.min<f32>(c.size, 0.9 * wide / ratio)
     (h * ratio, h)
+}
+
+/// `to`, moved so that it stays as far from its nearest edges as `was` in a picture `wide` before
+/// and `now_wide` after. A camera in the corner stays in the corner whatever its size and shape.
+pub fn keep_place(was: reel.Camera, wide: f32, to: reel.Camera, now_wide: f32) -> reel.Camera {
+    let (w, h) = bubble_size(was, wide)
+    let (now_w, now_h) = bubble_size(to, now_wide)
+    reel.Camera { x: keep_side(was.x, w, wide, now_w, now_wide), y: keep_side(was.y, h, 1.0, now_h, 1.0), ..to }
+}
+
+/// One axis of `keep_place`: the new middle of something `size` long in a room `room` long.
+priv fn keep_side(at: f32, size: f32, room: f32, now: f32, now_room: f32) -> f32 {
+    let before = at * room - size / 2.0
+    let after = room - at * room - size / 2.0
+    if (before - after).abs() < 0.02 { return 0.5 }
+    let mid = if before < after { before + now / 2.0 } else { now_room - after - now / 2.0 }
+    let half = std.num.min<f32>(now / now_room / 2.0, 0.5)
+    std.num.clamp<f32>(mid / now_room, half, 1.0 - half)
+}
+
+/// After the camera or the picture changed shape or size.
+fn Desk.hug(mut d: vial.desk.Desk) {
+    let (was, c) = (d.old.camera, d.edit.camera)
+    if was.size == c.size && was.shape == c.shape && d.old.look.aspect == d.edit.look.aspect { return }
+    d.edit.camera = keep_place(was, reel.aspect(d.take, d.old.look), c, d.aspect())
 }
 
 /// The recorded picture inside the canvas: x, y, w, h, each 0..1.

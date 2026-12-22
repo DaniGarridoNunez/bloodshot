@@ -55,10 +55,11 @@ priv fn hold(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect, b: vi
     let show = v.spring("near", if near { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     if show < 0.01 { return }
     let k = r.h
-    let line: f32 = 2.0
-    vial.kit.at(mut v, "ring", 0, ui.Rect.new((b.x - b.w / 2.0) * k - line, (b.y - b.h / 2.0) * k - line, b.w * k + line * 2.0, b.h * k + line * 2.0)) { mut v =>
+    vial.kit.at(mut v, "ring", 0, ui.Rect.new((b.x - b.w / 2.0) * k - LINE, (b.y - b.h / 2.0) * k - LINE, b.w * k + LINE * 2.0, b.h * k + LINE * 2.0)) { mut v =>
         v.decorative()
-        v.rect("d", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: b.r * k + line, squircle: !(d.edit.camera.shape is .Circle), border_w: line, border: .Some(vial.kit.white(0.95 * show)) }) })
+        v.canvas_static("d", ui.Size { w: b.w * k + LINE * 2.0, h: b.h * k + LINE * 2.0 }, { mut c =>
+            outline(mut c, b.w * k + LINE, b.h * k + LINE, b.r * k, d.edit.camera.shape is .Circle, ui.canvas.StrokeStyle { width: LINE, ink: vial.kit.white(0.95 * show) })
+        })
     }
     let (hx, hy) = b.handle()
     vial.kit.at(mut v, "corner", 0, ui.Rect.new(hx * k - 7.0, hy * k - 7.0, 14.0, 14.0)) { mut v =>
@@ -66,3 +67,23 @@ priv fn hold(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect, b: vi
         v.rect("d", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, opacity: show, bg: .Some(vial.kit.white(1.0)), shadow_blur: 6.0, shadow_dy: 1.0, shadow_alpha: 0.5 }) })
     }
 }
+
+priv const LINE: f32 = 2.0
+
+/// The outline of the camera as `smooth_box` in lens/mac/compose.metal rounds it, which is not how
+/// the toolkit rounds a box.
+priv fn outline(mut c: ui.canvas.Ctx, w: f32, h: f32, r: f32, circle: bool, st: ui.canvas.StrokeStyle) {
+    let most = std.num.min<f32>(w, h) / 2.0
+    // How far a corner reaches, and how far along it the handles of its curve stand.
+    let (e, bend): (f32, f32) = if circle { (most, 0.5523) } else { (std.num.min<f32>(1.528 * r + LINE / 2.0, most), 0.8227) }
+    let far = e * (1.0 - bend)
+    let (l, t) = (LINE / 2.0, LINE / 2.0)
+    let (right, low) = (l + w, t + h)
+    c.cubic_bezier(pt(l, t + e), pt(l, t + far), pt(l + far, t), pt(l + e, t), st)
+    c.cubic_bezier(pt(right - e, t), pt(right - far, t), pt(right, t + far), pt(right, t + e), st)
+    c.cubic_bezier(pt(right, low - e), pt(right, low - far), pt(right - far, low), pt(right - e, low), st)
+    c.cubic_bezier(pt(l + e, low), pt(l + far, low), pt(l, low - far), pt(l, low - e), st)
+    if w > e * 2.0 { c.line(pt(l + e, t), pt(right - e, t), st); c.line(pt(l + e, low), pt(right - e, low), st) }
+    if h > e * 2.0 { c.line(pt(l, t + e), pt(l, low - e), st); c.line(pt(right, t + e), pt(right, low - e), st) }
+}
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x, y } }

@@ -11,8 +11,9 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             .Folder => try { tell(mut r, mut s, .Deck(.Folder(vial.new_folder()?))) } catch { _ => {} }
             .Edit(done) => {
                 let e = reel.Edit.fresh(done.take, done.events)
-                e.camera = kept.deck.look
                 e.look = kept.look.clone()
+                // The bubble was put in its corner on a screen. A window can have any shape.
+                e.camera = vial.desk.keep_place(kept.deck.look, 1.6, kept.deck.look, reel.aspect(done.take, e.look))
                 e.pointer = kept.pointer
                 e.motion = kept.motion
                 let p = vial.Project { dir: done.dir, take: done.take, events: done.events, edit: e }

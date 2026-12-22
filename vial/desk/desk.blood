@@ -269,10 +269,10 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             let held = d.changing
             d.begin()
             // An `Up` on its own is a key press: a whole change. After a drag it only ends it.
-            if !(hold is .Up) || !held { knob.set(mut d.edit, d.pick, to); d.reseat() }
+            if !(hold is .Up) || !held { knob.set(mut d.edit, d.pick, to); d.hug(); d.reseat() }
             if hold is .Up { d.keep(); if held { c.focus(ui.Id.none()) } }
         }
-        .Choose(x) => { d.begin(); d.choose(x); d.keep() }
+        .Choose(x) => { d.begin(); d.choose(x); d.hug(); d.keep() }
         .PickImage => d.wishes.push(.Image)
         .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
         .Line { touch, x, y } => d.line(touch, x, y)
