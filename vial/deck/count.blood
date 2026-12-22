@@ -1,0 +1,25 @@
+/// Three, two, one.
+namespace vial.deck
+
+fn count(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    let since = match d.stage { .Count { since, .. } => since, _ => return }
+    let t = std.num.clamp<f64>(d.now - (since ?? d.now), 0.0, 3.0 * STEP - 0.001)
+    let at = (t / STEP).to_u64()
+    let part = (t / STEP - at.to_f64()).to_f32()
+    v.stack("count", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.shade(DARK)) }) }) { mut v =>
+        v.canvas("ring", ui.Size { w: DISC, h: DISC }) { mut c, _ =>
+            let middle = ui.canvas.Pt { x: DISC / 2.0, y: DISC / 2.0 }
+            // What is left, from the top round to the left.
+            let left = 6.2832 * (1.0 - (t / (3.0 * STEP)).to_f32())
+            c.arc(middle, DISC / 2.0 - 9.0, -1.5708, -1.5708 + left, ui.canvas.StrokeStyle { width: 4.0, ink: vial.kit.blood(1.0) })
+        }
+        v.row("digit", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            // Each one arrives quickly and leaves just before the next.
+            let ink = ui.clamp01(std.num.min<f32>(part / 0.16, (1.0 - part) / 0.12))
+            v.text("n", "${3 - at}", v.style(ui.Style { font: ui.Font.sized(92.0, ui.FACE_SEMIBOLD), color: .Some(vial.kit.white(vial.kit.FULL)), opacity: ink, text_trim: .Cap }))
+        }
+        v.rect("skip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle }) })
+        v.on_click(.Go)
+        v.describe(0u8, "Skip the countdown")
+    }
+}

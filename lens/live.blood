@@ -7,6 +7,9 @@ pub extern service Mac {
     fn error(mut out: [u8]) -> u64 = "lens_error"
     fn allowed(what: u32) -> u32 = "lens_allowed"
     fn ask(what: u32) = "lens_ask"
+    fn screens(mut out: [lens.Screen]) -> u64 = "lens_screens"
+    fn pointer(mut out: [f32]) = "lens_pointer"
+    fn space() -> u64 = "lens_space"
     fn scan() = "lens_scan"
     fn scan_gen() -> u64 = "lens_scan_gen"
     fn targets(mut out: [lens.Target]) -> u64 = "lens_targets"
@@ -49,6 +52,9 @@ pub layer Host.Live: Host needs { Mac } {
     fn error(mut out: [u8]) -> u64 { Mac.error(mut out) }
     fn allowed(what: u32) -> u32 { Mac.allowed(what) }
     fn ask(what: u32) { Mac.ask(what) }
+    fn screens(mut out: [lens.Screen]) -> u64 { Mac.screens(mut out) }
+    fn pointer(mut out: [f32]) { Mac.pointer(mut out) }
+    fn space() -> u64 { Mac.space() }
     fn scan() { Mac.scan() }
     fn scan_gen() -> u64 { Mac.scan_gen() }
     fn targets(mut out: [lens.Target]) -> u64 { Mac.targets(mut out) }

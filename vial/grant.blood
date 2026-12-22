@@ -8,10 +8,11 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     let asked: Vec<vial.deck.Wish> = std.mem.take(mut s.deck.wishes)
     for w in move asked {
         match move w {
-            .Folder => try { tell(mut r, mut s, .Deck(.Folder(vial.new_folder()?))) } catch { _ => {} }
+            .Folder => tell(mut r, mut s, .Deck(.Folder(try { .Some(vial.new_folder()?) } catch { _ => .None })))
             .Edit(done) => {
+                done.take.created_ms = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
                 let e = reel.Edit.fresh(done.take, done.events)
-                e.camera = kept.deck.look
+                e.camera = done.look
                 e.look = kept.look.clone()
                 e.pointer = kept.pointer
                 e.motion = kept.motion
@@ -23,6 +24,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Some(dir) => vial.open(mut s, dir)
                 .None => {}
             }
+            .Open(dir) => vial.open(mut s, dir)
             .Quit => r.request_quit()
         }
     }
@@ -52,6 +54,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Close => {
                     lens.Host.close()
                     s.desk.clear()
+                    s.deck.recent = vial.recent()
                     tell(mut r, mut s, .Deck(.Show))
                     break
                 }
@@ -68,6 +71,7 @@ pub fn open(mut s: vial.App, dir: str) needs { lens.Host, std.sys.Fs } {
 }
 
 priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host } {
+    s.deck.leave()
     s.desk.clear()
     s.desk.push(vial.desk.Desk.open(p.dir, p.take, p.events, p.edit))
 }

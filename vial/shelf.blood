@@ -58,6 +58,20 @@ pub fn load(dir: str) -> vial.Project needs { std.sys.Fs } fails { NotARecording
     } catch { _ => fail vial.NotARecording {} }
 }
 
+/// The folders of the latest three recordings, newest first.
+pub fn recent() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let all: Vec<(i64, str)> = []
+    for e in try { std.sys.Fs.list(vial.movies())? } catch { _ => [] } {
+        let dir = "${vial.movies()}/${e.name}"
+        // A folder without a take was never finished.
+        try { all.push((std.sys.Fs.stat("$dir/take.json")?.modified.ns, dir)) } catch { _ => {} }
+    }
+    all.sort_by_key({ r => -r.0 })
+    let out: Vec<str> = []
+    for r in all { if out.len() < 3 { out.push(r.1.clone()) } }
+    out
+}
+
 pub fn load_settings() -> vial.Settings needs { std.sys.Fs, std.sys.Env } {
     try { std.json.decode<vial.Settings>(std.sys.Fs.read_text("${support()}/settings.json")?)? } catch { _ => vial.Settings {} }
 }
