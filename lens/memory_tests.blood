@@ -1,0 +1,12 @@
+namespace lens
+
+test "the fake Mac records what it was asked and answers from its world" {
+    provide { lens.Host.Memory } {
+        lens.Host.seek(1.5)
+        lens.Fake.world({ mut w => w.error = "Disk is full" })
+        let buf: [u8; 64] = [0u8; 64]
+        let n = lens.Host.error(mut buf)
+        assert lens.text(buf[0..n]) == "Disk is full"
+        lens.Fake.world({ mut w => assert w.calls[0] == "seek 1.5" })
+    }
+}

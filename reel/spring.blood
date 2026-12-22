@@ -1,0 +1,39 @@
+/// Critically damped motion: gets there as fast as it can without going past.
+namespace reel
+
+@derive(Copy)
+pub struct Spring {
+    pub at: f64
+    pub speed: f64 = 0.0
+}
+
+/// How a spring moves over one frame.
+@derive(Copy)
+pub struct Pull {
+    /// Undamped angular frequency, radians a second.
+    priv w: f64
+    priv dt: f64
+    priv decay: f64
+}
+
+/// `response` is about how many seconds the spring takes to arrive: it has 99 % of the way behind it
+/// after 1.06 of them.
+pub fn Pull.new(response: f64, fps: f64) -> reel.Pull {
+    let w = std.f64.TAU / response
+    let dt = 1.0 / fps
+    reel.Pull { w, dt, decay: std.f64.exp(-w * dt) }
+}
+
+/// Seconds the spring trails behind something that moves steadily.
+pub fn Pull.lag(p: reel.Pull) -> f64 { 2.0 / p.w }
+
+/// Moves one frame towards `to`. This is the exact solution, not an integration step, so the motion
+/// is the same at every frame rate and can't blow up.
+pub fn Spring.step(mut s: reel.Spring, to: f64, p: reel.Pull) {
+    let off = s.at - to
+    let push = s.speed + p.w * off
+    s.at = to + (off + push * p.dt) * p.decay
+    s.speed = (s.speed - p.w * push * p.dt) * p.decay
+    // Lands for good, so a finished zoom is exactly 1 and not almost.
+    if (s.at - to).abs() < 1e-5 && s.speed.abs() < 1e-4 { s = reel.Spring { at: to } }
+}

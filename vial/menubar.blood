@@ -1,0 +1,21 @@
+/// The item in the menu bar: what it shows, and what a click on it means.
+namespace vial
+
+/// Shows the recording's state and does what was picked. `shown` is what the item shows now.
+pub fn menubar(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut shown: (u32, u32)) needs { ui.WindowHost, lens.Host } {
+    let rec = lens.blank()
+    lens.Host.rec(mut rec)
+    let now: (u32, u32) = if rec.phase == lens.ROLLING { (lens.TRAY_REC, rec.elapsed.to_u32()) }
+        else if rec.phase == lens.PAUSED { (lens.TRAY_PAUSED, rec.elapsed.to_u32()) }
+        else { (lens.TRAY_IDLE, 0) }
+    if now != shown { lens.Host.tray(now.0, now.1); shown = now }
+
+    let live = now.0 != lens.TRAY_IDLE
+    match lens.Host.tray_took() {
+        lens.PICK_ICON => tell(mut r, mut s, if live { .Deck(.Toggle) } else { .Fresh })
+        lens.PICK_NEW => tell(mut r, mut s, .Fresh)
+        lens.PICK_OPEN => s.deck.wishes.push(.Browse)
+        lens.PICK_QUIT => r.request_quit()
+        _ => {}
+    }
+}

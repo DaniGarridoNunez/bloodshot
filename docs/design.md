@@ -72,6 +72,25 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=1` | Adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second) |
-| `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `key` or `scroll`. Seconds count from the first recorded frame. Straight lines between points |
-| `VIAL_DRIVE=<file>` | Read by the app. Plays a list of commands and writes screenshots |
+| `VIAL_FAKE=1` | Adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
+| `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `key` or `scroll`. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
+| `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
+| `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |
+
+A drive script has one command on each line, `<seconds> <command> <arguments>`. Lines starting with
+`#` are ignored. A window is named after its variant, with its number if it has one: `Bar`,
+`Picker1`, `Desk`. Points are from the window's top left. The events go into Vial's own queue, so
+they take the path a real click takes and never move the real pointer.
+
+| Command | Does |
+| --- | --- |
+| `move <window> <x> <y>` | Moves the pointer over the window |
+| `click <window> <x> <y>` | Moves, presses and releases |
+| `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
+| `scroll <window> <dx> <dy>` | Scrolls at the last place moved to |
+| `key <window> <mac key code> [<modifier bits>]` | Presses a key |
+| `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
+| `open <folder.vial>` | Opens a recording in the editor |
+| `quit` | Quits |
+
+Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.

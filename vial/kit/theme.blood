@@ -1,0 +1,35 @@
+/// Ink, type and motion. Everything is drawn for dark glass or a near-black window.
+namespace vial.kit
+
+/// White ink at full, half and low strength. Text a person must read never goes below `HALF`.
+pub const FULL: f32 = 0.95
+pub const HALF: f32 = 0.62
+pub const LOW: f32 = 0.38
+
+/// Behind the pointer, and while held.
+pub const HOVER: f32 = 0.09
+pub const HELD: f32 = 0.16
+
+/// Blood blends in linear light, where a little white is a lot. These take the strength a design
+/// tool would use and give the alpha that looks the same on a dark ground.
+pub fn white(strength: f32) -> ui.Color { ui.Color.srgb(255, 255, 255, linear(strength)) }
+pub fn black(strength: f32) -> ui.Color { ui.Color.srgb(0, 0, 0, 1.0 - linear(1.0 - strength)) }
+
+priv fn linear(s: f32) -> f32 {
+    if s <= 0.0 { 0.0 } else { std.f32.pow((s + 0.055) / 1.055, 2.4) }
+}
+
+/// The one accent: arterial red, bright enough for dark glass.
+pub fn blood(alpha: f32) -> ui.Color { ui.Color.srgb(255, 48, 79, alpha) }
+/// The editor window behind everything.
+pub fn room() -> ui.Color { ui.Color.srgb(14, 14, 16, 1.0) }
+/// A panel standing on `room`.
+pub fn panel() -> ui.Color { ui.Color.srgb(24, 24, 27, 1.0) }
+/// `rgb` is `0xRRGGBB`.
+pub fn rgb(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+pub fn body() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
+pub fn strong() -> ui.Font { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
+pub fn small() -> ui.Font { ui.Font.sized(11.0, ui.FACE_MEDIUM) }
+/// Numbers that change in place.
+pub fn digits(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }

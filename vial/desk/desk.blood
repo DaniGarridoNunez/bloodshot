@@ -1,0 +1,85 @@
+/// The editor for one recording.
+///
+/// Like the deck it touches no files and opens no panels. It puts a `Wish` in `wishes`.
+namespace vial.desk
+
+/// The texture slot of the composed picture.
+pub const PREVIEW: u32 = 1u32
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// The answer to `Wish.SaveAs`.
+    Target(str)
+    /// The answer to `Wish.Image`.
+    Image(str)
+    Close
+}
+
+/// Something only the app can do.
+pub enum Wish {
+    /// The edit changed. Keep it.
+    Keep(reel.Edit)
+    /// Choose where the export goes. The argument is the suggested file name. Answered with `Msg.Target`.
+    SaveAs(str)
+    /// Choose a backdrop picture. Answered with `Msg.Image`.
+    Image
+    /// Show the file in Finder.
+    Reveal(str)
+    /// Put the file on the clipboard.
+    Copy(str)
+    /// Close the editor and bring the bar back.
+    Close
+}
+
+pub struct Desk {
+    pub dir: str
+    pub take: reel.Take
+    pub events: Vec<reel.Event>
+    pub edit: reel.Edit
+    pub wishes: Vec<vial.desk.Wish> = []
+}
+
+pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) -> vial.desk.Desk needs { lens.Host } {
+    lens.Host.open(dir, take.scale, take.cam_start, take.system, take.mic)
+    vial.desk.Desk { dir: dir.clone(), take: take.clone(), events: std.slice.to_vec(events), edit: e.clone() }
+}
+
+pub fn Desk.pane(d: vial.desk.Desk) -> vial.kit.Pane<()> {
+    vial.kit.Pane {
+        win: (), title: d.take.name.clone()
+        spec: ui.app.WindowSpec { capacity: 2048, kind: .Standard {
+            initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 1000.0, h: 660.0 }), toolbar: .Unified { sidebar_w: 0.0 }, close: .Ask
+        } }
+    }
+}
+
+pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    v.col("room", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.room()) }) }) { mut v => }
+}
+
+pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
+    match move m {
+        .Close => d.wishes.push(.Close)
+        .Target(_) | .Image(_) => {}
+    }
+}
+
+/// Milliseconds the desk would like between two `tick`s, 0 for none.
+pub fn Desk.beat(d: vial.desk.Desk) -> u64 { 0 }
+
+/// Reads what the host has to say. `now` is in seconds and only ever grows.
+pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {}
+
+/// New pictures to bind this turn.
+pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs { lens.Host } { [] }
+
+/// Finished filmstrip pictures to upload this turn. The app answers each with `uploaded`.
+pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens.Host } { [] }
+pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {}
+
+pub struct Upload {
+    pub index: u32
+    pub rgba: Vec<u8>
+    pub w: u32
+    pub h: u32
+}

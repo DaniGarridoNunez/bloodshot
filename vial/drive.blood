@@ -1,0 +1,121 @@
+/// Plays a script against the real windows, so the app can be tried and photographed without
+/// anybody's pointer. See `VIAL_DRIVE` in docs/design.md.
+namespace vial
+
+/// One thing to do at `at` seconds after the app started.
+@derive(Eq, Show)
+pub struct Cue {
+    pub at: f64
+    /// The window it is for, as `vial.name` spells it. Empty when it is for the app.
+    pub win: str
+    pub act: vial.Act
+}
+
+@derive(Eq, Show)
+pub enum Act {
+    /// A host event, with points already in the host's sixteenths.
+    Event { kind: u32, mods: u32, a: i32, b: i32 }
+    Shot(str)
+    Open(str)
+    Quit
+}
+
+/// What a script calls a window: its variant and number in one word, as `Bar`, `Picker1`, `Desk`.
+pub fn name(w: vial.Win) -> str {
+    match w {
+        .Deck(win) => std.text.replace(std.text.replace(std.text.replace("$win", "Win.", ""), " { 0: ", ""), " }", "")
+        .Desk => "Desk"
+    }
+}
+
+/// Reads a script, in time order. A line that makes no sense fails with its number.
+pub fn cues(script: str) -> Vec<vial.Cue> fails { std.Malformed } {
+    let out: Vec<vial.Cue> = []
+    let n: u64 = 0
+    for line in std.text.lines(script) {
+        n += 1
+        let w = std.text.split_whitespace(line)
+        if w.len() == 0 || w[0].starts_with("#") { continue }
+        try { read(w, mut out)? } catch { std.Malformed { .. } => fail std.Malformed { at: n } }
+    }
+    out.sort_by_key({ c => c.at })
+    out
+}
+
+priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
+    let at = std.num.parse_f64(word(w, 0)?)?
+    match word(w, 1)? {
+        "quit" => out.push(vial.Cue { at, win: "", act: .Quit })
+        "open" => out.push(vial.Cue { at, win: "", act: .Open(word(w, 2)?) })
+        "shot" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Shot(word(w, 3)?) })
+        "move" => out.push(point(at, word(w, 2)?, ui.engine.EV_MOVE, number(w, 3)?, number(w, 4)?))
+        "click" => {
+            let (win, x, y) = (word(w, 2)?, number(w, 3)?, number(w, 4)?)
+            out.push(point(at, win, ui.engine.EV_MOVE, x, y))
+            out.push(point(at + 0.02, win, ui.engine.EV_DOWN, x, y))
+            out.push(point(at + 0.08, win, ui.engine.EV_UP, x, y))
+        }
+        "drag" => {
+            let (win, x0, y0) = (word(w, 2)?, number(w, 3)?, number(w, 4)?)
+            let (x1, y1, long) = (number(w, 5)?, number(w, 6)?, number(w, 7)?.to_f64())
+            out.push(point(at, win, ui.engine.EV_MOVE, x0, y0))
+            out.push(point(at + 0.02, win, ui.engine.EV_DOWN, x0, y0))
+            let n = (long * 60.0).to_u64() + 1
+            for i in 1..n + 1 {
+                let k = i.to_f32() / n.to_f32()
+                out.push(point(at + 0.02 + long * k.to_f64(), win, ui.engine.EV_MOVE, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k))
+            }
+            out.push(point(at + 0.04 + long, win, ui.engine.EV_UP, x1, y1))
+        }
+        "scroll" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Event { kind: ui.engine.EV_SCROLL, mods: 0, a: sixteenths(number(w, 3)?), b: sixteenths(number(w, 4)?) } })
+        "key" => {
+            let mods = if w.len() > 4 { number(w, 4)?.to_u32() } else { 0 }
+            out.push(vial.Cue { at, win: word(w, 2)?, act: .Event { kind: ui.engine.EV_KEY, mods, a: number(w, 3)?.to_i32(), b: 0 } })
+        }
+        _ => fail std.Malformed { at: 0 }
+    }
+}
+
+priv fn word(w: Vec<str>, i: u64) -> str fails { std.Malformed } {
+    if i < w.len() { w[i].clone() } else { fail std.Malformed { at: 0 } }
+}
+priv fn number(w: Vec<str>, i: u64) -> f32 fails { std.Malformed } { std.num.parse_f64(word(w, i)?)?.to_f32() }
+priv fn sixteenths(pt: f32) -> i32 { (pt * 16.0).to_i32() }
+priv fn point(at: f64, win: str, kind: u32, x: f32, y: f32) -> vial.Cue {
+    vial.Cue { at, win: win.clone(), act: .Event { kind, mods: 0, a: sixteenths(x), b: sixteenths(y) } }
+}
+
+/// The script named by `VIAL_DRIVE`, if any, and how far it has been played.
+pub struct Script {
+    priv cues: Vec<vial.Cue> = []
+    priv next: u64 = 0
+}
+
+pub fn Script.load() -> vial.Script needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    match std.sys.Env.var_non_empty("VIAL_DRIVE") {
+        .None => vial.Script {}
+        .Some(path) => vial.Script { cues: vial.cues(std.sys.Fs.read_text(path)?)? }
+    }
+}
+
+/// Does everything that is due.
+pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, kept: vial.Settings) needs { ui.WindowHost, lens.Host, std.sys.Fs } {
+    while p.next < p.cues.len() && p.cues[p.next].at <= s.now {
+        let cue = p.cues[p.next].clone()
+        p.next += 1
+        match cue.act {
+            .Quit => r.request_quit()
+            .Open(dir) => vial.open(mut s, dir)
+            .Shot(path) => with_named(mut r, s, cue.win) { mut w => { let _ = w.screenshot(path) } }
+            .Event { kind, mods, a, b } => with_named(mut r, s, cue.win) { mut w => { let _ = w.post_event(kind, mods, a, b) } }
+        }
+    }
+}
+
+priv fn with_named(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, name: str, act: |mut ui.Window| -> ()) {
+    if name == "Desk" { let _ = r.with_window(vial.Win.Desk, act) }
+    for p in s.deck.panes() {
+        let w = vial.Win.Deck(p.win)
+        if vial.name(w) == name { let _ = r.with_window(w, act) }
+    }
+}

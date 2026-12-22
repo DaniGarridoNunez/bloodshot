@@ -1,0 +1,55 @@
+namespace vial
+
+fn sample() -> vial.Project {
+    let take = reel.Take { name: "Demo", w: 1600, h: 900, duration: 4.0 }
+    vial.Project { dir: "/r/Demo.vial", take: take.clone(), events: [], edit: reel.Edit.fresh(take, []) }
+}
+
+test "a recording comes back from disk as it was saved" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        p.edit.look.pad = 0.2
+        std.sys.Fs.make_dir_all(p.dir)?
+        vial.save(p)?
+        let back = vial.load(p.dir)?
+        assert back.take == p.take
+        assert back.edit == p.edit
+    }
+}
+
+test "a damaged edit still opens the recording" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        std.sys.Fs.make_dir_all(p.dir)?
+        vial.save(p)?
+        std.sys.Fs.write_atomic("${p.dir}/edit.json", "{ not json")?
+        assert vial.load(p.dir)?.edit.clips.len() == 1
+    }
+}
+
+test "a folder without a take is refused" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/r/empty.vial")?
+        assert (try { let _ = vial.load("/r/empty.vial")?; false } catch { vial.NotARecording {} => true })
+    }
+}
+
+test "two recordings in the same second get their own folders" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?) } {
+        let a = vial.new_folder()?
+        let b = vial.new_folder()?
+        assert a.starts_with("/u/Movies/Vial/Recording 1970-01-01 at")
+        assert a != b
+        assert std.sys.Fs.exists(b)?
+    }
+}
+
+test "settings start as defaults and survive a launch" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?) } {
+        let s = vial.load_settings()
+        assert s == vial.Settings {}
+        s.deck.mic = "built-in"
+        vial.save_settings(s)?
+        assert vial.load_settings() == s
+    }
+}

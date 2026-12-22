@@ -8,7 +8,14 @@ Package {
         symbols: ["lens_*"]
         macos: Link {
             c_sources: [
-                "mac/stub_capture.m"
+                "mac/host.m"
+                "mac/camera.m"
+                "mac/mic.m"
+                "mac/movie.m"
+                "mac/pointer.m"
+                "mac/record.m"
+                "mac/stand_in.m"
+                "mac/tray.m"
 
                 "mac/film.m"
                 "mac/take.m"

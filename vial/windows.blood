@@ -1,0 +1,42 @@
+/// What the app does to real windows between two turns of the loop.
+namespace vial
+
+/// Lays Liquid Glass behind each window that wants it, once, and gives every window the hotkey.
+pub fn dress(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut done: Vec<(vial.Win, f32)>) needs { ui.WindowHost } {
+    let want: Vec<(vial.Win, f32)> = []
+    if s.desk.len() > 0 {
+        want.push((vial.Win.Desk, 0.0))
+    } else {
+        for p in s.deck.panes() { want.push((vial.Win.Deck(p.win), p.glass ?? 0.0)) }
+    }
+    for w in want {
+        if !r.is_open(w.0) || done.contains(w) { continue }
+        done.retain({ d => d.0 != w.0 })
+        let ok = r.with_window(w.0) { mut win =>
+            if w.1 > 0.0 { let _ = win.set_glass(ui.GlassKnobs.glass(.Regular, w.1)) }
+            let _ = win.register_hotkey(vial.HOTKEY, vial.HOTKEY_CODE, ui.Mods { cmd: true, shift: true })
+        }
+        if ok { done.push(w) }
+    }
+    done.retain({ d => r.is_open(d.0) })
+}
+
+/// Hands the host's newest pictures to the windows that show them.
+pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host } {
+    for t in s.deck.textures() { show(mut r, vial.Win.Deck(t.win), t.slot, t.buffer) }
+    for i in 0..s.desk.len() {
+        for t in s.desk[i].textures() { show(mut r, vial.Win.Desk, t.slot, t.buffer) }
+        for up in s.desk[i].uploads() {
+            let image: Vec<ui.ImageId> = []
+            let _ = r.with_window(vial.Win.Desk) { mut w => image.push(w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
+            for id in image { s.desk[i].uploaded(up.index, id) }
+        }
+    }
+}
+
+priv fn show(mut r: ui.app.Runner<vial.Win, vial.Msg>, w: vial.Win, slot: u32, buffer: u64) needs { ui.WindowHost, ui.MacUnsafeHost } {
+    let _ = r.with_window(w) { mut win =>
+        if ui.ExternalSlot.new(slot) is .Some(slot) { let _ = win.bind_external(slot, .PixelBuffer, buffer, true) }
+    }
+    r.invalidate(w)
+}

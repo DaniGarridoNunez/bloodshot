@@ -1,36 +1,105 @@
-/// Vial, a screen recorder for the Mac.
+/// Vial, a screen recorder for the Mac. This file joins the deck, which records, to the desk,
+/// which edits, and holds the state both need.
 namespace vial
 
-@derive(Copy, Eq)
-pub enum Win { Hud }
+@derive(Copy, Eq, Show)
+pub enum Win { Deck(vial.deck.Win), Desk }
 
-@derive(Copy, Eq)
-pub enum Msg { Quit }
-
-pub struct State { n: u32 = 0 }
-
-fn shell(s: vial.State, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
-    sh.window_with(vial.Win.Hud, "Vial", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size { w: 520.0, h: 72.0 }, origin: .None } })
+pub enum Msg {
+    Beat
+    /// The hotkey: stop a recording, or start one.
+    Toggle
+    /// Bring the bar up, whatever is open.
+    Fresh
+    Deck(vial.deck.Msg)
+    Desk(vial.desk.Msg)
 }
 
-fn draw(w: vial.Win, s: vial.State, mut v: ui.View<vial.Msg>) {
-    let pill = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.srgb(230, 36, 64, 1.0)), pad: ui.Insets.xy(16.0, 9.0) })
-    v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.button_styled("quit", "Quit", pill, vial.Msg.Quit)
+pub struct App {
+    pub deck: vial.deck.Deck
+    /// The open editor. At most one: a list because Blood cannot change what is inside an `Option`.
+    pub desk: Vec<vial.desk.Desk> = []
+    /// Seconds, from the app's own steady clock.
+    pub now: f64 = 0.0
+}
+
+/// How often the menu bar item and the devices are looked at when nothing else is going on.
+const IDLE_MS: u64 = 250
+
+/// Command Shift 2, next to the system's own screenshot keys.
+pub const HOTKEY: u32 = 1
+pub const HOTKEY_CODE: u32 = 19
+
+fn shell(s: vial.App, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
+    let beat = quicker(s.deck.beat(), IDLE_MS)
+    if s.desk.len() > 0 {
+        let p = s.desk[0].pane()
+        sh.window_with(vial.Win.Desk, p.title, p.spec)
+        sh.on_close(.Desk(.Close))
+        beat = quicker(beat, s.desk[0].beat())
+    } else {
+        for p in s.deck.panes() { sh.window_with(vial.Win.Deck(p.win), p.title, p.spec) }
+    }
+    sh.every("beat", std.time.millis(beat.to_i64()), .Beat)
+}
+
+/// The shorter of two waits, where 0 means none is wanted.
+fn quicker(a: u64, b: u64) -> u64 {
+    if a == 0 { b } else if b == 0 { a } else { std.num.min<u64>(a, b) }
+}
+
+fn draw(w: vial.Win, s: vial.App, mut v: ui.View<vial.Msg>) {
+    v.key(.Hotkey { id: vial.HOTKEY }, ui.Mods {}, .Toggle)
+    match w {
+        .Deck(win) => v.scope("deck", { move m => vial.Msg.Deck(move m) }) { mut v => vial.deck.draw(win, s.deck, mut v) }
+        .Desk => v.scope("desk", { move m => vial.Msg.Desk(move m) }) { mut v =>
+            for d in s.desk { vial.desk.draw(d, mut v) }
+        }
     }
 }
 
-fn update(mut s: vial.State, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) {
-    match move m { .Quit => c.quit() }
+pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs { lens.Host } {
+    match move m {
+        .Beat => {
+            s.deck.tick(s.now)
+            for i in 0..s.desk.len() { s.desk[i].tick(s.now) }
+        }
+        .Toggle => if s.desk.len() > 0 { vial.update(mut s, .Fresh, mut c) } else { vial.update(mut s, .Deck(.Toggle), mut c) }
+        .Fresh => if s.desk.len() > 0 { vial.update(mut s, .Desk(.Close), mut c) } else { vial.update(mut s, .Deck(.Show), mut c) }
+        .Deck(m) => {
+            let own = ui.Cmds.new<vial.deck.Msg>()
+            s.deck.update(move m, mut own)
+            while own.pop() is .Some(e) { c.push((move e).map({ move m => vial.Msg.Deck(move m) })) }
+        }
+        .Desk(m) => if s.desk.len() > 0 {
+            let own = ui.Cmds.new<vial.desk.Msg>()
+            s.desk[0].update(move m, mut own)
+            while own.pop() is .Some(e) { c.push((move e).map({ move m => vial.Msg.Desk(move m) })) }
+        }
+    }
 }
 
-pub fn main() -> u8 {
-    provide { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, lens.Host } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    provide { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, lens.Mac, lens.Host.Live } {
         lens.Host.boot()
-        let s = vial.State {}
+        let kept = vial.load_settings()
+        let s = vial.App { deck: vial.deck.Deck.new(kept.deck) }
         let r = ui.app.Runner.open<vial.Win, vial.Msg>()
         defer r.close()
-        while r.next(mut s, vial.shell, vial.draw, vial.update) {}
+        r.set_quit_policy(.Explicit)
+        let script = vial.Script.load()?
+        let glass: Vec<(vial.Win, f32)> = []
+        let tray: (u32, u32) = (lens.TRAY_PAUSED, 0)
+        let start = std.sys.Clock.now()
+        while r.next(mut s, vial.shell, vial.draw, { mut s, move m, mut c => vial.update(mut s, move m, mut c) }) {
+            s.now = (std.sys.Clock.now() - start).to_f64() / 1e9
+            vial.dress(mut r, s, mut glass)
+            vial.bind(mut r, mut s)
+            vial.menubar(mut r, mut s, mut tray)
+            vial.grant(mut r, mut s, mut kept)
+            script.play(mut r, mut s, kept)
+        }
+        try { vial.save_settings(kept)? } catch { _ => {} }
     }
     0u8
 }

@@ -1,0 +1,139 @@
+/// Controls. Each owns no state: it draws what it is given and sends a message.
+namespace vial.kit
+
+/// Where a drag is. A whole drag is one undo step, so its owner has to know when it starts and ends.
+@derive(Copy, Eq, Show)
+pub enum Hold { Down, Move, Up }
+
+/// A round button with one symbol. `on` lights it.
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, on: bool, move msg: Msg) {
+    vial.kit.icon_sized(mut v, key, label, symbol, 32.0, 15.0, on, move msg)
+}
+
+pub fn icon_sized<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, side: f32, pt: f32, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        let id = v.scope_id().child("hit")
+        v.button_box("hit", label, .Fill, .Fill, v.style(ui.Style {
+            corners: .Circle, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), focus_for: id
+            bg: .Some(vial.kit.white(if on { 0.14 } else { 0.0 }))
+            hover_bg: .Some(vial.kit.white(if on { 0.18 } else { vial.kit.HOVER }))
+            pressed_bg: .Some(vial.kit.white(vial.kit.HELD + if on { 0.08 } else { 0.0 }))
+        }), move msg)
+        v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.system_symbol("s", symbol, side * 0.62, pt, ui.FACE_MEDIUM, .Color { color: vial.kit.white(if on { 1.0 } else { 0.78 }) })
+        }
+    }
+}
+
+/// How loud a button is.
+@derive(Copy, Eq, Show)
+pub enum Tone { Accent, Glass, Bare }
+
+/// A capsule button. `symbol` may be empty.
+pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, tone: vial.kit.Tone, move msg: Msg) {
+    let (rest, over, held) = match tone {
+        .Accent => (vial.kit.blood(1.0), ui.Color.srgb(255, 74, 101, 1.0), ui.Color.srgb(214, 30, 60, 1.0))
+        .Glass => (vial.kit.white(0.10), vial.kit.white(0.15), vial.kit.white(0.22))
+        .Bare => (vial.kit.white(0.0), vial.kit.white(vial.kit.HOVER), vial.kit.white(vial.kit.HELD))
+    }
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+        corners: .Capsule, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held), pad: ui.Insets.xy(14.0, 0.0)
+    }) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0u8, label)
+        if symbol != "" {
+            v.system_symbol("s", symbol, 16.0, 13.0, ui.FACE_SEMIBOLD, .Color { color: vial.kit.white(vial.kit.FULL) })
+        }
+        v.text("t", label, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+    }
+}
+
+/// One choice of a `segments`. Either part may be empty, not both.
+pub struct Seg {
+    pub symbol: str
+    pub label: str
+}
+
+/// One of a few, side by side, with a thumb that slides to the choice.
+pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u64, item_w: f32, h: f32, pick: |u64| -> Msg) {
+    let n = items.len.to_f32()
+    v.stack(key, ui.Box { w: .Fixed { pt: item_w * n + 4.0 }, h: .Fixed { pt: h }, style: v.style(ui.Style {
+        corners: .Capsule, bg: .Some(vial.kit.white(0.07)), pad: ui.Insets.all(2.0)
+    }) }) { mut v =>
+        let x = v.spring("x", at.to_f32() * item_w, ui.motion.SETTLE)
+        v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: 0.0, right: item_w * (n - 1.0) - x, bottom: 0.0 } }) }) { mut v =>
+            v.decorative()
+            v.rect("thumb", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(vial.kit.white(0.16)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.25 }) })
+        }
+        v.row("items", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            for i in 0..items.len {
+                let ink = vial.kit.white(if i == at { vial.kit.FULL } else { vial.kit.HALF })
+                v.row_ix(i, ui.Box { w: .Fixed { pt: item_w }, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+                    corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(if i == at { 0.0 } else { 0.06 }))
+                }) }) { mut v =>
+                    v.on_click(pick(i))
+                    v.describe(if i == at { ui.CHECKED } else { 0u8 }, items[i].label)
+                    if items[i].symbol != "" {
+                        v.system_symbol("s", items[i].symbol, 17.0, 13.0, ui.FACE_MEDIUM, .Color { color: ink })
+                    }
+                    if items[i].label != "" {
+                        v.text("t", items[i].label, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ink) }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A labelled bar to drag. The whole bar is the handle and follows the pointer one to one.
+/// `shown` is the value as text.
+pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, vial.kit.Hold| -> Msg) {
+    let share = ui.clamp01((value - lo) / (hi - lo))
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 34.0 }, style: v.style(ui.Style {
+        radius: 10.0, squircle: true, clip_children: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.09))
+    }) }) { mut v =>
+        v.on_drag { ev =>
+            let to = lo + (hi - lo) * ev.ratio_x()
+            match ev.kind {
+                .Start => .Some(send(to, .Down))
+                .Move => .Some(send(to, .Move))
+                .End | .Cancel => .Some(send(value, .Up))
+            }
+        }
+        v.describe(0u8, shown)
+        v.row("under", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+            v.rect("fill", ui.Box { w: .Fixed { pt: w * share }, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.white(0.12)) }) })
+        }
+        v.row("over", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+            v.decorative()
+            v.text("l", label, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(0.85)) }))
+            v.space()
+            v.text("n", shown, v.style(ui.Style { font: vial.kit.digits(12.0), color: .Some(vial.kit.white(vial.kit.HALF)) }))
+        }
+    }
+}
+
+/// A row that turns something on or off. The whole row is the target.
+pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: f32, on: bool, move msg: Msg) {
+    v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 34.0 }, align: .Center, style: v.style(ui.Style {
+        radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.09)), pad: ui.Insets { left: 12.0, top: 0.0, right: 7.0, bottom: 0.0 }
+    }) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_switch(on)
+        v.text("l", label, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(0.85)) }))
+        v.space()
+        let go = v.spring("go", if on { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+        v.row("rail", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 20.0 }, style: v.style(ui.Style {
+            corners: .Capsule, bg: .Some(ui.Color.mix_srgb(vial.kit.white(0.16), vial.kit.blood(1.0), go)), pad: ui.Insets { left: 2.0 + 14.0 * go, top: 2.0, right: 16.0 - 14.0 * go, bottom: 2.0 }
+        }) }) { mut v =>
+            v.rect("knob", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.white(1.0)), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3 }) })
+        }
+    }
+}
+
+/// A quiet heading above a group of controls.
+pub fn heading<Msg>(mut v: ui.View<Msg>, key: str, text: str) {
+    v.text(key, text, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)), pad: ui.Insets { left: 2.0, top: 6.0, right: 0.0, bottom: 0.0 } }))
+}

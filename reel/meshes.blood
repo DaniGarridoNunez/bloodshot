@@ -8,6 +8,21 @@ pub struct Mesh {
     pub seed: f32
 }
 
+/// A project stores the index, so add new ones at the end. The first is the one a new recording
+/// gets: mid-dark and muted, so a white window and a black one both stand out on it.
 pub fn meshes() -> Vec<reel.Mesh> {
-    [reel.Mesh { name: "Vial", rgb: [0x12060A, 0x7A0F1E, 0xE5304A, 0xFF7A59, 0x2B0B2E], seed: 0.3 }]
+    [
+        reel.Mesh { name: "Dusk", rgb: [0x2A2350, 0x3B3A78, 0x7C5C9E, 0xD98E8A, 0x34407F], seed: 0.3 }
+        reel.Mesh { name: "Vial", rgb: [0x1A0810, 0x5A1026, 0xA82342, 0xE08468, 0x2B0E2A], seed: 0.3 }
+        reel.Mesh { name: "Tide", rgb: [0x0B2233, 0x12405C, 0x2A7A94, 0x8CC7C2, 0x16305A], seed: 0.62 }
+        reel.Mesh { name: "Fjord", rgb: [0x101B3B, 0x1B2F66, 0x3E62A8, 0x9DB8DC, 0x232A5C], seed: 0.1 }
+        reel.Mesh { name: "Moss", rgb: [0x10201A, 0x1F4235, 0x4B7A5A, 0xB4BF8A, 0x17362F], seed: 0.8 }
+        reel.Mesh { name: "Ember", rgb: [0x2A120E, 0x6B2A18, 0xB9582E, 0xF0B47A, 0x4A1C22], seed: 0.45 }
+        reel.Mesh { name: "Dune", rgb: [0xB79B82, 0xD9C3A8, 0xEBD9C3, 0xC98F72, 0xA68A86], seed: 0.2 }
+        reel.Mesh { name: "Bloom", rgb: [0xC9B4D9, 0xE6C4D4, 0xF3D9CF, 0xB9A4DC, 0xD8B9E0], seed: 0.7 }
+        reel.Mesh { name: "Morning", rgb: [0x9DBBDD, 0xB7D3EC, 0xF2D8C6, 0x8CA9D9, 0xC7C5E6], seed: 0.55 }
+        reel.Mesh { name: "Pearl", rgb: [0xD4D6DB, 0xE4E5E9, 0xF0EFEF, 0xC6C9D1, 0xDAD7D6], seed: 0.4 }
+        reel.Mesh { name: "Slate", rgb: [0x3A3E47, 0x4C515C, 0x6A707C, 0x2E3138, 0x444751], seed: 0.9 }
+        reel.Mesh { name: "Night", rgb: [0x08090C, 0x10131A, 0x1A1D28, 0x0B0C11, 0x15121C], seed: 0.15 }
+    ]
 }
