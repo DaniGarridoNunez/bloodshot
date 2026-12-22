@@ -1,0 +1,363 @@
+namespace reel
+
+priv fn take_of(duration: f64) -> reel.Take { reel.Take { name: "t", w: 2880, h: 1800, duration } }
+priv fn span(a: f64, b: f64) -> reel.Span { reel.Span { a, b } }
+priv fn clip(a: f64, b: f64, speed: f64 = 1.0) -> reel.Clip { reel.Clip { at: span(a, b), speed } }
+priv fn zoom(a: f64, b: f64) -> reel.Zoom { reel.Zoom { at: span(a, b) } }
+priv fn near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-6 }
+priv fn same(p: reel.Span, a: f64, b: f64) -> bool { near(p.a, a) && near(p.b, b) }
+
+/// What is wrong with a list of spans, or nothing.
+priv fn fault(what: str, spans: Vec<reel.Span>, duration: f64) -> str {
+    let end: f64 = 0.0
+    for p in spans {
+        if p.a < end { return "$what out of order or overlapping at ${p.a}" }
+        if p.b - p.a < reel.MIN_SPAN { return "$what too short: ${p.a}..${p.b}" }
+        end = p.b
+    }
+    if end > duration { return "$what past the end: $end" }
+    ""
+}
+
+priv fn edit_fault(e: reel.Edit, duration: f64) -> str {
+    if e.clips.len() == 0 { return "no clips" }
+    for c in e.clips {
+        if c.speed < 0.25 || c.speed > 16.0 { return "speed ${c.speed}" }
+    }
+    for z in e.zooms {
+        if z.level < reel.MIN_LEVEL || z.level > reel.MAX_LEVEL { return "level ${z.level}" }
+        if z.focus is .At { x, y } && (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0) { return "focus $x $y" }
+    }
+    let clips = fault("clips", [c.at for c in e.clips], duration)
+    if clips != "" { return clips }
+    let zooms = fault("zooms", [z.at for z in e.zooms], duration)
+    if zooms != "" { return zooms }
+    fault("scenes", [c.at for c in e.scenes], duration)
+}
+
+/// One random thing a user might do, with wild numbers.
+priv fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand.Rng) {
+    let s = r.unit() * (take.duration + 10.0) - 5.0
+    let edge: reel.Edge = if r.below(2) == 0 { .Start } else { .End }
+    let clip = r.below(e.clips.len())
+    let shot: reel.Shot = if r.below(2) == 0 { .Full } else { .Hidden }
+    match r.below(16) {
+        0 | 1 => { let _ = e.split(s) }
+        2 => { let _ = e.remove_clip(clip) }
+        3 | 4 => e.trim(take, clip, edge, s)
+        5 => e.set_speed(clip, r.unit() * 20.0 - 1.0)
+        6 | 7 => { let _ = e.add_zoom(take, s) }
+        8 => { let _ = e.add_scene(take, s, shot) }
+        n => {
+            if e.zooms.len() > 0 {
+                let i = r.below(e.zooms.len())
+                match n {
+                    9 | 10 => { let _ = e.move_zoom(take, i, s) }
+                    11 => { let _ = e.resize_zoom(take, i, edge, s) }
+                    12 => e.set_zoom(i, r.range_f32(-1.0, 9.0), .At { x: r.range_f32(-1.0, 2.0), y: r.range_f32(-1.0, 2.0) })
+                    13 => if r.below(4) == 0 { e.remove_zoom(i) } else { e.rezoom(take, events) }
+                    _ => {}
+                }
+            }
+            if e.scenes.len() > 0 {
+                let i = r.below(e.scenes.len())
+                match n {
+                    13 => { let _ = e.move_scene(take, i, s) }
+                    14 => { let _ = e.resize_scene(take, i, edge, s) }
+                    15 => if r.below(4) == 0 { e.remove_scene(i) } else { e.set_scene(i, .Bubble) }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+test "a new edit keeps the whole take" {
+    let e = reel.Edit.fresh(take_of(12.0), [])
+    assert e.clips == [clip(0.0, 12.0)]
+    assert e.duration() == 12.0
+}
+
+test "no string of edits breaks the document" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(5.0 + r.unit() * 60.0)
+    let events = busy_events(take.duration, mut r)
+    let e = reel.Edit.fresh(take, events)
+    let bad = ""
+    for step in 0..400 {
+        poke(mut e, take, events, mut r)
+        bad = edit_fault(e, take.duration)
+        if bad != "" {
+            bad = "step $step: $bad"
+            break
+        }
+    }
+    assert bad == ""
+}
+
+test "source and output time undo each other in every kept clip" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(40.0)
+    let e = reel.Edit.fresh(take, [])
+    for _ in 0..60 { poke(mut e, take, [], mut r) }
+    let start: f64 = 0.0
+    for c in e.clips {
+        assert e.to_out(c.at.a) == start
+        assert e.to_src(start) == c.at.a
+        for k in 0..20 {
+            let s = c.at.a + (c.at.b - c.at.a) * k.to_f64() / 20.0
+            assert (e.to_src(e.to_out(s)) - s).abs() < 1e-9
+        }
+        start += c.length()
+    }
+    assert start == e.duration()
+}
+
+test "output time follows cuts and speed, and stops at the ends" {
+    let e = reel.Edit { clips: [clip(2.0, 6.0), clip(10.0, 14.0, 2.0), clip(20.0, 21.0, 0.5)] }
+    assert e.duration() == 8.0
+    assert e.to_src(-3.0) == 2.0
+    assert e.to_src(3.0) == 5.0
+    assert e.to_src(4.0) == 10.0
+    assert e.to_src(5.0) == 12.0
+    assert e.to_src(7.0) == 20.5
+    assert e.to_src(99.0) == 21.0
+    assert e.to_out(0.0) == 0.0
+    assert e.to_out(8.0) == 4.0
+    assert e.to_out(12.0) == 5.0
+    assert e.to_out(99.0) == 8.0
+    assert e.clip_at(3.9) is .Some(0)
+    assert e.clip_at(4.0) is .Some(1)
+    assert e.clip_at(8.0) is .None
+}
+
+test "a split keeps the speed and shows the same video" {
+    let e = reel.Edit { clips: [clip(0.0, 10.0, 2.0)] }
+    assert e.split(2.0)
+    assert e.clips == [clip(0.0, 4.0, 2.0), clip(4.0, 10.0, 2.0)]
+    assert e.duration() == 5.0
+}
+
+test "a split too close to an edge, or past the end, does nothing" {
+    let e = reel.Edit { clips: [clip(0.0, 10.0)] }
+    assert !e.split(0.1)
+    assert !e.split(9.9)
+    assert !e.split(10.0)
+    assert e.clips.len() == 1
+}
+
+test "the last clip can't be removed" {
+    let e = reel.Edit { clips: [clip(0.0, 4.0), clip(4.0, 9.0)] }
+    assert e.remove_clip(0)
+    assert !e.remove_clip(0)
+    assert e.clips == [clip(4.0, 9.0)]
+}
+
+test "a trim stops at the next clip, the take's ends and the shortest length" {
+    let take = take_of(20.0)
+    let e = reel.Edit { clips: [clip(2.0, 5.0), clip(8.0, 12.0)] }
+    e.trim(take, 0, .End, 30.0)
+    assert e.clips[0].at.b == 8.0
+    e.trim(take, 0, .End, 0.0)
+    assert near(e.clips[0].at.b, 2.2)
+    e.trim(take, 0, .Start, -4.0)
+    assert e.clips[0].at.a == 0.0
+    e.trim(take, 1, .End, 99.0)
+    assert e.clips[1].at.b == 20.0
+    e.trim(take, 1, .Start, 0.0)
+    assert near(e.clips[1].at.a, 2.2)
+}
+
+test "a new zoom lasts three seconds as seen, whatever the speed under it" {
+    let take = take_of(60.0)
+    let e = reel.Edit { clips: [clip(0.0, 20.0), clip(20.0, 60.0, 4.0)] }
+    assert e.add_zoom(take, 5.0) is .Some(0)
+    assert e.add_zoom(take, 30.0) is .Some(1)
+    assert same(e.zooms[0].at, 5.0, 8.0)
+    assert same(e.zooms[1].at, 30.0, 42.0)
+    assert !e.zooms[0].auto
+}
+
+test "a new zoom shrinks to fit, or is refused where there is no room" {
+    let take = take_of(20.0)
+    let e = reel.Edit { clips: [clip(0.0, 20.0)], zooms: [zoom(5.0, 8.0)] }
+    assert e.add_zoom(take, 6.0) is .None
+    assert e.add_zoom(take, 4.9) is .None
+    assert e.add_zoom(take, 20.0) is .None
+    assert e.add_zoom(take, 4.0) is .Some(0)
+    assert same(e.zooms[0].at, 4.0, 5.0)
+    assert e.add_zoom(take, 19.0) is .Some(2)
+    assert same(e.zooms[2].at, 19.0, 20.0)
+}
+
+test "a dragged zoom stops at its neighbours and keeps its length" {
+    let take = take_of(20.0)
+    let e = reel.Edit { clips: [clip(0.0, 20.0)], zooms: [zoom(1.0, 3.0), zoom(5.0, 7.0), zoom(12.0, 15.0)] }
+    e.zooms[1].auto = true
+    assert e.move_zoom(take, 1, 0.0) == 1
+    assert same(e.zooms[1].at, 3.0, 5.0)
+    assert e.move_zoom(take, 1, 19.0) == 1
+    assert same(e.zooms[1].at, 10.0, 12.0)
+    assert !e.zooms[1].auto
+    assert e.move_zoom(take, 2, 19.0) == 2
+    assert same(e.zooms[2].at, 17.0, 20.0)
+}
+
+test "a zoom's edges stop at its neighbours and at the shortest length" {
+    let take = take_of(20.0)
+    let e = reel.Edit { clips: [clip(0.0, 20.0)], zooms: [zoom(1.0, 3.0), zoom(5.0, 7.0), zoom(12.0, 15.0)] }
+    e.resize_zoom(take, 1, .Start, 0.0)
+    assert same(e.zooms[1].at, 3.0, 7.0)
+    e.resize_zoom(take, 1, .End, 14.0)
+    assert same(e.zooms[1].at, 3.0, 12.0)
+    e.resize_zoom(take, 1, .Start, 14.0)
+    assert same(e.zooms[1].at, 11.8, 12.0)
+}
+
+test "a zoom dragged over a cut keeps its length and pushes hidden zooms away" {
+    let take = take_of(30.0)
+    let e = reel.Edit { clips: [clip(0.0, 10.0), clip(20.0, 30.0)], zooms: [zoom(12.0, 14.0), zoom(16.0, 18.0), zoom(22.0, 25.0)] }
+    // Straddling the cut: 1 s before it, 2 s after it.
+    assert e.move_zoom(take, 2, 9.0) == 0
+    assert e.zooms.len() == 1
+    assert same(e.zooms[0].at, 9.0, 22.0)
+    assert e.move_zoom(take, 0, 4.0) == 0
+    assert same(e.zooms[0].at, 4.0, 7.0)
+}
+
+test "a zoom hidden in a cut survives a drag that lands beside it, and comes back with the clip" {
+    let take = take_of(30.0)
+    let e = reel.Edit { clips: [clip(0.0, 10.0), clip(20.0, 30.0)], zooms: [zoom(12.0, 14.0), zoom(22.0, 24.0)] }
+    assert e.move_zoom(take, 1, 3.0) == 0
+    assert same(e.zooms[0].at, 3.0, 5.0)
+    assert same(e.zooms[1].at, 12.0, 14.0)
+}
+
+test "dragging one zoom never moves another that can be seen" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(60.0)
+    let e = reel.Edit.fresh(take, [])
+    for _ in 0..80 { poke(mut e, take, [], mut r) }
+    for _ in 0..40 {
+        if e.zooms.len() == 0 { break }
+        let i = r.below(e.zooms.len())
+        let before = [z.at for z in e.zooms if shown(e, z.at) && z.at != e.zooms[i].at]
+        let rank = before.count { p => p.a < e.zooms[i].at.a }
+        let j = e.move_zoom(take, i, r.unit() * 60.0)
+        assert [z.at for z in e.zooms if shown(e, z.at) && z.at != e.zooms[j].at] == before
+        assert before.count({ p => p.a < e.zooms[j].at.a }) == rank
+    }
+}
+
+test "level and speed stay in range" {
+    let e = reel.Edit { clips: [clip(0.0, 9.0)], zooms: [reel.Zoom { at: span(1.0, 3.0), auto: true }] }
+    e.set_zoom(0, 40.0, .At { x: -1.0, y: 0.5 })
+    assert e.zooms[0] == reel.Zoom { at: span(1.0, 3.0), level: reel.MAX_LEVEL, focus: .At { x: 0.0, y: 0.5 } }
+    e.set_zoom(0, 0.0, .Follow)
+    assert e.zooms[0].level == reel.MIN_LEVEL
+    e.set_speed(0, 100.0)
+    assert e.clips[0].speed == 16.0
+    e.set_speed(0, 0.0)
+    assert e.clips[0].speed == 0.25
+}
+
+test "choosing zooms again keeps the ones made by hand" {
+    let take = take_of(40.0)
+    let events = clicks([(8.0, 0.3, 0.3), (25.0, 0.7, 0.7)])
+    let e = reel.Edit.fresh(take, events)
+    assert e.zooms.len() == 2
+    e.set_zoom(0, 3.0, .Follow)
+    let mine = e.zooms[0]
+    e.remove_zoom(1)
+    e.rezoom(take, events)
+    assert e.zooms.len() == 2
+    assert e.zooms[0] == mine
+    assert e.zooms[1].auto
+}
+
+test "scenes are dragged like zooms" {
+    let take = take_of(20.0)
+    let e = reel.Edit { clips: [clip(0.0, 20.0)] }
+    assert e.add_scene(take, 2.0, .Full) is .Some(0)
+    assert e.add_scene(take, 10.0, .Hidden) is .Some(1)
+    e.move_scene(take, 0, 15.0)
+    assert e.scenes == [reel.Scene { at: e.scenes[0].at, shot: .Full }, reel.Scene { at: e.scenes[1].at, shot: .Hidden }]
+    assert same(e.scenes[0].at, 7.0, 10.0)
+    e.resize_scene(take, 1, .End, 99.0)
+    assert same(e.scenes[1].at, 10.0, 20.0)
+    e.set_scene(1, .Bubble)
+    assert e.scenes[1].shot == .Bubble
+    e.remove_scene(0)
+    assert e.scenes.len() == 1
+}
+
+test "undo and redo walk back through every document exactly" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(30.0)
+    let e = reel.Edit.fresh(take, [])
+    let h = reel.History {}
+    let seen: Vec<reel.Edit> = [e.clone()]
+    for _ in 0..150 {
+        let before = e.clone()
+        poke(mut e, take, [], mut r)
+        if e != before {
+            h.push(before)
+            seen.push(e.clone())
+        }
+    }
+    for i in 1..seen.len() {
+        assert h.undo(mut e)
+        assert e == seen[seen.len() - 1 - i]
+    }
+    assert !h.undo(mut e)
+    for i in 1..seen.len() {
+        assert h.redo(mut e)
+        assert e == seen[i]
+    }
+    assert !h.redo(mut e)
+}
+
+test "a whole drag is one undo step" {
+    let take = take_of(20.0)
+    let e = reel.Edit { clips: [clip(0.0, 20.0)], zooms: [zoom(1.0, 3.0)] }
+    let h = reel.History {}
+    for drag in 1..=2 {
+        for step in 0..50 {
+            h.push(e, drag)
+            e.move_zoom(take, 0, drag.to_f64() * 5.0 + step.to_f64() * 0.01)
+        }
+    }
+    assert h.undo(mut e)
+    assert same(e.zooms[0].at, 5.49, 7.49)
+    assert h.undo(mut e)
+    assert same(e.zooms[0].at, 1.0, 3.0)
+    assert !h.can_undo()
+    assert h.can_redo()
+}
+
+test "undo skips a press that changed nothing, and a change drops the redo branch" {
+    let e = reel.Edit { clips: [clip(0.0, 20.0)] }
+    let h = reel.History {}
+    h.push(e)
+    e.set_speed(0, 2.0)
+    h.push(e, 7)
+    assert h.undo(mut e)
+    assert e.clips[0].speed == 1.0
+    assert h.can_redo()
+    h.push(e)
+    e.set_speed(0, 3.0)
+    assert !h.can_redo()
+}
+
+test "history keeps the newest 200 documents" {
+    let e = reel.Edit { clips: [clip(0.0, 20.0)] }
+    let h = reel.History {}
+    for i in 0..300 {
+        h.push(e)
+        e.look.pad = i.to_f32() / 1000.0
+    }
+    let steps: u64 = 0
+    while h.undo(mut e) { steps += 1 }
+    assert steps == 200
+    assert (e.look.pad - 0.099).abs() < 1e-6
+}

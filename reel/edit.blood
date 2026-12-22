@@ -1,6 +1,18 @@
 /// Every way the document can change. Each call leaves clips, zooms and scenes sorted, disjoint,
 /// at least `MIN_SPAN` long and inside the take, whatever it is asked for.
+///
+/// Zooms and scenes are blocks. A block is dragged through kept time, which is source time with the
+/// cuts closed up, so it keeps its length when it crosses a cut. A block that lies in a cut can't be
+/// seen, so it never stops a drag. It gives way to whatever is dropped on it.
+///
+/// Dragging works best from a copy: apply each step to the document as it was at the press, with the
+/// place the pointer is at now. Then nothing adds up, and only the drop pushes hidden blocks away.
 namespace reel
+
+/// Keeps rounding on the right side of `MIN_SPAN`.
+priv const LEAST: f64 = reel.MIN_SPAN + 1e-9
+/// Output seconds of a new zoom or scene: time to arrive, be read and leave.
+priv const FRESH: f64 = 3.0
 
 /// A new edit that keeps the whole take, with zooms chosen from `events`.
 pub fn Edit.fresh(take: reel.Take, events: [reel.Event]) -> reel.Edit {
@@ -8,43 +20,241 @@ pub fn Edit.fresh(take: reel.Take, events: [reel.Event]) -> reel.Edit {
 }
 
 /// Cuts the clip showing at output second `t` in two. False when a piece would be too short.
-pub fn Edit.split(mut e: reel.Edit, t: f64) -> bool { false }
+pub fn Edit.split(mut e: reel.Edit, t: f64) -> bool {
+    let .Some(i) = e.clip_at(t) else { return false }
+    let s = e.to_src(t)
+    let c = e.clips[i]
+    if s - c.at.a < LEAST || c.at.b - s < LEAST { return false }
+    e.clips[i].at.b = s
+    put(mut e.clips, reel.Clip { at: reel.Span { a: s, b: c.at.b }, speed: c.speed }) { c => c.at }
+    true
+}
+
 /// Removes clip `i`. False for the last remaining clip.
-pub fn Edit.remove_clip(mut e: reel.Edit, i: u64) -> bool { false }
+pub fn Edit.remove_clip(mut e: reel.Edit, i: u64) -> bool {
+    e.clips.len() > 1 && e.clips.try_remove(i).is_some()
+}
+
 /// Drags one end of clip `i` to source second `s`, stopping at its neighbours and the take's ends.
-pub fn Edit.trim(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {}
+/// The timeline moves under a trim, so find `s` from where the drag began: the edge's source second
+/// then, plus the pointer's travel in output seconds times the clip's speed.
+pub fn Edit.trim(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {
+    let at = e.clips[i].at
+    match edge {
+        .Start => {
+            let lo = if i > 0 { e.clips[i - 1].at.b } else { 0.0 }
+            e.clips[i].at.a = std.f64.max(std.f64.min(s, at.b - LEAST), lo)
+        }
+        .End => {
+            let hi = if i + 1 < e.clips.len() { e.clips[i + 1].at.a } else { take.duration }
+            e.clips[i].at.b = std.f64.min(std.f64.max(s, at.a + LEAST), hi)
+        }
+    }
+}
+
 /// Speed is clamped to 0.25..=16.
-pub fn Edit.set_speed(mut e: reel.Edit, i: u64, speed: f64) {}
+pub fn Edit.set_speed(mut e: reel.Edit, i: u64, speed: f64) {
+    e.clips[i].speed = std.f64.clamp(speed, 0.25, 16.0)
+}
 
 /// Adds a zoom starting at source second `s`, shortened to fit before the next one. `None` when
 /// there is no room. Returns its index.
-pub fn Edit.add_zoom(mut e: reel.Edit, take: reel.Take, s: f64) -> Option<u64> { .None }
-/// Slides zoom `i` so it starts at `s`, stopping at its neighbours. Clears `auto`.
-pub fn Edit.move_zoom(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) {}
-pub fn Edit.resize_zoom(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {}
-pub fn Edit.set_zoom(mut e: reel.Edit, i: u64, level: f32, focus: reel.Focus) {}
-pub fn Edit.remove_zoom(mut e: reel.Edit, i: u64) {}
-/// Replaces every `auto` zoom with a fresh choice. Zooms touched by hand stay.
-pub fn Edit.rezoom(mut e: reel.Edit, take: reel.Take, events: [reel.Event]) {}
+pub fn Edit.add_zoom(mut e: reel.Edit, take: reel.Take, s: f64) -> Option<u64> {
+    let .Some(at) = fresh_block(e, take, [z.at for z in e.zooms], s) else { return .None }
+    .Some(put(mut e.zooms, reel.Zoom { at }) { z => z.at })
+}
+
+/// Slides zoom `i` so it starts at `s`, stopping at its neighbours. Clears `auto`. Returns its index,
+/// which changes when it passes a zoom hidden in a cut.
+pub fn Edit.move_zoom(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) -> u64 {
+    let .Some(at) = moved(e, take, [z.at for z in e.zooms], i, s) else { return i }
+    e.place_zoom(i, at)
+}
+
+/// Drags one end of zoom `i` to `s`, stopping at its neighbours. Clears `auto`. Returns its index,
+/// as `move_zoom` does.
+pub fn Edit.resize_zoom(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) -> u64 {
+    let .Some(at) = resized(e, take, [z.at for z in e.zooms], i, edge, s) else { return i }
+    e.place_zoom(i, at)
+}
+
+priv fn Edit.place_zoom(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
+    let z = reel.Zoom { at, auto: false, ..e.zooms[i] }
+    e.zooms.try_remove(i)
+    put(mut e.zooms, z) { z => z.at }
+}
+
+/// Level is clamped to `MIN_LEVEL..=MAX_LEVEL` and a fixed point to the picture. Clears `auto`.
+pub fn Edit.set_zoom(mut e: reel.Edit, i: u64, level: f32, focus: reel.Focus) {
+    e.zooms[i].level = std.f32.clamp(level, reel.MIN_LEVEL, reel.MAX_LEVEL)
+    e.zooms[i].focus = match focus {
+        .Follow => .Follow
+        .At { x, y } => .At { x: std.f32.clamp(x, 0.0, 1.0), y: std.f32.clamp(y, 0.0, 1.0) }
+    }
+    e.zooms[i].auto = false
+}
+
+pub fn Edit.remove_zoom(mut e: reel.Edit, i: u64) { let _ = e.zooms.try_remove(i) }
+
+/// Replaces every `auto` zoom with a fresh choice. Zooms touched by hand stay, and win where a fresh
+/// one would overlap them.
+pub fn Edit.rezoom(mut e: reel.Edit, take: reel.Take, events: [reel.Event]) {
+    e.zooms.retain { z => !z.auto }
+    for z in reel.auto_zooms(take, events) {
+        if !e.zooms.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
+    }
+}
 
 /// The same three edits for camera scenes.
-pub fn Edit.add_scene(mut e: reel.Edit, take: reel.Take, s: f64, shot: reel.Shot) -> Option<u64> { .None }
-pub fn Edit.move_scene(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) {}
-pub fn Edit.resize_scene(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {}
-pub fn Edit.set_scene(mut e: reel.Edit, i: u64, shot: reel.Shot) {}
-pub fn Edit.remove_scene(mut e: reel.Edit, i: u64) {}
+pub fn Edit.add_scene(mut e: reel.Edit, take: reel.Take, s: f64, shot: reel.Shot) -> Option<u64> {
+    let .Some(at) = fresh_block(e, take, [c.at for c in e.scenes], s) else { return .None }
+    .Some(put(mut e.scenes, reel.Scene { at, shot }) { c => c.at })
+}
+
+pub fn Edit.move_scene(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) -> u64 {
+    let .Some(at) = moved(e, take, [c.at for c in e.scenes], i, s) else { return i }
+    e.place_scene(i, at)
+}
+
+pub fn Edit.resize_scene(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) -> u64 {
+    let .Some(at) = resized(e, take, [c.at for c in e.scenes], i, edge, s) else { return i }
+    e.place_scene(i, at)
+}
+
+priv fn Edit.place_scene(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
+    let c = reel.Scene { at, shot: e.scenes[i].shot }
+    e.scenes.try_remove(i)
+    put(mut e.scenes, c) { c => c.at }
+}
+
+pub fn Edit.set_scene(mut e: reel.Edit, i: u64, shot: reel.Shot) { e.scenes[i].shot = shot }
+pub fn Edit.remove_scene(mut e: reel.Edit, i: u64) { let _ = e.scenes.try_remove(i) }
+
+priv fn overlap(p: reel.Span, q: reel.Span) -> bool { p.a < q.b && q.a < p.b }
+
+/// Puts `x` in its sorted place, dropping whatever it lands on. Returns its index.
+priv fn put<T: std.Copy>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64 {
+    list.retain { o => !overlap(at(o), at(x)) }
+    let i = list.count { o => at(o).a < at(x).a }
+    list.push(x)
+    list.sort_by { p, q => at(p).a.cmp(at(q).a) }
+    i
+}
+
+/// Kept seconds before source second `s`.
+priv fn kept(e: reel.Edit, s: f64) -> f64 {
+    let sum: f64 = 0.0
+    for c in e.clips { sum += std.f64.clamp(s, c.at.a, c.at.b) - c.at.a }
+    sum
+}
+
+/// The source second `k` kept seconds in. Where a cut was closed up, a block that starts there
+/// starts after the cut and one that ends there ends before it.
+priv fn unkept(e: reel.Edit, k: f64, edge: reel.Edge) -> f64 {
+    // Rounding must not carry an edge over a cut.
+    let slack: f64 = if edge == .End { 1e-9 } else { -1e-9 }
+    let left = k
+    let last: f64 = 0.0
+    for c in e.clips {
+        let len = c.at.b - c.at.a
+        if left <= len + slack { return std.f64.min(c.at.a + left, c.at.b) }
+        left -= len
+        last = c.at.b
+    }
+    last
+}
+
+/// The source span free for a block between blocks `below - 1` and `above`, looking past those that
+/// a cut hides.
+priv fn room(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, below: u64, above: u64) -> reel.Span {
+    let free = reel.Span { a: 0.0, b: take.duration }
+    for i in 0..below {
+        if shown(e, blocks[i]) { free.a = blocks[i].b }
+    }
+    for i in above..blocks.len() {
+        if shown(e, blocks[i]) {
+            free.b = blocks[i].a
+            break
+        }
+    }
+    free
+}
+
+/// A cut can leave a sliver of a block too thin to see or grab. That counts as hidden.
+priv fn shown(e: reel.Edit, at: reel.Span) -> bool { kept(e, at.b) - kept(e, at.a) > reel.MIN_SPAN / 2.0 }
+
+priv fn fresh_block(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, s: f64) -> Option<reel.Span> {
+    let i: u64 = 0
+    while i < blocks.len() && blocks[i].a <= s { i += 1 }
+    let free = room(e, take, blocks, i, i)
+    if s < free.a { return .None }
+    let from = kept(e, s)
+    let to = std.f64.min(kept(e, free.b), kept(e, e.to_src(e.to_out(s) + FRESH)))
+    span_within(e, free, from, to)
+}
+
+priv fn moved(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, s: f64) -> Option<reel.Span> {
+    let free = room(e, take, blocks, i, i + 1)
+    let len = std.f64.max(kept(e, blocks[i].b) - kept(e, blocks[i].a), LEAST)
+    let from = std.f64.max(std.f64.min(kept(e, s), kept(e, free.b) - len), kept(e, free.a))
+    span_within(e, free, from, from + len)
+}
+
+priv fn resized(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, edge: reel.Edge, s: f64) -> Option<reel.Span> {
+    let free = room(e, take, blocks, i, i + 1)
+    let (from, to) = (kept(e, blocks[i].a), kept(e, blocks[i].b))
+    match edge {
+        .Start => span_within(e, free, std.f64.max(std.f64.min(kept(e, s), to - LEAST), kept(e, free.a)), to)
+        .End => span_within(e, free, from, std.f64.min(std.f64.max(kept(e, s), from + LEAST), kept(e, free.b)))
+    }
+}
+
+/// Kept seconds `from..to` as a source span that stays inside `free`. `None` when it is too short.
+priv fn span_within(e: reel.Edit, free: reel.Span, from: f64, to: f64) -> Option<reel.Span> {
+    let a = std.f64.max(unkept(e, from, .Start), free.a)
+    let b = std.f64.min(unkept(e, to, .End), free.b)
+    if b - a < reel.MIN_SPAN { return .None }
+    .Some(reel.Span { a, b })
+}
 
 /// Undo and redo over whole documents.
 pub struct History {
     priv past: Vec<reel.Edit> = []
     priv next: Vec<reel.Edit> = []
+    /// The gesture the newest entry of `past` belongs to.
+    priv gesture: u64 = 0
 }
 
-/// Remembers `before`, the document as it was when a change began. Call once per gesture, not per
-/// drag step. Drops the redo branch. Keeps the newest 200.
-pub fn History.push(mut h: reel.History, before: reel.Edit) {}
-/// Swaps `now` for the previous document. False when there is none.
-pub fn History.undo(mut h: reel.History, mut now: reel.Edit) -> bool { false }
-pub fn History.redo(mut h: reel.History, mut now: reel.Edit) -> bool { false }
+/// Remembers `before`, the document as it was when a change began. Drops the redo branch. Keeps the
+/// newest 200.
+///
+/// Call it before every change. Give each press of the pointer its own non-zero `gesture` and pass
+/// it with every step of the drag: only the first step is kept, so the drag is one undo step.
+pub fn History.push(mut h: reel.History, before: reel.Edit, gesture: u64 = 0) {
+    h.next.clear()
+    if gesture != 0 && gesture == h.gesture { return }
+    h.gesture = gesture
+    if h.past.len() == 200 { h.past.try_remove(0) }
+    h.past.push(before.clone())
+}
+
+/// Swaps `now` for the previous document that differs from it. False when there is none.
+pub fn History.undo(mut h: reel.History, mut now: reel.Edit) -> bool {
+    h.gesture = 0
+    while h.past.try_pop() is .Some(e) {
+        if e != now {
+            h.next.push(std.mem.replace(mut now, move e))
+            return true
+        }
+    }
+    false
+}
+
+pub fn History.redo(mut h: reel.History, mut now: reel.Edit) -> bool {
+    let .Some(e) = h.next.try_pop() else { return false }
+    h.past.push(std.mem.replace(mut now, move e))
+    true
+}
+
 pub fn History.can_undo(h: reel.History) -> bool { h.past.len() > 0 }
 pub fn History.can_redo(h: reel.History) -> bool { h.next.len() > 0 }
