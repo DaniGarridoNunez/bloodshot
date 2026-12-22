@@ -1032,15 +1032,20 @@ static void damaged(void) {
     NSString *before = take_folder;
     take_folder = in_folder(@"damaged");
     [NSFileManager.defaultManager copyItemAtPath:before toPath:take_folder error:NULL];
-    NSFileHandle *h = [NSFileHandle fileHandleForUpdatingAtPath:in_take(@"screen.mov")];
-    uint64_t size = [h seekToEndOfFile];
-    for (int i = 1; i < 6; i++) {
-        [h seekToFileOffset:size * i / 6];
-        [h writeData:[NSMutableData dataWithLength:3000]];
-    }
+    // One key frame and one picture half way through a group of 60.
+    NSURL *film = [NSURL fileURLWithPath:in_take(@"screen.mov")];
+    AVSampleCursor *c = [[[AVURLAsset assetWithURL:film] tracksWithMediaType:AVMediaTypeVideo][0] makeSampleCursorAtFirstSampleInDecodeOrder];
+    NSFileHandle *h = [NSFileHandle fileHandleForUpdatingURL:film error:NULL];
+    do {
+        long at = lround(CMTimeGetSeconds(c.presentationTimeStamp) * FPS);
+        if (at != 180 && at != 450) continue;
+        AVSampleCursorStorageRange r = c.currentSampleStorageRange;
+        [h seekToFileOffset:r.offset];
+        [h writeData:[NSMutableData dataWithLength:MIN(r.length, 3000)]];
+    } while ([c stepInDecodeOrderByCount:1] == 1);
     [h closeFile];
     open_take();
-    check(wait_ready(), @"a film damaged in five places opens");
+    check(wait_ready(), @"a film damaged in two places opens");
     Style s = bare();
     lens_style(&s);
     Cut all = { 0, 12, 1 };
@@ -1048,14 +1053,15 @@ static void damaged(void) {
     NSString *path = in_folder(@"damaged.mp4");
     Job j;
     export_to(path, (Export) { 1280, 800, 60, HEVC, 0.6f }, &j);
-    __block int n = 0, wrong = 0;
+    __block int n = 0, spoiled = 0, stray = 0;
     read_film(path, ^(CVPixelBufferRef b, double t) {
         Pixels p = pixels_copy(b);
-        wrong += number_in(p) != n++;
+        // Up to 3 pictures shown before one are stored after it.
+        bool may = (n >= 177 && n < 240) || (n >= 447 && n < 480);
+        if (number_in(p) != n++) *(may ? &spoiled : &stray) += 1;
         free(p.at);
     });
-    // Each spot spoils at most the rest of its group of 60.
-    check(j.phase == DONE && n == 720 && wrong > 0 && wrong < 300, @"and exports whole, picking up at the next key frame (%d of %d pictures spoiled)", wrong, n);
+    check(j.phase == DONE && n == 720 && spoiled > 0 && stray == 0, @"and exports whole, right again from the next key frame on (%d of %d pictures spoiled, %d elsewhere)", spoiled, n, stray);
     take_folder = before;
 }
 
