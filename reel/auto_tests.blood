@@ -119,6 +119,12 @@ test "the click that stops the recording does not zoom, and no zoom outlives the
     assert zooms_of(clicks([(58.5, 0.4, 0.4)])) == "57.5-60.0 x2.0"
 }
 
+test "typing on after a very short take does not zoom" {
+    let events = clicks([(0.05, 0.5, 0.5)])
+    events.append_copy(many(reel.KEY, 0.3, 0.2, 15, 0.5, 0.5))
+    assert reel.auto_zooms(take_of(1.1), events).len() == 0
+}
+
 test "clicks outside the picture count for nothing" {
     assert zooms_of(clicks([(10.0, -0.1, 0.4), (20.0, 0.5, 1.2)])) == ""
 }
@@ -149,8 +155,9 @@ test "a click storm from side to side does not zoom" (seed: u64) {
 
 test "zooms are sorted, apart, inside the take and marked auto" (seed: u64) {
     let r = std.rand.seeded(seed)
-    let take = take_of(5.0 + r.unit() * 300.0)
-    let zooms = reel.auto_zooms(take, busy_events(take.duration, mut r))
+    // Half of the takes are very short, and events may go on after the last picture.
+    let take = take_of(0.2 + r.unit() * (if seed % 2 == 0 { 300.0 } else { 6.0 }))
+    let zooms = reel.auto_zooms(take, busy_events(take.duration + 3.0, mut r))
     assert fault("zooms", [z.at for z in zooms], take.duration) == ""
     assert zooms.all({ z => z.auto && z.focus == .Follow && z.at.a >= 1.0 && z.level >= 1.5 && z.level <= 2.0 })
     for i in 1..zooms.len() { assert zooms[i].at.a - zooms[i - 1].at.b >= 1.7 }

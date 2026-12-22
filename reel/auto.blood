@@ -50,7 +50,7 @@ pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
         let brief = s.b - s.a < (if racing { 2.0 * DWELL } else { DWELL })
         rushed = brief && (racing || leaving)
         let level = framing_level(s)
-        if rushed || level < LEAST_LEVEL || s.b < INTRO + LEAD || s.a > take.duration - OUTRO { continue }
+        if rushed || level < LEAST_LEVEL || std.f64.min(s.b, take.duration) < INTRO + LEAD || s.a > take.duration - OUTRO { continue }
 
         let a = std.f64.max(s.a - LEAD, INTRO)
         // No time to get back out before the end: stay.
