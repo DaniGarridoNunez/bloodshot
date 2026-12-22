@@ -123,9 +123,17 @@ func draw(movie: URL, seconds: Double, steps: String?) throws {
 	writer.startWriting()
 	writer.startSession(atSourceTime: .zero)
 	let desktop = NSGradient(colors: [rgb(0x1C2B4A), rgb(0x5B3E7A), rgb(0xD8735C)])!
+	// With a script only a press changes the picture.
+	var last: (presses: Int, pixels: CVPixelBuffer)?
 	for frame in 0..<Int(seconds * 60) {
 		while !input.isReadyForMoreMediaData { usleep(1000) }
 		autoreleasepool {
+			let at = CMTime(value: Int64(frame), timescale: 60)
+			let pressed = stage.presses?.filter { $0.t < Double(frame) / 60 }.count
+			if let last, last.presses == pressed {
+				adaptor.append(last.pixels, withPresentationTime: at)
+				return
+			}
 			var pixels: CVPixelBuffer!
 			CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &pixels)
 			CVPixelBufferLockBaseAddress(pixels, [])
@@ -148,7 +156,8 @@ func draw(movie: URL, seconds: Double, steps: String?) throws {
 			stage.now = Double(frame) / 60
 			stage.draw(stage.bounds)
 			CVPixelBufferUnlockBaseAddress(pixels, [])
-			adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame), timescale: 60))
+			adaptor.append(pixels, withPresentationTime: at)
+			if let pressed { last = (pressed, pixels) }
 		}
 	}
 	input.markAsFinished()
