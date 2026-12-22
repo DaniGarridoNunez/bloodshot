@@ -17,6 +17,11 @@ pub enum Act {
     Event { kind: u32, mods: u32, a: i32, b: i32 }
     Shot(str)
     Open(str)
+    /// The size in points.
+    Size { w: u32, h: u32 }
+    /// What a file panel would have answered.
+    Target(str)
+    Image(str)
     Quit
 }
 
@@ -47,6 +52,9 @@ priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
     match word(w, 1)? {
         "quit" => out.push(vial.Cue { at, win: "", act: .Quit })
         "open" => out.push(vial.Cue { at, win: "", act: .Open(word(w, 2)?) })
+        "target" => out.push(vial.Cue { at, win: "", act: .Target(word(w, 2)?) })
+        "image" => out.push(vial.Cue { at, win: "", act: .Image(word(w, 2)?) })
+        "size" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Size { w: number(w, 3)?.to_u32(), h: number(w, 4)?.to_u32() } })
         "shot" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Shot(word(w, 3)?) })
         "move" => out.push(point(at, word(w, 2)?, ui.engine.EV_MOVE, number(w, 3)?, number(w, 4)?))
         "click" => {
@@ -107,6 +115,12 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
         match cue.act {
             .Quit => r.request_quit()
             .Open(dir) => vial.open(mut s, dir)
+            .Target(path) => vial.tell(mut r, mut s, .Desk(.Target(path)))
+            .Image(path) => vial.tell(mut r, mut s, .Desk(.Image(path)))
+            .Size { w, h } => with_named(mut r, s, cue.win) { mut win =>
+                win.set_logical_size(w, h)
+                let _ = win.post_event(ui.engine.EV_RESIZE, 0, w.to_i32() * 16, h.to_i32() * 16)
+            }
             .Shot(path) => with_named(mut r, s, cue.win) { mut w => { let _ = w.screenshot(path) } }
             .Event { kind, mods, a, b } => with_named(mut r, s, cue.win) { mut w => { let _ = w.post_event(kind, mods, a, b) } }
         }

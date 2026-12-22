@@ -91,6 +91,9 @@ they take the path a real click takes and never move the real pointer.
 | `type <window> <word>` | Types plain letters |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
 | `open <folder.vial>` | Opens a recording in the editor |
+| `size <window> <w> <h>` | Resizes the window |
+| `target <file>` | Starts the export into that file, as the save panel's answer does |
+| `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
 | `quit` | Quits |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
