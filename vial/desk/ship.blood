@@ -9,8 +9,8 @@ pub enum Phase {
     /// Nothing asked for yet.
     Ready
     Working
-    /// The finished file and its size.
-    Done { path: str, bytes: u64 }
+    /// The finished file, its size, and whether it went to the clipboard.
+    Done { path: str, bytes: u64, copied: bool }
     /// Why, in words that say what to do.
     Failed(str)
 }
@@ -76,7 +76,8 @@ fn Desk.order(d: vial.desk.Desk) -> lens.Export {
     lens.Export { w, h, fps: d.ship.fps, codec, quality: d.ship.quality.to_f32() / 2.0 }
 }
 
-/// About how many bytes the file will have. The rates are those of lens/mac/export.m.
+/// The most bytes the file will have. The rates are the targets of lens/mac/export.m, and a calm
+/// screen needs less.
 pub fn guess(o: lens.Export, seconds: f64) -> f64 {
     let pixels = o.w.to_f64() * o.h.to_f64()
     let every = pixels * o.fps.to_f64() * seconds
@@ -99,9 +100,18 @@ pub fn weight(bytes: f64) -> str {
     }
 }
 
+/// What Return does while the panel is open.
+fn Ship.next(s: vial.desk.Ship) -> vial.desk.ShipMsg {
+    match s.phase { .Ready => .Start, .Working => .Open(false), .Done { .. } => .Reveal, .Failed(_) => .Again }
+}
+
 fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host } {
     match m {
-        .Open(on) => { d.ship.open = on; if !on { d.ship.leaving = false } }
+        .Open(on) => {
+            // While an export runs the panel only asks whether to leave.
+            d.ship.open = on && !(d.ship.phase is .Working)
+            if !on { d.ship.leaving = false }
+        }
         .Format(f) => {
             d.ship.format = f
             if !d.sizes().contains(d.ship.size) { d.ship.size = if f is .Gif { 720 } else { 1080 } }
@@ -116,7 +126,10 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
         }
         .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready; d.ship.leaving = false }
         .Reveal => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Reveal(path.clone())) }
-        .Copy => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Copy(path.clone())) }
+        .Copy => if d.ship.phase is .Done { path, bytes, .. } {
+            d.wishes.push(.Copy(path.clone()))
+            d.ship.phase = .Done { path: path.clone(), bytes, copied: true }
+        }
         .Again => d.ship.phase = .Ready
     }
 }
@@ -138,7 +151,7 @@ fn Desk.watch(mut d: vial.desk.Desk) needs { lens.Host } {
     lens.Host.job(mut j)
     d.ship.progress = j.progress
     if j.phase == lens.DONE {
-        d.ship.phase = .Done { path: d.ship.path.clone(), bytes: j.bytes }
+        d.ship.phase = .Done { path: d.ship.path.clone(), bytes: j.bytes, copied: false }
         d.ship.open = true
     }
     if j.phase == lens.FAILED {

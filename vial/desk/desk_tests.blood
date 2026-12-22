@@ -322,8 +322,10 @@ test "an export runs while editing goes on, and ends with the file" {
         assert d.ship.phase is .Working && d.ship.progress == 0.5
         lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
         d.tick(2.1)
-        assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000 }
+        assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: false }
         assert d.ship.open
+        send(mut d, .Ship(.Copy))
+        assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
     }
 }
 

@@ -12,9 +12,10 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let open = v.spring("open", if d.ship.open { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     let tall: f32 = match d.ship.phase {
         .Ready => if d.ship.format is .Mp4 { 302.0 } else { 260.0 }
-        .Working => 150.0
+        .Working => 142.0
         .Done { .. } => 218.0
-        .Failed(_) => 196.0
+        // A line of these words is about 40 letters.
+        .Failed(why) => 124.0 + 18.0 * (why.len() / 40 + 1).to_f32()
     }
     let h = v.spring("tall", tall, ui.motion.SETTLE)
     let pop = v.spring("pop", if d.ship.phase is .Done { .. } { 1.0 } else { 0.0 }, ui.motion.SETTLE)
@@ -32,7 +33,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let shut = if working { ui.Color.srgb(44, 44, 49, 1.0) } else { vial.kit.blood(1.0) }
     vial.kit.at(mut v, "export", 0, r) { mut v =>
         v.stack("body", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style {
-            radius: 16.0, squircle: open > 0.5, clip_children: true, overlay: true, blocks_input: false
+            radius: 16.0, squircle: open > 0.5, clip_children: true, overlay: true, blocks_input: d.ship.open
             bg: .Some(ui.Color.mix_srgb(shut, ui.Color.srgb(36, 36, 40, 1.0), ui.clamp01(open * 1.6)))
             border_w: 0.5, border: .Some(vial.kit.white(0.14 * open)), shadow_blur: 40.0 * open, shadow_dy: 14.0 * open, shadow_alpha: 0.55 * open
         }) }) { mut v =>
@@ -44,7 +45,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                         match d.ship.phase {
                             .Ready => choices(d, mut v)
                             .Working => leaving(mut v)
-                            .Done { path, bytes } => done(mut v, path, bytes, pop)
+                            .Done { path, bytes, copied } => done(mut v, path, bytes, copied, pop)
                             .Failed(why) => failed(mut v, why)
                         }
                     }
@@ -56,7 +57,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 
 priv fn button(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, opacity: f32) {
     if d.ship.phase is .Working {
-        v.row("ring", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center, style: v.style(ui.Style { opacity, pad: ui.Insets { left: 8.0, top: 0.0, right: 2.0, bottom: 0.0 } }) }) { mut v =>
+        v.row("ring", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: v.style(ui.Style { opacity, pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
             let share = v.spring("share", d.ship.progress, ui.motion.SETTLE)
             v.canvas_static("r", ui.Size { w: 18.0, h: 18.0 }, { mut c =>
                 let mid = ui.canvas.Pt { x: 9.0, y: 9.0 }
@@ -64,8 +65,7 @@ priv fn button(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, opacity: f32) {
                 c.arc(mid, 7.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 2.5, ink: vial.kit.white(0.18) })
                 c.arc(mid, 7.0, up, up + 6.2831853 * std.num.max<f32>(share, 0.01), ui.canvas.StrokeStyle { width: 2.5, ink: vial.kit.blood(1.0) })
             })
-            v.text("n", "${(share * 100.0).to_u32()}%", v.style(ui.Style { font: vial.kit.digits(12.0), color: .Some(vial.kit.white(vial.kit.FULL)) }))
-            v.space()
+            v.text_box("n", "${(share * 100.0).round().to_u32()}%", .Fixed { pt: 30.0 }, .Hug, v.style(ui.Style { font: vial.kit.digits(12.0), color: .Some(vial.kit.white(vial.kit.FULL)) }))
             vial.kit.tool(mut v, "stop", vial.kit.Tool { symbol: "xmark", label: "Stop the export", side: 28.0, pt: 10.0, names: .Below }, .Ship(.Cancel))
         }
         return
@@ -104,35 +104,35 @@ priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
     v.space()
     let o = d.order()
-    v.row("facts", ui.Box { w: .Fill, h: .Hug, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(2.0, 0.0) }) }) { mut v =>
+    v.row("facts", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
         let quiet = ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)) }
         v.text("px", "${o.w} × ${o.h}", v.style(quiet))
         v.space()
-        v.text("mb", "About ${weight(guess(o, d.edit.duration()))}", v.style(quiet))
+        v.text("mb", "Up to ${weight(guess(o, d.edit.duration()))}", v.style(quiet))
     }
     wide(mut v, "go", "Export", true, .Ship(.Start))
 }
 
 priv fn leaving(mut v: ui.View<vial.desk.Msg>) {
     title(mut v, "Still exporting")
-    note(mut v, "Closing now stops the export and leaves no file.")
+    note(mut v, "Closing stops it and leaves no file.")
     v.space()
     v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        half(mut v, "stop", "Stop and close", .Close)
-        half(mut v, "stay", "Keep going", .Ship(.Open(false)))
+        wide(mut v, "stop", "Stop and close", false, .Close)
+        wide(mut v, "stay", "Keep going", true, .Ship(.Open(false)))
     }
 }
 
-priv fn done(mut v: ui.View<vial.desk.Msg>, path: str, bytes: u64, pop: f32) {
+priv fn done(mut v: ui.View<vial.desk.Msg>, path: str, bytes: u64, copied: bool, pop: f32) {
     title(mut v, "Exported")
     v.col("file", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
-        v.system_symbol("s", "checkmark.circle.fill", 40.0, 34.0 * (0.6 + 0.4 * pop), ui.FACE_REGULAR, .Color { color: vial.kit.blood(1.0) })
+        v.system_symbol("s", "checkmark.circle.fill", 40.0, 34.0 * (0.6 + 0.4 * pop), ui.FACE_REGULAR, .Color { color: vial.kit.white(vial.kit.FULL) })
         v.text("n", file_name(path), v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
         v.text("b", weight(bytes.to_f64()), v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)) }))
     }
     v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        half(mut v, "copy", "Copy", .Ship(.Copy))
-        half(mut v, "show", "Show in Finder", .Ship(.Reveal))
+        wide(mut v, "copy", if copied { "Copied" } else { "Copy" }, false, .Ship(.Copy))
+        wide(mut v, "show", "Show in Finder", true, .Ship(.Reveal))
     }
 }
 
@@ -150,7 +150,7 @@ pub fn file_name(path: str) -> str {
 }
 
 priv fn title(mut v: ui.View<vial.desk.Msg>, text: str) {
-    v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 2.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+    v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
         v.text("t", text, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
         v.space()
         vial.kit.tool(mut v, "x", vial.kit.Tool { symbol: "xmark", label: "Close", side: 28.0, pt: 11.0, names: .Below }, .Ship(.Open(false)))
@@ -161,7 +161,7 @@ priv fn note(mut v: ui.View<vial.desk.Msg>, text: str) {
     v.text_box("note", text, .Fixed { pt: WIDE }, .Hug, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(0.75)) }))
 }
 
-/// A button as wide as the panel.
+/// A button as wide as its row lets it be.
 priv fn wide(mut v: ui.View<vial.desk.Msg>, key: str, label: str, loud: bool, move msg: vial.desk.Msg) {
     let (rest, over, held) = if loud { (vial.kit.blood(1.0), ui.Color.srgb(255, 74, 101, 1.0), ui.Color.srgb(214, 30, 60, 1.0)) } else { (vial.kit.white(0.12), vial.kit.white(0.17), vial.kit.white(0.24)) }
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held) }) }) { mut v =>
@@ -170,4 +170,3 @@ priv fn wide(mut v: ui.View<vial.desk.Msg>, key: str, label: str, loud: bool, mo
         v.text("t", label, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
     }
 }
-priv fn half(mut v: ui.View<vial.desk.Msg>, key: str, label: str, move msg: vial.desk.Msg) { wide(mut v, key, label, false, move msg) }

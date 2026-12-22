@@ -28,7 +28,11 @@ priv fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     v.key(.Delete, none, .Delete)
     v.key(.Char { ch: 'z' }, cmd, .Undo)
     v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
-    v.key(.Char { ch: 'e' }, cmd, .Ship(.Open(true)))
+    v.key(.Char { ch: 'e' }, cmd, .Ship(if d.ship.open { d.ship.next() } else { .Open(true) }))
+    if d.ship.open {
+        v.key(.Enter, none, .Ship(d.ship.next()))
+        v.key(.Char { ch: 'c' }, cmd, .Ship(.Copy))
+    }
     v.key(.Char { ch: 'w' }, cmd, .Close)
     v.key(.Escape, none, .Escape)
     let frame = 1.0 / FPS.to_f64()
