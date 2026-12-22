@@ -99,6 +99,11 @@ pub struct Rec {
     pub zero: u32 = 0
 }
 
+/// Nothing recorded yet. Something for `Host.rec` to write over.
+pub fn blank() -> lens.Rec {
+    lens.Rec { elapsed: 0.0, cam_start: 0.0, phase: IDLE, w: 0, h: 0, scale: 2.0, cam_w: 0, cam_h: 0, dropped: 0, system: 0, mic: 0 }
+}
+
 /// How the live camera bubble is drawn.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Bubble {

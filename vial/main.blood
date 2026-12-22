@@ -7,6 +7,10 @@ pub enum Win { Deck(vial.deck.Win), Desk }
 
 pub enum Msg {
     Beat
+    /// The hotkey: stop a recording, or start one.
+    Toggle
+    /// Bring the bar up, whatever is open.
+    Fresh
     Deck(vial.deck.Msg)
     Desk(vial.desk.Msg)
 }
@@ -45,7 +49,7 @@ fn quicker(a: u64, b: u64) -> u64 {
 }
 
 fn draw(w: vial.Win, s: vial.App, mut v: ui.View<vial.Msg>) {
-    v.key(.Hotkey { id: vial.HOTKEY }, ui.Mods {}, .Deck(.Toggle))
+    v.key(.Hotkey { id: vial.HOTKEY }, ui.Mods {}, .Toggle)
     match w {
         .Deck(win) => v.scope("deck", { move m => vial.Msg.Deck(move m) }) { mut v => vial.deck.draw(win, s.deck, mut v) }
         .Desk => v.scope("desk", { move m => vial.Msg.Desk(move m) }) { mut v =>
@@ -60,6 +64,8 @@ pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs
             s.deck.tick(s.now)
             for i in 0..s.desk.len() { s.desk[i].tick(s.now) }
         }
+        .Toggle => if s.desk.len() > 0 { vial.update(mut s, .Fresh, mut c) } else { vial.update(mut s, .Deck(.Toggle), mut c) }
+        .Fresh => if s.desk.len() > 0 { vial.update(mut s, .Desk(.Close), mut c) } else { vial.update(mut s, .Deck(.Show), mut c) }
         .Deck(m) => {
             let own = ui.Cmds.new<vial.deck.Msg>()
             s.deck.update(move m, mut own)
@@ -83,11 +89,13 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std
         r.set_quit_policy(.Explicit)
         let script = vial.Script.load()?
         let glass: Vec<(vial.Win, f32)> = []
+        let tray: (u32, u32) = (lens.TRAY_PAUSED, 0)
         let start = std.sys.Clock.now()
         while r.next(mut s, vial.shell, vial.draw, { mut s, move m, mut c => vial.update(mut s, move m, mut c) }) {
             s.now = (std.sys.Clock.now() - start).to_f64() / 1e9
             vial.dress(mut r, s, mut glass)
             vial.bind(mut r, mut s)
+            vial.menubar(mut r, mut s, mut tray)
             vial.grant(mut r, mut s, mut kept)
             script.play(mut r, mut s, kept)
         }

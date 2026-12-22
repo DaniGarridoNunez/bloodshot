@@ -81,7 +81,7 @@ priv fn pick(prompt: str, directory: str, kinds: Vec<str>) -> Option<str> needs 
 }
 
 /// Answers a wish through the same door as everything else.
-priv fn tell(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, move m: vial.Msg) needs { ui.WindowHost, lens.Host } {
+pub fn tell(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, move m: vial.Msg) needs { ui.WindowHost, lens.Host } {
     let c = ui.Cmds.new<vial.Msg>()
     vial.update(mut s, move m, mut c)
     r.invalidate_all()

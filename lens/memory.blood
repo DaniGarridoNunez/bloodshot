@@ -10,7 +10,7 @@ pub struct World {
     pub cameras: Vec<lens.Device> = []
     pub mics: Vec<lens.Device> = []
     pub gen: u64 = 1
-    pub rec: lens.Rec = lens.Rec { elapsed: 0.0, cam_start: 0.0, phase: IDLE, w: 0, h: 0, scale: 2.0, cam_w: 0, cam_h: 0, dropped: 0, system: 0, mic: 0 }
+    pub rec: lens.Rec = lens.blank()
     pub events: Vec<reel.Event> = []
     pub play: lens.Play = lens.Play { at: 0.0, playing: 0, ready: 0 }
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
