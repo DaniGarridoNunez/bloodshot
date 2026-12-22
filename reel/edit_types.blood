@@ -54,6 +54,30 @@ pub struct Scene {
     pub shot: reel.Shot
 }
 
+/// What a cover does to the picture.
+@derive(Copy, Eq, Show, std.Json)
+pub enum CoverKind {
+    /// Makes what is under it unreadable.
+    Blur
+    /// Dims everything around it.
+    Light
+}
+
+/// A box over the picture for a while. Covers may overlap each other.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Cover {
+    pub at: reel.Span
+    pub kind: reel.CoverKind
+    /// The box inside the picture, 0..1 from its top left.
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+/// Smallest width and height of a cover, as a share of the picture. About a line of small text.
+pub const MIN_COVER: f32 = 0.01
+
 @derive(Copy, Eq, Show, std.Json)
 pub enum Aspect { Auto, Wide, Classic, Square, Tall }
 
@@ -145,6 +169,8 @@ pub struct Edit {
     pub clips: Vec<reel.Clip> = []
     pub zooms: Vec<reel.Zoom> = []
     pub scenes: Vec<reel.Scene> = []
+    /// Sorted by start. `bake` leaves them to the host, which draws them by source time.
+    pub covers: Vec<reel.Cover> = []
     pub look: reel.Look = reel.Look {}
     pub pointer: reel.Pointer = reel.Pointer {}
     pub camera: reel.Camera = reel.Camera {}
