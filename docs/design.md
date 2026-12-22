@@ -34,6 +34,12 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `events.bin` | Vial | Packed `reel.Event` |
 | `take.json` | Vial | `reel.Take` |
 | `edit.json` | Vial | `reel.Edit` |
+| `events.part` | `lens` | The rows of `events.bin` so far, while recording |
+| `draft.json` | Vial | `vial.Draft`, while recording |
+
+A recording is whole once it has a `take.json`, and the last two files are gone then. If Vial dies
+before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
+picture, which is on disk to the last whole second.
 
 A take is never changed after recording stops. All editing lives in `edit.json`.
 
@@ -88,9 +94,9 @@ they take the path a real click takes and never move the real pointer.
 | `click <window> <x> <y>` | Moves, presses and releases |
 | `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
 | `scroll <window> <dx> <dy>` | Scrolls at the last place moved to |
-| `key <window> <mac key code> [<modifier bits>]` | Presses a key |
+| `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
 | `open <folder.vial>` | Opens a recording in the editor |
-| `quit` | Quits |
+| `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.

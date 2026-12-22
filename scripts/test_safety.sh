@@ -1,0 +1,69 @@
+#!/bin/sh
+# Records in the real app and ends it three hard ways: Quit from a script, Quit as the Mac asks for it,
+# and a kill. Each time the recording has to be whole after the next launch. Works on a locked Mac,
+# with a movie in place of the screen and made up devices in place of the real ones.
+#   scripts/test_safety.sh [<program>]
+#   WORK=<new folder>  keeps the recordings there. They are deleted otherwise
+#   KEEP=<file.png>    writes what the bar shows after the kill there
+set -eu
+cd "$(dirname "$0")/.."
+app=${1:-build/Vial.app/Contents/MacOS/Vial}
+[ -x build/stage ] || swiftc -O tools/stage/main.swift -o build/stage
+[ -f build/stage.mov ] || build/stage build/stage.mov 5
+work=$(mktemp -d)
+pids=
+trap 'for p in $pids; do kill -9 $p 2>/dev/null || true; done; [ -n "${WORK:-}" ] && cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
+cat > "$work/record" <<'S'
+1.0 key Bar 13
+1.4 key Bar 13
+S
+printf '6.0 quit\n' | cat "$work/record" - > "$work/quit"
+printf '1.5 shot Bar %s\n2.0 key Bar 27\n2.5 quit\n' "$work/after.png" > "$work/after"
+
+# Starts Vial at home in $1 with the drive script $2.
+vial() {
+    mkdir -p "$1/Library/Application Support/Vial"
+    [ -f "$1/Library/Application Support/Vial/settings.json" ] ||
+        printf '{"deck":{"camera":"fake:camera","mic":"fake:mic"}}' > "$1/Library/Application Support/Vial/settings.json"
+    HOME=$1 VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/stage.mov VIAL_DRIVE=$2 "$app" 2>"$1/err.txt" &
+    pid=$!
+    pids="$pids $pid"
+}
+bad=0
+# Says whether the one recording under $2 is whole and lasts from $3 to $4 seconds.
+whole() {
+    set -- "$1" "$2"/Movies/Vial/*.vial "$3" "$4"
+    if python3 - "$2" "$3" "$4" <<'P'
+import json, os, struct, subprocess, sys
+dir, least, most = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+files = sorted(os.listdir(dir))
+print("   ", " ".join(files))
+assert "draft.json" not in files and "events.part" not in files, "left over files"
+take = json.load(open(dir + "/take.json"))
+def seconds(f):
+    return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f"{dir}/{f}"]))
+screen, camera = seconds("screen.mov"), seconds("camera.mov")
+rows = struct.unpack_from("<Q", open(dir + "/events.bin", "rb").read(), 8)[0]
+print(f"    take {take['duration']:.2f} s, screen {screen:.2f} s, camera {camera:.2f} s from {take['cam_start']:.2f} s, {rows} events")
+assert least <= take["duration"] <= most and abs(screen - take["duration"]) < 0.1, "wrong length"
+assert take["cam_w"] and take["system"] and take["mic"] and rows, "something is missing"
+assert json.load(open(dir + "/edit.json"))["clips"], "no edit"
+P
+    then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi
+}
+
+vial "$work/a" "$work/quit"; a=$pid
+vial "$work/b" "$work/record"; b=$pid
+vial "$work/c" "$work/record"; c=$pid
+sleep 6
+osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($b).terminate" >/dev/null
+kill -9 $c
+sleep 3
+for p in $a $b; do if kill -0 $p 2>/dev/null; then echo "FAIL still running"; bad=1; fi; done
+whole "Quit" "$work/a" 3 5
+whole "Quit from the Mac" "$work/b" 3 5
+vial "$work/c" "$work/after"
+wait $pid || true
+whole "killed, then opened again" "$work/c" 2 5
+[ -z "${KEEP:-}" ] || cp "$work/after.png" "$KEEP"
+exit $bad

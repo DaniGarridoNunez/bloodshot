@@ -149,6 +149,29 @@ _Static_assert(offsetof(Target, zero) == 36, "Target.zero: offset");
 _Static_assert(offsetof(Target, name) == 40, "Target.name: offset");
 _Static_assert(offsetof(Target, app) == 136, "Target.app: offset");
 
+typedef struct Screen {
+    uint64_t id;
+    float x;
+    float y;
+    float w;
+    float h;
+    float free_x;
+    float free_y;
+    float free_w;
+    float free_h;
+} Screen;
+_Static_assert(sizeof(Screen) == 40, "Screen: size");
+_Static_assert(_Alignof(Screen) == 8, "Screen: align");
+_Static_assert(offsetof(Screen, id) == 0, "Screen.id: offset");
+_Static_assert(offsetof(Screen, x) == 8, "Screen.x: offset");
+_Static_assert(offsetof(Screen, y) == 12, "Screen.y: offset");
+_Static_assert(offsetof(Screen, w) == 16, "Screen.w: offset");
+_Static_assert(offsetof(Screen, h) == 20, "Screen.h: offset");
+_Static_assert(offsetof(Screen, free_x) == 24, "Screen.free_x: offset");
+_Static_assert(offsetof(Screen, free_y) == 28, "Screen.free_y: offset");
+_Static_assert(offsetof(Screen, free_w) == 32, "Screen.free_w: offset");
+_Static_assert(offsetof(Screen, free_h) == 36, "Screen.free_h: offset");
+
 typedef struct Device {
     uint8_t id[128];
     uint8_t name[96];

@@ -13,7 +13,12 @@ pub fn dress(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut done: Ve
         if !r.is_open(w.0) || done.contains(w) { continue }
         done.retain({ d => d.0 != w.0 })
         let ok = r.with_window(w.0) { mut win =>
-            if w.1 > 0.0 { let _ = win.set_glass(ui.GlassKnobs.glass(.Regular, w.1)) }
+            let _ = win.font_features(ui.FACE_MEDIUM, "tnum")
+            if w.1 > 0.0 {
+                let _ = win.set_glass(ui.GlassKnobs.glass(.Regular, w.1))
+                // Over the veils of the deck, which are over the menu bar and the Dock.
+                if w.0 is .Deck(_) { let _ = win.set_window_level(.PopUp) }
+            }
             let _ = win.register_hotkey(vial.HOTKEY, vial.HOTKEY_CODE, ui.Mods { cmd: true, shift: true })
         }
         if ok { done.push(w) }

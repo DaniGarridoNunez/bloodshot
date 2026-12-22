@@ -1,0 +1,204 @@
+/// The glass bar, in each of its shapes, and the names of its controls.
+namespace vial.deck
+
+pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    match w {
+        .Bar => bar(d, mut v)
+        .Menu => menu(d, mut v)
+        .Tip => tip(d, mut v)
+        .Bubble => bubble(d, mut v)
+        .Picker(i) => picker(d, i, mut v)
+        .Count => count(d, mut v)
+        // Red alone is lost on red.
+        .Edge => v.stack("edge", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { border_w: 1.0, border: .Some(ui.Color.srgb(255, 255, 255, 0.85)), pad: ui.Insets.all(1.0) }) }) { mut v =>
+            v.rect("red", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { border_w: 2.0, border: .Some(vial.kit.blood(1.0)) }) })
+        }
+    }
+}
+
+priv fn bar(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    keys(d, mut v)
+    v.stack("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(vial.kit.shade(d.dark.at(d.now))) }) }) { mut v =>
+        v.rect("grip", ui.Box { w: .Fill, h: .Fill })
+        grip(d, .Bar, mut v)
+        // Laid out for the size it is heading for, so the bar opens and closes over it from the middle.
+        let (w, _) = d.bar_size()
+        v.col("shape", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.row("content", ui.Box { w: .Fixed { pt: w }, h: .Fill }) { mut v =>
+                if d.notice() is .Some(n) { notice(n, mut v) }
+                    else if d.stage is .Ready(_) { controls(d, mut v) }
+                    else { reel_time(d, mut v) }
+            }
+        }
+    }
+}
+
+/// Everything the keyboard does. No other window of the deck takes the keys.
+priv fn keys(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    v.key(.Enter, ui.Mods {}, .Go)
+    v.key(.Escape, ui.Mods {}, .Back)
+    v.key(letter('q'), ui.Mods { cmd: true }, .Quit)
+    if d.stage is .Ready(o) {
+        v.key(letter('o'), ui.Mods { cmd: true }, .Browse)
+        if o is .Need(_) || o is .Found { return }
+        v.key(letter('1'), ui.Mods {}, .Source(.Display))
+        v.key(letter('2'), ui.Mods {}, .Source(.Window))
+        v.key(letter('3'), ui.Mods {}, .Source(.Area))
+        v.key(letter('c'), ui.Mods {}, .Open(.Camera))
+        v.key(letter('m'), ui.Mods {}, .Open(.Mic))
+        v.key(letter('s'), ui.Mods {}, .Sound)
+        if o is .Menu { .. } {
+            v.key(.Down, ui.Mods {}, .Step(1))
+            v.key(.Up, ui.Mods {}, .Step(-1))
+        }
+    }
+    if d.stage is .Tape { ask: .None, .. } {
+        v.key(letter('p'), ui.Mods {}, .Pause)
+        v.key(letter('r'), ui.Mods {}, .Ask(.Restart))
+        v.key(.Backspace, ui.Mods {}, .Ask(.Discard))
+    }
+}
+
+priv fn letter(c: u8) -> ui.KeyIn { ui.KeyIn.Char { ch: c.to_u32() } }
+
+/// The controls of an idle bar.
+priv fn controls(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    v.row("controls", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { fade_enter: true, pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+        let at = match d.prefs.source { .Display => 0, .Window => 1, .Area => 2 }
+        let items = [vial.kit.Seg { symbol: "display", label: "Display" }, vial.kit.Seg { symbol: "macwindow", label: "Window" }, vial.kit.Seg { symbol: "rectangle.dashed", label: "Area" }]
+        vial.kit.segments(mut v, "source", items, at, SEG_W, 36.0, { i => .Source(match i { 0 => .Display, 1 => .Window, _ => .Area }) })
+        gap(mut v, "a", FAR)
+        let camera = d.on(lens.CAMERA)
+        tool(d, mut v, .Camera, "camera", if camera { "Camera on" } else { "Camera off" }, if camera { "video.fill" } else { "video.slash" }, camera, .Open(.Camera))
+        gap(mut v, "b", NEAR)
+        if d.on(lens.MIC) { vial.kit.vessel(mut v, "mic", "Microphone on", "mic.fill", BUTTON, 15.0, d.level, .Open(.Mic)) { mut v => hint(d, .Mic, mut v) } }
+            else { tool(d, mut v, .Mic, "mic", "Microphone off", "mic.slash", false, .Open(.Mic)) }
+        gap(mut v, "c", NEAR)
+        tool(d, mut v, .Sound, "sound", if d.prefs.system { "System sound on" } else { "System sound off" }, if d.prefs.system { "speaker.wave.2.fill" } else { "speaker.slash" }, d.prefs.system, .Sound)
+        gap(mut v, "d", FAR)
+        v.row("go", ui.Box { w: .Fixed { pt: RECORD_W }, justify: .Center }) { mut v =>
+            vial.kit.pill(mut v, "record", "Record", "record.circle", .Accent, .Go)
+            hint(d, .Record, mut v)
+        }
+        gap(mut v, "e", NEAR)
+        tool(d, mut v, .More, "more", "More", "ellipsis", false, .Open(.More))
+    }
+}
+
+/// A sentence, and the one or two things to do about it.
+priv fn notice(n: vial.deck.Notice, mut v: ui.View<vial.deck.Msg>) {
+    v.row(n.text, ui.Box { w: .Fill, h: .Fill, gap: NEAR, align: .Center, style: v.style(ui.Style { fade_enter: true, pad: ui.Insets { left: 20.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
+        v.text("text", n.text, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+        v.space()
+        if n.back != "" { vial.kit.pill(mut v, "back", n.back, "", .Glass, .Back) }
+        if n.go != "" { vial.kit.pill(mut v, "go", n.go, "", .Accent, .Go) }
+    }
+}
+
+/// The capsule, from the countdown until the files are closed.
+priv fn reel_time(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    let live = d.stage is .Tape { .. }
+    let paused = d.rec.phase == lens.PAUSED
+    let rolling = live && d.rec.phase == lens.ROLLING
+    v.row("reel", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center, style: v.style(ui.Style { fade_enter: true, pad: ui.Insets { left: 18.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
+        // One breath in two seconds.
+        let breath = if rolling { (0.72 + 0.28 * std.f64.cos(d.now * 3.1416)).to_f32() } else { 1.0 }
+        v.rect("dot", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: v.style(
+            if rolling { ui.Style { corners: .Circle, bg: .Some(vial.kit.blood(breath)) } }
+                else { ui.Style { corners: .Circle, border_w: 2.0, border: .Some(vial.kit.white(vial.kit.HALF)) } }) })
+        gap(mut v, "a", 7.0)
+        v.text("time", clock(if d.stage is .Count { .. } || d.stage is .Folder(_) { 0.0 } else { d.rec.elapsed }), v.style(ui.Style {
+            font: vial.kit.digits(14.0), color: .Some(vial.kit.white(if rolling { vial.kit.FULL } else { vial.kit.HALF }))
+        }))
+        let word = d.word()
+        if live && word != "" {
+            gap(mut v, "w", 8.0)
+            v.text("word", word, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.HALF)), fade_enter: true }))
+        }
+        v.space()
+        if live {
+            tool(d, mut v, .Pause, "pause", if paused { "Resume" } else { "Pause" }, if paused { "play.fill" } else { "pause.fill" }, paused, .Pause)
+            tool(d, mut v, .Restart, "restart", "Start over", "arrow.counterclockwise", false, .Ask(.Restart))
+            tool(d, mut v, .Discard, "discard", "Discard", "trash", false, .Ask(.Discard))
+            gap(mut v, "b", 4.0)
+            vial.kit.pill(mut v, "stop", "Stop", "stop.fill", .Accent, .Stop)
+            hint(d, .Stop, mut v)
+        } else if d.stage is .Count { .. } {
+            vial.kit.pill(mut v, "cancel", "Cancel", "", .Glass, .Back)
+        } else if d.stage is .Closing(_) {
+            v.text("saving", "Saving…", v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.HALF)), fade_enter: true }))
+            gap(mut v, "s", 10.0)
+        }
+    }
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Seconds as `0:07`, `12:34` or `1:02:03`.
+fn clock(seconds: f64) -> str {
+    let s = seconds.to_u64()
+    if s < 3600 { "${s / 60}:${two(s % 60)}" } else { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" }
+}
+
+priv fn gap(mut v: ui.View<vial.deck.Msg>, key: str, w: f32) { v.spacer(key, .Fixed { pt: w }, .Fixed { pt: 1.0 }) }
+
+/// Lets a press on the node just drawn drag the window `win`.
+fn grip(d: vial.deck.Deck, win: vial.deck.Win, mut v: ui.View<vial.deck.Msg>) {
+    let mine = d.held is .Some(h) && h.win == win
+    v.on_input { move e =>
+        let at = vial.deck.Spot { x: e.rect.x + e.x, y: e.rect.y + e.y }
+        match e.kind {
+            .Down { button: .Left, .. } => .Send(.Grab(win, at, e.time_ns))
+            .Move => if mine { .Send(.Drag(at, e.time_ns)) } else { .Pass }
+            .Up { .. } | .Cancel => if mine { .Send(.Drop(e.time_ns)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+// Names
+
+/// A symbol button that names itself.
+priv fn tool(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>, part: vial.deck.Part, key: str, label: str, symbol: str, on: bool, move msg: vial.deck.Msg) {
+    vial.kit.icon_with(mut v, key, label, symbol, BUTTON, 15.0, on, move msg) { mut v => hint(d, part, mut v) }
+}
+
+/// Names the control just drawn when the pointer rests on it. Only a taken move is followed by a `Leave`.
+priv fn hint(d: vial.deck.Deck, part: vial.deck.Part, mut v: ui.View<vial.deck.Msg>) {
+    let on = d.hint is .Some(h) && h.part == part
+    if d.stage is .Ready(.Menu { .. }) { return }
+    v.on_input { move e =>
+        match e.kind {
+            .Move => if on { .Take } else { .Send(.Hint(part, e.rect.x + e.rect.w / 2.0)) }
+            .Leave => if on { .Send(.Unhint(part)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// What a control is and the key for it.
+fn Deck.hint_text(d: vial.deck.Deck, part: vial.deck.Part) -> (str, str) {
+    match part {
+        .Camera => (if d.on(lens.CAMERA) && d.device(lens.CAMERA) is .Some(i) { lens.text(d.cameras[i].name) } else { "Camera off" }, "C")
+        .Mic => (if d.on(lens.MIC) && d.device(lens.MIC) is .Some(i) { lens.text(d.mics[i].name) } else { "Microphone off" }, "M")
+        .Sound => (if d.prefs.system { "Sound of the Mac on" } else { "Sound of the Mac off" }, "S")
+        .Record => ("Start", "↩")
+        .More => ("More", "")
+        .Pause => (if d.rec.phase == lens.PAUSED { "Resume" } else { "Pause" }, "P")
+        .Restart => ("Start over", "R")
+        .Discard => ("Discard", "⌫")
+        .Stop => ("Stop", "⇧⌘2")
+    }
+}
+
+priv fn tip(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    if d.hint is .Some(h) {
+        let (say, keys) = d.hint_text(h.part)
+        v.row("tip", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+            radius: 9.0, squircle: true, bg: .Some(ui.Color.srgb(28, 28, 31, 0.96)), border_w: 0.5, border: .Some(vial.kit.white(0.2))
+        }) }) { mut v =>
+            v.text("say", say, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+            if keys != "" { v.text("keys", keys, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(vial.kit.white(vial.kit.HALF)) })) }
+        }
+    }
+}

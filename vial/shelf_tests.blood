@@ -53,3 +53,52 @@ test "settings start as defaults and survive a launch" {
         assert vial.load_settings() == s
     }
 }
+
+test "the latest three recordings come newest first, without unfinished ones" {
+    let home = std.sys.EnvMap.from_in(.Exact, [("HOME", "/h")])?
+    provide { std.sys.Env.Fixed(move home), std.sys.MemFs() } {
+        for name in ["B", "C", "A", "D"] {
+            let p = sample()
+            p.dir = "/h/Movies/Vial/$name.vial"
+            std.sys.Fs.make_dir_all(p.dir)?
+            vial.save(p)?
+            std.sys.Fs.set_times("${p.dir}/take.json", .Omit, .Now)?
+        }
+        std.sys.Fs.make_dir_all("/h/Movies/Vial/Never.vial")?
+        assert vial.recent() == ["/h/Movies/Vial/D.vial", "/h/Movies/Vial/A.vial", "/h/Movies/Vial/C.vial"]
+    }
+}
+
+/// Leaves `name` as Vial does when it dies while recording: 1.5 seconds of events, one of them torn.
+priv fn cut_short(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "/u/Movies/Vial/$name.vial"
+    std.sys.Fs.make_dir_all(dir)?
+    vial.draft(dir, vial.Draft { take: reel.Take { duration: 0.1, ..sample().take }, camera: reel.Camera { size: 0.4, ..reel.Camera {} } })?
+    let rows = reel.pack_events([
+        reel.Event { t: 0.0, x: 0.1, y: 0.1, kind: reel.MOVE, arg: 0 }
+        reel.Event { t: 0.9, x: 0.2, y: 0.2, kind: reel.DOWN, arg: 0 }
+        reel.Event { t: 1.2, x: 0.2, y: 0.2, kind: reel.UP, arg: 0 }
+        reel.Event { t: 1.5, x: 0.3, y: 0.3, kind: reel.MOVE, arg: 0 }
+    ])
+    std.sys.Fs.write_atomic("$dir/events.part", std.slice.to_vec(rows[16..rows.len() - 5]))?
+    dir
+}
+
+test "a recording that was cut short is made whole at the next launch" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), lens.Host.Memory } {
+        let _ = cut_short("A")?
+        let dir = cut_short("B")?
+        let s = vial.Settings {}
+        s.look.pad = 0.2
+        assert vial.rescue(s) is .None
+        assert vial.recent().len() == 0
+        lens.Fake.world({ mut w => w.film = 1.0 })
+        assert vial.rescue(s) == .Some(dir.clone())
+        let p = vial.load(dir)?
+        assert p.take.duration == 1.0 && p.events.len() == 2
+        assert p.edit.camera.size == 0.4 && p.edit.look.pad == 0.2
+        assert !std.sys.Fs.exists("$dir/draft.json")? && !std.sys.Fs.exists("$dir/events.part")?
+        assert vial.recent().len() == 2
+        assert vial.rescue(s) is .None
+    }
+}

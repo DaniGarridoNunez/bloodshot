@@ -8,14 +8,14 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     let asked: Vec<vial.deck.Wish> = std.mem.take(mut s.deck.wishes)
     for w in move asked {
         match move w {
-            .Folder => try { tell(mut r, mut s, .Deck(.Folder(vial.new_folder()?))) } catch { _ => {} }
+            .Folder => tell(mut r, mut s, .Deck(.Folder(try { .Some(vial.new_folder()?) } catch { _ => .None })))
+            .Draft(done) => {
+                done.take.created_ms = now_ms()
+                try { vial.draft(done.dir, vial.Draft { take: done.take, camera: done.look })? } catch { _ => {} }
+            }
             .Edit(done) => {
-                let e = reel.Edit.fresh(done.take, done.events)
-                e.camera = kept.deck.look
-                e.look = kept.look.clone()
-                e.pointer = kept.pointer
-                e.motion = kept.motion
-                let p = vial.Project { dir: done.dir, take: done.take, events: done.events, edit: e }
+                done.take.created_ms = now_ms()
+                let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
                 try { vial.save(p)? } catch { _ => {} }
                 edit(mut s, move p)
             }
@@ -23,6 +23,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Some(dir) => vial.open(mut s, dir)
                 .None => {}
             }
+            .Open(dir) => vial.open(mut s, dir)
             .Quit => r.request_quit()
         }
     }
@@ -52,6 +53,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Close => {
                     lens.Host.close()
                     s.desk.clear()
+                    if s.leaving { r.request_quit(); break }
+                    s.deck.recent = vial.recent()
                     tell(mut r, mut s, .Deck(.Show))
                     break
                 }
@@ -62,12 +65,15 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
 }
 
+priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
 /// Opens a recording from disk in the editor.
 pub fn open(mut s: vial.App, dir: str) needs { lens.Host, std.sys.Fs } {
     try { edit(mut s, vial.load(dir)?) } catch { vial.NotARecording {} => {} }
 }
 
 priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host } {
+    s.deck.leave()
     s.desk.clear()
     s.desk.push(vial.desk.Desk.open(p.dir, p.take, p.events, p.edit))
 }

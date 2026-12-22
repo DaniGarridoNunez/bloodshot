@@ -114,6 +114,7 @@ static NSData *read_script(NSString *path) {
     known[key] = @(n);
     [list appendFormat:@"%u %g %g %g %g\n", n, where.hot.x, where.hot.y, where.size.width, where.size.height];
     [self write:[NSString stringWithFormat:@"cursor-%u.png", n] data:^{ return [most representationUsingType:NSBitmapImageFileTypePNG properties:@{}]; }];
+    [list writeToURL:[folder URLByAppendingPathComponent:@"cursors.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
     return n;
 }
 
@@ -123,14 +124,12 @@ static NSData *read_script(NSString *path) {
     dispatch_group_async(writing, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [data() writeToURL:file atomically:NO]; });
 }
 
-- (NSArray<NSURL *> *)files { return saved; }
+- (NSArray<NSURL *> *)files { return [saved arrayByAddingObject:[folder URLByAppendingPathComponent:@"cursors.txt"]]; }
 
 - (void)stop:(void (^)(void))done {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self->monitor) [NSEvent removeMonitor:self->monitor];
     });
-    NSData *all = [list dataUsingEncoding:NSUTF8StringEncoding];
-    [self write:@"cursors.txt" data:^{ return all; }];
     dispatch_group_notify(writing, queue, done);
 }
 

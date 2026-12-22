@@ -40,6 +40,21 @@ pub struct Target {
     pub app: [u8; 64]
 }
 
+/// A display, and the part of it that the menu bar and the Dock leave free. Points as in `Target`.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Screen {
+    /// As in a `Target` of kind `DISPLAY`.
+    pub id: u64
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub free_x: f32
+    pub free_y: f32
+    pub free_w: f32
+    pub free_h: f32
+}
+
 /// A camera or a microphone.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Device {
@@ -195,6 +210,13 @@ pub service Host {
     /// Shows the system prompt, or opens the right pane of System Settings when it was denied.
     fn ask(what: u32)
 
+    /// The displays as they are now, main one first. Needs no permission. Returns how many.
+    fn screens(mut out: [lens.Screen]) -> u64
+    /// Where the real pointer is now: x and y, in points as in `Target`.
+    fn pointer(mut out: [f32])
+    /// Free bytes on the disk that recordings go to.
+    fn space() -> u64
+
     /// Starts listing displays, windows, cameras and microphones.
     fn scan()
     /// Changes each time a scan ends or a device comes or goes.
@@ -216,17 +238,20 @@ pub service Host {
     /// 0..1.
     fn mic_level() -> f32
 
-    /// Records into the folder `dir`, which exists: `screen.mov`, `camera.mov`, `cursor-<n>.png`
-    /// and `cursors.txt`.
+    /// Records into the folder `dir`, which exists and is empty: `screen.mov`, `camera.mov`,
+    /// `cursor-<n>.png`, `cursors.txt` and `events.part`, the rows of `rec_events` so far. What is
+    /// there can be used even if Vial dies.
     fn rec_start(c: lens.Capture, dir: str)
     fn rec_pause(on: bool)
     fn rec_stop()
-    /// Stops and leaves no files.
+    /// Stops and removes the folder.
     fn rec_cancel()
     fn rec(mut out: lens.Rec)
     /// Events from index `from` on, oldest first. Returns how many were written.
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64
 
+    /// How long a movie file plays, 0 when it does not.
+    fn film_seconds(path: str) -> f64
     /// Loads a take's files from `dir`. `scale` is pixels per point, the rest as in `Rec`.
     fn open(dir: str, scale: f32, cam_start: f64, system: bool, mic: bool)
     fn close()

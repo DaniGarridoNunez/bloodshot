@@ -8,6 +8,7 @@ Package {
         symbols: ["lens_*"]
         macos: Link {
             c_sources: [
+                "mac/around.m"
                 "mac/host.m"
                 "mac/camera.m"
                 "mac/mic.m"

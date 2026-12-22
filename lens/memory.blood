@@ -6,12 +6,20 @@ pub struct World {
     pub screen: u32 = GRANTED
     pub camera: u32 = GRANTED
     pub mic: u32 = GRANTED
+    /// One 1440 by 900 display with a menu bar and a Dock.
+    pub screens: Vec<lens.Screen> = [lens.Screen { id: 1, x: 0.0, y: 0.0, w: 1440.0, h: 900.0, free_x: 0.0, free_y: 30.0, free_w: 1440.0, free_h: 800.0 }]
+    pub pointer: [f32; 2] = [0.0, 0.0]
+    pub space: u64 = 500_000_000_000
     pub targets: Vec<lens.Target> = []
     pub cameras: Vec<lens.Device> = []
     pub mics: Vec<lens.Device> = []
     pub gen: u64 = 1
     pub rec: lens.Rec = lens.blank()
+    /// What `rec_start` was last asked for.
+    pub capture: Option<lens.Capture> = .None
     pub events: Vec<reel.Event> = []
+    /// How long every movie file plays.
+    pub film: f64 = 0.0
     pub play: lens.Play = lens.Play { at: 0.0, playing: 0, ready: 0 }
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     pub error: str = ""
@@ -51,6 +59,15 @@ pub layer Host.Memory: Host, Fake {
     fn ask(what: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("ask $what") })
     }
+    fn screens(mut out: [lens.Screen]) -> u64 {
+        fill(std.sync.Shared.with_mutex<World, Vec<lens.Screen>>(mac, { mut w => w.screens.clone() }), mut out)
+    }
+    fn pointer(mut out: [f32]) {
+        let at = std.sync.Shared.with_mutex<World, [f32; 2]>(mac, { mut w => w.pointer })
+        out[0] = at[0]
+        out[1] = at[1]
+    }
+    fn space() -> u64 { std.sync.Shared.with_mutex<World, u64>(mac, { mut w => w.space }) }
     fn scan() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("scan") })
     }
@@ -78,7 +95,7 @@ pub layer Host.Memory: Host, Fake {
     }
     fn mic_level() -> f32 { 0.0 }
     fn rec_start(c: lens.Capture, dir: str) {
-        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_start ${c.kind} ${c.id} $dir"); w.rec.phase = STARTING; w.rec.elapsed = 0.0 })
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_start ${c.kind} ${c.id} $dir"); w.capture = .Some(c); w.rec.phase = STARTING; w.rec.elapsed = 0.0 })
     }
     fn rec_pause(on: bool) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_pause $on"); w.rec.phase = if on { PAUSED } else { ROLLING } })
@@ -96,6 +113,7 @@ pub layer Host.Memory: Host, Fake {
         let all = std.sync.Shared.with_mutex<World, Vec<reel.Event>>(mac, { mut w => w.events.clone() })
         if from >= all.len() { 0 } else { fill(all[from..], mut out) }
     }
+    fn film_seconds(path: str) -> f64 { std.sync.Shared.with_mutex<World, f64>(mac, { mut w => w.film }) }
     fn open(dir: str, scale: f32, cam_start: f64, system: bool, mic: bool) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("open $dir"); w.play = lens.Play { at: 0.0, playing: 0, ready: 1 } })
     }

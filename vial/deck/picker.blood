@@ -1,0 +1,169 @@
+/// The veil over a display while the person chooses what to record.
+namespace vial.deck
+
+/// How much darker the desktop is where nothing is chosen.
+priv const VEIL: f32 = 0.48
+
+fn picker(d: vial.deck.Deck, i: u32, mut v: ui.View<vial.deck.Msg>) {
+    let home = d.screen(i)
+    v.stack("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        match d.stage {
+            .Screens(on) => display(d, d.screens[i.to_u64()].id, on, mut v)
+            .Windows(on) => window(d, home, on, mut v)
+            .Area(a) => {
+                let mine: Option<vial.deck.Rect> = if a.screen == i { a.at } else { .None }
+                area(home, mine, a.pull is .Some(_), true, a.aim, mut v)
+            }
+            .Count { shot, .. } => {
+                let mine: Option<vial.deck.Rect> = if shot.home == home { .Some(shot.at) } else { .None }
+                if shot.source == .Area { area(home, mine, true, false, .None, mut v) } else { hole(home, mine, WINDOW_ROUND, mut v) }
+            }
+            _ => {}
+        }
+    }
+    v.on_input { move e =>
+        let p = vial.deck.Spot { x: home.x + e.x, y: home.y + e.y }
+        match d.stage {
+            .Screens(on) => match e.kind {
+                .Move => if on == .Some(d.screens[i.to_u64()].id) { .Take } else { .Send(.Light(.Some(d.screens[i.to_u64()].id))) }
+                .Up { .. } => .Send(.Go)
+                .Down { .. } => .Take
+                _ => .Pass
+            }
+            .Windows(on) => match e.kind {
+                .Move => if d.window_under(p) == on { .Take } else { .Send(.Light(d.window_under(p))) }
+                .Down { .. } => .Take
+                .Up { .. } => .Send(.Go)
+                _ => .Pass
+            }
+            .Area(a) => match e.kind {
+                .Down { button: .Left, .. } => .Send(.Press(i, p))
+                .Move => .Send(if a.pull is .Some(_) { .Haul(p) } else { .Aim(p) })
+                .Up { .. } | .Cancel => .Send(.Release)
+                _ => .Pass
+            }
+            .Count { .. } => match e.kind { .Down { .. } => .Send(.Go), _ => .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// The corners of a window on this Mac, in points.
+priv const WINDOW_ROUND: f32 = 14.0
+
+/// Dims the display but for `at`.
+priv fn hole(home: vial.deck.Rect, at: Option<vial.deck.Rect>, round: f32, mut v: ui.View<vial.deck.Msg>) {
+    match at {
+        .None => { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: home.w, h: home.h }, fill: vial.kit.shade(VEIL) }) }
+        // One border so wide that it covers the rest, so its inside has round corners.
+        .Some(r) => {
+            let far = home.w + home.h
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: r.x - home.x - far, y: r.y - home.y - far, w: r.w + 2.0 * far, h: r.h + 2.0 * far }
+                fill: ui.Color.clear(), radius: far + round, border_w: far, border_color: vial.kit.shade(VEIL)
+            })
+        }
+    }
+}
+
+priv fn ring(home: vial.deck.Rect, r: vial.deck.Rect, round: f32, w: f32, ink: ui.Color, mut v: ui.View<vial.deck.Msg>) {
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: r.x - home.x - w, y: r.y - home.y - w, w: r.w + 2.0 * w, h: r.h + 2.0 * w }
+        fill: ui.Color.clear(), radius: if round > 0.0 { round + w } else { 0.0 }, border_w: w, border_color: ink
+    })
+}
+
+priv fn display(d: vial.deck.Deck, id: u64, on: Option<u64>, mut v: ui.View<vial.deck.Msg>) {
+    let lit = on == .Some(id)
+    let veil = v.spring("veil", if lit { 0.0 } else { VEIL }, ui.motion.SNAP)
+    v.row("name", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style {
+        bg: .Some(vial.kit.shade(veil)), border_w: if lit { 4.0 } else { 0.0 }, border: .Some(vial.kit.blood(1.0))
+    }) }) { mut v =>
+        v.decorative()
+        name(if d.target(lens.DISPLAY, id) is .Some(t) { lens.text(t.name) } else { "Display" }, "", lit, mut v)
+    }
+}
+
+priv fn window(d: vial.deck.Deck, home: vial.deck.Rect, on: Option<u64>, mut v: ui.View<vial.deck.Msg>) {
+    let t: Option<lens.Target> = match on { .Some(id) => d.target(lens.WINDOW, id), .None => .None }
+    if t is .Some(t) && rect_of(t).clip(home).w > 0.0 {
+        // The light glides from window to window.
+        let r = vial.deck.Rect {
+            x: v.spring("x", t.x, ui.motion.SNAP), y: v.spring("y", t.y, ui.motion.SNAP)
+            w: v.spring("w", t.w, ui.motion.SNAP), h: v.spring("h", t.h, ui.motion.SNAP)
+        }
+        hole(home, .Some(r), WINDOW_ROUND, mut v)
+        ring(home, r, WINDOW_ROUND, 3.0, vial.kit.blood(1.0), mut v)
+        let seen = r.clip(home)
+        v.row("place", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets {
+            left: seen.x - home.x, top: seen.y - home.y, right: home.x + home.w - seen.x - seen.w, bottom: home.y + home.h - seen.y - seen.h
+        } }) }) { mut v =>
+            v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                name(lens.text(t.app), lens.text(t.name), true, mut v)
+            }
+        }
+    } else {
+        hole(home, .None, 0.0, mut v)
+    }
+}
+
+/// What would be recorded, by name.
+priv fn name(first: str, second: str, lit: bool, mut v: ui.View<vial.deck.Msg>) {
+    v.col("label", ui.Box { w: .Hug, h: .Hug, gap: 3.0, align: .Center, style: v.style(ui.Style {
+        radius: 16.0, squircle: true, bg: .Some(ui.Color.srgb(28, 28, 31, 0.95)), pad: ui.Insets.xy(18.0, 12.0)
+    }) }) { mut v =>
+        v.text("first", short(first, 330.0), v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+        if second != "" && second != first {
+            v.text("second", short(second, 380.0), v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.HALF)) }))
+        }
+    }
+}
+
+/// The area `at`. `busy` hides the button while it is in the way, `aim` is the pointer.
+priv fn area(home: vial.deck.Rect, at: Option<vial.deck.Rect>, busy: bool, live: bool, aim: Option<vial.deck.Spot>, mut v: ui.View<vial.deck.Msg>) {
+    hole(home, at, 0.0, mut v)
+    let r = match at { .Some(r) => r, .None => {
+        if aim is .Some(p) && home.holds(p) {
+            for line in [ui.Rect { x: 0.0, y: p.y - home.y - 0.5, w: home.w, h: 1.0 }, ui.Rect { x: p.x - home.x - 0.5, y: 0.0, w: 1.0, h: home.h }] {
+                let _ = v.paint_rect(ui.PaintRect { at: line, fill: ui.Color.srgb(255, 255, 255, 0.45) })
+            }
+        }
+        return
+    } }
+    ring(home, r, 0.0, 1.5, vial.kit.white(0.95), mut v)
+    if !live { return }
+    let near: Option<vial.deck.Grip> = match aim { .Some(p) => grip_at(r, p), .None => .None }
+    for y in 0..3 {
+        for x in 0..3 {
+            let g = vial.deck.Grip { l: x == 0, t: y == 0, r: x == 2, b: y == 2 }
+            if x == 1 && y == 1 { continue }
+            // The one a press would take reaches out for it.
+            let half = v.spring("grip $x $y", if near == .Some(g) { 9.0 } else { 6.0 }, ui.motion.SWIFT)
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: r.x - home.x + r.w * x.to_f32() / 2.0 - half, y: r.y - home.y + r.h * y.to_f32() / 2.0 - half, w: 2.0 * half, h: 2.0 * half }
+                fill: vial.kit.white(1.0), radius: half, border_w: 1.0, border_color: vial.kit.black(0.35)
+            })
+        }
+    }
+    // Over the area, or inside it when it touches the top.
+    let above = r.y - home.y > 40.0
+    v.col("size at", at_y(home, r, if above { r.y - home.y - 36.0 } else { r.y - home.y + 12.0 }, mut v)) { mut v =>
+        v.row("size", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.srgb(28, 28, 31, 0.95)), pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
+            v.text("n", "${r.w.to_u32()} × ${r.h.to_u32()}", v.style(ui.Style { font: vial.kit.digits(12.0), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+        }
+    }
+    if busy { return }
+    let below = home.h - (r.y - home.y + r.h) > 60.0
+    v.col("go at", at_y(home, r, r.y - home.y + r.h + if below { 16.0 } else { -48.0 }, mut v)) { mut v =>
+        vial.kit.pill(mut v, "record", "Record", "record.circle", .Accent, .Go)
+    }
+}
+
+/// A box for something centred on `r` with its top at `y`.
+priv fn at_y(home: vial.deck.Rect, r: vial.deck.Rect, y: f32, mut v: ui.View<vial.deck.Msg>) -> ui.Box {
+    // Room for the words on either side of a narrow area.
+    let mid = std.num.clamp<f32>(r.x - home.x + r.w / 2.0, 70.0, home.w - 70.0)
+    ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets {
+        left: std.num.max<f32>(mid * 2.0 - home.w, 0.0), top: y, right: std.num.max<f32>(home.w - mid * 2.0, 0.0), bottom: 0.0
+    } }) }
+}

@@ -15,7 +15,7 @@ pub fn menubar(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut sh
         lens.PICK_ICON => tell(mut r, mut s, if live { .Deck(.Toggle) } else { .Fresh })
         lens.PICK_NEW => tell(mut r, mut s, .Fresh)
         lens.PICK_OPEN => s.deck.wishes.push(.Browse)
-        lens.PICK_QUIT => r.request_quit()
+        lens.PICK_QUIT => tell(mut r, mut s, .Quit)
         _ => {}
     }
 }

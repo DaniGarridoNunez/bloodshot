@@ -15,6 +15,8 @@
 - (instancetype)initWithFile:(NSURL *)file width:(int)w height:(int)h fps:(uint32_t)fps screen:(bool)screen sound:(NSArray<Sound *> *)sound;
 // False when the encoder is behind and the picture was dropped, or the file cannot be written.
 - (bool)put:(CVPixelBufferRef)picture at:(double)t;
+// Fills every sound track with silence up to `t`, where it has nothing yet.
+- (void)silenceTo:(double)t;
 // Shows the last picture until `end`, fills the sound up to it and closes the file.
 - (void)finishAt:(double)end then:(void (^)(void))done;
 - (void)cancel;

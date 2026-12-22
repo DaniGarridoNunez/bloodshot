@@ -57,6 +57,7 @@ test "damaged event bytes are unreadable, never a crash" (seed: u64) {
     let r = std.rand.seeded(seed)
     let good = reel.pack_events([event(1.0, 0, 0.1, 0.2), event(2.0, 1, 0.3, 0.4)])
     for n in 0..good.len() { assert (try reel.unpack_events(good.view_of()[0..n])).is_err() }
+    for n in 0..49 { assert reel.loose_events(good.view_of()[16..16 + n]).len() == n / 24 }
     let longer = good.clone()
     longer.push(0)
     assert (try reel.unpack_events(longer)).is_err()

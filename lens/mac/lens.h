@@ -12,6 +12,10 @@ void lens_fail(const char *why);
 uint32_t lens_allowed(uint32_t what);
 void lens_ask(uint32_t what);
 
+size_t lens_screens(Screen *out, size_t cap);
+void lens_pointer(float *out, size_t n);
+uint64_t lens_space(void);
+
 void lens_scan(void);
 uint64_t lens_scan_gen(void);
 size_t lens_targets(Target *out, size_t cap);
@@ -30,6 +34,7 @@ void lens_rec_stop(void);
 void lens_rec_cancel(void);
 void lens_rec(Rec *out);
 size_t lens_rec_events(uint64_t from, Event *out, size_t cap);
+double lens_film_seconds(Bytes path, size_t n);
 
 void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, bool mic);
 void lens_close(void);

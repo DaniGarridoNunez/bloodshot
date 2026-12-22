@@ -1,0 +1,36 @@
+/// The live camera, floating where it will be in the video.
+namespace vial.deck
+
+fn bubble(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    let r = d.bubble.at(d.now)
+    let look = d.prefs.look
+    let round = ui.Style {
+        radius: std.num.min<f32>(r.w, r.h) / 2.0 * look.round, squircle: true, corners: if look.shape == .Circle { .Circle } else { .Rounded }
+    }
+    v.stack("bubble", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let over = v.hover_within(v.scope_id())
+        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.stack("face", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h } }) { mut v =>
+                // The host rounds the picture its own way, so what casts the shadow hides well inside it.
+                v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets.all(if d.lit { 6.0 } else { 0.0 }) }) }) { mut v =>
+                    v.decorative()
+                    v.rect("shade", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.srgb(24, 24, 27, 1.0)), shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.5, ..round }) })
+                }
+                if d.lit && ui.ExternalSlot.new(FACE) is .Some(slot) { v.image("picture", ui.Size { w: r.w, h: r.h }, ui.ImageId.external(slot)) }
+                v.rect("grip", ui.Box { w: .Fill, h: .Fill, style: v.style(round) })
+                grip(d, .Bubble, mut v)
+            }
+        }
+        let seen = v.spring("seen", if over && d.held is .None { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+        if seen > 0.01 {
+            v.col("low", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { opacity: seen, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: HALO + 8.0 } }) }) { mut v =>
+                v.row("controls", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { corners: .Capsule, bg: .Some(vial.kit.black(0.62)), pad: ui.Insets.all(3.0) }) }) { mut v =>
+                    vial.kit.icon_sized(mut v, "size", "Size", "arrow.up.left.and.arrow.down.right", 28.0, 12.0, false, .Size)
+                    vial.kit.icon_sized(mut v, "shape", "Shape", match look.shape { .Circle => "circle", .Squircle => "app", .Wide => "rectangle", .Portrait => "rectangle.portrait" }, 28.0, 13.0, false, .Shape)
+                    vial.kit.icon_sized(mut v, "mirror", "Mirror", "arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right", 28.0, 13.0, look.mirror, .Mirror)
+                    vial.kit.icon_sized(mut v, "close", if d.stage is .Tape { .. } { "Hide" } else { "Turn the camera off" }, "xmark", 28.0, 12.0, false, .Tuck)
+                }
+            }
+        }
+    }
+}

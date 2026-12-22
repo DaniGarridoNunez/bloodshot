@@ -2,20 +2,148 @@
 ///
 /// The deck draws, listens and talks to `lens`. It cannot touch files or open panels: it puts a
 /// `Wish` in `wishes` and the app grants it.
+///
+/// `Stage` says where the person is, and nothing else does. `update` moves it on what the person
+/// does, `tick` on what the Mac does and on time. Only `tick` knows the time, so only `tick` starts
+/// clocks and springs.
 namespace vial.deck
 
 @derive(Copy, Eq, Show)
-pub enum Win { Bar, Bubble, Picker(u32), Count }
+pub enum Win {
+    Bar, Menu
+    /// The name and the key of the control under the pointer.
+    Tip
+    Bubble
+    /// Over the whole display with this index while choosing.
+    Picker(u32)
+    Count
+    /// Around the area while it is recorded.
+    Edge
+}
+
+@derive(Copy, Eq, Show)
+pub enum Stage {
+    /// The editor is open. The deck has no windows and holds no device.
+    Away
+    Ready(vial.deck.Over)
+    /// Choosing a display or a window. The one under the pointer is lit.
+    Screens(Option<u64>)
+    Windows(Option<u64>)
+    Area(vial.deck.Marquee)
+    /// Counting down, since the first tick that saw it.
+    Count { shot: vial.deck.Shot, since: Option<f64> }
+    /// Waiting for `Msg.Folder`.
+    Folder(vial.deck.Shot)
+    Tape { shot: vial.deck.Shot, ask: Option<vial.deck.Ask> }
+    /// Stopped, files still being closed.
+    Closing(vial.deck.Shot)
+    /// It went wrong, as `Deck.trouble` says. `saved` when there is a recording to open all the same.
+    Broken { saved: Option<vial.deck.Shot> }
+}
+
+/// What lies over the bar while nothing is happening.
+@derive(Copy, Eq, Show)
+pub enum Over {
+    Bare
+    /// `row` is lit.
+    Menu { of: vial.deck.Menu, row: Option<u64> }
+    /// `lens.SCREEN`, `lens.CAMERA` or `lens.MIC` may not be used yet.
+    Need(u32)
+    /// `Deck.found` is a recording that Vial did not get to finish the last time it ran.
+    Found
+}
+
+@derive(Copy, Eq, Show)
+pub enum Menu { Camera, Mic, More }
+
+/// Asked once, in place, before something is lost.
+@derive(Copy, Eq, Show)
+pub enum Ask { Restart, Discard }
+
+/// What is about to be recorded, or is.
+@derive(Copy, Eq, Show)
+pub struct Shot {
+    pub source: reel.Source
+    /// The display or the window. For an area, its display.
+    pub id: u64
+    pub at: vial.deck.Rect
+    /// The display it is on.
+    pub home: vial.deck.Rect
+}
+
+/// The area being drawn on the display with index `screen`.
+@derive(Copy, Eq, Show)
+pub struct Marquee {
+    pub screen: u32 = 0
+    pub at: Option<vial.deck.Rect> = .None
+    pub pull: Option<vial.deck.Pull> = .None
+    /// Where the pointer is, while nothing is pulled.
+    pub aim: Option<vial.deck.Spot> = .None
+}
+
+/// A drag on the area: `grip` of `was` was taken at `from`. `old` comes back after a slip.
+@derive(Copy, Eq, Show)
+pub struct Pull {
+    pub grip: vial.deck.Grip
+    pub from: vial.deck.Spot
+    pub was: vial.deck.Rect
+    pub old: Option<vial.deck.Rect>
+}
+
+/// Controls that say what they are when the pointer rests on them.
+@derive(Copy, Eq, Show)
+pub enum Part { Camera, Mic, Sound, Record, More, Pause, Restart, Discard, Stop }
 
 @derive(Eq, Show)
 pub enum Msg {
-    /// The answer to `Wish.Folder`: an empty folder to record into.
-    Folder(str)
+    /// The answer to `Wish.Folder`: an empty folder to record into, or none when it could not be made.
+    Folder(Option<str>)
     /// The global hotkey or the menu bar item: start when idle, stop when recording.
     Toggle
     /// Bring the bar back.
     Show
+    /// A recording is finished and saved first.
     Quit
+    /// The bar became the window that keys go to, or stopped being it.
+    Focus(bool)
+
+    /// Return, or the button it stands for.
+    Go
+    /// Escape, or the button it stands for.
+    Back
+    Source(reel.Source)
+    Sound
+    Browse
+    Open(vial.deck.Menu)
+    Row(Option<u64>)
+    Step(i32)
+    Choose(u64)
+
+    /// Choosing what to record. Spots are points of the whole desktop.
+    Light(Option<u64>)
+    Aim(vial.deck.Spot)
+    Press(u32, vial.deck.Spot)
+    Haul(vial.deck.Spot)
+    Release
+
+    Pause
+    Ask(vial.deck.Ask)
+    Stop
+
+    /// The bubble's controls.
+    Size
+    Shape
+    Mirror
+    Tuck
+
+    /// Dragging the bar or the bubble. Spots are inside that window, times in nanoseconds.
+    Grab(vial.deck.Win, vial.deck.Spot, u64)
+    Drag(vial.deck.Spot, u64)
+    Drop(u64)
+
+    /// The pointer came to a control, whose middle is `x` points into the bar, or left it.
+    Hint(vial.deck.Part, f32)
+    Unhint(vial.deck.Part)
 }
 
 /// Remembered between launches.
@@ -26,8 +154,18 @@ pub struct Prefs {
     pub camera: str = ""
     pub mic: str = ""
     pub system: bool = true
-    /// How the bubble looks while recording, and how a new edit starts.
+    /// How the bubble looks while recording, and how a new edit starts. Its place is a share of the display.
     pub look: reel.Camera = reel.Camera {}
+    /// The middle of the bar, once it was moved.
+    pub bar: Option<vial.deck.Spot> = .None
+    /// The last recorded area and its display. Points from that display's top left.
+    pub area: Option<vial.deck.Kept> = .None
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Kept {
+    pub display: u64
+    pub at: vial.deck.Rect
 }
 
 /// A finished recording.
@@ -35,52 +173,462 @@ pub struct Done {
     pub dir: str
     pub take: reel.Take
     pub events: Vec<reel.Event>
+    /// `Prefs.look` as it sat over what was recorded.
+    pub look: reel.Camera
 }
 
 /// Something only the app can do.
 pub enum Wish {
     /// A new, empty recording folder. Answered with `Msg.Folder`.
     Folder
+    /// Note what is known of a recording that goes on, so it can be opened even if Vial dies. It has
+    /// no events and no length yet.
+    Draft(vial.deck.Done)
     /// Open this in the editor.
     Edit(vial.deck.Done)
     /// Let the person choose an earlier recording.
     Browse
+    /// Open this one of `Deck.recent`.
+    Open(str)
     Quit
+}
+
+/// A drag on one of our own windows.
+@derive(Copy)
+pub struct Held {
+    pub win: vial.deck.Win
+    /// The pointer as it really is, or as the window heard of it. Only the first is exact while the
+    /// window moves, but a drive script presses where the pointer is not.
+    pub real: bool
+    /// From the window's top left to the pointer.
+    pub off: vial.deck.Spot
+    pub at: vial.deck.Spot
+    /// Points a second, over the last few moves.
+    pub v: vial.deck.Spot
+    pub t: u64
+}
+
+@derive(Copy)
+pub struct Hint {
+    pub part: vial.deck.Part
+    pub x: f32
+    /// When it shows, known after the first tick.
+    pub due: Option<f64>
 }
 
 pub struct Deck {
     pub prefs: vial.deck.Prefs
     pub wishes: Vec<vial.deck.Wish> = []
+    /// The folders of the latest recordings, newest first. The app keeps it.
+    pub recent: Vec<str> = []
+    pub found: str = ""
+    pub stage: vial.deck.Stage = .Ready(.Bare)
+    /// Why it went wrong, in one sentence.
+    pub trouble: str = ""
+
+    /// Seconds, as of the last tick.
+    now: f64 = 0.0
+    /// When `look` is next due.
+    glance: f64 = 0.0
+    screens: Vec<lens.Screen> = []
+    gen: u64 = 0
+    targets: Vec<lens.Target> = []
+    cameras: Vec<lens.Device> = []
+    mics: Vec<lens.Device> = []
+    /// `lens.allowed` for the screen, the camera and the microphone.
+    may: [u32; 3] = [lens.UNKNOWN, lens.UNKNOWN, lens.UNKNOWN]
+    /// The devices that are running now. Empty for none.
+    camera: str = ""
+    mic: str = ""
+    level: f32 = 0.0
+
+    bar: vial.deck.Slab
+    bubble: vial.deck.Slab
+    /// Where the two were put before the events of this turn.
+    laid_bar: vial.deck.Rect
+    laid_bubble: vial.deck.Rect
+    held: Option<vial.deck.Held> = .None
+    hint: Option<vial.deck.Hint> = .None
+    /// How far the menu has grown, 0..1.
+    grow: vial.deck.Glide
+    /// Until then the next control's hint need not wait, because the last one's was on show.
+    warm: f64 = 0.0
+    /// Whether keys go to the bar.
+    keys: bool = true
+    /// The shade over the bar's glass, on its way to 0 or `DARK`.
+    dark: vial.deck.Glide
+
+    /// The bubble's window is open, and has a picture to draw.
+    open: bool = false
+    lit: bool = false
+    /// The bubble was closed during this recording.
+    tucked: bool = false
+    dir: str = ""
+    /// Quit once the recording is saved.
+    leaving: bool = false
+    /// The camera width in the last `Wish.Draft`. The camera may start later than the screen.
+    drafted: Option<u32> = .None
+    rec: lens.Rec
+    events: Vec<reel.Event> = []
+    dropped: u32 = 0
+    /// Until when to say that frames were lost.
+    slow: f64 = 0.0
+    space: u64 = 0
 }
 
-pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck { vial.deck.Deck { prefs: prefs.clone() } }
-
-/// The windows that should exist now.
-pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
-    [vial.kit.Pane {
-        win: .Bar, title: "Vial", glass: .Some(28.0)
-        spec: ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size { w: 620.0, h: 56.0 }, origin: .None } }
-    }]
+pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck needs { lens.Host } {
+    let none = vial.deck.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let d = vial.deck.Deck { prefs: prefs.clone(), bar: vial.deck.Slab.still(none), bubble: vial.deck.Slab.still(none), laid_bar: none, laid_bubble: none, grow: vial.deck.Glide.still(0.0), dark: vial.deck.Glide.still(0.0), rec: lens.blank() }
+    lens.Host.scan()
+    look(mut d)
+    d.bar = vial.deck.Slab.still(d.bar_rect())
+    d.bubble = vial.deck.Slab.still(d.bubble_rect())
+    d.laid_bar = d.bar_rect()
+    d.laid_bubble = d.bubble_rect()
+    d
 }
 
-pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
-    v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        vial.kit.pill(mut v, "quit", "Quit", "", .Glass, .Quit)
-    }
+/// Offers a recording that was cut short, once, before anything else.
+pub fn Deck.offer(mut d: vial.deck.Deck, dir: str) {
+    d.found = dir.clone()
+    if d.stage is .Ready(.Bare) { d.stage = .Ready(.Found) }
+}
+
+/// Gives the screen to the editor.
+pub fn Deck.leave(mut d: vial.deck.Deck) needs { lens.Host } {
+    d.stage = .Away
+    sync(mut d)
 }
 
 pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<vial.deck.Msg>) needs { lens.Host } {
+    match m { .Focus(_) | .Hint(_, _) | .Unhint(_) | .Folder(_) => {}, _ => d.hint = .None }
     match move m {
-        .Quit => d.wishes.push(.Quit)
-        .Folder(_) | .Toggle | .Show => {}
+        .Quit => match d.stage {
+            .Tape { .. } => { d.leaving = true; stop(mut d) }
+            .Closing(_) => d.leaving = true
+            .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
+            _ => d.wishes.push(.Quit)
+        }
+        .Show => if d.stage is .Away { d.stage = .Ready(.Bare) }
+        .Toggle => match d.stage {
+            .Tape { .. } => stop(mut d)
+            .Count { .. } => back(mut d)
+            .Ready(.Menu { .. }) => record(mut d)
+            _ => go(mut d)
+        }
+        .Folder(dir) => if d.stage is .Folder(shot) { roll(mut d, shot, move dir) }
+        .Focus(on) => {
+            d.keys = on
+            // The person went to do something else.
+            if !on && d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
+        }
+        .Go => go(mut d)
+        .Back => back(mut d)
+        .Source(s) => if d.stage is .Ready(_) { d.prefs.source = s; d.stage = .Ready(.Bare) }
+        .Sound => if d.stage is .Ready(_) { d.prefs.system = !d.prefs.system }
+        .Browse => if d.stage is .Ready(_) { d.stage = .Ready(.Bare); d.wishes.push(.Browse) }
+        .Open(of) => if d.stage is .Ready(o) {
+            let shut = o is .Menu { of: was, .. } && was == of
+            d.stage = .Ready(if shut { .Bare } else { .Menu { of, row: d.chosen(of) } })
+        }
+        .Row(row) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row }) }
+        .Step(by) => if d.stage is .Ready(.Menu { of, row }) {
+            let n = d.rows(of).len().to_i64()
+            let at = match row { .Some(i) => i.to_i64() + by.to_i64(), .None => if by > 0 { 0i64 } else { n - 1 } }
+            d.stage = .Ready(.Menu { of, row: .Some(std.num.clamp<i64>(at, 0, n - 1).to_u64()) })
+        }
+        .Choose(i) => if d.stage is .Ready(.Menu { of, .. }) { choose(mut d, of, i) }
+        .Light(id) => match d.stage {
+            .Screens(_) => d.stage = .Screens(id)
+            .Windows(_) => d.stage = .Windows(id)
+            _ => {}
+        }
+        .Aim(p) => if d.stage is .Area(a) { d.stage = .Area(vial.deck.Marquee { aim: .Some(p), ..a }) }
+        .Press(screen, p) => if d.stage is .Area(a) { d.stage = .Area(a.press(screen, p)) }
+        .Haul(p) => if d.stage is .Area(a) { d.stage = .Area(a.haul(p, d.screen(a.screen))) }
+        .Release => if d.stage is .Area(a) { d.stage = .Area(a.release()) }
+        .Pause => if d.stage is .Tape { ask: .None, .. } {
+            if d.rec.phase == lens.PAUSED { lens.Host.rec_pause(false) } else if d.rec.phase == lens.ROLLING { lens.Host.rec_pause(true) }
+        }
+        .Ask(ask) => if d.stage is .Tape { shot, .. } { d.stage = .Tape { shot, ask: .Some(ask) } }
+        .Stop => if d.stage is .Tape { .. } { stop(mut d) }
+        .Size => d.prefs.look.size = larger(d.prefs.look.size)
+        .Shape => d.prefs.look.shape = match d.prefs.look.shape { .Circle => .Squircle, .Squircle => .Wide, .Wide => .Portrait, .Portrait => .Circle }
+        .Mirror => d.prefs.look.mirror = !d.prefs.look.mirror
+        // The recording keeps its camera: the editor can still bring it back.
+        .Tuck => if d.stage is .Tape { .. } { d.tucked = true } else { d.prefs.camera = "" }
+        .Grab(win, at, t) => d.grab(win, at, t)
+        .Drag(at, t) => d.drag(at, t)
+        .Drop(t) => d.drop(t)
+        .Hint(part, x) => d.hint = .Some(vial.deck.Hint { part, x, due: .None })
+        .Unhint(part) => if d.hint is .Some(h) && h.part == part { d.hint = .None }
+    }
+    sync(mut d)
+}
+
+/// What Return means here.
+priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
+    match d.stage {
+        .Ready(.Bare) => record(mut d)
+        .Ready(.Menu { of, row: .Some(i) }) => choose(mut d, of, i)
+        .Ready(.Need(what)) => lens.Host.ask(what)
+        .Ready(.Found) => { d.stage = .Ready(.Bare); d.wishes.push(.Open(d.found.clone())) }
+        .Screens(.Some(id)) => for i in 0..d.screens.len() {
+            if d.screens[i].id == id { d.stage = .Count { shot: d.whole(i), since: .None } }
+        }
+        .Windows(.Some(id)) => for t in d.targets {
+            if t.kind == lens.WINDOW && t.id == id { d.stage = .Count { shot: vial.deck.Shot { source: .Window, id, at: rect_of(t), home: d.home_of(rect_of(t).middle()) }, since: .None } }
+        }
+        .Area(a) => if a.at is .Some(at) {
+            let s = d.screens[a.screen.to_u64()]
+            d.prefs.area = .Some(vial.deck.Kept { display: s.id, at: vial.deck.Rect { x: at.x - s.x, y: at.y - s.y, ..at } })
+            d.stage = .Count { shot: vial.deck.Shot { source: .Area, id: s.id, at, home: bounds(s) }, since: .None }
+        }
+        .Count { shot, .. } => fetch(mut d, shot)
+        .Tape { shot, ask: .Some(ask) } => {
+            lens.Host.rec_cancel()
+            d.stage = if ask == .Restart { .Count { shot, since: .None } } else { .Ready(.Bare) }
+        }
+        .Broken { saved: .Some(shot) } => finish(mut d, shot)
+        .Broken { saved: .None } => d.stage = .Ready(.Bare)
+        _ => {}
+    }
+}
+
+/// What Escape means here.
+priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
+    match d.stage {
+        .Ready(.Menu { .. }) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
+        .Ready(.Need(what)) => if what != lens.SCREEN {
+            if what == lens.CAMERA { d.prefs.camera = "" } else { d.prefs.mic = "" }
+            d.stage = .Ready(.Bare)
+        }
+        .Tape { shot, ask: .Some(_) } => d.stage = .Tape { shot, ask: .None }
+        .Broken { saved: .Some(_) } => go(mut d)
+        _ => {}
+    }
+}
+
+/// Starts choosing what to record, or counts down at once when there is nothing to choose.
+priv fn record(mut d: vial.deck.Deck) needs { lens.Host } {
+    let p = pointer()
+    d.stage = match d.prefs.source {
+        .Display => if d.screens.len() == 1 { .Count { shot: d.whole(0), since: .None } } else { .Screens(d.screen_under(p)) }
+        .Window => .Windows(d.window_under(p))
+        .Area => .Area(d.last_area())
+    }
+    lens.Host.scan()
+}
+
+priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.Host } {
+    d.stage = .Ready(.Bare)
+    match of {
+        .Camera => {
+            d.prefs.camera = if i == 0 { "" } else { lens.text(d.cameras[i - 1].id) }
+            if i > 0 { need(mut d, lens.CAMERA) }
+        }
+        .Mic => {
+            d.prefs.mic = if i == 0 { "" } else { lens.text(d.mics[i - 1].id) }
+            if i > 0 { need(mut d, lens.MIC) }
+        }
+        .More => if i == 0 { d.wishes.push(.Browse) } else if i <= d.recent.len() { d.wishes.push(.Open(d.recent[i - 1].clone())) } else { d.wishes.push(.Quit) }
+    }
+}
+
+/// Asks for a device the moment it is chosen, never before.
+priv fn need(mut d: vial.deck.Deck, what: u32) needs { lens.Host } {
+    d.may[what.to_u64()] = lens.Host.allowed(what)
+    if d.may[what.to_u64()] == lens.GRANTED { return }
+    d.stage = .Ready(.Need(what))
+    if d.may[what.to_u64()] == lens.UNKNOWN { lens.Host.ask(what) }
+}
+
+/// The countdown is over.
+priv fn fetch(mut d: vial.deck.Deck, shot: vial.deck.Shot) {
+    d.stage = .Folder(shot)
+    d.wishes.push(.Folder)
+}
+
+priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>) needs { lens.Host } {
+    match move dir {
+        .None => {
+            d.trouble = "Vial could not make a folder in Movies. Check that the disk is not full."
+            d.stage = .Broken { saved: .None }
+        }
+        .Some(dir) => {
+            d.dir = move dir
+            d.events.clear()
+            d.rec = lens.blank()
+            d.dropped = 0
+            d.tucked = false
+            d.drafted = .None
+            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 } }
+            lens.Host.rec_start(match shot.source {
+                .Display => c
+                .Window => lens.Capture { kind: lens.WINDOW, ..c }
+                .Area => lens.Capture { kind: lens.AREA, x: shot.at.x - shot.home.x, y: shot.at.y - shot.home.y, w: shot.at.w, h: shot.at.h, ..c }
+            }, d.dir)
+            d.stage = .Tape { shot, ask: .None }
+        }
+    }
+}
+
+priv fn stop(mut d: vial.deck.Deck) needs { lens.Host } {
+    if d.stage is .Tape { shot, .. } {
+        lens.Host.rec_stop()
+        d.stage = .Closing(shot)
+    }
+}
+
+/// Hands the recording to the editor.
+priv fn finish(mut d: vial.deck.Deck, shot: vial.deck.Shot) needs { lens.Host } {
+    drain(mut d)
+    let done = d.so_far(shot)
+    done.events = std.mem.take(mut d.events)
+    d.wishes.push(.Edit(move done))
+    d.stage = .Away
+    if d.leaving { d.wishes.push(.Quit) }
+}
+
+/// The recording as it is now, without its events.
+priv fn Deck.so_far(d: vial.deck.Deck, shot: vial.deck.Shot) -> vial.deck.Done {
+    let r = d.rec
+    let look = place_in(d.prefs.look, shot)
+    look.show = !d.tucked
+    vial.deck.Done {
+        dir: d.dir.clone(), look, events: []
+        take: reel.Take {
+            name: title(d.dir), source: shot.source, w: r.w, h: r.h, scale: r.scale, duration: r.elapsed
+            cam_w: r.cam_w, cam_h: r.cam_h, cam_start: r.cam_start, system: r.system == 1, mic: r.mic == 1
+        }
+    }
+}
+
+/// Takes what happened since the last time, so the end of a long recording has nothing to wait for.
+priv fn drain(mut d: vial.deck.Deck) needs { lens.Host } {
+    let some: [reel.Event; 256] = [reel.Event { t: 0.0, x: 0.0, y: 0.0, kind: 0, arg: 0 }; 256]
+    while true {
+        let n = lens.Host.rec_events(d.events.len(), mut some)
+        for i in 0..n { d.events.push(some[i]) }
+        if n < 256 { break }
+    }
+}
+
+/// Reads what the Mac has to say. `now` is in seconds and only ever grows.
+pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
+    d.now = now
+    if d.stage is .Away { return }
+    if now >= d.glance {
+        look(mut d)
+        d.glance = now + 0.5
+    }
+    match d.stage {
+        .Count { shot, since: .None } => d.stage = .Count { shot, since: .Some(now) }
+        .Count { shot, since: .Some(t) } => if now - t >= 3.0 * STEP { fetch(mut d, shot) }
+        .Tape { .. } | .Closing(_) => follow(mut d)
+        _ => {}
+    }
+    if d.hint is .Some(h) {
+        if h.due is .None { d.hint = .Some(vial.deck.Hint { due: .Some(if now < d.warm { now } else { now + 0.5 }), ..h }) }
+        if d.hinted() { d.warm = now + 0.3 }
+    }
+    if d.mic != "" {
+        // Up at once, down slowly: a voice reads as one swell and not as a flicker.
+        let heard = lens.Host.mic_level()
+        d.level = if heard > d.level { heard } else { d.level + (heard - d.level) * 0.18 }
+    }
+    sync(mut d)
+    d.settle()
+}
+
+/// Follows a recording to its end.
+priv fn follow(mut d: vial.deck.Deck) needs { lens.Host } {
+    lens.Host.rec(mut d.rec)
+    drain(mut d)
+    if d.rec.dropped > d.dropped {
+        d.dropped = d.rec.dropped
+        d.slow = d.now + 4.0
+    }
+    let shot = match d.stage { .Tape { shot, .. } | .Closing(shot) => shot, _ => return }
+    if d.rec.phase == lens.FINISHING { d.stage = .Closing(shot) }
+    if d.rec.phase == lens.ROLLING && d.drafted != .Some(d.rec.cam_w) {
+        d.drafted = .Some(d.rec.cam_w)
+        d.wishes.push(.Draft(d.so_far(shot)))
+    }
+    if d.rec.phase == lens.DONE || d.rec.phase == lens.FAILED {
+        let why: [u8; 400] = [0u8; 400]
+        let n = lens.Host.error(mut why)
+        d.trouble = lens.text(why[0..n])
+        // It can be saved and still have ended for a reason worth telling.
+        if d.rec.phase == lens.FAILED { d.stage = .Broken { saved: .None }; if d.leaving { d.wishes.push(.Quit) } }
+            else if n > 0 && !d.leaving { d.stage = .Broken { saved: .Some(shot) } }
+            else { finish(mut d, shot) }
+    }
+}
+
+/// Notices displays, windows and devices that came or went, and permissions.
+priv fn look(mut d: vial.deck.Deck) needs { lens.Host } {
+    let choosing = d.stage is .Screens(_) || d.stage is .Windows(_) || d.stage is .Area(_)
+    let screens: [lens.Screen; 16] = [lens.Screen { id: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0, free_x: 0.0, free_y: 0.0, free_w: 0.0, free_h: 0.0 }; 16]
+    let n = lens.Host.screens(mut screens)
+    // There are none for a moment while they are plugged in.
+    if n > 0 && std.slice.to_vec(screens[0..n]) != d.screens {
+        d.screens = std.slice.to_vec(screens[0..n])
+        if choosing { d.stage = .Ready(.Bare) }
+    }
+    for i in 0..3 { d.may[i] = lens.Host.allowed(i.to_u32()) }
+    if d.stage is .Ready(o) {
+        if d.may[0] != lens.GRANTED { d.stage = .Ready(.Need(lens.SCREEN)) }
+            else if o is .Need(what) && d.may[what.to_u64()] == lens.GRANTED { d.stage = .Ready(.Bare) }
+    }
+    if d.stage is .Windows(_) { lens.Host.scan() }
+    if d.stage is .Tape { .. } { d.space = lens.Host.space() } else { d.space = MUCH }
+
+    let gen = lens.Host.scan_gen()
+    if gen == d.gen { return }
+    d.gen = gen
+    let targets: [lens.Target; 256] = [lens.Target { id: 0, kind: 0, display: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0, scale: 0.0, name: [0u8; 96], app: [0u8; 64] }; 256]
+    d.targets = std.slice.to_vec(targets[0..lens.Host.targets(mut targets)])
+    let devices: [lens.Device; 32] = [lens.Device { id: [0u8; 128], name: [0u8; 96] }; 32]
+    d.cameras = std.slice.to_vec(devices[0..lens.Host.devices(lens.CAMERA, mut devices)])
+    d.mics = std.slice.to_vec(devices[0..lens.Host.devices(lens.MIC, mut devices)])
+}
+
+/// Runs exactly the devices that should run.
+priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
+    let idle = d.stage is .Away || d.stage is .Broken { .. }
+    let camera = if !idle && d.on(lens.CAMERA) { d.prefs.camera.clone() } else { "" }
+    if camera != d.camera {
+        if camera == "" { lens.Host.cam_close() } else { lens.Host.cam_open(camera) }
+        d.camera = move camera
+    }
+    let mic = if !idle && d.on(lens.MIC) { d.prefs.mic.clone() } else { "" }
+    if mic != d.mic {
+        if mic == "" { lens.Host.mic_close() } else { lens.Host.mic_open(mic) }
+        d.mic = move mic
+        d.level = 0.0
     }
 }
 
 /// Milliseconds the deck would like between two `tick`s, 0 for none.
-pub fn Deck.beat(d: vial.deck.Deck) -> u64 { 0 }
-
-/// Reads what the host has to say. `now` is in seconds and only ever grows.
-pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {}
+pub fn Deck.beat(d: vial.deck.Deck) -> u64 {
+    if d.stage is .Away { return 0 }
+    if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() { return 16 }
+    if d.stage is .Tape { .. } || d.stage is .Closing(_) || d.mic != "" { return 33 }
+    if d.stage is .Ready(.Menu { .. }) || (d.hint is .Some(_) && !d.hinted()) { return 60 }
+    500
+}
 
 /// New pictures to bind this turn.
-pub fn Deck.textures(mut d: vial.deck.Deck) -> Vec<vial.kit.Texture<vial.deck.Win>> needs { lens.Host } { [] }
+pub fn Deck.textures(mut d: vial.deck.Deck) -> Vec<vial.kit.Texture<vial.deck.Win>> needs { lens.Host } {
+    d.laid_bar = d.bar.at(d.now)
+    d.laid_bubble = d.bubble.at(d.now)
+    // A window that was asked for this turn opens in the next one.
+    let ready = d.open && d.shows_bubble()
+    d.open = d.shows_bubble()
+    if !ready { d.lit = false; return [] }
+    let buffer = lens.Host.cam_frame(d.bubble_mask())
+    if buffer == 0 { return [] }
+    d.lit = true
+    [vial.kit.Texture { win: .Bubble, slot: FACE, buffer }]
+}
