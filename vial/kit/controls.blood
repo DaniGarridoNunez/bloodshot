@@ -11,6 +11,11 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, on: boo
 }
 
 pub fn icon_sized<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, side: f32, pt: f32, on: bool, move msg: Msg) {
+    vial.kit.icon_with(mut v, key, label, symbol, side, pt, on, move msg, { mut v => })
+}
+
+/// `more` runs right after the button itself is drawn, so it can attach a handler to it.
+pub fn icon_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, side: f32, pt: f32, on: bool, move msg: Msg, more: |mut ui.View<Msg>| -> ()) {
     v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
         let id = v.scope_id().child("hit")
         v.button_box("hit", label, .Fill, .Fill, v.style(ui.Style {
@@ -19,6 +24,7 @@ pub fn icon_sized<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, s
             hover_bg: .Some(vial.kit.white(if on { 0.18 } else { vial.kit.HOVER }))
             pressed_bg: .Some(vial.kit.white(vial.kit.HELD + if on { 0.08 } else { 0.0 }))
         }), move msg)
+        more(mut v)
         v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.decorative()
             v.system_symbol("s", symbol, side * 0.62, pt, ui.FACE_MEDIUM, .Color { color: vial.kit.white(if on { 1.0 } else { 0.78 }) })

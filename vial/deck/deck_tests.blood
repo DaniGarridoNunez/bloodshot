@@ -1,0 +1,65 @@
+namespace vial.deck
+
+/// What a person and the Mac do to a deck, in order.
+priv fn did(mut d: Deck, move all: Vec<Msg>) needs { lens.Host } {
+    let c = ui.Cmds.new<Msg>()
+    for m in move all { d.update(move m, mut c) }
+}
+
+priv fn put(mut out: [u8], s: str) {
+    let b = std.bytes.of_str(s)
+    for i in 0..b.len() { out[i] = b[i] }
+}
+
+priv fn a_target(kind: u32, id: u64, r: Rect, said: str) -> lens.Target {
+    let name: [u8; 96] = [0u8; 96]
+    let app: [u8; 64] = [0u8; 64]
+    put(mut name, said)
+    put(mut app, said)
+    lens.Target { id, kind, display: 1, x: r.x, y: r.y, w: r.w, h: r.h, scale: 2.0, name, app }
+}
+
+priv fn a_device(said: str) -> lens.Device {
+    let d = lens.Device { id: [0u8; 128], name: [0u8; 96] }
+    put(mut d.id, said)
+    put(mut d.name, "The $said")
+    d
+}
+
+/// A Mac with one display, two windows, a camera and a microphone.
+priv fn desk(mut w: lens.World) {
+    w.targets = [
+        a_target(lens.DISPLAY, 1, Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }, "Built-in Display")
+        a_target(lens.WINDOW, 71, Rect { x: 100.0, y: 100.0, w: 400.0, h: 300.0 }, "Notes")
+        a_target(lens.WINDOW, 72, Rect { x: 0.0, y: 40.0, w: 1200.0, h: 700.0 }, "Safari")
+    ]
+    w.cameras = [a_device("cam")]
+    w.mics = [a_device("mic")]
+}
+
+priv fn calls() -> Vec<str> needs { lens.Fake } {
+    let out: Vec<Vec<str>> = []
+    lens.Fake.world({ mut w => out.push(w.calls.clone()) })
+    out[0].clone()
+}
+
+priv fn wins(d: Deck) -> Vec<Win> {
+    let out: Vec<Win> = []
+    for p in d.panes() { out.push(p.win) }
+    out
+}
+
+test "a control says its name after the pointer rested on it" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => desk(mut w) })
+        let d = Deck.new(Prefs {})
+        d.tick(1.0)
+        did(mut d, [.Hint(.Camera, 300.0)])
+        d.tick(1.1)
+        assert wins(d) == [.Bar]
+        d.tick(1.7)
+        assert wins(d) == [.Bar, .Tip]
+        did(mut d, [.Unhint(.Camera)])
+        assert wins(d) == [.Bar]
+    }
+}

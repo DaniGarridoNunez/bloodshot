@@ -38,7 +38,10 @@ fn shell(s: vial.App, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
         sh.on_close(.Desk(.Close))
         beat = quicker(beat, s.desk[0].beat())
     } else {
-        for p in s.deck.panes() { sh.window_with(vial.Win.Deck(p.win), p.title, p.spec) }
+        for p in s.deck.panes() {
+            sh.window_with(vial.Win.Deck(p.win), p.title, p.spec)
+            if p.win == .Bar || p.win == .Menu { sh.on_change({ info => .Deck(.Focus(p.win, info.focused)) }) }
+        }
     }
     sh.every("beat", std.time.millis(beat.to_i64()), .Beat)
 }

@@ -67,5 +67,5 @@ test "a glide sent back halfway turns without a jump" {
     assert std.f32.abs(g.at(1.1) - mid) < 0.01
     // It keeps its speed, so it still travels a little the old way first.
     assert g.at(1.11) > mid
-    assert !g.moving(3.0) && std.f32.abs(g.at(3.0)) < 0.01
+    assert g.rests(0.0, 3.0)
 }
