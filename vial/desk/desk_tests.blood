@@ -1,0 +1,421 @@
+namespace vial.desk
+
+priv fn take_of() -> reel.Take {
+    reel.Take { name: "Demo", w: 2880, h: 1800, duration: 60.0, cam_w: 1280, cam_h: 720, system: true, mic: true }
+}
+
+/// A minute with one click at 20 s, a zoom from 10 to 14 s, and everything on screen.
+priv fn desk() -> vial.desk.Desk needs { lens.Host } {
+    let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }], zooms: [reel.Zoom { at: reel.Span { a: 10.0, b: 14.0 } }] }
+    let d = vial.desk.Desk.open("/t.vial", take_of(), [reel.Event { t: 20.0, x: 0.5, y: 0.5, kind: reel.DOWN, arg: 0 }], e)
+    d.tick(1.0)
+    d
+}
+
+priv fn send(mut d: vial.desk.Desk, move m: vial.desk.Msg) needs { lens.Host } {
+    let c = ui.Cmds.new<vial.desk.Msg>()
+    d.update(move m, mut c)
+}
+
+/// Presses at one output second of a lane, moves to another in steps and lets go.
+priv fn drag(mut d: vial.desk.Desk, lane: vial.desk.Lane, from: f64, to: f64) needs { lens.Host } {
+    let y = lane_y(lane) + 5.0
+    let (x0, x1) = (d.axis.x(from), d.axis.x(to))
+    send(mut d, .Line { touch: .Move, x: x0, y })
+    send(mut d, .Line { touch: .Down, x: x0, y })
+    for i in 1..11 { send(mut d, .Line { touch: .Move, x: x0 + (x1 - x0) * i.to_f32() / 10.0, y }) }
+    send(mut d, .Line { touch: .Up, x: x1, y })
+}
+priv fn click(mut d: vial.desk.Desk, lane: vial.desk.Lane, t: f64) needs { lens.Host } { drag(mut d, lane, t, t) }
+
+priv fn close(a: f64, b: f64) -> bool { (a - b).abs() < 0.03 }
+
+test "a whole slider drag is one undo step and one thing to keep" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Down })
+        for i in 0..20 { send(mut d, .Turn { knob: .Pad, to: 0.1 + i.to_f32() * 0.005, hold: .Move }) }
+        assert d.wishes.len() == 0
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        assert d.wishes.len() == 1
+        assert d.edit.look.pad > 0.19
+        send(mut d, .Undo)
+        assert d.edit == before
+        send(mut d, .Redo)
+        assert d.edit.look.pad > 0.19
+    }
+}
+
+test "a slider turned with the arrow keys counts too" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Turn { knob: .Shadow, to: 0.9, hold: .Up })
+        assert d.edit.look.shadow == 0.9
+        assert d.wishes.len() == 1
+    }
+}
+
+test "dragging a zoom moves it, and undo takes it back in one step" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        drag(mut d, .Zooms, 12.0, 32.0)
+        assert close(d.edit.zooms[0].at.a, 30.0) && close(d.edit.zooms[0].at.b, 34.0)
+        assert d.pick == .Some(vial.desk.Pick { lane: .Zooms, i: 0 })
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
+
+test "a dragged edge settles on a click close by" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        drag(mut d, .Zooms, 13.95, 19.8)
+        assert d.edit.zooms[0].at.b == 20.0
+        assert close(d.edit.zooms[0].at.a, 10.0)
+    }
+}
+
+test "a drag that comes back changes nothing" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = lane_y(.Zooms) + 5.0
+        let x = d.axis.x(12.0)
+        send(mut d, .Line { touch: .Move, x, y })
+        send(mut d, .Line { touch: .Down, x, y })
+        send(mut d, .Line { touch: .Move, x: x + 200.0, y })
+        send(mut d, .Line { touch: .Move, x, y })
+        send(mut d, .Line { touch: .Up, x, y })
+        assert close(d.edit.zooms[0].at.a, 10.0)
+    }
+}
+
+test "Escape in the middle of a drag puts everything back" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        let y = lane_y(.Clips) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(0.0) + 1.0, y })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(0.0) + 1.0, y })
+        send(mut d, .Line { touch: .Move, x: d.axis.x(9.0), y })
+        assert d.edit != before
+        send(mut d, .Escape)
+        send(mut d, .Line { touch: .Up, x: d.axis.x(9.0), y })
+        assert d.edit == before
+        assert d.at == 0.0
+        assert d.wishes.len() == 0
+    }
+}
+
+test "trimming the start keeps the playhead on its moment and closes the gap" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Go(30.0))
+        drag(mut d, .Clips, 0.02, 5.0)
+        assert close(d.edit.clips[0].at.a, 5.0)
+        assert close(d.edit.duration(), 55.0)
+        assert close(d.edit.to_src(d.at), 30.0)
+        assert d.glide.gap.x > 4.0
+        for i in 0..200 { d.tick(1.0 + i.to_f64() * 0.01) }
+        assert d.glide.gap.x == 0.0
+        assert d.axis == vial.desk.Axis.whole(d.edit.duration(), d.line_w())
+    }
+}
+
+test "while an end is trimmed the picture shows the last frame that is kept" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = lane_y(.Clips) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(60.0) - 2.0, y })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(60.0) - 2.0, y })
+        send(mut d, .Line { touch: .Move, x: d.axis.x(40.0), y })
+        assert close(d.at, d.edit.duration())
+        assert d.edit.duration() < 41.0
+    }
+}
+
+test "clicking the empty zoom lane adds a zoom exactly where the outline was" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = lane_y(.Zooms) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(40.0), y })
+        let .Some(g) = d.hover.ghost else { assert false; return }
+        click(mut d, .Zooms, 40.0)
+        assert d.edit.zooms.len() == 2
+        assert vial.desk.span(d.edit, vial.desk.Pick { lane: .Zooms, i: 1 }) == g.at
+        assert d.pick == .Some(vial.desk.Pick { lane: .Zooms, i: 1 })
+    }
+}
+
+test "Z on a zoom selects it rather than doing nothing" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Go(12.0))
+        send(mut d, .AddZoom)
+        assert d.edit.zooms.len() == 1
+        assert d.pick == .Some(vial.desk.Pick { lane: .Zooms, i: 0 })
+        assert d.wishes.len() == 0
+    }
+}
+
+test "split, pick the second half, delete it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Go(25.0))
+        send(mut d, .Split)
+        assert d.edit.clips.len() == 2
+        click(mut d, .Clips, 40.0)
+        send(mut d, .Delete)
+        assert close(d.edit.duration(), 25.0)
+        assert d.pick is .None
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        assert d.edit.clips.len() == 1
+    }
+}
+
+test "the last clip can't be deleted" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Clips, 30.0)
+        send(mut d, .Delete)
+        assert d.edit.clips.len() == 1
+        assert d.wishes.len() == 0
+    }
+}
+
+test "scrubbing moves only the playhead" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        drag(mut d, .Clips, 20.0, 45.0)
+        assert close(d.at, 45.0)
+        assert d.pick is .None
+        assert d.wishes.len() == 0
+    }
+}
+
+test "Escape lets go of one thing at a time" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        send(mut d, .Ship(.Open(true)))
+        send(mut d, .Escape)
+        assert !d.ship.open && d.pick is .Some(_)
+        send(mut d, .Escape)
+        assert d.pick is .None
+    }
+}
+
+test "the host hears only what changed, and nothing while nothing does" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => { w.calls.clear(); w.cuts.clear(); w.frames.clear() } })
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        d.tick(1.1)
+        lens.Fake.world({ mut w => { assert w.calls == ["style"]; assert w.cuts.len() == 0; assert w.frames.len() == 3600; w.calls.clear() } })
+        send(mut d, .Turn { knob: .Mic, to: 0.5, hold: .Up })
+        d.tick(1.2)
+        lens.Fake.world({ mut w => { assert w.calls.len() == 0; assert w.cuts.len() == 1 } })
+        for i in 0..400 { d.tick(1.2 + i.to_f64() * 0.01) }
+        lens.Fake.world({ mut w => assert w.calls.len() == 0 })
+    }
+}
+
+test "an open editor that is left alone goes to sleep" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        assert d.beat() > 0
+        for _ in 0..20 { let _ = d.uploads() }
+        d.tick(70.0)
+        assert d.beat() == 0
+        send(mut d, .Step(1.0))
+        assert d.beat() > 0
+    }
+}
+
+test "a block that was just added shows in the picture" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 30.0)
+        assert d.pick == .Some(vial.desk.Pick { lane: .Zooms, i: 1 })
+        assert d.at > 30.5 && d.at < d.edit.zooms[1].at.b
+    }
+}
+
+test "a drag held against the edge carries the timeline along" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Scale { by: 8.0, x: 0.0 })
+        let y = lane_y(.Zooms) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Move, x: d.line_w() - 4.0, y })
+        let (was, from) = (d.edit.zooms[0].at.a, d.axis.from)
+        assert d.beat() == 8
+        for i in 0..30 { d.tick(2.0 + i.to_f64() / 60.0) }
+        assert d.axis.from > from + 0.5
+        assert close(d.edit.zooms[0].at.a - was, d.axis.from - from)
+        send(mut d, .Line { touch: .Up, x: d.line_w() - 4.0, y })
+        assert d.crowding() == 0.0
+    }
+}
+
+test "the pointer says when it would pull an edge" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = lane_y(.Zooms) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
+        assert d.cursor() is .Default
+        send(mut d, .Line { touch: .Move, x: d.axis.x(14.0) - 2.0, y })
+        assert d.cursor() is .ResizeEW
+        send(mut d, .Line { touch: .Leave, x: 0.0, y: 0.0 })
+        assert d.cursor() is .Default
+    }
+}
+
+test "a zoom that holds a point is aimed on the whole picture, and played with its zoom" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        assert !d.aiming()
+        send(mut d, .Choose(.Follow(false)))
+        assert d.aiming()
+        let .Some(v) = d.view() else { assert false; return }
+        assert close(v.2.to_f64(), 0.25)
+        let before = d.past.can_undo()
+        send(mut d, .Stage { touch: .Down, x: 0.9, y: 0.5 })
+        send(mut d, .Stage { touch: .Move, x: 0.8, y: 0.4 })
+        send(mut d, .Stage { touch: .Up, x: 0.8, y: 0.4 })
+        assert before
+        assert d.edit.zooms[0].focus != .Follow
+        send(mut d, .Play)
+        assert !d.aiming()
+    }
+}
+
+test "the camera is dragged on the picture and settles in the corner" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.frames = [reel.Frame { src: 0.0, zoom: 1.0, cx: 0.5, cy: 0.5, cur_x: 0.0, cur_y: 0.0, cur_scale: 1.0, cur_alpha: 0.0, shape: 0, ring_x: 0.0, ring_y: 0.0, ring_t: 1.0
+            cam_x: 0.8875, cam_y: 0.82, cam_w: 0.22 / 1.6, cam_h: 0.22, cam_r: 0.05, cam_alpha: 1.0 }]
+        let (x, y) = d.place(0, 0)
+        send(mut d, .Stage { touch: .Down, x: 0.8875, y: 0.82 })
+        send(mut d, .Stage { touch: .Move, x: x + 0.004, y: y + 0.004 })
+        send(mut d, .Stage { touch: .Up, x: x + 0.004, y: y + 0.004 })
+        assert d.edit.camera.x == x && d.edit.camera.y == y
+        assert d.wishes.len() == 1
+        assert !d.playing
+    }
+}
+
+test "a camera that makes way is picked up where it stands, and stays where it is put" {
+    provide { lens.Host.Memory } {
+        // The pointer comes to work under the camera's home for three seconds.
+        let events = [reel.Event { t: 5.0 + i.to_f64() * 0.1, x: 0.95, y: 0.88, kind: if i % 5 == 0 { reel.DOWN } else { reel.MOVE }, arg: 0 } for i in 0..30]
+        let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] }
+        let d = vial.desk.Desk.open("/t.vial", take_of(), events, e)
+        send(mut d, .Go(6.5))
+        d.tick(1.0)
+        let home = d.edit.camera
+        let .Some(b) = d.bubble() else { assert false; return }
+        let (x, y) = (b.x / d.aspect(), b.y)
+        assert (y - (1.0 - home.y)).abs() < 0.01
+        // A click leaves it alone.
+        send(mut d, .Stage { touch: .Down, x, y })
+        send(mut d, .Stage { touch: .Up, x, y })
+        assert d.edit.camera == home
+        send(mut d, .Stage { touch: .Down, x, y })
+        // Back under the pointer, where it would leave again.
+        let (to_x, to_y) = (x - 0.03, home.y - 0.05)
+        send(mut d, .Stage { touch: .Move, x: to_x, y: to_y })
+        d.tick(1.1)
+        send(mut d, .Stage { touch: .Up, x: to_x, y: to_y })
+        d.tick(1.2)
+        let .Some(now) = d.bubble() else { assert false; return }
+        assert (now.x / d.aspect() - to_x).abs() < 0.001 && (now.y - to_y).abs() < 0.001
+        assert d.edit.camera.dodge
+        assert d.wishes.len() == 1
+        send(mut d, .Undo)
+        assert d.edit.camera == home
+        send(mut d, .Play)
+        let .Some(away) = d.bubble() else { assert false; return }
+        assert (away.y - y).abs() < 0.01
+    }
+}
+
+test "a camera in the corner stays there whatever its size and the video's shape" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let (x, y) = d.place(2, 2)
+        send(mut d, .Choose(.Spot { x, y }))
+        send(mut d, .Choose(.Aspect(.Tall)))
+        assert (d.edit.camera.x - d.place(2, 2).0).abs() < 1e-5 && (d.edit.camera.y - y).abs() < 1e-5
+        for size in [0.3f32, 0.6, 0.12] { send(mut d, .Turn { knob: .CamSize, to: size, hold: .Move }) }
+        send(mut d, .Turn { knob: .CamSize, to: 0.12, hold: .Up })
+        assert (d.edit.camera.x - d.place(2, 2).0).abs() < 1e-5 && (d.edit.camera.y - d.place(2, 2).1).abs() < 1e-5
+        send(mut d, .Choose(.Spot { x: 0.5, y: 0.5 }))
+        send(mut d, .Choose(.Shape(.Wide)))
+        assert d.edit.camera.x == 0.5 && d.edit.camera.y == 0.5
+    }
+}
+
+test "an export runs while editing goes on, and ends with the file" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Ship(.Open(true)))
+        send(mut d, .Ship(.Start))
+        assert d.wishes.len() == 1
+        send(mut d, .Target("/out/Demo.mp4"))
+        lens.Fake.world({ mut w => { w.job.progress = 0.5 } })
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        d.tick(2.0)
+        assert d.ship.phase is .Working && d.ship.progress == 0.5
+        lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
+        d.tick(2.1)
+        assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: false }
+        assert d.ship.open
+        send(mut d, .Ship(.Copy))
+        assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
+    }
+}
+
+test "a failed export says why" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Target("/out/Demo.mp4"))
+        lens.Fake.world({ mut w => { w.job.phase = lens.FAILED; w.error = "The disk is full." } })
+        d.tick(2.0)
+        assert d.ship.phase == .Failed("The disk is full.")
+    }
+}
+
+test "closing asks once while an export runs" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Target("/out/Demo.mp4"))
+        send(mut d, .Close)
+        assert d.wishes.len() == 0
+        // Escape takes the question back, so the next time it is asked again.
+        send(mut d, .Escape)
+        send(mut d, .Close)
+        assert d.wishes.len() == 0
+        send(mut d, .Close)
+        assert d.wishes.len() == 1
+    }
+}
+
+test "a tall video is measured on its narrow side" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Aspect(.Tall)))
+        assert d.pixels() == (1080, 1920)
+    }
+}
+
+test "sizes read like Finder's" {
+    assert weight(48.2e6) == "48 MB"
+    assert weight(1.24e9) == "1.2 GB"
+    assert weight(2.0e6) == "2 MB"
+    assert weight(340e3) == "340 KB"
+}

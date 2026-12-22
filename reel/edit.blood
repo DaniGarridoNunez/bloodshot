@@ -268,6 +268,8 @@ pub struct History {
     priv gesture: u64 = 0
 }
 
+pub fn History.new() -> reel.History { reel.History {} }
+
 /// Remembers `before`, the document as it was when a change began. Drops the redo branch. Keeps the
 /// newest 200.
 ///

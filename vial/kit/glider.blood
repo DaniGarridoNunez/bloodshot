@@ -1,0 +1,18 @@
+/// A bare track with a knob, for a value that needs no name or number beside it.
+namespace vial.kit
+
+/// `value` and what `send` gets are 0..1.
+pub fn glider<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: f32, value: f32, send: |f32| -> Msg) {
+    let knob: f32 = 14.0
+    let x = ui.clamp01(value) * (w - knob)
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 28.0 } }) { mut v =>
+        v.on_drag { ev => if ev.kind is .Start | .Move { .Some(send(ui.clamp01((ev.x - knob / 2.0) / (ev.rect.w - knob)))) } else { .None } }
+        v.describe(0u8, label)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 12.5, w, 3.0), fill: vial.kit.white(0.14), radius: 1.5 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 12.5, x + knob / 2.0, 3.0), fill: vial.kit.white(0.5), radius: 1.5 })
+        vial.kit.at(mut v, "knob", 0, ui.Rect.new(x, 7.0, knob, knob)) { mut v =>
+            v.decorative()
+            v.rect("k", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.white(0.95)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.4 }) })
+        }
+    }
+}

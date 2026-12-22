@@ -1,0 +1,226 @@
+/// The picture under the pointer: the point a zoom looks at, and the camera, both moved where they
+/// are seen. Lengths here are shares of the picture's height, so a square is a square.
+namespace vial.desk
+
+/// The camera bubble as it is on the picture now.
+@derive(Copy, Eq, Show)
+pub struct Bubble {
+    /// Its middle, size and corner radius.
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub r: f32
+    /// Points to the side that stays put when it is resized: -1 or 1.
+    pub out_x: f32
+    pub out_y: f32
+}
+
+/// The handle sits on the curve of the corner that faces the middle of the picture.
+pub fn Bubble.handle(b: vial.desk.Bubble) -> (f32, f32) {
+    let cut = b.r * 0.293
+    (b.x - b.out_x * (b.w / 2.0 - cut), b.y - b.out_y * (b.h / 2.0 - cut))
+}
+
+/// Points around the resize handle that take hold of it.
+priv const HANDLE: f32 = 14.0
+/// Points within which the camera settles into a corner, an edge or the middle.
+priv const SETTLE: f32 = 9.0
+/// Between a settled camera and the edge of the picture.
+priv const MARGIN: f32 = 0.045
+
+fn Desk.aspect(d: vial.desk.Desk) -> f32 { reel.aspect(d.take, d.edit.look) }
+
+/// The frame shown now.
+fn Desk.frame(d: vial.desk.Desk) -> Option<reel.Frame> {
+    let n = d.frames.len()
+    if n == 0 { return .None }
+    .Some(d.frames[std.num.min<u64>((d.at * FPS.to_f64() + 0.01).to_u64(), n - 1)])
+}
+
+/// `None` while there is nothing to take hold of: no camera, hidden, or filling the picture.
+fn Desk.bubble(d: vial.desk.Desk) -> Option<vial.desk.Bubble> {
+    if d.take.cam_w == 0 || !d.edit.camera.show { return .None }
+    let .Some(f) = d.frame() else { return .None }
+    if f.cam_alpha < 0.5 || f.cam_h > 0.7 { return .None }
+    let wide = d.aspect()
+    .Some(vial.desk.Bubble {
+        x: f.cam_x * wide, y: f.cam_y, w: f.cam_w * wide, h: f.cam_h, r: f.cam_r
+        // In the middle it counts as right and low, whatever its last digit.
+        out_x: if f.cam_x < 0.499 { -1.0 } else { 1.0 }, out_y: if f.cam_y < 0.499 { -1.0 } else { 1.0 }
+    })
+}
+
+/// One axis of where the camera's middle stands, on the side `out` points to. While it makes way for
+/// the pointer that is the mirror image of its home, and a hand takes it from there.
+priv fn stand(home: f32, out: f32) -> f32 { if (home < 0.5) == (out < 0.0) { home } else { 1.0 - home } }
+
+/// The camera's middle, 0..1, when it stands in column `col` and row `row` of three.
+fn Desk.place(d: vial.desk.Desk, col: u64, row: u64) -> (f32, f32) {
+    let (w, h) = d.cam_size()
+    let wide = d.aspect()
+    let x: [f32; 3] = [(MARGIN + w / 2.0) / wide, 0.5, 1.0 - (MARGIN + w / 2.0) / wide]
+    let y: [f32; 3] = [MARGIN + h / 2.0, 0.5, 1.0 - MARGIN - h / 2.0]
+    (x[col], y[row])
+}
+
+/// The camera's size when nothing is zoomed.
+fn Desk.cam_size(d: vial.desk.Desk) -> (f32, f32) { bubble_size(d.edit.camera, d.aspect()) }
+
+priv fn bubble_size(c: reel.Camera, wide: f32) -> (f32, f32) {
+    let ratio: f32 = match c.shape { .Circle | .Squircle => 1.0, .Wide => 16.0 / 9.0, .Portrait => 0.75 }
+    let h = std.num.min<f32>(c.size, 0.9 * wide / ratio)
+    (h * ratio, h)
+}
+
+/// `to`, moved so that it stays as far from its nearest edges as `was` in a picture `wide` before
+/// and `now_wide` after. A camera in the corner stays in the corner whatever its size and shape.
+pub fn keep_place(was: reel.Camera, wide: f32, to: reel.Camera, now_wide: f32) -> reel.Camera {
+    let (w, h) = bubble_size(was, wide)
+    let (now_w, now_h) = bubble_size(to, now_wide)
+    reel.Camera { x: keep_side(was.x, w, wide, now_w, now_wide), y: keep_side(was.y, h, 1.0, now_h, 1.0), ..to }
+}
+
+/// One axis of `keep_place`: the new middle of something `size` long in a room `room` long.
+priv fn keep_side(at: f32, size: f32, room: f32, now: f32, now_room: f32) -> f32 {
+    let before = at * room - size / 2.0
+    let after = room - at * room - size / 2.0
+    if (before - after).abs() < 0.02 { return 0.5 }
+    let mid = if before < after { before + now / 2.0 } else { now_room - after - now / 2.0 }
+    let half = std.num.min<f32>(now / now_room / 2.0, 0.5)
+    std.num.clamp<f32>(mid / now_room, half, 1.0 - half)
+}
+
+/// After the camera or the picture changed shape or size.
+fn Desk.hug(mut d: vial.desk.Desk) {
+    let (was, c) = (d.old.camera, d.edit.camera)
+    if was.size == c.size && was.shape == c.shape && d.old.look.aspect == d.edit.look.aspect { return }
+    d.edit.camera = keep_place(was, reel.aspect(d.take, d.old.look), c, d.aspect())
+}
+
+/// The recorded picture inside the canvas: x, y, w, h, each 0..1.
+fn Desk.card(d: vial.desk.Desk) -> ui.Rect {
+    let c = reel.style(d.take, d.edit).card
+    ui.Rect.new(std.simd.f32x4.lane(c, 0), std.simd.f32x4.lane(c, 1), std.simd.f32x4.lane(c, 2), std.simd.f32x4.lane(c, 3))
+}
+
+/// What the selected zoom will show: the middle and half the size of its view, 0..1 of the canvas.
+fn Desk.view(d: vial.desk.Desk) -> Option<(f32, f32, f32)> {
+    if !d.aiming() { return .None }
+    let .Some(p) = d.pick else { return .None }
+    let z = d.edit.zooms[p.i]
+    let .At { x, y } = z.focus else { return .None }
+    let c = d.card()
+    let half = 0.5 / z.level
+    .Some((std.num.clamp<f32>(c.x + x * c.w, half, 1.0 - half), std.num.clamp<f32>(c.y + y * c.h, half, 1.0 - half), half))
+}
+
+/// What a press at `x, y` of the picture would take hold of.
+fn Desk.reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Held {
+    if d.aiming() { return .Aim }
+    if d.bubble() is .Some(b) {
+        let px = d.picture().h
+        let (hx, hy) = b.handle()
+        let (cx, cy) = (x * d.aspect(), y)
+        if (cx - hx).abs() * px < HANDLE && (cy - hy).abs() * px < HANDLE { return .Corner { out_x: b.out_x, out_y: b.out_y } }
+        if (cx - b.x).abs() < b.w / 2.0 && (cy - b.y).abs() < b.h / 2.0 { return .Camera }
+    }
+    .Picture
+}
+
+fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) needs { lens.Host } {
+    match touch {
+        .Down => {
+            let held = d.reach(x, y)
+            let resume = d.playing
+            if resume && !(held is .Picture) { d.play(false) }
+            let (dx, dy): (f32, f32) = match held {
+                .Camera => match d.bubble() {
+                    .Some(b) => (stand(d.edit.camera.x, b.out_x) - x, stand(d.edit.camera.y, b.out_y) - y)
+                    .None => (0.0, 0.0)
+                }
+                .Corner { .. } => match d.bubble() {
+                    .Some(b) => { let (hx, hy) = b.handle(); (hx / d.aspect() - x, hy - y) }
+                    .None => (0.0, 0.0)
+                }
+                // Inside the view it is taken where it is. Outside, it comes to the pointer.
+                .Aim => match d.view() {
+                    .Some((cx, cy, half)) => if (x - cx).abs() < half && (y - cy).abs() < half { (cx - x, cy - y) } else { (0.0, 0.0) }
+                    .None => (0.0, 0.0)
+                }
+                _ => (0.0, 0.0)
+            }
+            if !(held is .Picture) { d.begin() }
+            d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume })
+            if held is .Aim { d.steer(x, y) }
+        }
+        .Move => if d.grip is .Some(_) { d.steer(x, y) } else { d.near = .Some(d.reach(x, y)) }
+        .Up => { d.release(); d.near = .Some(d.reach(x, y)) }
+        .Leave => d.near = .None
+        .Cancel => d.cancel()
+    }
+}
+
+/// The pointer moved over the picture with something in hand.
+priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) {
+    let .Some(g) = d.grip else { return }
+    let box = d.picture()
+    let moved = g.moved || (x - g.x).abs() * box.w > 3.0 || (y - g.y).abs() * box.h > 3.0
+    if moved != g.moved { d.grip = .Some(vial.desk.Grip { moved, ..g }) }
+    let (at_x, at_y) = (x + g.dx, y + g.dy)
+    match g.held {
+        .Aim => if d.pick is .Some(p) {
+            let c = d.card()
+            d.edit.set_zoom(p.i, d.edit.zooms[p.i].level, .At { x: (at_x - c.x) / c.w, y: (at_y - c.y) / c.h })
+        }
+        .Camera => if moved {
+            d.placed = true
+            d.edit.camera.x = settle(at_x, [d.place(0, 0).0, 0.5, d.place(2, 0).0], SETTLE / box.w)
+            d.edit.camera.y = settle(at_y, [d.place(0, 0).1, 0.5, d.place(0, 2).1], SETTLE / box.h)
+            d.fence()
+        }
+        .Corner { out_x, out_y } => if moved {
+            d.placed = true
+            // The outer corner stays. The hand's travel along the diagonal is the change in size.
+            let c = d.old.camera
+            let wide = d.aspect()
+            let (w, h) = d.cam_size()
+            let (half_w, half_h) = (w / h * c.size / 2.0, c.size / 2.0)
+            let (ox, oy) = (stand(c.x, out_x) * wide + out_x * half_w, stand(c.y, out_y) + out_y * half_h)
+            let (rx, ry) = ((g.x + g.dx) * wide - ox, g.y + g.dy - oy)
+            let k = ((at_x * wide - ox) * rx + (at_y - oy) * ry) / (rx * rx + ry * ry)
+            let spec = vial.desk.Knob.CamSize.spec()
+            let size = std.num.clamp<f32>(c.size * k, spec.lo, spec.hi)
+            d.edit.camera.size = size
+            d.edit.camera.x = (ox - out_x * half_w * size / c.size) / wide
+            d.edit.camera.y = oy - out_y * half_h * size / c.size
+            d.fence()
+        }
+        _ => {}
+    }
+}
+
+priv fn settle(x: f32, to: [f32; 3], reach: f32) -> f32 {
+    for t in to { if (x - t).abs() < reach { return t } }
+    x
+}
+
+/// Keeps all of the camera on the picture.
+fn Desk.fence(mut d: vial.desk.Desk) {
+    let (w, h) = d.cam_size()
+    let half = std.num.min<f32>(w / d.aspect() / 2.0, 0.5)
+    d.edit.camera.x = std.num.clamp<f32>(d.edit.camera.x, half, 1.0 - half)
+    d.edit.camera.y = std.num.clamp<f32>(d.edit.camera.y, h / 2.0, 1.0 - h / 2.0)
+}
+
+/// Where a zoom that followed the pointer should rest: on the pointer, at the moment shown.
+fn Desk.gaze(d: vial.desk.Desk, z: reel.Zoom) -> reel.Focus {
+    let now = d.edit.to_src(d.at)
+    let t = if now >= z.at.a && now < z.at.b { now } else { z.at.a + 1.0 }
+    let (x, y): (f32, f32) = (0.5, 0.5)
+    for ev in d.events {
+        if ev.t > t { break }
+        if ev.x >= 0.0 && ev.x <= 1.0 && ev.y >= 0.0 && ev.y <= 1.0 { x = ev.x; y = ev.y }
+    }
+    .At { x, y }
+}

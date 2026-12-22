@@ -257,8 +257,8 @@ pub service Host {
 
     /// How long a movie file plays, 0 when it does not.
     fn film_seconds(path: str) -> f64
-    /// Loads a take's files from `dir`. `scale` is pixels per point, `cam_start` as in `Rec`.
-    fn open(dir: str, scale: f32, cam_start: f64)
+    /// Loads a take's files from `dir`. `scale` is pixels per point, the rest as in `Rec`.
+    fn open(dir: str, scale: f32, cam_start: f64, system: bool, mic: bool)
     fn close()
     /// Which spans play, in order, and the loudness of each track, 1 as recorded.
     fn cut(cuts: [lens.Cut], system: f32, mic: f32)

@@ -114,7 +114,7 @@ pub layer Host.Memory: Host, Fake {
         if from >= all.len() { 0 } else { fill(all[from..], mut out) }
     }
     fn film_seconds(path: str) -> f64 { std.sync.Shared.with_mutex<World, f64>(mac, { mut w => w.film }) }
-    fn open(dir: str, scale: f32, cam_start: f64) {
+    fn open(dir: str, scale: f32, cam_start: f64, system: bool, mic: bool) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("open $dir"); w.play = lens.Play { at: 0.0, playing: 0, ready: 1 } })
     }
     fn close() {

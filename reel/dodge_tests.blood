@@ -3,7 +3,9 @@ namespace reel
 /// An edit with a camera in the lower right, and nothing around the picture.
 priv fn corner(duration: f64) -> (reel.Take, reel.Edit) {
     let take = filmed(duration)
-    (take, bare(take))
+    let e = bare(take)
+    e.camera.x = 0.87
+    (take, e)
 }
 
 /// True when the drawn pointer's tip lies on a camera that can be seen.

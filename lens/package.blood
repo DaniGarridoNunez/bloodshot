@@ -18,7 +18,13 @@ Package {
                 "mac/stand_in.m"
                 "mac/tray.m"
 
-                "mac/stub_compose.m"
+                "mac/film.m"
+                "mac/take.m"
+                "mac/compose.m"
+                "mac/player.m"
+                "mac/strip.m"
+                "mac/export.m"
+                "mac/gif.m"
             ]
             include_dirs: ["mac"]
             c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]

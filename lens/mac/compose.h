@@ -1,0 +1,183 @@
+// What the compositing half shares between its files.
+#pragma once
+#define Style MacStyle // MacTypes.h has a `Style` of its own
+#import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
+#import <VideoToolbox/VideoToolbox.h>
+#undef Style
+#import "compose_types.h"
+#import "lens.h"
+
+// The constants of lens.blood and reel/frame.blood that this half reads.
+enum { BG_COLOR, BG_MESH, BG_IMAGE };
+enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
+enum { HEVC, H264, PRORES, GIF };
+enum { TRACK_SYSTEM, TRACK_MIC };
+
+// film.m: moving pictures.
+
+// One decoded picture and the textures that read it. The GPU reads the buffer itself, so whoever
+// draws a picture keeps it until the drawing is done.
+@interface Still : NSObject {
+@public
+    uint32_t at;             // Its place in presentation order.
+    id<MTLTexture> plane[2]; // Luma and chroma, or RGB.
+    Source source;
+}
+- (instancetype)initWithBuffer:(CVPixelBufferRef)buffer at:(uint32_t)at;
+@end
+
+typedef struct {
+    double pts;              // Seconds on the asset's timeline.
+    int64_t offset;
+    uint32_t size;
+    uint32_t key;            // Where decoding has to begin to reach this one.
+    uint32_t shown;          // Its place in presentation order.
+} Sample;
+
+// The video track of a file: where every compressed picture lies. Never changes once loaded.
+@interface Film : NSObject {
+@public
+    int fd;
+    CMVideoFormatDescriptionRef format;
+    uint32_t count;
+    Sample *samples;         // In decode order.
+    uint32_t *order;         // Decode place of each picture, in presentation order.
+    double duration;
+    simd_float2 size;
+}
+// Blocks. Nil when the file has no readable video.
+- (instancetype)initWithAsset:(AVURLAsset *)asset;
+// The picture on screen at `seconds`, held at both ends.
+- (uint32_t)at:(double)seconds;
+@end
+
+// Decodes one film ahead of whoever watches it.
+@interface Lane : NSObject
+- (instancetype)initWithFilm:(Film *)film;
+// The pictures to have ready, most urgent first. Anything else is let go.
+- (void)want:(const uint32_t *)list count:(uint32_t)n;
+// The picture, or nil while it is not decoded. Never waits.
+- (Still *)look:(uint32_t)at;
+// The closest picture to `at` there is, which may be one asked for a moment ago. Nil before the first.
+- (Still *)nearest:(uint32_t)at;
+// Waits for a picture that was asked for. Nil when it cannot be decoded or the lane was stopped.
+- (Still *)wait:(uint32_t)at;
+- (void)stop;
+@end
+
+// take.m: what is open.
+
+// A pointer picture.
+typedef struct {
+    simd_float4 rect;        // From tip to top left, then size, in points.
+    simd_float2 texels;
+} Cursor;
+
+// Everything read from a take's folder. Never changes once loaded.
+@interface Take : NSObject {
+@public
+    AVURLAsset *asset;       // `screen.mov`. Its tracks do not keep it alive.
+    Film *screen;
+    Film *camera;            // Nil without one.
+    double cam_start;
+    AVAssetTrack *sound[2];  // By `TRACK_SYSTEM`, `TRACK_MIC`. Nil without one.
+    NSArray<id<MTLTexture>> *cursors;
+    NSData *cursor_shapes;   // A `Cursor` for each.
+}
+- (instancetype)initWithFolder:(NSString *)folder camStart:(double)start system:(bool)system mic:(bool)mic;
+@end
+
+// A backdrop picture. Its texture is nil until the file is read.
+@interface Image : NSObject
+@property (atomic) id<MTLTexture> texture;
+@end
+
+// The edit as it is now. A new one is made for every change, so an export keeps the one it began with.
+@interface Plan : NSObject <NSCopying> {
+@public
+    NSData *frames;
+    uint32_t fps;
+    NSData *cuts;
+    float volume[2];
+    Style style;
+    Image *image;
+}
+- (uint32_t)count;
+- (double)duration;
+// The frame shown at output second `t`, held at both ends.
+- (uint32_t)at:(double)t;
+// Whether the video runs on from output second `a` to `b` with nothing cut out between them.
+- (bool)runsOn:(double)a to:(double)b;
+@end
+
+// The take's sound cut and stretched as the plan says, and the mix that sets its loudness. Nil when
+// there is none.
+AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix);
+
+// compose.m: the renderer.
+
+id<MTLDevice> gpu(void);
+// Compiles the shaders everything needs. Blocks.
+void warm_up(void);
+id<MTLComputePipelineState> kernel_state(NSString *name);
+// Reads plane `plane` of an IOSurface-backed buffer without a copy.
+id<MTLTexture> plane_texture(CVPixelBufferRef buffer, size_t plane, MTLPixelFormat format);
+// A picture file at up to 4096 pixels a side, or nil.
+id<MTLTexture> load_image(NSString *path);
+// The pointer pictures in `folder`, each with its shadow, and the standard arrow after the last.
+NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
+
+@interface Renderer : NSObject {
+@public
+    id<MTLCommandQueue> queue;
+}
+// Draws output second `t` into `out`: BGRA8 or RGBA8 dithered, or RGBA16Float with the share of
+// backdrop in its alpha. `dt` is the time between the pictures of this output, which is how long the
+// shutter can stay open.
+- (void)draw:(double)t every:(double)dt plan:(Plan *)plan take:(Take *)take screen:(Still *)screen
+      camera:(Still *)camera into:(id<MTLTexture>)out on:(id<MTLCommandBuffer>)work;
+@end
+
+// Both pictures of any output second, decoded ahead in the order they will be asked for.
+@interface Feed : NSObject {
+@public
+    Plan *plan;
+    Take *take;
+}
+// `dt` is the time from one asked for second to the next.
+- (instancetype)initWithPlan:(Plan *)plan take:(Take *)take every:(double)dt;
+// Blocks. `camera` is nil without one. False when nothing could be decoded or the feed was stopped.
+- (bool)at:(double)t screen:(Still **)screen camera:(Still **)camera;
+- (void)stop;
+@end
+
+// Lists up to `n` different pictures of `film` that output seconds `t`, `t + dt`, ... show, `shift`
+// seconds into it. Looks at most `far` steps ahead.
+uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint32_t far, uint32_t *list, uint32_t n);
+
+// player.m
+
+// A take on its way in. The loading queue fills it, everyone else looks.
+@interface Opening : NSObject
+@property (atomic) Take *take;
+@end
+
+// What is open. Main thread only.
+extern Opening *opening;
+extern Plan *open_plan;
+// The open take once it is loaded.
+Take *open_take(void);
+// Where files are opened, in the order they were asked for.
+dispatch_queue_t loading(void);
+NSString *text(Bytes bytes, size_t n);
+
+// strip.m
+
+void stop_strip(void);
+
+// gif.m
+
+// Renders `feed` as a GIF. Blocks. False when `*stop` was set or `file` could not be written.
+bool write_gif(Feed *feed, const Export *e, FILE *file, _Atomic float *progress, _Atomic bool *stop);
