@@ -10,6 +10,14 @@ priv const ROAM: f64 = 0.2
 /// For this many seconds a new zoom aims at where the pointer will be at the end of them, so it
 /// goes straight to the click it is there for. The same second `auto_zooms` starts early.
 priv const AIM: f64 = LEAD
+/// How far ahead of now a following view looks, in spring lags. At 1 it keeps up with a steady
+/// pointer but trails a flick. Above 1.5 it leaves before the pointer does.
+priv const AHEAD: f64 = 1.35
+/// The pointer pushes the view along when it gets this far from the middle. The edge is at 0.5.
+priv const PUSH: f64 = 0.47
+/// The most a push adds, in canvas widths a second. In a clip at 16x the pointer all but teleports,
+/// and the view must not.
+priv const PUSH_SPEED: f64 = 3.0
 
 /// Seconds a zoom takes to arrive.
 priv fn response(pace: reel.Pace) -> f64 {
@@ -50,6 +58,14 @@ priv fn step_axis(mut a: Axis, jump: bool, pull: reel.Pull) {
     if jump { a.share = reel.Spring { at: a.to } } else { a.share.step(a.to, pull) }
 }
 
+/// Keeps the canvas point `at` in view when the spring is too slow for it.
+priv fn push_axis(mut a: Axis, at: f64, zoom: f64, most: f64) {
+    let reach = 0.5 - 0.5 / zoom
+    let centre = 0.5 + a.share.at * reach
+    let push = std.f64.clamp(centre, at - PUSH / zoom, at + PUSH / zoom) - centre
+    a.share.at += std.f64.clamp(push, -most, most) / reach
+}
+
 priv fn centre(a: Axis, zoom: f64) -> f32 {
     (0.5 + std.f64.clamp(a.share.at, -1.0, 1.0) * (0.5 - 0.5 / zoom)).to_f32()
 }
@@ -58,7 +74,7 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
     if e.zooms.is_empty() { return }
     let card = card_of(take, e.look)
     let pull = reel.Pull.new(response(e.motion.pace), r.fps)
-    let lag = (pull.lag() * r.fps).to_u64()
+    let lag = (AHEAD * pull.lag() * r.fps).to_u64()
     let spans = [z.at for z in e.zooms]
     let k = Seek {}
     for part in 1..r.breaks.len() {
@@ -71,22 +87,21 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
         for i in from..to {
             let now = seek(mut k, spans, r.frames[i].src)
             let goal: f64 = 0.0
+            let follows = false
             if now is .Some(n) {
                 let z = e.zooms[n]
                 let magnify = z.level.to_f64()
                 goal = std.f64.ln(magnify)
+                follows = z.focus == .Follow
                 let fresh = now != current
                 if fresh { arrives = if i == from { i } else { i + (AIM * r.fps).to_u64() } }
-                let (px, py): (f32, f32) = match z.focus {
-                    .At { x, y } => (x, y)
-                    .Follow => {
-                        let ahead = std.num.min(std.num.max(i + lag, arrives), to - 1)
-                        (r.frames[ahead].cur_x, r.frames[ahead].cur_y)
-                    }
+                let (look_x, look_y) = match z.focus {
+                    .At { x, y } => on_canvas(card, x, y)
+                    .Follow => pointer_on_canvas(card, r.frames[std.num.min(std.num.max(i + lag, arrives), to - 1)])
                 }
-                let roam: f64 = if fresh || z.focus != .Follow { 0.0 } else { ROAM / magnify }
-                aim_axis(mut x, card.x + std.f64.clamp(px.to_f64(), 0.0, 1.0) * card.w, roam, magnify)
-                aim_axis(mut y, card.y + std.f64.clamp(py.to_f64(), 0.0, 1.0) * card.h, roam, magnify)
+                let roam: f64 = if fresh || !follows { 0.0 } else { ROAM / magnify }
+                aim_axis(mut x, look_x, roam, magnify)
+                aim_axis(mut y, look_y, roam, magnify)
             }
             current = now
             // While nothing is magnified the offset can't be seen, so it needs no easing.
@@ -95,9 +110,21 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
             step_axis(mut y, hidden, pull)
             if i == from { level.at = goal } else { level.step(goal, pull) }
             let zoom = std.f64.exp(level.at)
+            if follows && i >= arrives {
+                let (at_x, at_y) = pointer_on_canvas(card, r.frames[i])
+                push_axis(mut x, at_x, zoom, PUSH_SPEED / r.fps)
+                push_axis(mut y, at_y, zoom, PUSH_SPEED / r.fps)
+            }
             r.frames[i].zoom = zoom.to_f32()
             r.frames[i].cx = centre(x, zoom)
             r.frames[i].cy = centre(y, zoom)
         }
     }
+}
+
+priv fn on_canvas(card: Rect, x: f32, y: f32) -> (f64, f64) { (card.x + x.to_f64() * card.w, card.y + y.to_f64() * card.h) }
+
+/// The nearest point of the picture to the pointer, which may have left it.
+priv fn pointer_on_canvas(card: Rect, f: reel.Frame) -> (f64, f64) {
+    on_canvas(card, std.f32.clamp(f.cur_x, 0.0, 1.0), std.f32.clamp(f.cur_y, 0.0, 1.0))
 }

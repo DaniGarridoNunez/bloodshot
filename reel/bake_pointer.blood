@@ -115,7 +115,7 @@ priv fn fill_pointer(take: reel.Take, events: [reel.Event], look: reel.Pointer, 
         f.shape = shape
 
         // The smoothed path starts moving this much before the recorded one does.
-        let back = time_of(path, next_move) - 2.0 * width
+        let back = time_of(path, next_move) - 3.0 * width
         let shows: f64 = 1.0
         if look.hide_idle && back - moved > IDLE + HIDE_FOR {
             shows = std.f64.max(1.0 - (s - moved - IDLE) / FADE, 1.0 - (back - s) / FADE)
