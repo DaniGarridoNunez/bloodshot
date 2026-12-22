@@ -32,6 +32,10 @@ pub fn icon_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, si
     }
 }
 
+/// Lets the control that was just closed show the keyboard ring its `focus_for` asks for. The
+/// toolkit grants it only to its own buttons and to what handles input.
+pub fn ringed<Msg>(mut v: ui.View<Msg>) { v.on_input { move _ => .Pass } }
+
 /// How loud a button is.
 @derive(Copy, Eq, Show)
 pub enum Tone { Accent, Glass, Bare }
@@ -44,7 +48,7 @@ pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, tone: v
         .Bare => (vial.kit.white(0.0), vial.kit.white(vial.kit.HOVER), vial.kit.white(vial.kit.HELD))
     }
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style {
-        corners: .Capsule, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held), pad: ui.Insets.xy(14.0, 0.0)
+        corners: .Capsule, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held), pad: ui.Insets.xy(14.0, 0.0), focus_for: v.scope_id().child(key)
     }) }) { mut v =>
         v.on_click(move msg)
         v.describe(0u8, label)
@@ -53,12 +57,15 @@ pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, tone: v
         }
         v.text("t", label, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
     }
+    vial.kit.ringed(mut v)
 }
 
 /// One choice of a `segments`. Either part may be empty, not both.
 pub struct Seg {
     pub symbol: str
     pub label: str
+    /// What a choice without a label is called, for a pointer that waits and for VoiceOver.
+    pub name: str = ""
 }
 
 /// One of a few, side by side, with a thumb that slides to the choice.
@@ -72,14 +79,18 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
             v.decorative()
             v.rect("thumb", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(vial.kit.white(0.16)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.25 }) })
         }
+        let ids: Vec<ui.Id> = []
         v.row("items", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             for i in 0..items.len {
                 let ink = vial.kit.white(if i == at { vial.kit.FULL } else { vial.kit.HALF })
                 v.row_ix(i, ui.Box { w: .Fixed { pt: item_w }, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
-                    corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(if i == at { 0.0 } else { 0.06 })), pressed_bg: .Some(vial.kit.white(0.12))
+                    corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(if i == at { 0.0 } else { 0.06 })), pressed_bg: .Some(vial.kit.white(0.12)), focus_for: v.scope_id().index(i)
                 }) }) { mut v =>
                     v.on_click(pick(i))
-                    v.describe(if i == at { ui.CHECKED } else { 0u8 }, items[i].label)
+                    // A window that has its own use for Return leaves it to the choice that has the ring.
+                    v.on_key(.Enter, ui.Mods {}, pick(i))
+                    v.describe(if i == at { ui.CHECKED } else { 0u8 }, if items[i].label == "" { items[i].name } else { items[i].label })
+                    ids.push(v.scope_id())
                     if items[i].symbol != "" {
                         v.system_symbol("s", items[i].symbol, 17.0, 13.0, ui.FACE_MEDIUM, .Color { color: ink })
                     }
@@ -87,7 +98,12 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
                         v.text("t", items[i].label, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ink) }))
                     }
                 }
+                vial.kit.ringed(mut v)
             }
+        }
+        for i in 0..items.len {
+            if items[i].name == "" { continue }
+            vial.kit.at(mut v, "name", i, ui.Rect.new(item_w * i.to_f32(), 0.0, item_w, h - 4.0)) { mut v => vial.kit.tip(mut v, ids[i], items[i].name, "", item_w, h - 4.0, .Below) }
         }
     }
 }
@@ -97,7 +113,7 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
 pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, vial.kit.Hold| -> Msg) {
     let share = ui.clamp01((value - lo) / (hi - lo))
     v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 34.0 }, style: v.style(ui.Style {
-        radius: 10.0, squircle: true, clip_children: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.09))
+        radius: 10.0, squircle: true, clip_children: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.09)), focus_for: v.scope_id().child(key)
     }) }) { mut v =>
         v.on_drag { ev =>
             let to = lo + (hi - lo) * ev.ratio_x()
@@ -107,6 +123,10 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32
                 .End | .Cancel => .Some(send(value, .Up))
             }
         }
+        // An `Up` that no `Down` came before is one step from the keyboard.
+        let step = (hi - lo) / 40.0
+        v.on_key(.Left, ui.Mods {}, send(std.num.max<f32>(value - step, lo), .Up))
+        v.on_key(.Right, ui.Mods {}, send(std.num.min<f32>(value + step, hi), .Up))
         v.describe(0u8, shown)
         v.row("under", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
@@ -119,12 +139,13 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32
             v.text("n", shown, v.style(ui.Style { font: vial.kit.digits(12.0), color: .Some(vial.kit.white(vial.kit.HALF)) }))
         }
     }
+    vial.kit.ringed(mut v)
 }
 
 /// A row that turns something on or off. The whole row is the target.
 pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: f32, on: bool, move msg: Msg) {
     v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 34.0 }, align: .Center, style: v.style(ui.Style {
-        radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.09)), pad: ui.Insets { left: 12.0, top: 0.0, right: 7.0, bottom: 0.0 }
+        radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.09)), pad: ui.Insets { left: 12.0, top: 0.0, right: 7.0, bottom: 0.0 }, focus_for: v.scope_id().child(key)
     }) }) { mut v =>
         v.on_click(move msg)
         v.describe_switch(on)
@@ -137,6 +158,7 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: f32, on: bool, 
             v.rect("knob", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.white(1.0)), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3 }) })
         }
     }
+    vial.kit.ringed(mut v)
 }
 
 /// A quiet heading above a group of controls.

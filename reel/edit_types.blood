@@ -142,7 +142,7 @@ pub struct Camera {
     /// Height as a share of canvas height, 0.08..0.6.
     pub size: f32 = 0.22
     /// Centre in the canvas, 0..1.
-    pub x: f32 = 0.87
+    pub x: f32 = 0.8875
     pub y: f32 = 0.82
     pub mirror: bool = true
     /// Corner radius as a share of half the shorter side, 0..1. `Circle` ignores it.

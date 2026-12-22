@@ -110,12 +110,15 @@ priv fn fill_camera(take: reel.Take, events: [reel.Event], e: reel.Edit, mut r: 
             let c = shrunk(b, sizes[i] * std.f64.lerp(GONE, 1.0, shows.at))
             let x = std.f64.lerp(c.x, b.wide - c.x, over_x.at)
             let y = std.f64.lerp(c.y, 1.0 - c.y, over_y.at)
+            // A spring's last hundredth takes as long as the rest, and leaves a line of screen around
+            // the camera all that time.
+            let full = std.f64.min(fill.at / 0.99, 1.0)
             let f = r.frames[i]
-            f.cam_x = (std.f64.lerp(x, b.wide / 2.0, fill.at) / b.wide).to_f32()
-            f.cam_y = std.f64.lerp(y, 0.5, fill.at).to_f32()
-            f.cam_w = (std.f64.lerp(c.w, b.wide, fill.at) / b.wide).to_f32()
-            f.cam_h = std.f64.lerp(c.h, 1.0, fill.at).to_f32()
-            f.cam_r = (b.round * std.f64.min(c.w, c.h) / 2.0 * (1.0 - fill.at)).to_f32()
+            f.cam_x = (std.f64.lerp(x, b.wide / 2.0, full) / b.wide).to_f32()
+            f.cam_y = std.f64.lerp(y, 0.5, full).to_f32()
+            f.cam_w = (std.f64.lerp(c.w, b.wide, full) / b.wide).to_f32()
+            f.cam_h = std.f64.lerp(c.h, 1.0, full).to_f32()
+            f.cam_r = (b.round * std.f64.min(c.w, c.h) / 2.0 * (1.0 - full)).to_f32()
             f.cam_alpha = std.f64.clamp(shows.at, 0.0, 1.0).to_f32()
             r.frames[i] = f
         }

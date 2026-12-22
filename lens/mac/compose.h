@@ -60,6 +60,8 @@ typedef struct {
 - (void)want:(const uint32_t *)list count:(uint32_t)n;
 // The picture, or nil while it is not decoded. Never waits.
 - (Still *)look:(uint32_t)at;
+// The closest picture to `at` there is, which may be one asked for a moment ago. Nil before the first.
+- (Still *)nearest:(uint32_t)at;
 // Waits for a picture that was asked for. Nil when it cannot be decoded or the lane was stopped.
 - (Still *)wait:(uint32_t)at;
 - (void)stop;

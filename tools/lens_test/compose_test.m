@@ -985,6 +985,8 @@ static void trouble(void) {
         Export e = { 3840, 2160, 60, codec, 1 };
         lens_export(&e, bytes(path), strlen(path.UTF8String));
         spin(20, ^bool { Job j; lens_job(&j); return j.progress > 0.02; });
+        // Vial may be killed at any moment, and nobody would find what it left.
+        check([listing() isEqual:before], @"while it is being made nothing lies beside it");
         double t0 = clock_now();
         lens_export_cancel();
         spin(10, ^bool { Job j; lens_job(&j); return j.phase == IDLE; });

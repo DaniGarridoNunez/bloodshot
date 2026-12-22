@@ -1,0 +1,159 @@
+/// Export: what to make, how it is going, and what became of it.
+namespace vial.desk
+
+@derive(Copy, Eq, Show)
+pub enum Format { Mp4, Gif, ProRes }
+
+@derive(Eq, Show)
+pub enum Phase {
+    /// Nothing asked for yet.
+    Ready
+    Working
+    /// The finished file, its size, and whether it went to the clipboard.
+    Done { path: str, bytes: u64, copied: bool }
+    /// Why, in words that say what to do.
+    Failed(str)
+}
+
+pub struct Ship {
+    open: bool = false
+    format: vial.desk.Format = .Mp4
+    /// Pixels on the shorter side.
+    size: u32 = 1080u32
+    fps: u32 = 60u32
+    /// 0, 1 or 2.
+    quality: u32 = 1u32
+    phase: vial.desk.Phase = .Ready
+    /// 0..1.
+    progress: f32 = 0.0
+    path: str = ""
+}
+
+@derive(Copy, Eq, Show)
+pub enum ShipMsg {
+    Open(bool)
+    Format(vial.desk.Format)
+    Size(u32)
+    Fps(u32)
+    Quality(u32)
+    Start
+    Cancel
+    Reveal
+    Copy
+    /// Back to the choices after an export ended.
+    Again
+}
+
+/// The shorter sides on offer. The last one is the recording's own, when it is none of the others.
+fn Desk.sizes(d: vial.desk.Desk) -> Vec<u32> {
+    let out: Vec<u32> = if d.ship.format is .Gif { [480, 720, 1080] } else { [720, 1080, 2160] }
+    let own = std.num.min<u32>(d.take.w, d.take.h) & ~1u32
+    if !out.contains(own) && !(d.ship.format is .Gif) { out.push(own) }
+    out
+}
+
+pub fn size_name(size: u32) -> str {
+    match size { 480 => "480p", 720 => "720p", 1080 => "1080p", 2160 => "4K", _ => "Original" }
+}
+
+/// Pixels of the export as it is set now.
+fn Desk.pixels(d: vial.desk.Desk) -> (u32, u32) {
+    let wide = d.aspect()
+    let h = if wide < 1.0 { (d.ship.size.to_f32() / wide).round().to_u32() } else { d.ship.size }
+    reel.canvas(d.take, d.edit.look, h)
+}
+
+fn Desk.order(d: vial.desk.Desk) -> lens.Export {
+    let (w, h) = d.pixels()
+    let codec = match d.ship.format {
+        // H.264 plays everywhere, but stops at 4096 pixels.
+        .Mp4 => if w > 4096 || h > 4096 { lens.HEVC } else { lens.H264 }
+        .Gif => lens.GIF
+        .ProRes => lens.PRORES
+    }
+    lens.Export { w, h, fps: d.ship.fps, codec, quality: d.ship.quality.to_f32() / 2.0 }
+}
+
+/// The most bytes the file will have. The rates are the targets of lens/mac/export.m, and a calm
+/// screen needs less.
+pub fn guess(o: lens.Export, seconds: f64) -> f64 {
+    let pixels = o.w.to_f64() * o.h.to_f64()
+    let every = pixels * o.fps.to_f64() * seconds
+    match o.codec {
+        lens.PRORES => every * 3.5 / 8.0
+        lens.GIF => every * 0.25 / 8.0
+        c => {
+            let rate = std.f64.pow(pixels / 8294400.0, 0.9) * std.f64.pow(o.fps.to_f64() / 60.0, 0.6) * 14e6 * std.f64.pow(110.0 / 14.0, o.quality.to_f64())
+            (rate * (if c == lens.H264 { 1.6 } else { 1.0 }) + 256e3) * seconds / 8.0
+        }
+    }
+}
+
+/// `48 MB`, as Finder counts.
+pub fn weight(bytes: f64) -> str {
+    let (n, unit) = if bytes >= 1e9 { (bytes / 1e9, "GB") } else if bytes >= 1e6 { (bytes / 1e6, "MB") } else { (bytes / 1e3, "KB") }
+    if n >= 10.0 || unit == "KB" { "${n.round().to_u64()} $unit" } else {
+        let tenths = (n * 10.0).round().to_u64()
+        if tenths % 10 == 0 { "${tenths / 10} $unit" } else { "${tenths / 10}.${tenths % 10} $unit" }
+    }
+}
+
+/// What Return does while the panel is open.
+fn Ship.next(s: vial.desk.Ship) -> vial.desk.ShipMsg {
+    match s.phase { .Ready => .Start, .Working => .Open(false), .Done { .. } => .Reveal, .Failed(_) => .Again }
+}
+
+fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host } {
+    match m {
+        // While an export runs the panel is only there to ask whether to leave.
+        .Open(on) => d.ship.open = on && !(d.ship.phase is .Working)
+        .Format(f) => {
+            d.ship.format = f
+            if !d.sizes().contains(d.ship.size) { d.ship.size = if f is .Gif { 720 } else { 1080 } }
+            d.ship.fps = if f is .Gif { 15 } else { 60 }
+        }
+        .Size(s) => d.ship.size = s
+        .Fps(n) => d.ship.fps = n
+        .Quality(q) => d.ship.quality = q
+        .Start => {
+            let kind = match d.ship.format { .Mp4 => "mp4", .Gif => "gif", .ProRes => "mov" }
+            d.wishes.push(.SaveAs("${d.take.name}.$kind"))
+        }
+        .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready }
+        .Reveal => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Reveal(path.clone())) }
+        .Copy => if d.ship.phase is .Done { path, bytes, .. } {
+            d.wishes.push(.Copy(path.clone()))
+            d.ship.phase = .Done { path: path.clone(), bytes, copied: true }
+        }
+        .Again => d.ship.phase = .Ready
+    }
+}
+
+/// The export panel's answer came back: go.
+fn Desk.launch(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
+    // What is exported is the edit, not what may be on screen to aim a zoom or to place the camera.
+    d.placed = false
+    d.send(false)
+    lens.Host.export(d.order(), path)
+    d.ship.path = move path
+    d.ship.phase = .Working
+    d.ship.progress = 0.0
+    d.ship.open = false
+}
+
+fn Desk.watch(mut d: vial.desk.Desk) needs { lens.Host } {
+    if !(d.ship.phase is .Working) { return }
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.job(mut j)
+    d.ship.progress = j.progress
+    if j.phase == lens.DONE {
+        d.ship.phase = .Done { path: d.ship.path.clone(), bytes: j.bytes, copied: false }
+        d.ship.open = true
+    }
+    if j.phase == lens.FAILED {
+        let why: [u8; 512] = [0u8; 512]
+        let n = lens.Host.error(mut why)
+        d.ship.phase = .Failed(std.text.from_utf8_lossy(why[0..n]))
+        d.ship.open = true
+    }
+}

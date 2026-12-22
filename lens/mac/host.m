@@ -38,7 +38,26 @@ size_t lens_error(uint8_t *out, size_t cap) {
     return n;
 }
 
+// The toolkit does not know the pinch. It arrives as a scroll with Option held, 100 points for each
+// time it grows by e, which `vial.desk` turns back into the same scale.
+static NSEvent *pinch(NSEvent *e) {
+    static double owed;
+    owed += log1p(e.magnification) * 100;
+    int64_t points = (int64_t)owed; // A scroll carries whole points.
+    owed -= points;
+    if (!points) return nil;
+    CGEventRef c = CGEventCreateCopy(e.CGEvent);
+    CGEventSetType(c, kCGEventScrollWheel);
+    CGEventSetFlags(c, kCGEventFlagMaskAlternate);
+    CGEventSetIntegerValueField(c, kCGScrollWheelEventIsContinuous, 1);
+    CGEventSetIntegerValueField(c, kCGScrollWheelEventPointDeltaAxis1, points);
+    [NSApp postEvent:[NSEvent eventWithCGEvent:c] atStart:YES];
+    CFRelease(c);
+    return nil;
+}
+
 void lens_boot(void) {
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify handler:^NSEvent *(NSEvent *e) { return pinch(e); }];
     listen_for_files();
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     fake_devices = [env[@"VIAL_FAKE"] isEqual:@"1"];

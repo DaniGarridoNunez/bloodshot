@@ -22,6 +22,7 @@ typedef struct { double a, b; } Gap;
     Movie *screen, *face;
     Sound *system, *mic;
     CVPixelBufferRef newest;
+    double newest_at; // on the host clock
     bool behind; // the newest picture is not in the file
     double face_start;
 
@@ -256,7 +257,7 @@ static NSString *explain(NSError *e) {
 - (void)picture:(CVPixelBufferRef)p at:(double)at {
     CVPixelBufferRetain(p);
     CVPixelBufferRelease(newest);
-    newest = p;
+    newest = p, newest_at = at;
     if (start == INFINITY && !ending) [self beginAt:at];
     [self show:p at:at];
 }
@@ -333,8 +334,8 @@ static NSString *explain(NSError *e) {
     double now = host_now(), t;
     if (![self place:now to:&t]) return;
     // A repeat keeps the file on disk current while the screen rests. It lies a little in the past,
-    // so that a fresh picture still on its way comes after it.
-    if (behind || t - screen.last > 1) [self show:newest at:now - 0.1];
+    // so that a fresh picture still on its way comes after it, but never before it was seen.
+    if (behind || t - screen.last > 1) [self show:newest at:MAX(now - 0.1, newest_at)];
     // Nothing reaches the disk while one track has nothing to say, as with a microphone that was unplugged.
     if (ticks % 30 == 0) [screen silenceTo:t - 1];
     if (++ticks % 60 == 0 && what.kind != WINDOW && !CGDisplayIsOnline((CGDirectDisplayID)what.id))
