@@ -361,6 +361,10 @@ test "closing asks once while an export runs" {
         send(mut d, .Target("/out/Demo.mp4"))
         send(mut d, .Close)
         assert d.wishes.len() == 0
+        // Escape takes the question back, so the next time it is asked again.
+        send(mut d, .Escape)
+        send(mut d, .Close)
+        assert d.wishes.len() == 0
         send(mut d, .Close)
         assert d.wishes.len() == 1
     }

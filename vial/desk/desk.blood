@@ -248,7 +248,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
     match move m {
         .Stroke(b) => { c.focus(ui.Id.none()); d.update(b.get(), mut c) }
         // An export that runs is not thrown away by one press.
-        .Close => if d.ship.phase is .Working && !d.ship.leaving { d.ship.leaving = true; d.ship.open = true } else { d.wishes.push(.Close) }
+        .Close => if d.ship.phase is .Working && !d.ship.open { d.ship.open = true } else { d.wishes.push(.Close) }
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
         .Play => { let on = !d.playing; d.play(on) }
         .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }

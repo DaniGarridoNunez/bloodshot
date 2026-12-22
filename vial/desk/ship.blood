@@ -27,8 +27,6 @@ pub struct Ship {
     /// 0..1.
     progress: f32 = 0.0
     path: str = ""
-    /// Closing was asked for while an export runs.
-    leaving: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -107,11 +105,8 @@ fn Ship.next(s: vial.desk.Ship) -> vial.desk.ShipMsg {
 
 fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host } {
     match m {
-        .Open(on) => {
-            // While an export runs the panel only asks whether to leave.
-            d.ship.open = on && !(d.ship.phase is .Working)
-            if !on { d.ship.leaving = false }
-        }
+        // While an export runs the panel is only there to ask whether to leave.
+        .Open(on) => d.ship.open = on && !(d.ship.phase is .Working)
         .Format(f) => {
             d.ship.format = f
             if !d.sizes().contains(d.ship.size) { d.ship.size = if f is .Gif { 720 } else { 1080 } }
@@ -124,7 +119,7 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
             let kind = match d.ship.format { .Mp4 => "mp4", .Gif => "gif", .ProRes => "mov" }
             d.wishes.push(.SaveAs("${d.take.name}.$kind"))
         }
-        .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready; d.ship.leaving = false }
+        .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready }
         .Reveal => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Reveal(path.clone())) }
         .Copy => if d.ship.phase is .Done { path, bytes, .. } {
             d.wishes.push(.Copy(path.clone()))
@@ -160,5 +155,4 @@ fn Desk.watch(mut d: vial.desk.Desk) needs { lens.Host } {
         d.ship.phase = .Failed(std.text.from_utf8_lossy(why[0..n]))
         d.ship.open = true
     }
-    if !(d.ship.phase is .Working) { d.ship.leaving = false }
 }
