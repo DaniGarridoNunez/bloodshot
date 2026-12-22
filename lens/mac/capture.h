@@ -47,6 +47,9 @@ typedef struct {
     uint32_t kind, arg;
 } Poke;
 
+// What is kept of a key press, as `reel.Event.arg` has it: 0 for whatever could be writing.
+uint32_t kept_of_key(NSEvent *e);
+
 // Where the pointer is and what it does: the real one, or a script. Belongs to one queue.
 @interface Pointer : NSObject
 - (instancetype)initWithFolder:(NSURL *)folder queue:(dispatch_queue_t)queue poke:(void (^)(Poke))poke;
