@@ -44,6 +44,13 @@ pub const BG_COLOR: u32 = 0u32
 pub const BG_MESH: u32 = 1u32
 pub const BG_IMAGE: u32 = 2u32
 
+/// `Style.cam_back` values.
+pub const CAM_KEEP: u32 = 0u32
+/// Blur the room behind the person.
+pub const CAM_BLUR: u32 = 1u32
+/// Draw only the person, inside the camera rect.
+pub const CAM_REMOVE: u32 = 2u32
+
 /// Everything that holds for the whole export. Colours are sRGB, not premultiplied.
 @repr(C) @derive(abi.C, Copy)
 pub struct Style {
@@ -80,4 +87,5 @@ pub struct Style {
     pub ring: f32
     /// Canvas width divided by its height.
     pub aspect: f32
+    pub cam_back: u32
 }

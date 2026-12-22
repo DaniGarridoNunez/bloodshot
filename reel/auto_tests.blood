@@ -162,3 +162,51 @@ test "zooms are sorted, apart, inside the take and marked auto" (seed: u64) {
     assert zooms.all({ z => z.auto && z.focus == .Follow && z.at.a >= 1.0 && z.level >= 1.5 && z.level <= 2.0 })
     for i in 1..zooms.len() { assert zooms[i].at.a - zooms[i - 1].at.b >= 1.7 }
 }
+
+priv fn mark(t: f64, x: f32, y: f32) -> reel.Event { event(t, reel.MARK, x, y) }
+
+test "a mark zooms where a click would not" {
+    // In the first moments, near the end, outside the picture and on its own.
+    assert zooms_of([mark(0.3, 0.4, 0.4)]) == "0.3-2.1 x2.0"
+    assert zooms_of([mark(59.8, 0.4, 0.4)]) == "58.8-60.0 x2.0"
+    assert zooms_of([mark(10.0, 1.2, 0.4)]) == "9.0-11.8 x2.0"
+    // In a race the clicks around it are still skipped.
+    let race = clicks([(10.0, 0.1, 0.1), (10.7, 0.9, 0.1), (12.1, 0.1, 0.9)])
+    race.push(mark(11.4, 0.9, 0.9))
+    assert zooms_of(race) == "10.4-13.2 x2.0"
+    // In a drag across the whole screen.
+    let wide = drag(10.0, 2.0, 0.05, 0.1, 0.95, 0.9)
+    wide.push(mark(11.0, 0.5, 0.5))
+    assert zooms_of(wide) == "10.0-12.8 x2.0"
+}
+
+test "a mark holds the spot it was made at" {
+    let take = take_of(20.0)
+    let events = reach(5.0, 0.6, 0.9, 0.9, 0.3, 0.35)
+    events.push(mark(5.5, 0.3, 0.35))
+    events.append_copy(reach(6.5, 0.5, 0.3, 0.35, 0.9, 0.35))
+    let e = bare(take)
+    e.rezoom(take, events)
+    let frames = reel.bake(take, events, e, 60)
+    for i in [330u64, 420] { assert (frames[i].cx - 0.3).abs() < 0.005 && (frames[i].cy - 0.35).abs() < 0.005 }
+}
+
+test "work that goes on from a mark is followed" {
+    let events: Vec<reel.Event> = [mark(10.0, 0.4, 0.4)]
+    assert reel.auto_zooms(take_of(60.0), events)[0].focus == .At { x: 0.4, y: 0.4 }
+    events.append_copy(clicks([(12.0, 0.45, 0.42)]))
+    assert zooms_of(events) == "9.0-13.8 x2.0"
+    assert reel.auto_zooms(take_of(60.0), events)[0].focus == .Follow
+}
+
+test "every mark made during the take is inside a zoom" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(0.25 + r.unit() * (if seed % 2 == 0 { 120.0 } else { 4.0 }))
+    let events = busy_events(take.duration + 1.0, mut r)
+    for i in 0..events.len() { if r.below(6) == 0 { events[i].kind = reel.MARK } }
+    let zooms = reel.auto_zooms(take, events)
+    assert fault("zooms", [z.at for z in zooms], take.duration) == ""
+    for e in events {
+        if e.kind == reel.MARK && e.t <= take.duration { assert zooms.any({ z => z.at.a <= e.t && e.t <= z.at.b }) }
+    }
+}

@@ -20,6 +20,8 @@ priv const PRESS_RESPONSE: f64 = 0.12
 priv const PRESS_HOLD: f64 = 0.1
 /// Seconds a click ring lives.
 priv const RING: f64 = 0.55
+/// Seconds the pointer takes to go back to where it began.
+priv const GLIDE: f64 = 0.6
 
 /// How far from `p` to `q` the pointer is at `s`, 0..1. `p.t <= s < q.t`.
 priv fn along(p: reel.Event, q: reel.Event, s: f64) -> f64 {
@@ -123,6 +125,23 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
         }
         let outside = std.f64.max(std.f64.max(-x, x - 1.0), std.f64.max(-y, y - 1.0))
         f.cur_alpha = (std.f64.clamp(shows, 0.0, 1.0) * std.f64.clamp(1.0 - outside / 0.02, 0.0, 1.0)).to_f32()
+    }
+}
+
+/// Glides the pointer back over the last frames, so the first one follows the last without a jump.
+priv fn fill_return(mut r: Reel) {
+    let n = r.frames.len()
+    if n < 2 { return }
+    let first = r.frames[0]
+    let glide = std.num.min((GLIDE * r.fps).to_u64(), n - 1)
+    for i in n - glide..n {
+        let k = std.f32.smoothstep(0.0, 1.0, 1.0 - (n - 1 - i).to_f32() / glide.to_f32())
+        let f = r.frames[i]
+        f.cur_x = std.f32.lerp(f.cur_x, first.cur_x, k)
+        f.cur_y = std.f32.lerp(f.cur_y, first.cur_y, k)
+        f.cur_alpha = std.f32.lerp(f.cur_alpha, first.cur_alpha, k)
+        f.shape = first.shape
+        r.frames[i] = f
     }
 }
 
