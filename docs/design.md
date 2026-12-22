@@ -88,7 +88,7 @@ they take the path a real click takes and never move the real pointer.
 | `click <window> <x> <y>` | Moves, presses and releases |
 | `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
 | `scroll <window> <dx> <dy> [<modifier bits>]` | Scrolls at the last place moved to |
-| `key <window> <mac key code> [<modifier bits>]` | Presses a key |
+| `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
 | `type <window> <word>` | Types plain letters |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
 | `open <folder.vial>` | Opens a recording in the editor |

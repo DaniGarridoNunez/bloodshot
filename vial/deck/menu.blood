@@ -1,0 +1,34 @@
+/// The glass menu that grows out of a button of the bar.
+namespace vial.deck
+
+fn menu(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    let (of, at) = match d.stage { .Ready(.Menu { of, row }) => (of, row), _ => return }
+    let rows = d.rows(of)
+    // The words come once there is room for them.
+    let seen = ui.clamp01(d.grow.at(d.now) * 2.0 - 1.0)
+    v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 16.0, squircle: true, clip_children: true, bg: .Some(vial.kit.shade(DARK)) }) }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill, h: .Fill, justify: if d.menu_rect(of).y < d.bar.at(d.now).y { .End } else { .Start }, style: v.style(ui.Style { opacity: seen, pad: ui.Insets.all(MENU_PAD) }) }) { mut v =>
+            for i in 0..rows.len() {
+                let lit = at == .Some(i)
+                let ink = vial.kit.white(if lit || rows[i].on { vial.kit.FULL } else { 0.85 })
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: ROW_H }, gap: 6.0, align: .Center, style: v.style(ui.Style {
+                    radius: 10.0, squircle: true, bg: .Some(vial.kit.white(if lit { 0.14 } else { 0.0 })), pressed_bg: .Some(vial.kit.white(0.22)), pad: ui.Insets { left: 8.0, top: 0.0, right: 12.0, bottom: 0.0 }
+                }) }) { mut v =>
+                    v.on_click(.Choose(i))
+                    v.describe(if rows[i].on { ui.CHECKED } else { 0u8 }, rows[i].label)
+                    v.row("mark", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        if rows[i].symbol != "" { v.system_symbol("s", rows[i].symbol, 16.0, 12.0, ui.FACE_SEMIBOLD, .Color { color: ink }) }
+                    }
+                    v.text("label", short(rows[i].label, MENU_W - 60.0 - wide(rows[i].keys)), v.style(ui.Style { font: vial.kit.body(), color: .Some(ink) }))
+                    v.space()
+                    if rows[i].keys != "" { v.text("keys", rows[i].keys, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.HALF)) })) }
+                }
+                v.on_input { move e => match e.kind {
+                    .Move => if lit { .Take } else { .Send(.Row(.Some(i))) }
+                    .Leave => if lit { .Send(.Row(.None)) } else { .Pass }
+                    _ => .Pass
+                } }
+            }
+        }
+    }
+}

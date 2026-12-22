@@ -1,0 +1,71 @@
+namespace vial.deck
+
+priv fn target(id: u64, x: f32, y: f32, w: f32, h: f32) -> lens.Target {
+    lens.Target { id, kind: lens.WINDOW, display: 1, x, y, w, h, scale: 2.0, name: [0u8; 96], app: [0u8; 64] }
+}
+
+test "a rect counted from the bottom and back is the same rect" {
+    let r = Rect { x: -1200.0, y: 40.0, w: 300.0, h: 200.0 }
+    assert r.flip(1117.0) == Rect { x: -1200.0, y: 877.0, w: 300.0, h: 200.0 }
+    assert r.flip(1117.0).flip(1117.0) == r
+}
+
+test "the window on top is the one under the pointer" {
+    let all = [target(7, 100.0, 100.0, 200.0, 200.0), target(8, 0.0, 0.0, 900.0, 900.0)]
+    assert under(all, Spot { x: 150.0, y: 150.0 }) == .Some(0)
+    assert under(all, Spot { x: 50.0, y: 50.0 }) == .Some(1)
+    assert under(all, Spot { x: 1000.0, y: 50.0 }) == .None
+}
+
+test "fit brings a rect back with the smallest move" {
+    let home = Rect { x: 0.0, y: 0.0, w: 1000.0, h: 600.0 }
+    assert Rect { x: 950.0, y: -20.0, w: 100.0, h: 50.0 }.fit(home) == Rect { x: 900.0, y: 0.0, w: 100.0, h: 50.0 }
+    assert Rect { x: 10.0, y: 10.0, w: 100.0, h: 50.0 }.fit(home) == Rect { x: 10.0, y: 10.0, w: 100.0, h: 50.0 }
+}
+
+test "each corner, edge and the inside of an area take hold of the right edges" {
+    let r = Rect { x: 100.0, y: 100.0, w: 400.0, h: 300.0 }
+    assert grip_at(r, Spot { x: 98.0, y: 103.0 }) == .Some(Grip { l: true, t: true })
+    assert grip_at(r, Spot { x: 505.0, y: 402.0 }) == .Some(Grip { r: true, b: true })
+    assert grip_at(r, Spot { x: 300.0, y: 97.0 }) == .Some(Grip { t: true })
+    assert grip_at(r, Spot { x: 300.0, y: 250.0 }) == .Some(Grip { l: true, t: true, r: true, b: true })
+    assert grip_at(r, Spot { x: 50.0, y: 250.0 }) == .None
+}
+
+test "a dragged edge follows the pointer, stops at the display and turns over" {
+    let home = Rect { x: 0.0, y: 0.0, w: 1000.0, h: 600.0 }
+    let was = Rect { x: 100.0, y: 100.0, w: 200.0, h: 100.0 }
+    let from = Spot { x: 300.0, y: 150.0 }
+    let right = Grip { r: true }
+    assert reshape(was, right, from, Spot { x: 350.4, y: 500.0 }, home) == Rect { x: 100.0, y: 100.0, w: 250.0, h: 100.0 }
+    assert reshape(was, right, from, Spot { x: 5000.0, y: 150.0 }, home) == Rect { x: 100.0, y: 100.0, w: 900.0, h: 100.0 }
+    assert reshape(was, right, from, Spot { x: 60.0, y: 150.0 }, home) == Rect { x: 60.0, y: 100.0, w: 40.0, h: 100.0 }
+}
+
+test "an area moved past the edge keeps its size" {
+    let home = Rect { x: 0.0, y: 0.0, w: 1000.0, h: 600.0 }
+    let was = Rect { x: 100.0, y: 100.0, w: 200.0, h: 100.0 }
+    assert reshape(was, WHOLE, Spot { x: 0.0, y: 0.0 }, Spot { x: 2000.0, y: -500.0 }, home) == Rect { x: 800.0, y: 0.0, w: 200.0, h: 100.0 }
+}
+
+test "a bubble goes to a corner only when it was thrown at one" {
+    let corners = [Spot { x: 100.0, y: 100.0 }, Spot { x: 900.0, y: 100.0 }, Spot { x: 100.0, y: 500.0 }, Spot { x: 900.0, y: 500.0 }]
+    let at = Spot { x: 500.0, y: 300.0 }
+    assert thrown_to(at, Spot { x: 900.0, y: 450.0 }, corners) == .Some(Spot { x: 900.0, y: 500.0 })
+    assert thrown_to(at, Spot { x: -900.0, y: -300.0 }, corners) == .Some(Spot { x: 100.0, y: 100.0 })
+    // Let go gently, and thrown away from every corner.
+    assert thrown_to(at, Spot { x: 90.0, y: 45.0 }, corners) == .None
+    assert thrown_to(Spot { x: 880.0, y: 300.0 }, Spot { x: 900.0, y: 0.0 }, corners) == .None
+}
+
+test "a glide sent back halfway turns without a jump" {
+    let g = Glide.still(0.0)
+    g.go(100.0, 1.0)
+    let mid = g.at(1.1)
+    assert mid > 5.0 && mid < 95.0
+    g.go(0.0, 1.1)
+    assert std.f32.abs(g.at(1.1) - mid) < 0.01
+    // It keeps its speed, so it still travels a little the old way first.
+    assert g.at(1.11) > mid
+    assert g.rests(0.0, 3.0)
+}

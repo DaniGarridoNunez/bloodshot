@@ -1,0 +1,460 @@
+namespace vial.deck
+
+/// What a person and the Mac do to a deck, in order.
+priv fn did(mut d: Deck, move all: Vec<Msg>) needs { lens.Host } {
+    let c = ui.Cmds.new<Msg>()
+    for m in move all { d.update(move m, mut c) }
+}
+
+priv fn put(mut out: [u8], s: str) {
+    let b = std.bytes.of_str(s)
+    for i in 0..b.len() { out[i] = b[i] }
+}
+
+priv fn a_target(kind: u32, id: u64, r: Rect, said: str) -> lens.Target {
+    let name: [u8; 96] = [0u8; 96]
+    let app: [u8; 64] = [0u8; 64]
+    put(mut name, said)
+    put(mut app, said)
+    lens.Target { id, kind, display: 1, x: r.x, y: r.y, w: r.w, h: r.h, scale: 2.0, name, app }
+}
+
+priv fn a_device(said: str) -> lens.Device {
+    let d = lens.Device { id: [0u8; 128], name: [0u8; 96] }
+    put(mut d.id, said)
+    put(mut d.name, "The $said")
+    d
+}
+
+/// A Mac with one display, two windows, a camera and a microphone.
+priv fn desk(mut w: lens.World) {
+    w.targets = [
+        a_target(lens.DISPLAY, 1, Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }, "Built-in Display")
+        a_target(lens.WINDOW, 71, Rect { x: 100.0, y: 100.0, w: 400.0, h: 300.0 }, "Notes")
+        a_target(lens.WINDOW, 72, Rect { x: 0.0, y: 40.0, w: 1200.0, h: 700.0 }, "Safari")
+    ]
+    w.cameras = [a_device("cam")]
+    w.mics = [a_device("mic")]
+}
+
+priv fn calls() -> Vec<str> needs { lens.Fake } {
+    let out: Vec<Vec<str>> = []
+    lens.Fake.world({ mut w => out.push(w.calls.clone()) })
+    out[0].clone()
+}
+
+priv fn wins(d: Deck) -> Vec<Win> {
+    let out: Vec<Win> = []
+    for p in d.panes() { out.push(p.win) }
+    out
+}
+
+test "a control says its name after the pointer rested on it" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => desk(mut w) })
+        let d = Deck.new(Prefs {})
+        d.tick(1.0)
+        did(mut d, [.Hint(.Camera, 300.0)])
+        d.tick(1.1)
+        assert wins(d) == [.Bar]
+        d.tick(1.7)
+        assert wins(d) == [.Bar, .Tip]
+        did(mut d, [.Unhint(.Camera)])
+        assert wins(d) == [.Bar]
+    }
+}
+
+/// A deck on the Mac of `desk`, after its first tick at one second.
+priv fn a_deck(prefs: Prefs) -> Deck needs { lens.Host, lens.Fake } {
+    lens.Fake.world({ mut w => desk(mut w) })
+    let d = Deck.new(prefs)
+    d.tick(1.0)
+    lens.Fake.world({ mut w => w.calls.clear() })
+    d
+}
+
+/// Presses Return until it records. It is second 10 then.
+priv fn rolls(mut d: Deck) needs { lens.Host, lens.Fake } {
+    while !(d.stage is .Folder(_)) { did(mut d, [.Go]) }
+    did(mut d, [.Folder(.Some("/m/One.vial"))])
+    lens.Fake.world({ mut w => w.rec = lens.Rec { phase: lens.ROLLING, elapsed: 2.0, w: 2880, h: 1800, scale: 2.0, system: 1, ..lens.blank() } })
+    d.tick(10.0)
+}
+
+priv fn phase(p: u32, why: str) needs { lens.Fake } {
+    lens.Fake.world({ mut w => w.rec.phase = p; w.error = why.clone() })
+}
+
+/// The folders of the recordings the app was asked to open.
+priv fn opened(d: Deck) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in d.wishes { if w is .Edit(done) { out.push(done.dir.clone()) } }
+    out
+}
+
+test "one display needs no choosing: Return counts down and then it rolls" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Go])
+        assert wins(d) == [.Bar, .Count]
+        d.tick(2.0)
+        d.tick(4.0)
+        assert d.wishes.len() == 0
+        d.tick(4.11)
+        assert d.wishes[0] is .Folder
+        did(mut d, [.Folder(.Some("/m/One.vial"))])
+        assert calls().contains("rec_start 0 1 /m/One.vial")
+        assert d.stage is .Tape { ask: .None, .. }
+    }
+}
+
+test "a second Return skips the countdown and Escape calls it off" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Go, .Back])
+        assert d.stage == .Ready(.Bare)
+        did(mut d, [.Go, .Go])
+        assert d.wishes.len() == 1
+        // It is too late then: the folder is being made.
+        did(mut d, [.Back])
+        assert d.stage is .Folder(_)
+    }
+}
+
+test "a window lights up under the pointer and a click records it" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { source: .Window })
+        lens.Fake.world({ mut w => w.pointer = [150.0, 150.0] })
+        did(mut d, [.Go])
+        assert d.stage == .Windows(.Some(71))
+        assert wins(d) == [.Picker(0), .Bar]
+        did(mut d, [.Light(.None), .Go])
+        assert d.stage == .Windows(.None)
+        did(mut d, [.Back])
+        assert d.stage == .Ready(.Bare)
+        did(mut d, [.Go, .Light(.Some(72))])
+        rolls(mut d)
+        assert calls().contains("rec_start 1 72 /m/One.vial")
+    }
+}
+
+test "with two displays the one that is clicked is recorded, and only then" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.screens.push(lens.Screen { id: 2, x: -1920.0, y: -100.0, w: 1920.0, h: 1080.0, free_x: -1920.0, free_y: -75.0, free_w: 1920.0, free_h: 1055.0 }) })
+        let d = a_deck(Prefs {})
+        did(mut d, [.Go])
+        assert d.stage == .Screens(.Some(1))
+        assert wins(d) == [.Picker(0), .Picker(1), .Bar]
+        did(mut d, [.Light(.Some(2))])
+        rolls(mut d)
+        assert calls().contains("rec_start 0 2 /m/One.vial")
+        // The display left of and above the main one, as AppKit counts.
+        did(mut d, [.Ask(.Discard), .Go, .Go])
+        let left = d.panes()[1]
+        assert left.spec.kind is .OverlayHud { origin: .Some(o), .. } && o.x == -1920.0 && o.y == -80.0
+    }
+}
+
+test "an area is told from its display's corner and offered again next time" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { source: .Area })
+        did(mut d, [.Go, .Go])
+        assert d.stage is .Area(_)
+        did(mut d, [.Press(0, Spot { x: 700.0, y: 500.0 }), .Haul(Spot { x: 300.0, y: 200.0 }), .Release])
+        rolls(mut d)
+        lens.Fake.world({ mut w => if w.capture is .Some(c) { assert c.kind == lens.AREA && [c.x, c.y, c.w, c.h] == [300.0, 200.0, 400.0, 300.0] } else { assert false } })
+        assert wins(d) == [.Edge, .Bar]
+        did(mut d, [.Ask(.Discard), .Go, .Go])
+        assert d.stage is .Area(a) && a.at == .Some(Rect { x: 300.0, y: 200.0, w: 400.0, h: 300.0 })
+    }
+}
+
+test "a slip of the hand does not lose the area that was there" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { source: .Area, area: .Some(Kept { display: 1, at: Rect { x: 300.0, y: 200.0, w: 400.0, h: 300.0 } }) })
+        did(mut d, [.Go, .Press(0, Spot { x: 40.0, y: 50.0 }), .Haul(Spot { x: 44.0, y: 52.0 }), .Release])
+        assert d.stage is .Area(a) && a.at == .Some(Rect { x: 300.0, y: 200.0, w: 400.0, h: 300.0 })
+    }
+}
+
+test "stopping hands over the take, what happened in it, and how the camera sat" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { camera: "cam" })
+        rolls(mut d)
+        lens.Fake.world({ mut w => for i in 0..700 { w.events.push(reel.Event { t: i.to_f64(), x: 0.0, y: 0.0, kind: reel.MOVE, arg: 0 }) } })
+        did(mut d, [.Stop])
+        assert d.stage is .Closing(_)
+        d.tick(10.1)
+        assert opened(d).len() == 0
+        phase(lens.DONE, "")
+        d.tick(10.2)
+        assert d.stage is .Away && wins(d).len() == 0 && d.beat() == 0
+        assert opened(d) == ["/m/One.vial"]
+        for w in d.wishes {
+            if w is .Edit(done) {
+                assert done.take.name == "One" && done.take.w == 2880 && done.take.duration == 2.0 && done.take.system
+                assert done.events.len() == 700
+                assert done.look.show && done.look.shape == d.prefs.look.shape
+            }
+        }
+        assert calls().contains("cam_close")
+    }
+}
+
+test "the hotkey starts, calls off a countdown, and stops" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Toggle])
+        assert d.stage is .Count { .. }
+        did(mut d, [.Toggle])
+        assert d.stage == .Ready(.Bare)
+        rolls(mut d)
+        did(mut d, [.Toggle])
+        assert calls().contains("rec_stop")
+    }
+}
+
+test "restart and discard ask once, and a no goes on recording" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        did(mut d, [.Ask(.Restart), .Back])
+        assert d.stage is .Tape { ask: .None, .. }
+        assert !calls().contains("rec_cancel")
+        did(mut d, [.Ask(.Restart), .Go])
+        assert calls().contains("rec_cancel")
+        assert d.stage is .Count { .. }
+        did(mut d, [.Go, .Folder(.Some("/m/Two.vial")), .Ask(.Discard), .Go])
+        assert d.stage == .Ready(.Bare)
+        assert opened(d).len() == 0
+    }
+}
+
+test "pause and go on" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        did(mut d, [.Pause])
+        d.tick(10.1)
+        did(mut d, [.Pause])
+        assert calls().contains("rec_pause true") && calls().contains("rec_pause false")
+    }
+}
+
+test "a recording that ended badly says why and is opened all the same" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        phase(lens.DONE, "The disk filled up.")
+        d.tick(10.1)
+        assert opened(d).len() == 0
+        assert d.notice() is .Some(n) && n.text == "The disk filled up." && n.go == "Open Recording"
+        did(mut d, [.Go])
+        assert opened(d) == ["/m/One.vial"]
+    }
+}
+
+test "one that could not be saved says why and gives the bar back" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        phase(lens.FAILED, "The window was closed.")
+        d.tick(10.1)
+        assert d.notice() is .Some(n) && n.text == "The window was closed." && n.go == "OK"
+        did(mut d, [.Back])
+        assert d.stage == .Ready(.Bare)
+        did(mut d, [.Go, .Go, .Folder(.None)])
+        assert d.stage is .Broken { saved: .None }
+    }
+}
+
+test "without the screen permission the bar asks, and comes back once it is given" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.screen = lens.UNKNOWN })
+        let d = Deck.new(Prefs {})
+        d.tick(1.0)
+        assert d.stage == .Ready(.Need(lens.SCREEN))
+        assert !calls().contains("ask 0")
+        did(mut d, [.Go])
+        assert calls().contains("ask 0")
+        lens.Fake.world({ mut w => w.screen = lens.DENIED })
+        d.tick(2.0)
+        assert d.notice() is .Some(n) && n.go == "Open Settings"
+        lens.Fake.world({ mut w => w.screen = lens.GRANTED })
+        d.tick(3.0)
+        assert d.stage == .Ready(.Bare)
+    }
+}
+
+test "the camera is asked for when it is picked, never before" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.camera = lens.UNKNOWN })
+        let d = a_deck(Prefs {})
+        did(mut d, [.Open(.Camera)])
+        assert !calls().contains("ask 1")
+        did(mut d, [.Choose(1)])
+        assert d.stage == .Ready(.Need(lens.CAMERA)) && calls().contains("ask 1")
+        assert !calls().contains("cam_open cam")
+        lens.Fake.world({ mut w => w.camera = lens.GRANTED })
+        d.tick(2.0)
+        assert d.stage == .Ready(.Bare) && calls().contains("cam_open cam")
+    }
+}
+
+test "not now turns the microphone off again" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.mic = lens.DENIED })
+        let d = a_deck(Prefs {})
+        did(mut d, [.Open(.Mic), .Choose(1)])
+        assert d.stage == .Ready(.Need(lens.MIC)) && !calls().contains("ask 2")
+        did(mut d, [.Back])
+        assert d.stage == .Ready(.Bare) && d.prefs.mic == ""
+    }
+}
+
+test "a menu works from the keyboard and closes when the person goes elsewhere" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Open(.Mic), .Step(1), .Step(1), .Go])
+        assert d.prefs.mic == "mic" && calls().contains("mic_open mic")
+        did(mut d, [.Open(.Mic), .Step(-1), .Go])
+        assert d.prefs.mic == "" && calls().contains("mic_close")
+        did(mut d, [.Open(.More), .Open(.Camera)])
+        assert wins(d) == [.Bar, .Menu]
+        did(mut d, [.Focus(false)])
+        assert wins(d) == [.Bar]
+    }
+}
+
+test "the latest recordings are one click away" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        d.recent = ["/m/Two.vial", "/m/One.vial"]
+        did(mut d, [.Open(.More)])
+        assert d.rows(.More)[1].label == "Two"
+        did(mut d, [.Choose(2), .Open(.More), .Choose(3)])
+        assert d.wishes[0] is .Open(dir) && dir == "/m/One.vial"
+        assert d.wishes[1] is .Quit
+    }
+}
+
+test "a camera that is unplugged is let go, and used again when it is back" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { camera: "cam" })
+        assert wins(d).contains(.Bubble)
+        lens.Fake.world({ mut w => w.cameras.clear(); w.gen += 1 })
+        d.tick(2.0)
+        assert !wins(d).contains(.Bubble) && calls().contains("cam_close")
+        lens.Fake.world({ mut w => w.cameras.push(a_device("cam")); w.gen += 1 })
+        d.tick(3.0)
+        assert wins(d).contains(.Bubble)
+    }
+}
+
+test "hiding the bubble while recording keeps the camera but not in the edit" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { camera: "cam" })
+        rolls(mut d)
+        did(mut d, [.Tuck])
+        assert !wins(d).contains(.Bubble) && !calls().contains("cam_close")
+        did(mut d, [.Stop])
+        phase(lens.DONE, "")
+        d.tick(10.1)
+        for w in d.wishes { if w is .Edit(done) { assert !done.look.show } }
+        assert d.prefs.camera == "cam"
+    }
+}
+
+test "lost frames and a full disk are one calm word each" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        assert d.word() == ""
+        lens.Fake.world({ mut w => w.rec.dropped = 3 })
+        d.tick(10.1)
+        assert d.word() == "Dropping frames"
+        d.tick(14.2)
+        assert d.word() == ""
+        lens.Fake.world({ mut w => w.space = 1_000_000_000 })
+        d.tick(15.0)
+        assert d.word() == "Disk almost full"
+    }
+}
+
+test "the deck only ticks fast while something moves" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        assert d.beat() == 500
+        did(mut d, [.Go])
+        assert d.beat() == 16
+        did(mut d, [.Go, .Folder(.Some("/m/One.vial"))])
+        d.tick(3.0)
+        d.tick(5.0)
+        assert d.beat() == 33
+    }
+}
+
+/// Drags `win` by `dx`, `dy` in ten steps of `ms` each, with a hand that is not the Mac's pointer.
+priv fn drags(mut d: Deck, win: Win, dx: f32, dy: f32, ms: u64) needs { lens.Host } {
+    lens.Host.scan()
+    did(mut d, [.Grab(win, Spot { x: 60.0, y: 60.0 }, 0)])
+    for i in 1..11 {
+        // The window follows, so what it hears stays near the same place.
+        d.tick(d.now + ms.to_f64() / 1000.0)
+        let _ = d.textures()
+        did(mut d, [.Drag(Spot { x: 60.0 + dx / 10.0, y: 60.0 + dy / 10.0 }, i * ms * 1_000_000)])
+    }
+    did(mut d, [.Drop(10 * ms * 1_000_000)])
+}
+
+test "the bar stays where it is dropped, whole on the screen, in every shape" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        drags(mut d, .Bar, -900.0, -300.0, 16)
+        d.tick(20.0)
+        d.tick(21.0)
+        let r = d.bar_rect()
+        assert r.x == 8.0 && r.y > 400.0 && r.y < 500.0
+        assert d.prefs.bar is .Some(_)
+        // Smaller, it is still around the same spot.
+        did(mut d, [.Go])
+        assert d.bar_rect().x >= 8.0 && d.bar_rect().w < r.w
+    }
+}
+
+test "a bubble thrown at a corner lands there and a placed one stays" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { camera: "cam" })
+        let was = d.bubble_rect()
+        drags(mut d, .Bubble, -200.0, 0.0, 100)
+        d.tick(30.0)
+        assert std.f32.abs(d.bubble_rect().x - (was.x - 200.0)) < 1.0
+        drags(mut d, .Bubble, -300.0, 0.0, 10)
+        d.tick(40.0)
+        assert std.f32.abs(d.bubble_rect().x - 18.0) < 0.01
+    }
+}
+
+test "the bubble's place is told as a share of what was recorded" {
+    let home = Rect { x: 0.0, y: 0.0, w: 1000.0, h: 1000.0 }
+    let whole = Shot { source: .Display, id: 1, at: home, home }
+    let look = reel.Camera { x: 0.5, y: 0.7, size: 0.2, shape: .Circle, ..reel.Camera {} }
+    assert place_in(look, whole).x == 0.5 && place_in(look, whole).y == 0.7
+    let part = Shot { source: .Area, id: 1, at: Rect { x: 400.0, y: 400.0, w: 400.0, h: 400.0 }, home }
+    assert place_in(look, part).x == 0.25 && place_in(look, part).y == 0.75
+    // One that sits outside is brought in.
+    let away = Shot { source: .Area, id: 1, at: Rect { x: 700.0, y: 0.0, w: 300.0, h: 300.0 }, home }
+    assert place_in(look, away).x == 0.13 && place_in(look, away).y == 0.87
+}
+
+test "settings from before the bar could be moved still open" {
+    let old = std.json.decode<Prefs>("{\"source\":\"Window\",\"camera\":\"c\",\"mic\":\"\",\"system\":false}")?
+    assert old.source == .Window && old.camera == "c" && !old.system && old.bar is .None && old.area is .None
+}
+
+test "a long name is cut to its room and a short one is left alone" {
+    assert short("Studio Display", 200.0) == "Studio Display"
+    let cut = short("Quarterly planning notes for the whole team, second draft.md", 200.0)
+    assert std.text.starts_with(cut, "Quarterly planning") && std.text.ends_with(cut, "…")
+    assert wide(cut) <= 200.0
+}

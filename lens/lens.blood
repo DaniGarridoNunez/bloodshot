@@ -40,6 +40,21 @@ pub struct Target {
     pub app: [u8; 64]
 }
 
+/// A display, and the part of it that the menu bar and the Dock leave free. Points as in `Target`.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Screen {
+    /// As in a `Target` of kind `DISPLAY`.
+    pub id: u64
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub free_x: f32
+    pub free_y: f32
+    pub free_w: f32
+    pub free_h: f32
+}
+
 /// A camera or a microphone.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Device {
@@ -194,6 +209,13 @@ pub service Host {
     fn allowed(what: u32) -> u32
     /// Shows the system prompt, or opens the right pane of System Settings when it was denied.
     fn ask(what: u32)
+
+    /// The displays as they are now, main one first. Needs no permission. Returns how many.
+    fn screens(mut out: [lens.Screen]) -> u64
+    /// Where the real pointer is now: x and y, in points as in `Target`.
+    fn pointer(mut out: [f32])
+    /// Free bytes on the disk that recordings go to.
+    fn space() -> u64
 
     /// Starts listing displays, windows, cameras and microphones.
     fn scan()

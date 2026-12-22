@@ -39,7 +39,10 @@ fn shell(s: vial.App, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
         sh.on_change({ i => .Desk(.Sized { w: i.w, h: i.h, scale: i.scale }) })
         beat = quicker(beat, s.desk[0].beat())
     } else {
-        for p in s.deck.panes() { sh.window_with(vial.Win.Deck(p.win), p.title, p.spec) }
+        for p in s.deck.panes() {
+            sh.window_with(vial.Win.Deck(p.win), p.title, p.spec)
+            if p.win == .Bar { sh.on_change({ info => .Deck(.Focus(info.focused)) }) }
+        }
     }
     sh.every("beat", std.time.millis(beat.to_i64()), .Beat)
 }
@@ -85,6 +88,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std
         lens.Host.boot()
         let kept = vial.load_settings()
         let s = vial.App { deck: vial.deck.Deck.new(kept.deck) }
+        s.deck.recent = vial.recent()
         let r = ui.app.Runner.open<vial.Win, vial.Msg>()
         defer r.close()
         r.set_quit_policy(.Explicit)
