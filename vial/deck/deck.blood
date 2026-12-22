@@ -182,6 +182,8 @@ pub enum Wish {
     Edit(vial.deck.Done)
     /// Let the person choose an earlier recording.
     Browse
+    /// Open this one of `Deck.recent`.
+    Open(str)
     Quit
 }
 
@@ -211,6 +213,8 @@ pub struct Hint {
 pub struct Deck {
     pub prefs: vial.deck.Prefs
     pub wishes: Vec<vial.deck.Wish> = []
+    /// The folders of the latest recordings, newest first. The app keeps it.
+    pub recent: Vec<str> = []
     pub stage: vial.deck.Stage = .Ready(.Bare)
     /// Why it went wrong, in one sentence.
     pub trouble: str = ""
@@ -402,7 +406,7 @@ priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.H
             d.prefs.mic = if i == 0 { "" } else { lens.text(d.mics[i - 1].id) }
             if i > 0 { need(mut d, lens.MIC) }
         }
-        .More => if i == 0 { d.wishes.push(.Browse) } else { d.wishes.push(.Quit) }
+        .More => if i == 0 { d.wishes.push(.Browse) } else if i <= d.recent.len() { d.wishes.push(.Open(d.recent[i - 1].clone())) } else { d.wishes.push(.Quit) }
     }
 }
 
@@ -454,14 +458,12 @@ priv fn stop(mut d: vial.deck.Deck) needs { lens.Host } {
 priv fn finish(mut d: vial.deck.Deck, shot: vial.deck.Shot) needs { lens.Host } {
     drain(mut d)
     let r = d.rec
-    let path = std.text.split(d.dir, "/")
-    let name = std.text.replace(path[path.len() - 1], ".vial", "")
     let look = place_in(d.prefs.look, shot)
     look.show = !d.tucked
     d.wishes.push(.Edit(vial.deck.Done {
         dir: d.dir.clone(), look, events: std.mem.take(mut d.events)
         take: reel.Take {
-            name, source: shot.source, w: r.w, h: r.h, scale: r.scale, duration: r.elapsed
+            name: title(d.dir), source: shot.source, w: r.w, h: r.h, scale: r.scale, duration: r.elapsed
             cam_w: r.cam_w, cam_h: r.cam_h, cam_start: r.cam_start, system: r.system == 1, mic: r.mic == 1
         }
     }))

@@ -53,3 +53,18 @@ test "settings start as defaults and survive a launch" {
         assert vial.load_settings() == s
     }
 }
+
+test "the latest three recordings come newest first, without unfinished ones" {
+    let home = std.sys.EnvMap.from_in(.Exact, [("HOME", "/h")])?
+    provide { std.sys.Env.Fixed(move home), std.sys.MemFs() } {
+        for name in ["B", "C", "A", "D"] {
+            let p = sample()
+            p.dir = "/h/Movies/Vial/$name.vial"
+            std.sys.Fs.make_dir_all(p.dir)?
+            vial.save(p)?
+            std.sys.Fs.set_times("${p.dir}/take.json", .Omit, .Now)?
+        }
+        std.sys.Fs.make_dir_all("/h/Movies/Vial/Never.vial")?
+        assert vial.recent() == ["/h/Movies/Vial/D.vial", "/h/Movies/Vial/A.vial", "/h/Movies/Vial/C.vial"]
+    }
+}

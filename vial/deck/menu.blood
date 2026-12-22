@@ -16,14 +16,12 @@ fn menu(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
                 }) }) { mut v =>
                     v.on_click(.Choose(i))
                     v.describe(if rows[i].on { ui.CHECKED } else { 0u8 }, rows[i].label)
-                    if of != .More {
-                        v.row("mark", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                            if rows[i].on { v.system_symbol("s", "checkmark", 14.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: ink }) }
-                        }
+                    v.row("mark", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        if rows[i].symbol != "" { v.system_symbol("s", rows[i].symbol, 16.0, 12.0, ui.FACE_SEMIBOLD, .Color { color: ink }) }
                     }
-                    v.text("label", rows[i].label, v.style(ui.Style { font: vial.kit.body(), color: .Some(ink) }))
+                    v.text("label", short(rows[i].label, MENU_W - 60.0 - wide(rows[i].keys)), v.style(ui.Style { font: vial.kit.body(), color: .Some(ink) }))
                     v.space()
-                    if rows[i].keys != "" { v.text("keys", rows[i].keys, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.LOW)) })) }
+                    if rows[i].keys != "" { v.text("keys", rows[i].keys, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.HALF)) })) }
                 }
                 v.on_input { move e => match e.kind {
                     .Move => if lit { .Take } else { .Send(.Row(.Some(i))) }

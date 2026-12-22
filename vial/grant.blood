@@ -23,6 +23,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Some(dir) => vial.open(mut s, dir)
                 .None => {}
             }
+            .Open(dir) => vial.open(mut s, dir)
             .Quit => r.request_quit()
         }
     }
@@ -52,6 +53,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Close => {
                     lens.Host.close()
                     s.desk.clear()
+                    s.deck.recent = vial.recent()
                     tell(mut r, mut s, .Deck(.Show))
                     break
                 }

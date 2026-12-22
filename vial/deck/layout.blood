@@ -28,7 +28,7 @@ pub const FAR: f32 = 14.0
 pub const RECORD_W: f32 = 98.0
 priv const DEVICES: f32 = PAD + 3.0 * SEG_W + 4.0 + FAR
 priv const FULL_W: f32 = DEVICES + 3.0 * BUTTON + 2.0 * NEAR + FAR + RECORD_W + NEAR + BUTTON + PAD
-priv const MENU_W: f32 = 248.0
+pub const MENU_W: f32 = 288.0
 pub const ROW_H: f32 = 30.0
 pub const MENU_PAD: f32 = 6.0
 
@@ -148,6 +148,7 @@ priv fn find(all: [lens.Device], id: str) -> Option<u64> {
 
 /// A line of a menu.
 pub struct Row {
+    pub symbol: str = ""
     pub label: str
     pub keys: str = ""
     pub on: bool = false
@@ -155,16 +156,28 @@ pub struct Row {
 
 fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let what = match of {
-        .More => return [vial.deck.Row { label: "Open Recording…", keys: "⌘O" }, vial.deck.Row { label: "Quit Vial", keys: "⌘Q" }]
+        .More => {
+            let out: Vec<vial.deck.Row> = [vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O" }]
+            for dir in d.recent { out.push(vial.deck.Row { symbol: "film", label: title(dir) }) }
+            out.push(vial.deck.Row { symbol: "power", label: "Quit Vial", keys: "⌘Q" })
+            return out
+        }
         .Camera => lens.CAMERA
         .Mic => lens.MIC
     }
     let all = if of == .Camera { d.cameras } else { d.mics }
     let none = if of == .Camera { if all.len() == 0 { "No camera found" } else { "No Camera" } } else if all.len() == 0 { "No microphone found" } else { "No Microphone" }
     let out: Vec<vial.deck.Row> = []
-    out.push(vial.deck.Row { label: none, on: !d.on(what) })
-    for i in 0..all.len() { out.push(vial.deck.Row { label: lens.text(all[i].name), on: d.on(what) && d.device(what) == .Some(i) }) }
+    out.push(a_choice(none, !d.on(what)))
+    for i in 0..all.len() { out.push(a_choice(lens.text(all[i].name), d.on(what) && d.device(what) == .Some(i))) }
     out
+}
+priv fn a_choice(label: str, on: bool) -> vial.deck.Row { vial.deck.Row { symbol: if on { "checkmark" } else { "" }, label: label.clone(), on } }
+
+/// What a recording is called: its folder's name.
+fn title(dir: str) -> str {
+    let path = std.text.split(dir, "/")
+    std.text.replace(path[path.len() - 1], ".vial", "")
 }
 
 /// The line a menu opens with: the one in use.
@@ -227,6 +240,18 @@ fn wide(text: str) -> f32 {
         }
     }
     w
+}
+
+/// `text` on one line of `room` points, cut with an ellipsis when it is longer. Blood would wrap it.
+fn short(text: str, room: f32) -> str {
+    if wide(text) <= room { return text.clone() }
+    let out = ""
+    for c in std.text.chars(text) {
+        let more = "$out${std.text.from_scalar(c)}"
+        if wide(more) + 11.0 > room { break }
+        out = more
+    }
+    "$out…"
 }
 
 /// How wide `vial.kit.pill` comes out.

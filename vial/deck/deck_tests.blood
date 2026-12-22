@@ -326,6 +326,18 @@ test "a menu works from the keyboard and closes when the person goes elsewhere" 
     }
 }
 
+test "the latest recordings are one click away" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        d.recent = ["/m/Two.vial", "/m/One.vial"]
+        did(mut d, [.Open(.More)])
+        assert d.rows(.More)[1].label == "Two"
+        did(mut d, [.Choose(2), .Open(.More), .Choose(3)])
+        assert d.wishes[0] is .Open(dir) && dir == "/m/One.vial"
+        assert d.wishes[1] is .Quit
+    }
+}
+
 test "a camera that is unplugged is let go, and used again when it is back" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs { camera: "cam" })
@@ -438,4 +450,11 @@ test "the bubble's place is told as a share of what was recorded" {
 test "settings from before the bar could be moved still open" {
     let old = std.json.decode<Prefs>("{\"source\":\"Window\",\"camera\":\"c\",\"mic\":\"\",\"system\":false}")?
     assert old.source == .Window && old.camera == "c" && !old.system && old.bar is .None && old.area is .None
+}
+
+test "a long name is cut to its room and a short one is left alone" {
+    assert short("Studio Display", 200.0) == "Studio Display"
+    let cut = short("Quarterly planning notes for the whole team, second draft.md", 200.0)
+    assert std.text.starts_with(cut, "Quarterly planning") && std.text.ends_with(cut, "…")
+    assert wide(cut) <= 200.0
 }

@@ -87,6 +87,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std
         lens.Host.boot()
         let kept = vial.load_settings()
         let s = vial.App { deck: vial.deck.Deck.new(kept.deck) }
+        s.deck.recent = vial.recent()
         let r = ui.app.Runner.open<vial.Win, vial.Msg>()
         defer r.close()
         r.set_quit_policy(.Explicit)
