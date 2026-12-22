@@ -14,10 +14,6 @@ static double screen_checked;
 
 double host_now(void) { return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())); }
 
-NSString *text(Bytes s, size_t n) {
-    return [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding];
-}
-
 // Fills `out` with whole characters and a zero after them.
 void put_text(uint8_t *out, size_t cap, NSString *s) {
     memset(out, 0, cap);

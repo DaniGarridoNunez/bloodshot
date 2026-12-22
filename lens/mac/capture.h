@@ -20,7 +20,9 @@ extern bool fake_devices;
 extern NSString *pointer_script;
 
 double host_now(void);
-NSString *text(Bytes s, size_t n);
+static inline NSString *text(Bytes s, size_t n) {
+    return [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding];
+}
 void put_text(uint8_t *out, size_t cap, NSString *s);
 
 // Any queue. The recording takes what it can use.
