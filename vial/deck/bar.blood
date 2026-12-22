@@ -18,7 +18,7 @@ pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) 
 
 priv fn bar(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     keys(d, mut v)
-    v.stack("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(vial.kit.shade(DARK)) }) }) { mut v =>
+    v.stack("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(vial.kit.shade(d.dark.at(d.now))) }) }) { mut v =>
         v.rect("grip", ui.Box { w: .Fill, h: .Fill })
         grip(d, .Bar, mut v)
         // Laid out for the size it is heading for, so the bar opens and closes over it from the middle.

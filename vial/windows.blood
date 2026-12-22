@@ -13,6 +13,7 @@ pub fn dress(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut done: Ve
         if !r.is_open(w.0) || done.contains(w) { continue }
         done.retain({ d => d.0 != w.0 })
         let ok = r.with_window(w.0) { mut win =>
+            let _ = win.font_features(ui.FACE_MEDIUM, "tnum")
             if w.1 > 0.0 {
                 let _ = win.set_glass(ui.GlassKnobs.glass(.Regular, w.1))
                 // Over the veils of the deck, which are over the menu bar and the Dock.
