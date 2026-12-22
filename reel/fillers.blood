@@ -1,0 +1,54 @@
+/// The sounds people make while they think.
+namespace reel
+
+/// The fillers that are still in the video, by their index in the words. `cut_words` takes them out.
+///
+/// Known in English, Spanish, French, German, Italian and Portuguese, and only sounds that mean nothing
+/// in that language. "um" is German for "at" and Portuguese for "one", "er" is German for "he", so there
+/// they stay. So do words that are fillers only now and then, like "like", "pues", "alors", "also",
+/// "allora" or "tipo", and "ah", "oh" and "mm", which often say something.
+pub fn fillers(e: reel.Edit, t: reel.Transcript) -> Vec<u64> {
+    let texts = reel.spelled(e, t.words)
+    let left = reel.said(e, t.words)
+    let language = std.text.lower(t.language)
+    let out: Vec<u64> = []
+    for i in 0..texts.len() {
+        // "Está bien, eh." is a question, "eh, está bien" is not.
+        let asks = i > 0 && mark_of(texts[i]) == .Stop && mark_of(texts[i - 1]) != .Stop && language.starts_with("es")
+        if left[i] && !asks && language != "" && reel.hesitates(texts[i], language) { out.push(i) }
+    }
+    out
+}
+
+/// True when the word is a filler in that language, or in any when `language` is empty. Not with a
+/// question or exclamation mark, because then somebody means it, and not in capitals, as in "the ER".
+pub fn hesitates(word: str, language: str) -> bool {
+    if word.contains("?") || word.contains("!") || (std.text.upper(word) == word && legible(word)) { return false }
+    // However long it is drawn out: "Ummm," is "um".
+    let sound = ""
+    let last = std.text.Char(0)
+    let over = false
+    for c in std.text.lower(word).chars() {
+        if !std.text.is_alphabetic(c) {
+            over = sound != ""
+            continue
+        }
+        // "uh-huh" says yes.
+        if over { return false }
+        if c != last { std.text.push_char(mut sound, c) }
+        last = c
+    }
+    // "To err is human."
+    if sound == "er" && std.text.lower(word).contains("err") { return false }
+    for (code, sounds) in [
+        ("en", "um uh uhm hm er erm ehm")
+        ("es", "eh em ehm um uh uhm hm")
+        ("fr", "euh heu euhm hum hm uhm ehm")
+        ("de", "äh ähm öh öhm hm ehm uhm")
+        ("it", "ehm uhm um hm em emh")
+        ("pt", "hã ãh ahn hum hm ehm uhm")
+    ] {
+        if (language == "" || language.starts_with(code)) && std.text.split(sounds, " ").contains(sound) { return true }
+    }
+    false
+}

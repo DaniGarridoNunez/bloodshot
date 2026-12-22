@@ -1,0 +1,293 @@
+/// What is said, as lines on the video.
+///
+/// The rules are those of the BBC's and Netflix's subtitle guides, as far as they fit a caption nobody
+/// checks by hand: two lines of 42 characters at most, a caption for each sentence where that works,
+/// breaks at commas, pauses and before "and" rather than anywhere else, not after a little word like
+/// "the", and no gap between two captions that is too short to be seen as one.
+namespace reel
+
+/// Width of a line. A Chinese, Japanese or Korean sign is as wide as two letters.
+priv const LINE: u64 = 42
+/// Times are seconds of the finished video. A pause this long ends a caption.
+priv const HUSH: f64 = 1.0
+/// This much of a pause is a good place to end one.
+priv const COMMA: f64 = 0.3
+/// Shorter gaps between two captions are closed.
+priv const GAP: f64 = 1.0
+/// How long a caption stays before a gap.
+priv const AFTER: f64 = 0.5
+priv const AT_LEAST: f64 = 1.0
+priv const AT_MOST: f64 = 7.0
+
+/// The captions, in source seconds: sorted, never two at once. A line break in `Label.text` is where the
+/// second line starts. They say what is left in the video, whether or not `Edit.captions` is on.
+pub fn captions(e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
+    let list = [reel.Label { a: e.to_src(l.a), b: e.to_src(l.b), text: l.text.clone() } for l in lines(e, words)]
+    // The last instant of a very fast clip can round to nothing.
+    list.retain { l => l.a < l.b }
+    list
+}
+
+/// The captions as an `.srt` file for the finished video.
+pub fn srt(e: reel.Edit, words: [reel.Word]) -> str {
+    let out = ""
+    let n: u64 = 0
+    for l in lines(e, words) {
+        n += 1
+        out.push("$n\n${stamp(l.a)} --> ${stamp(l.b)}\n${l.text}\n\n")
+    }
+    out
+}
+
+/// `t` as "01:02:03,456".
+priv fn stamp(t: f64) -> str {
+    let ms = (t * 1000.0).round().to_u64()
+    let out = ""
+    for (n, size, sign) in [(ms / 3_600_000, 2u64, ":"), (ms / 60_000 % 60, 2, ":"), (ms / 1000 % 60, 2, ","), (ms % 1000, 3, "")] {
+        std.text.push_u64_pad_start(mut out, n, size, std.text.Char('0'))
+        out.push(sign)
+    }
+    out
+}
+
+/// How a piece of text ends.
+@derive(Copy, Eq)
+priv enum Mark { None, Comma, Stop }
+
+/// Text that stays in one piece, in output seconds.
+priv struct Piece {
+    a: f64
+    b: f64
+    text: str
+    mark: Mark
+    /// Letters in it.
+    letters: u64
+    /// Width of everything up to and with this piece, spaces included.
+    upto: u64 = 0
+    /// Width of the space before it.
+    space: u64 = 1
+}
+
+/// The captions in output seconds.
+priv fn lines(e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
+    let list = pieces(e, words)
+    let total = e.duration()
+    let out: Vec<reel.Label> = []
+    for (from, turn, to) in best(list) {
+        let text = ""
+        for i in from..to {
+            if i > from { text.push(if i == turn { "\n" } else if list[i].space > 0 { " " } else { "" }) }
+            text.push(list[i].text)
+        }
+        out.push(reel.Label { a: list[from].a, b: std.f64.min(leaves(list, from, to), total), text })
+    }
+    out
+}
+
+/// When the caption of the pieces `from..to` makes way.
+priv fn leaves(list: Vec<Piece>, from: u64, to: u64) -> f64 {
+    let end = std.f64.max(list[to - 1].b + AFTER, list[from].a + AT_LEAST)
+    if to < list.len() && list[to].a - end < GAP { list[to].a } else { end }
+}
+
+/// The captions as `from`, the piece that starts the second line, and `to`: the way through the text
+/// that costs least. The numbers are prices, and only their order means something.
+priv fn best(list: Vec<Piece>) -> Vec<(u64, u64, u64)> {
+    let n = list.len()
+    let paid: Vec<f64> = Vec.filled(n + 1, std.f64.INFINITY)
+    let step: Vec<(u64, u64)> = Vec.filled(n + 1, (0, 0))
+    paid[0] = 0.0
+    for to in 1..=n {
+        let stops: f64 = 0.0
+        for back in 1..=to {
+            let from = to - back
+            if back > 1 {
+                if list[from + 1].a - list[from].b >= HUSH || list[to - 1].b - list[from].a > AT_MOST { break }
+                if list[from].mark == .Stop { stops += 1.0 }
+            }
+            let w = width(list, from, to)
+            if back > 1 && w > 2 * LINE + 1 { break }
+            let (turn, fold) = folded(list, from, to)
+            let empty = 1.0 - std.f64.min(w.to_f64() / (2 * LINE).to_f64(), 1.0)
+            let cost = paid[from] + 10.0 + fold + 20.0 * stops + 10.0 * empty * empty
+            // A caption that is gone before it is read is worse than two sentences in one.
+            let shown = leaves(list, from, to) - list[from].a
+            if shown < AT_LEAST { cost += 15.0 + 40.0 * (AT_LEAST - shown) }
+            if to < n { cost += seam(list, to) }
+            // One word of a sentence, alone.
+            if back == 1 && list[from].space > 0 && (list[from].mark != .Stop || (from > 0 && list[from - 1].mark != .Stop)) { cost += 20.0 }
+            if cost < paid[to] {
+                paid[to] = cost
+                step[to] = (from, turn)
+            }
+        }
+    }
+    let out: Vec<(u64, u64, u64)> = []
+    let to = n
+    while to > 0 {
+        let (from, turn) = step[to]
+        out.push((from, turn, to))
+        to = from
+    }
+    out.reverse()
+    out
+}
+
+/// Where the second line of `from..to` starts, and what that costs. It starts at `to` when one line is
+/// enough. The cost is infinite when two are not.
+priv fn folded(list: Vec<Piece>, from: u64, to: u64) -> (u64, f64) {
+    if to - from == 1 || width(list, from, to) <= LINE { return (to, 0.0) }
+    let (turn, least) = (to, std.f64.INFINITY)
+    for i in from + 1..to {
+        let (up, down) = (width(list, from, i), width(list, i, to))
+        if (up > LINE && i - from > 1) || (down > LINE && to - i > 1) { continue }
+        let cost = 6.0 * (up.to_f64() - down.to_f64()).abs() / LINE.to_f64()
+        if up > down { cost += 1.0 }
+        cost += seam(list, i) / 4.0
+        // The last word on a line of its own, or the first.
+        if to - i == 1 && list[i].space > 0 { cost += 20.0 }
+        if i - from == 1 { cost += 5.0 }
+        if cost < least {
+            least = cost
+            turn = i
+        }
+    }
+    (turn, least)
+}
+
+/// What a break before piece `i` costs.
+priv fn seam(list: Vec<Piece>, i: u64) -> f64 {
+    let p = list[i - 1]
+    let pause = list[i].a - p.b
+    if p.mark == .Stop || pause >= HUSH { return 0.0 }
+    if p.mark == .Comma || pause >= COMMA { return 4.0 }
+    if std.text.split(JOINTS, " ").contains(std.text.lower(list[i].text)) { return 7.0 }
+    // In all languages with spaces the articles, prepositions and pronouns are the short words, and they
+    // belong to what follows.
+    15.0 + (if p.letters < 5 { (5 - p.letters).to_f64() * 3.0 } else { 0.0 })
+}
+
+/// Words that begin a new part of a sentence, in the languages of `reel.fillers`.
+priv const JOINTS: str = "and but or because which while when where if y pero porque cuando mientras donde si et mais ou parce quand und aber oder weil dass wenn während e ma perché quando mentre dove se mas enquanto onde"
+
+priv fn width(list: Vec<Piece>, from: u64, to: u64) -> u64 {
+    list[to - 1].upto - (if from > 0 { list[from - 1].upto + list[from].space } else { 0 })
+}
+
+/// The words that are left, ready to be laid out. What a cut does to a sentence is put right: "Um, so we
+/// start." becomes "So we start."
+priv fn pieces(e: reel.Edit, words: [reel.Word]) -> Vec<Piece> {
+    let texts = reel.spelled(e, words)
+    let left = reel.said(e, words)
+    let out: Vec<Piece> = []
+    // The words cut since the last piece: from which one on.
+    let cut: Option<u64> = .None
+    for i in 0..words.len {
+        if !left[i] || texts[i] == "" {
+            if cut.is_none() { cut = .Some(i) }
+            continue
+        }
+        let text = texts[i].clone()
+        if cut is .Some(c) { mend(mut out, mut text, words, c, i) }
+        cut = .None
+        let (a, b) = (e.to_out(words[i].a), e.to_out(words[i].b))
+        let all = std.text.str_width(text).to_f64()
+        let at: u64 = 0
+        for part in std.text.split_whitespace(text) {
+            let w = std.text.str_width(part)
+            let from = a + (b - a) * at.to_f64() / all
+            at += w + 1
+            let letters: u64 = 0
+            for c in part.chars() { if std.text.is_alphanumeric(c) { letters += 1 } }
+            let n = out.len()
+            let space: u64 = 1
+            if n > 0 {
+                if joins(out[n - 1].text, part) { space = 0 }
+                // "Dr. Smith" and "at 5 p.m. we" do not end a sentence.
+                if out[n - 1].mark == .Stop && starts_small(part) { out[n - 1].mark = .None }
+            }
+            out.push(Piece { a: from, b: a + (b - a) * std.f64.min((at - 1).to_f64() / all, 1.0), text: part.clone(), mark: mark_of(part), letters, upto: w + (if n > 0 { out[n - 1].upto + space } else { 0 }), space })
+        }
+    }
+    let nothing = ""
+    if cut is .Some(c) { mend(mut out, mut nothing, words, c, words.len) }
+    out
+}
+
+/// Puts right what the cut words `from..to` leave behind: the end of the sentence they ended, or the
+/// start of `next`, which now begins one.
+priv fn mend(mut out: Vec<Piece>, mut next: str, words: [reel.Word], from: u64, to: u64) {
+    let last = words[to - 1].text.clone()
+    let ended = mark_of(last) == .Stop
+    let n = out.len()
+    if n == 0 || out[n - 1].mark == .Stop {
+        if !ended && starts_small(next) && std.text.lower(next) == next { next = capital(next) }
+        return
+    }
+    let text = uncomma(out[n - 1].text)
+    if ended {
+        text.push(sign(last))
+    } else {
+        // "We can, uh, click it" had its commas for the "uh".
+        if mark_of(last) != .Comma { return }
+        for i in from..to { if !reel.hesitates(words[i].text, "") { return } }
+    }
+    out[n - 1].upto = out[n - 1].upto + std.text.str_width(text) - std.text.str_width(out[n - 1].text)
+    out[n - 1].mark = if ended { .Stop } else { .None }
+    out[n - 1].text = text
+}
+
+priv const STOPS: str = ".?!…。？！"
+priv const COMMAS: str = ",;:–—、，；："
+/// They may come after a full stop.
+priv const CLOSERS: str = "\"'”’»)]」』）"
+
+priv fn mark_of(text: str) -> Mark {
+    let end = sign(text)
+    if COMMAS.contains(end) { return .Comma }
+    if !STOPS.contains(end) { return .None }
+    match std.text.lower(text) {
+        "mr." | "mrs." | "ms." | "dr." | "st." | "prof." | "vs." | "sr." | "sra." => .None
+        _ => .Stop
+    }
+}
+
+/// The last sign of a word, not counting quotes and brackets.
+priv fn sign(text: str) -> str {
+    let end = std.text.Char(' ')
+    for c in text.chars() { if !CLOSERS.contains(std.text.from_scalar(c)) { end = c } }
+    std.text.from_scalar(end)
+}
+
+/// The word without commas after it.
+priv fn uncomma(text: str) -> str {
+    let end = text.len()
+    let at: u64 = 0
+    for c in text.chars() {
+        let sign = std.text.from_scalar(c)
+        at += sign.len()
+        if !COMMAS.contains(sign) { end = at }
+    }
+    text[0..end].clone()
+}
+
+priv fn starts_small(text: str) -> bool {
+    for c in text.chars() { return std.text.upper_char(c) != c }
+    false
+}
+
+priv fn capital(text: str) -> str {
+    let out = ""
+    for c in text.chars() { std.text.push_char(mut out, if out == "" { std.text.upper_char(c) } else { c }) }
+    out
+}
+
+/// True when no space belongs between the two. Chinese and Japanese have none.
+priv fn joins(left: str, right: str) -> bool {
+    let end = std.text.Char(0)
+    for c in left.chars() { end = c }
+    for c in right.chars() { return unspaced(end) && unspaced(c) }
+    false
+}
+
+priv fn unspaced(c: u32) -> bool { (c >= 0x3000 && c < 0xA000) || (c >= 0xF900 && c < 0xFB00) || (c >= 0xFF00 && c < 0xFFF0) || c >= 0x20000 }

@@ -1,0 +1,106 @@
+namespace reel
+
+/// The captions as "start-end text", a line each, with "/" where the second line starts. Times are
+/// source seconds, to a tenth.
+priv fn shown_as(e: reel.Edit, words: Vec<reel.Word>) -> str {
+    std.text.join(["${tenth(l.a)}-${tenth(l.b)} ${l.text.replace("\n", "/")}" for l in reel.captions(e, words)], "\n")
+}
+priv fn whole() -> reel.Edit { reel.Edit.fresh(take_of(60.0), []) }
+priv fn captioned(text: str) -> str { shown_as(whole(), speech_of(text)) }
+
+/// The captions of what is left after cutting the words `cuts`, without times.
+priv fn mended(text: str, cuts: Vec<u64>) -> str {
+    let words = speech_of(text)
+    let e = whole()
+    for i in cuts { assert reel.cut_words(mut e, take_of(60.0), words, i, i) }
+    std.text.join([l.text.replace("\n", " ") for l in reel.captions(e, words)], " ")
+}
+
+test "captions end where sentences do, and never with a little word" {
+    assert captioned("Hello everyone. Today I want to show you how the new editor of Vial works, and why you will never open another one.")
+        == "0.0-3.7 Hello everyone. Today I want to show/you how the new editor of Vial works,\n3.7-6.1 and why you will never open another one."
+}
+
+test "a pause ends a caption, a gap too short to see is closed" {
+    assert captioned("First we open the settings, |||then we choose a camera ||||||||||||and that is it. ||||||||||||||||||||||||||||||So let us start.")
+        == "0.0-4.1 First we open the settings,/then we choose a camera\n4.1-5.3 and that is it.\n7.8-9.1 So let us start."
+}
+
+test "short sentences share a caption, a long one is shared out evenly" {
+    assert captioned("Yes. No. Really? Of course, because the settings are in the menu bar and nobody finds them there without help from a friend.")
+        == "0.0-3.4 Yes. No. Really? Of course,/because the settings are in the menu bar\n3.4-6.7 and nobody finds them there/without help from a friend."
+}
+
+test "a sentence is still one after a word is cut out of it" {
+    assert mended("Um, so we start. Then, uh, we stop, um. Now go.", [0, 5, 8]) == "So we start. Then we stop. Now go."
+    // Cutting whole sentences leaves the others alone.
+    assert mended("We start. Wait, no. Then we go on.", [2, 3]) == "We start. Then we go on."
+    assert mended("Red, green, blue.", [1]) == "Red, blue."
+    assert mended("I like it. Um. But why, um?", [3, 6]) == "I like it. But why?"
+}
+
+test "corrected words are what is shown" {
+    let words = speech_of("We put Vile on Git Hub. It helps.")
+    let e = whole()
+    e.correct(words[2], "Vial for Mac")
+    e.correct(words[4], "GitHub")
+    e.correct(words[5], "")
+    assert std.text.join([l.text.clone() for l in reel.captions(e, words)], "|") == "We put Vial for Mac on GitHub.|It helps."
+}
+
+test "titles and small letters do not end a sentence, Chinese has no spaces" {
+    assert captioned("Dr. Smith met Mr. Jones at 5 p.m. in the lobby. They talked.") == "0.0-2.3 Dr. Smith met Mr. Jones/at 5 p.m. in the lobby.\n2.3-3.4 They talked."
+    assert captioned("我们 今天 看 一下 新的 编辑器。 它 非常 简单， 每个人 都 可以 使用 Vial 来 录制 屏幕 而且 不用 学习 任何 东西。")
+        == "0.0-1.6 我们今天看一下新的编辑器。\n1.6-5.9 它非常简单，每个人都可以使用 Vial/来录制屏幕而且不用学习任何东西。"
+}
+
+test "the file has the times of the finished video" {
+    let words = speech_of("One two three. |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||Four five six.", 1.0)
+    let e = whole()
+    e.clips = [clip(1.0, 2.5), clip(7.0, 60.0, 2.0)]
+    assert reel.srt(e, words) == "1\n00:00:00,000 --> 00:00:02,010\nOne two three.\n\n2\n00:00:02,010 --> 00:00:03,010\nFour five six.\n\n"
+    // An hour later.
+    assert reel.srt(reel.Edit.fresh(take_of(9000.0), []), speech_of("Late.", 3725.5)) == "1\n01:02:05,500 --> 01:02:06,500\nLate.\n\n"
+}
+
+test "nothing to say makes no captions" {
+    let words = speech_of("One two. Three.")
+    let e = whole()
+    assert reel.captions(e, []).is_empty() && reel.srt(e, []) == "" && reel.said(e, []).is_empty()
+    assert reel.cut_words(mut e, take_of(60.0), words, 0, 2)
+    assert reel.captions(e, words).is_empty() && reel.srt(e, words) == ""
+    e.clips = [clip(30.0, 40.0)]
+    assert reel.captions(e, words).is_empty()
+    e.clips = [clip(0.0, 40.0)]
+    assert shown_as(e, [words[0].clone()]) == "0.0-1.0 One"
+}
+
+test "captions keep the rules whatever is said and cut" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(20.0 + r.unit() * 60.0)
+    let words = chatter(take.duration, mut r)
+    let e = reel.Edit.fresh(take, [])
+    for _ in 0..r.below(20) { let i = r.below(words.len()); let _ = reel.cut_words(mut e, take, words, i, i) }
+    for _ in 0..r.below(20) { poke(mut e, take, [], mut r) }
+    let left = reel.said(e, words)
+    let list = reel.captions(e, words)
+    let end: f64 = 0.0
+    let shown: u64 = 0
+    for i in 0..list.len() {
+        let l = list[i]
+        assert l.a < l.b && l.a >= end
+        let gap = e.to_out(l.a) - e.to_out(end)
+        assert i == 0 || l.a == end || gap >= 0.99
+        end = l.b
+        let rows = std.text.split(l.text, "\n")
+        assert rows.len() <= 2
+        for row in rows {
+            let parts = std.text.split_whitespace(row)
+            assert parts.len() == 1 || std.text.str_width(row) <= 42
+            shown += parts.len()
+        }
+    }
+    assert end <= take.duration
+    assert shown == left.count({ ok => ok })
+    assert reel.srt(e, words).split(" --> ").len() == list.len() + 1
+}
