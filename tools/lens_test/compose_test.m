@@ -1,0 +1,956 @@
+// Checks the compositing half of `lens` from outside: makes a take whose every frame says which one it
+// is, then looks at the pixels and samples that come back. Run through scripts/test_compose.sh.
+//
+//   compose_test make TAKE       writes the take the checks read
+//   compose_test look TAKE       colours, geometry, pointer, camera, cuts, motion blur
+//   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
+//   compose_test movie TAKE      the three film formats
+//   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
+//   compose_test bench           speed of export, preview and scrubbing on a 4K take
+//   compose_test stills FOLDER   pictures to look at
+#define Style MacStyle
+#import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
+#import <VideoToolbox/VideoToolbox.h>
+#import <objc/runtime.h>
+#undef Style
+#import "lens.h"
+
+enum { BG_COLOR, BG_MESH, BG_IMAGE };
+enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
+enum { HEVC, H264, PRORES, GIF };
+
+static int failures, checks;
+static NSString *folder;       // This run's own, deleted at its end.
+static NSString *take_folder;
+
+static void check(bool ok, NSString *what, ...) {
+    va_list args;
+    va_start(args, what);
+    NSString *s = [[NSString alloc] initWithFormat:what arguments:args];
+    va_end(args);
+    checks++;
+    failures += !ok;
+    printf("%s  %s\n", ok ? "pass" : "FAIL", s.UTF8String);
+    fflush(stdout);
+}
+
+static double clock_now(void) { return CACurrentMediaTime(); }
+
+static NSString *last_error(void) {
+    uint8_t b[1024];
+    size_t n = lens_error(b, sizeof b);
+    return [[NSString alloc] initWithBytes:b length:n encoding:NSUTF8StringEncoding];
+}
+
+static NSString *in_folder(NSString *name) { return [folder stringByAppendingPathComponent:name]; }
+static NSString *in_take(NSString *name) { return [take_folder stringByAppendingPathComponent:name]; }
+
+// Lets the run loop turn, as the app's does, until `done` or the time is up.
+static bool spin(double seconds, bool (^done)(void)) {
+    double end = clock_now() + seconds;
+    while (clock_now() < end) {
+        if (done && done()) return true;
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.004]];
+    }
+    return done && done();
+}
+
+// Pictures in memory: BGRA, opaque.
+
+typedef struct {
+    int w, h;
+    uint8_t *at;
+} Pixels;
+
+typedef struct { int r, g, b; } RGB;
+
+static Pixels pixels_new(int w, int h) { return (Pixels) { w, h, calloc((size_t)w * h, 4) }; }
+
+static RGB px(Pixels p, double x, double y) {
+    const uint8_t *c = p.at + 4 * ((size_t)y * p.w + (size_t)x);
+    return (RGB) { c[2], c[1], c[0] };
+}
+
+static int apart(RGB a, RGB b) { return MAX(abs(a.r - b.r), MAX(abs(a.g - b.g), abs(a.b - b.b))); }
+
+static CGContextRef painter(Pixels p) {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(p.at, p.w, p.h, 8, p.w * 4, space, (uint32_t)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(space);
+    CGContextTranslateCTM(c, 0, p.h);
+    CGContextScaleCTM(c, 1, -1);
+    return c;
+}
+
+static Pixels pixels_load(NSString *path, size_t index) {
+    CGImageSourceRef file = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    CGImageRef image = file ? CGImageSourceCreateImageAtIndex(file, index, NULL) : NULL;
+    if (file) CFRelease(file);
+    if (!image) return (Pixels) {};
+    Pixels p = pixels_new((int)CGImageGetWidth(image), (int)CGImageGetHeight(image));
+    CGContextRef c = painter(p);
+    CGContextTranslateCTM(c, 0, p.h);
+    CGContextScaleCTM(c, 1, -1);
+    CGContextDrawImage(c, CGRectMake(0, 0, p.w, p.h), image);
+    CGContextRelease(c);
+    CGImageRelease(image);
+    return p;
+}
+
+static Pixels pixels_copy(CVPixelBufferRef b) {
+    Pixels p = pixels_new((int)CVPixelBufferGetWidth(b), (int)CVPixelBufferGetHeight(b));
+    CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    for (int y = 0; y < p.h; y++) memcpy(p.at + (size_t)y * p.w * 4, (uint8_t *)CVPixelBufferGetBaseAddress(b) + y * CVPixelBufferGetBytesPerRow(b), p.w * 4);
+    CVPixelBufferUnlockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    return p;
+}
+
+static void pixels_save(Pixels p, NSString *path) {
+    CGContextRef c = painter(p);
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    CGImageDestinationRef file = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], CFSTR("public.png"), 1, NULL);
+    CGImageDestinationAddImage(file, image, NULL);
+    CGImageDestinationFinalize(file);
+    CFRelease(file);
+    CGImageRelease(image);
+    CGContextRelease(c);
+}
+
+static double psnr(Pixels a, Pixels b) {
+    double sum = 0;
+    for (size_t i = 0; i < (size_t)a.w * a.h; i++) for (int k = 0; k < 3; k++) sum += pow(a.at[4 * i + k] - b.at[4 * i + k], 2);
+    sum /= 3.0 * a.w * a.h;
+    return sum == 0 ? 99 : 10 * log10(255 * 255 / sum);
+}
+
+// The take.
+
+enum { FPS = 60, CAM_FPS = 30, BITS = 12 };
+static const double CAM_START = 1.0;
+
+static void fill(CGContextRef c, uint32_t rgb, CGRect r) {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGColorRef color = CGColorCreate(space, (CGFloat[]) { (rgb >> 16 & 255) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0, 1 });
+    CGContextSetFillColorWithColor(c, color);
+    CGContextFillRect(c, r);
+    CGColorRelease(color);
+    CGColorSpaceRelease(space);
+}
+
+static void write_text(CGContextRef c, NSString *s, double x, double y, double size, NSFontWeight weight, uint32_t rgb) {
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:c flipped:YES];
+    NSColor *color = [NSColor colorWithSRGBRed:(rgb >> 16 & 255) / 255.0 green:(rgb >> 8 & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
+    [s drawAtPoint:NSMakePoint(x, y) withAttributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:size weight:weight], NSForegroundColorAttributeName: color }];
+}
+
+// The frame number as black and white squares, most significant first, `side` pixels each.
+static void write_number(Pixels p, int number, int x, int y, int side) {
+    for (int bit = 0; bit < BITS; bit++) {
+        uint32_t v = number >> (BITS - 1 - bit) & 1 ? 0xffffffff : 0xff000000;
+        for (int j = 0; j < side; j++) {
+            uint32_t *row = (uint32_t *)p.at + (size_t)(y + j) * p.w + x + bit * side;
+            for (int i = 0; i < side; i++) row[i] = v;
+        }
+    }
+}
+
+typedef struct { uint32_t rgb; int x; } Patch;
+static const Patch patches[] = { { 0x808080, 200 }, { 0xE02040, 440 }, { 0x20A060, 680 }, { 0x3060E0, 920 }, { 0xF0C030, 1160 }, { 0xFFFFFF, 1400 }, { 0x202024, 1640 }, { 0x404040, 1880 } };
+enum { SCREEN_W = 2560, SCREEN_H = 1600, PATCH = 200, PATCH_Y = 300, NUMBER_X = 200, NUMBER_Y = 1300, SIDE = 80 };
+
+static Pixels test_screen(void) {
+    Pixels p = pixels_new(SCREEN_W, SCREEN_H);
+    CGContextRef c = painter(p);
+    fill(c, 0xF4F4F6, CGRectMake(0, 0, p.w, p.h));
+    for (size_t i = 0; i < sizeof patches / sizeof *patches; i++) fill(c, patches[i].rgb, CGRectMake(patches[i].x, PATCH_Y, PATCH, PATCH));
+    for (int i = 0; i < 9; i++) write_text(c, @"The quick brown fox jumps over the lazy dog. 0123456789 {[(<>)]} iIl1|", 200, 620 + i * 66, 26 + 2 * i, NSFontWeightRegular, i % 2 ? 0x1A1A1E : 0x3B5BDB);
+    CGContextRelease(c);
+    return p;
+}
+
+static CMSampleBufferRef beeps(double from, double seconds, double hz, double offset) {
+    enum { RATE = 48000 };
+    size_t n = (size_t)(seconds * RATE), size = n * 2 * sizeof(float);
+    CMBlockBufferRef bytes;
+    CMBlockBufferCreateWithMemoryBlock(NULL, NULL, size, NULL, NULL, 0, size, kCMBlockBufferAssureMemoryNowFlag, &bytes);
+    float *v;
+    CMBlockBufferGetDataPointer(bytes, 0, NULL, NULL, (char **)&v);
+    for (size_t i = 0; i < n; i++) {
+        double t = from + (double)i / RATE, into = fmod(t - offset + 1, 1);
+        v[2 * i] = v[2 * i + 1] = t >= offset && into < 0.06 ? 0.4 * sin(2 * M_PI * hz * into) : 0;
+    }
+    AudioStreamBasicDescription d = { RATE, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 8, 1, 8, 2, 32, 0 };
+    CMAudioFormatDescriptionRef format;
+    CMAudioFormatDescriptionCreate(NULL, &d, 0, NULL, 0, NULL, NULL, &format);
+    CMSampleBufferRef s;
+    CMAudioSampleBufferCreateReadyWithPacketDescriptions(NULL, bytes, format, n, CMTimeMakeWithSeconds(from, RATE), NULL, &s);
+    CFRelease(format);
+    CFRelease(bytes);
+    return s;
+}
+
+static AVAssetWriterInput *aac(void) {
+    AVAssetWriterInput *a = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{ AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2, AVEncoderBitRateKey: @192000 }];
+    return a;
+}
+
+// Writes a film of `frames`, and two tracks of beeps when `sound` is set: 1000 Hz on each second, then
+// 440 Hz on each half.
+static void write_film(NSString *name, Pixels base, int frames, int fps, bool sound, double megabits, void (^draw)(Pixels, int)) {
+    NSURL *url = [NSURL fileURLWithPath:in_take(name)];
+    [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+    AVAssetWriter *w = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:NULL];
+    AVAssetWriterInput *v = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
+        AVVideoCodecKey: AVVideoCodecTypeHEVC, AVVideoWidthKey: @(base.w), AVVideoHeightKey: @(base.h),
+        AVVideoColorPropertiesKey: @{ AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2 },
+        AVVideoCompressionPropertiesKey: @{ AVVideoAverageBitRateKey: @(megabits * 1e6), AVVideoMaxKeyFrameIntervalKey: @(fps), AVVideoAllowFrameReorderingKey: @(sound), AVVideoExpectedSourceFrameRateKey: @(fps) },
+    }];
+    AVAssetWriterInputPixelBufferAdaptor *a = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(base.w), (id)kCVPixelBufferHeightKey: @(base.h), (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }];
+    [w addInput:v];
+    AVAssetWriterInput *tracks[2] = { aac(), aac() };
+    if (sound) for (int i = 0; i < 2; i++) [w addInput:tracks[i]];
+    [w startWriting];
+    [w startSessionAtSourceTime:kCMTimeZero];
+    Pixels p = pixels_new(base.w, base.h);
+    int second = 0;
+    for (int i = 0; i < frames; i++) @autoreleasepool {
+        if (sound && i == second * fps) {
+            for (int t = 0; t < 2; t++) {
+                while (!tracks[t].readyForMoreMediaData) usleep(500);
+                CMSampleBufferRef s = beeps(second, fmin(1, (double)(frames - i) / fps), t ? 440 : 1000, t ? 0.5 : 0);
+                [tracks[t] appendSampleBuffer:s];
+                CFRelease(s);
+            }
+            second++;
+            if (i + fps >= frames) for (int t = 0; t < 2; t++) [tracks[t] markAsFinished];
+        }
+        while (!v.readyForMoreMediaData) usleep(500);
+        memcpy(p.at, base.at, (size_t)p.w * p.h * 4);
+        draw(p, i);
+        CVPixelBufferRef b;
+        CVPixelBufferPoolCreatePixelBuffer(NULL, a.pixelBufferPool, &b);
+        CVPixelBufferLockBaseAddress(b, 0);
+        for (int y = 0; y < p.h; y++) memcpy((uint8_t *)CVPixelBufferGetBaseAddress(b) + y * CVPixelBufferGetBytesPerRow(b), p.at + (size_t)y * p.w * 4, p.w * 4);
+        CVPixelBufferUnlockBaseAddress(b, 0);
+        [a appendPixelBuffer:b withPresentationTime:CMTimeMake(i, fps)];
+        CVPixelBufferRelease(b);
+    }
+    [v markAsFinished];
+    [w endSessionAtSourceTime:CMTimeMake(frames, fps)];
+    __block bool closed = false;
+    [w finishWritingWithCompletionHandler:^{ closed = true; }];
+    spin(60, ^{ return closed; });
+    if (w.status != AVAssetWriterStatusCompleted) { printf("cannot write %s: %s\n", name.UTF8String, w.error.description.UTF8String); exit(2); }
+    free(p.at);
+}
+
+enum { CAM_W = 1280, CAM_H = 720 };
+
+static void write_cursors(void) {
+    // A plain green block whose top left corner is the tip, inside a clear margin.
+    Pixels p = pixels_new(160, 160);
+    CGContextRef c = painter(p);
+    fill(c, 0x00C000, CGRectMake(40, 24, 80, 100));
+    CGContextRelease(c);
+    pixels_save(p, in_take(@"cursor-0.png"));
+    free(p.at);
+    [@"0 10 6 40 40\n" writeToFile:in_take(@"cursors.txt") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
+static void write_take(double seconds) {
+    Pixels screen = test_screen();
+    write_film(@"screen.mov", screen, (int)(seconds * FPS), FPS, true, 40, ^(Pixels p, int i) { write_number(p, i, NUMBER_X, NUMBER_Y, SIDE); });
+    free(screen.at);
+    Pixels cam = pixels_new(CAM_W, CAM_H);
+    CGContextRef c = painter(cam);
+    fill(c, 0xD04040, CGRectMake(0, 0, CAM_W / 2, CAM_H));
+    fill(c, 0x4060D0, CGRectMake(CAM_W / 2, 0, CAM_W / 2, CAM_H));
+    CGContextRelease(c);
+    write_film(@"camera.mov", cam, (int)((seconds - CAM_START) * CAM_FPS), CAM_FPS, false, 12, ^(Pixels p, int i) { write_number(p, i, 160, 320, 80); });
+    free(cam.at);
+    write_cursors();
+}
+
+// Edits.
+
+static Frame plain(double src) {
+    return (Frame) { .src = src, .zoom = 1, .cx = 0.5, .cy = 0.5, .cur_x = 0.5, .cur_y = 0.5, .cur_scale = 1, .ring_t = 1, .cam_x = 0.5, .cam_y = 0.5, .cam_w = 0.2, .cam_h = 0.2 };
+}
+
+static blood_f32x4 rgb(uint32_t c) { return (blood_f32x4) { (c >> 16 & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, 1 }; }
+
+// The picture filling a canvas of its own shape.
+static Style bare(void) {
+    return (Style) { .card = { 0, 0, 1, 1 }, .bg0 = rgb(0xFF00FF), .cam_uv = { 0, 0, 1, 1 }, .cur_pt = 1 / 800.0f, .aspect = 1.6f };
+}
+
+static double length_of(const Cut *cuts, size_t n) {
+    double sum = 0;
+    for (size_t i = 0; i < n; i++) sum += (cuts[i].b - cuts[i].a) / cuts[i].speed;
+    return sum;
+}
+
+static double source_at(const Cut *cuts, size_t n, double t) {
+    for (size_t i = 0; i < n; i++) {
+        double len = (cuts[i].b - cuts[i].a) / cuts[i].speed;
+        if (t < len) return cuts[i].a + t * cuts[i].speed;
+        t -= len;
+    }
+    return cuts[n - 1].b;
+}
+
+// Sets cuts and one frame for each moment, `shape` changing what it likes.
+static uint32_t lay(const Cut *cuts, size_t n, uint32_t fps, float volume, void (^shape)(Frame *, uint32_t)) {
+    uint32_t count = (uint32_t)(length_of(cuts, n) * fps + 1e-6);
+    Frame *f = calloc(count, sizeof *f);
+    for (uint32_t i = 0; i < count; i++) {
+        f[i] = plain(source_at(cuts, n, (double)i / fps));
+        if (shape) shape(&f[i], i);
+    }
+    lens_cut(cuts, n, volume, volume);
+    lens_frames(f, count, fps);
+    free(f);
+    return count;
+}
+
+static const uint8_t *bytes(NSString *s) { return (const uint8_t *)s.UTF8String; }
+
+static Pixels still(double t, uint32_t w, uint32_t h) {
+    NSString *file = in_folder(@"still.png");
+    if (!lens_still(t, w, h, bytes(file), strlen(file.UTF8String))) { printf("no still at %.3f: %s\n", t, last_error().UTF8String); exit(2); }
+    return pixels_load(file, 0);
+}
+
+static Pixels keep_newest(uint32_t w, uint32_t h) {
+    __block uint64_t newest = 0;
+    __block int quiet = 0;
+    spin(4, ^bool {
+        uint64_t b = lens_preview(w, h);
+        if (b) newest = b;
+        quiet = b || !newest ? 0 : quiet + 1;
+        return quiet > 12;
+    });
+    return newest ? pixels_copy((CVPixelBufferRef)newest) : (Pixels) {};
+}
+
+// The number in a picture whose card fills it.
+static int number_in(Pixels p) {
+    double s = (double)p.w / SCREEN_W;
+    int n = 0;
+    for (int bit = 0; bit < BITS; bit++) n = n << 1 | (px(p, (NUMBER_X + (bit + 0.5) * SIDE) * s, (NUMBER_Y + SIDE / 2) * s).g > 128);
+    return n;
+}
+
+static bool wait_ready(void) {
+    return spin(10, ^bool { Play p; lens_player(&p); return p.ready; });
+}
+
+static void open_take(void) {
+    lens_open(bytes(take_folder), strlen(take_folder.UTF8String), 2, CAM_START, true, true);
+}
+
+static void export_to(NSString *path, Export e, Job *last) {
+    lens_export(&e, bytes(path), strlen(path.UTF8String));
+    __block float before = 0;
+    __block bool forward = true;
+    __block Job j;
+    spin(300, ^bool {
+        lens_job(&j);
+        forward &= j.progress >= before;
+        before = j.progress;
+        return j.phase != WORKING && j.phase != FINISHING;
+    });
+    if (!forward) check(false, @"progress never goes back");
+    *last = j;
+}
+
+// Reads every picture of a film in order.
+static void read_film(NSString *path, void (^each)(CVPixelBufferRef, double)) {
+    AVURLAsset *asset = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:path]];
+    AVAssetReader *r = [AVAssetReader assetReaderWithAsset:asset error:NULL];
+    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    AVAssetReaderTrackOutput *o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
+    [r addOutput:o];
+    [r startReading];
+    CMSampleBufferRef s;
+    while ((s = [o copyNextSampleBuffer])) @autoreleasepool {
+        if (CMSampleBufferGetImageBuffer(s)) each(CMSampleBufferGetImageBuffer(s), CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s)));
+        CFRelease(s);
+    }
+}
+
+// Output seconds at which sound at `hz` starts.
+static NSArray<NSNumber *> *beeps_in(NSString *path, double hz) {
+    AVURLAsset *asset = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:path]];
+    AVAssetReader *r = [AVAssetReader assetReaderWithAsset:asset error:NULL];
+    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    if (!track) return @[];
+    AVAssetReaderTrackOutput *o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{ AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1, AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO }];
+    [r addOutput:o];
+    [r startReading];
+    NSMutableData *all = [NSMutableData data];
+    CMSampleBufferRef s;
+    while ((s = [o copyNextSampleBuffer])) {
+        // By its own time stamp, so an encoder's priming cannot shift anything.
+        size_t at = (size_t)llround(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s)) * 48000) * 4, size = CMSampleBufferGetTotalSampleSize(s);
+        if (all.length < at + size) all.length = at + size;
+        CMBlockBufferCopyDataBytes(CMSampleBufferGetDataBuffer(s), 0, size, (uint8_t *)all.mutableBytes + at);
+        CFRelease(s);
+    }
+    const float *v = all.bytes;
+    enum { WINDOW = 240 };
+    NSMutableArray *found = [NSMutableArray array];
+    bool on = false;
+    for (size_t i = 0; i + WINDOW <= all.length / 4; i += 48) {
+        double re = 0, im = 0;
+        for (int k = 0; k < WINDOW; k++) re += v[i + k] * cos(2 * M_PI * hz * k / 48000), im += v[i + k] * sin(2 * M_PI * hz * k / 48000);
+        double level = 2 * hypot(re, im) / WINDOW;
+        if (!on && level > 0.12) [found addObject:@((i + WINDOW / 2) / 48000.0)];
+        if (level > 0.12) on = true; else if (level < 0.04) on = false;
+    }
+    return found;
+}
+
+// The checks.
+
+static void colours(void) {
+    Cut all = { 0, 2, 1 };
+    lay(&all, 1, 60, 1, NULL);
+    Style s = bare();
+    lens_style(&s);
+    Pixels p = still(0.5, SCREEN_W, SCREEN_H);
+    int worst = 0;
+    for (size_t i = 0; i < sizeof patches / sizeof *patches; i++) {
+        uint32_t c = patches[i].rgb;
+        worst = MAX(worst, apart(px(p, patches[i].x + PATCH / 2, PATCH_Y + PATCH / 2), (RGB) { c >> 16, c >> 8 & 255, c & 255 }));
+    }
+    check(worst <= 2, @"colours of the recording come out the same (worst channel off by %d)", worst);
+    RGB grey = px(p, 300, 400);
+    check(apart(grey, (RGB) { 128, 128, 128 }) <= 2, @"grey 808080 comes out as %02x%02x%02x", grey.r, grey.g, grey.b);
+    check(number_in(p) == 30, @"frame at 0.5 s is 30 (is %d)", number_in(p));
+    free(p.at);
+}
+
+// Where a row or column passes half way between two colours, to a fraction of a pixel.
+static double edge(Pixels p, bool across, double fixed, double from, double to, RGB a, RGB b) {
+    int step = to > from ? 1 : -1;
+    for (int i = (int)from; i != (int)to; i += step) {
+        RGB c = across ? px(p, i, fixed) : px(p, fixed, i);
+        double span = b.g - a.g, share = (c.g - a.g) / span;
+        if (share >= 0.5) {
+            RGB before = across ? px(p, i - step, fixed) : px(p, fixed, i - step);
+            // Coverage is linear in light, close enough to linear here for half a pixel.
+            double was = (before.g - a.g) / span;
+            return i + 0.5 - step * (share - 0.5) / fmax(share - was, 1e-6);
+        }
+    }
+    return NAN;
+}
+
+static void geometry(void) {
+    Cut all = { 0, 2, 1 };
+    __block float zoom = 1, cx = 0.5, cy = 0.5;
+    void (^shape)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) { f->zoom = zoom, f->cx = cx, f->cy = cy; };
+    Style s = bare();
+    s.card = (blood_f32x4) { 0.1f, 0.12f, 0.8f, 0.76f };
+    s.bg0 = rgb(0x000000);
+    s.aspect = 16 / 9.0f;
+    lens_style(&s);
+    const int W = 1920, H = 1080;
+    RGB back = { 0, 0, 0 }, paper = { 244, 244, 246 };
+    for (int k = 0; k < 3; k++) {
+        zoom = (float[]) { 1, 1.5, 2.6 }[k];
+        cx = (float[]) { 0.5, 0.34, 0.2 }[k], cy = (float[]) { 0.5, 0.35, 0.21 }[k];
+        lay(&all, 1, 60, 1, shape);
+        Pixels p = still(0.5, W, H);
+        double left = ((s.card.x - cx) * zoom + 0.5) * W, top = ((s.card.y - cy) * zoom + 0.5) * H;
+        double x = edge(p, true, H * 0.6, fmax(left - 40, 0), left + 60, back, paper), y = edge(p, false, W * 0.55, fmax(top - 40, 0), top + 60, back, paper);
+        check(fabs(x - left) < 1 && fabs(y - top) < 1, @"at zoom %.1f the card starts at %.1f, %.1f (is %.1f, %.1f)", zoom, left, top, x, y);
+        free(p.at);
+    }
+
+    // Corners are round, and nothing lighter or darker than its two sides shows along an edge.
+    zoom = 1, cx = cy = 0.5;
+    s.radius = 0.05f;
+    lens_style(&s);
+    lay(&all, 1, 60, 1, shape);
+    Pixels p = still(0.5, W, H);
+    double r = s.radius * H, cut = r * (1 - M_SQRT1_2), left = s.card.x * W, top = s.card.y * H;
+    check(px(p, left + cut - 3, top + cut - 3).g < 30 && px(p, left + cut + 3, top + cut + 3).g > 220, @"the corner is a circle of %.0f pixels", r);
+    int over = 0;
+    for (int x = (int)left - 4; x < left + r + 4; x++) for (int y = (int)top - 4; y < top + r + 4; y++) {
+        RGB c = px(p, x, y);
+        over = MAX(over, MAX(c.g - 246, abs(c.r - c.g)));
+    }
+    check(over <= 3, @"no fringe on the corner (%d)", over);
+    free(p.at);
+}
+
+static void pointer(void) {
+    Cut all = { 0, 2, 1 };
+    Style s = bare();
+    s.card = (blood_f32x4) { 0.1f, 0.1f, 0.8f, 0.8f };
+    lens_style(&s);
+    const int W = 1920, H = 1200;
+    for (int k = 0; k < 2; k++) {
+        float zoom = k ? 2 : 1, cx = k ? 0.6f : 0.5f, cy = k ? 0.35f : 0.5f, size = k ? 0.8f : 1;
+        lay(&all, 1, 60, 1, ^(Frame *f, uint32_t i) { f->zoom = zoom, f->cx = cx, f->cy = cy, f->cur_x = 0.62f, f->cur_y = 0.05f, f->cur_alpha = 1, f->cur_scale = size; });
+        Pixels p = still(0.5, W, H);
+        double x = ((0.1 + 0.62 * 0.8 - cx) * zoom + 0.5) * W, y = ((0.1 + 0.05 * 0.8 - cy) * zoom + 0.5) * H;
+        // Green on near white: red drops where the pointer begins.
+        double unit = s.cur_pt * H * size * zoom, fx = 0, fy = 0;
+        for (int i = -20; i < 20 && !fx; i++) if (px(p, x + i, y + 8 * unit).r < 100) fx = floor(x + i);
+        for (int i = -20; i < 20 && !fy; i++) if (px(p, x + 8 * unit, y + i).r < 100) fy = floor(y + i);
+        check(fabs(fx - x) <= 1.5 && fabs(fy - y) <= 1.5, @"the pointer's tip is at %.1f, %.1f at zoom %.0f (is %.0f, %.0f)", x, y, zoom, fx, fy);
+        RGB far = px(p, x + 19 * unit, y + 24 * unit), out = px(p, x + 21.5 * unit, y + 5 * unit);
+        check(far.r < 60 && far.g > 150 && out.r > 180, @"and it is 20 by 25 points at its scale");
+        free(p.at);
+    }
+}
+
+static void bubble(void) {
+    Cut all = { 0, 4, 1 };
+    const int W = 1920, H = 1080;
+    Style s = bare();
+    s.aspect = 16 / 9.0f;
+    void (^shape)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) {
+        f->zoom = 2, f->cx = 0.3f, f->cy = 0.3f;
+        f->cam_x = 0.8f, f->cam_y = 0.7f, f->cam_h = 0.3f, f->cam_w = 0.3f / (16 / 9.0f), f->cam_r = 0.06f, f->cam_alpha = 1;
+    };
+    lens_style(&s);
+    lay(&all, 1, 60, 1, shape);
+    Pixels p = still(2.5, W, H);
+    // A square of 324 pixels around (1536, 756), whatever the zoom.
+    RGB l = px(p, 1536 - 150, 756 - 100), r = px(p, 1536 + 150, 756 - 100), o = px(p, 1536 - 166, 756), corner = px(p, 1536 - 158, 756 - 158);
+    check(l.r > 180 && l.b < 90 && r.b > 180 && r.r < 90, @"the camera sits in its place and is not mirrored");
+    check(!(o.r > 190 && o.b < 80) && !(corner.r > 190 && corner.b < 80), @"it ends at its edge and its corners are round");
+    free(p.at);
+
+    s.cam_uv = (blood_f32x4) { 1, 0, 0, 1 };
+    s.cam_squircle = 1;
+    s.cam_border = 0.01f;
+    s.cam_border_rgba = rgb(0xFFFFFF);
+    lens_style(&s);
+    p = still(2.5, W, H);
+    l = px(p, 1536 - 130, 756 - 100), r = px(p, 1536 + 130, 756 - 100);
+    RGB rim = px(p, 1536 - 157, 756);
+    check(l.b > 180 && l.r < 90 && r.r > 180 && r.b < 90, @"u0 > u1 mirrors it");
+    check(rim.r > 245 && rim.b > 245, @"its border is inside its edge");
+    free(p.at);
+
+    // The whole camera picture, to read its number: 2.5 s is camera second 1.5, frame 45.
+    s = bare();
+    s.aspect = 16 / 9.0f;
+    s.cam_border = 0.01f, s.cam_shadow = 1, s.cam_border_rgba = rgb(0xFFFFFF);
+    lens_style(&s);
+    lay(&all, 1, 60, 1, ^(Frame *f, uint32_t i) { f->cam_x = f->cam_y = 0.5f, f->cam_w = f->cam_h = 1, f->cam_alpha = 1; });
+    p = still(2.5, W, H);
+    int n = 0;
+    for (int bit = 0; bit < BITS; bit++) n = n << 1 | (px(p, (160 + (bit + 0.5) * 80) * 1.5, 360 * 1.5).g > 128);
+    check(n == 45, @"the camera is in step with the screen (frame %d of 45)", n);
+    check(px(p, 1, 1).r > 190 && px(p, W - 2, H - 2).b > 190, @"at full size it covers the canvas to its corners, with no border");
+    free(p.at);
+}
+
+static const Cut edited[] = { { 1, 3, 1 }, { 5, 9, 2 }, { 3.5, 4.5, 0.5 } };
+
+static void cuts(void) {
+    Style s = bare();
+    lens_style(&s);
+    uint32_t count = lay(edited, 3, 60, 1, NULL);
+    check(count == 360, @"the cut film runs 6 s (%.3f)", count / 60.0);
+    double times[] = { 0, 1.5, 1.9834, 2, 2.5, 3.95, 4, 5, 5.99 };
+    for (size_t i = 0; i < sizeof times / sizeof *times; i++) {
+        Pixels p = still(times[i], 1280, 800);
+        // What the frame at this moment was baked with.
+        int want = (int)floor(source_at(edited, 3, floor(times[i] * 60 + 1e-3) / 60) * FPS + 1e-3), got = number_in(p);
+        check(got == want, @"output %.3f s shows source frame %d (is %d)", times[i], want, got);
+        free(p.at);
+    }
+}
+
+static void blur(void) {
+    Cut all = { 0, 2, 1 };
+    const int W = 1920, H = 1200;
+    Style s = bare();
+    s.card = (blood_f32x4) { 0.1f, 0.1f, 0.8f, 0.8f };
+    s.bg0 = rgb(0x000000);
+    void (^slide)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) { f->zoom = 1.5f, f->cx = 0.3f + i * 0.02f / 1.5f, f->cy = 0.5f; };
+    double width[2];
+    for (int k = 0; k < 2; k++) {
+        s.motion_blur = k;
+        lens_style(&s);
+        lay(&all, 1, 60, 1, slide);
+        Pixels p = still(3 / 60.0, W, H);
+        double left = ((0.1 - (0.3 + 0.04)) * 1.5 + 0.5) * W;
+        int from = 0, to = 0, back = 0, last = -1, run = 0, longest = 0;
+        for (int x = (int)left - 60; x < left + 60; x++) {
+            if (x < 0) continue;
+            int g = px(p, x, H * 0.6).g;
+            if (g > 8 && !from) from = x;
+            if (g < 236) to = x;
+            back = MAX(back, last - g);
+            run = g == last && g > 8 && g < 236 ? run + 1 : 0;
+            longest = MAX(longest, run);
+            last = g;
+        }
+        width[k] = to - from;
+        if (k) check(back <= 3 && longest <= 2, @"a moving edge is one smooth ramp, no steps or ghosts (dips %d, flat runs %d)", back, longest);
+        free(p.at);
+    }
+    check(width[0] < 4 && fabs(width[1] - 38.4) < 5, @"it is as wide as the way it moved, 38 pixels (is %.0f, and %.0f without blur)", width[1], width[0]);
+
+    // Nothing moves, so blur changes nothing.
+    lay(&all, 1, 60, 1, NULL);
+    Pixels a = still(0.5, W, H);
+    s.motion_blur = 0;
+    lens_style(&s);
+    Pixels b = still(0.5, W, H);
+    check(psnr(a, b) == 99, @"a still picture is not blurred at all");
+    free(a.at);
+    free(b.at);
+}
+
+static Style full_style(void) {
+    Style s = bare();
+    s.card = (blood_f32x4) { 0.07f, 0.0889f, 0.86f, 0.8222f };
+    s.aspect = 16 / 9.0f;
+    s.bg_kind = BG_MESH;
+    s.bg0 = rgb(0x12060A), s.bg1 = rgb(0x7A0F1E), s.bg2 = rgb(0xE5304A), s.bg3 = rgb(0xFF7A59), s.bg4 = rgb(0x2B0B2E);
+    s.bg_seed = 0.3f;
+    s.radius = 0.02f, s.shadow = 0.6f, s.motion_blur = 0.5f, s.cur_pt = 2 / 900.0f;
+    s.ring = 1, s.ring_rgba = rgb(0xFFFFFF);
+    s.cam_uv = (blood_f32x4) { 1, 0, 0, 1 }, s.cam_shadow = 0.5f, s.cam_squircle = 1;
+    return s;
+}
+
+static void full_shape(Frame *f, uint32_t i) {
+    float a = fmaxf(0, fminf(1, (i - 40.0f) / 40));
+    a = a * a * (3 - 2 * a);
+    f->zoom = 1 + a, f->cx = 0.5f - 0.1f * a, f->cy = 0.5f - 0.12f * a;
+    f->cur_x = 0.3f + 0.2f * sinf(i / 30.0f), f->cur_y = 0.4f, f->cur_alpha = 1, f->shape = 7;
+    f->ring_x = 0.4f, f->ring_y = 0.4f, f->ring_t = fminf(1, i % 60 / 30.0f);
+    f->cam_x = 0.87f, f->cam_y = 0.82f, f->cam_h = 0.22f, f->cam_w = 0.22f / 1.7778f, f->cam_r = 0.05f, f->cam_alpha = 1;
+}
+
+static void preview(void) {
+    const uint32_t W = 1600, H = 900;
+    Style s = full_style();
+    lens_style(&s);
+    lay(edited, 3, 60, 0, ^(Frame *f, uint32_t i) { full_shape(f, i); });
+    double times[] = { 0.4, 1, 2.2, 4.5 };
+    double least = 99;
+    for (int i = 0; i < 4; i++) {
+        lens_seek(times[i]);
+        Pixels a = keep_newest(W, H), b = still(times[i], W, H);
+        least = fmin(least, a.at ? psnr(a, b) : 0);
+        free(a.at);
+        free(b.at);
+    }
+    check(least > 60, @"preview and still show the same picture (PSNR %.1f dB)", least);
+
+    uint64_t any = 0;
+    for (int i = 0; i < 20; i++) any |= lens_preview(W, H), usleep(2000);
+    check(any == 0, @"a preview with nothing new is 0");
+
+    s.radius = 0.08f;
+    double t0 = clock_now();
+    lens_style(&s);
+    while (!lens_preview(W, H) && clock_now() - t0 < 1) usleep(500);
+    double took = clock_now() - t0;
+    check(took < 0.03, @"a slider's change is redrawn in %.1f ms", took * 1000);
+    Pixels p = keep_newest(800, 450);
+    check(p.w == 800 && p.h == 450, @"a new size is redrawn at once");
+    free(p.at);
+
+    // Scrubbing: asks for 40 places in a row, gets the last one.
+    s = bare();
+    lens_style(&s);
+    Cut all = { 0, 10, 1 };
+    lay(&all, 1, 60, 0, NULL);
+    for (int i = 0; i < 40; i++) {
+        lens_seek(fmod(i * 3.7, 9.9));
+        lens_preview(1280, 800);
+        usleep(3000);
+    }
+    lens_seek(7.25);
+    t0 = clock_now();
+    p = keep_newest(1280, 800);
+    check(number_in(p) == 435, @"scrubbing ends on the exact frame, 435 (is %d)", number_in(p));
+    free(p.at);
+}
+
+// Catches the player the lens makes, to compare its clock with the lens's.
+static AVPlayer *caught;
+static void (*set_rate)(id, SEL, float, CMTime, CMTime);
+static void catch_rate(AVPlayer *p, SEL s, float rate, CMTime t, CMTime host) {
+    caught = p;
+    set_rate(p, s, rate, t, host);
+}
+
+static void playing(void) {
+    Method m = class_getInstanceMethod(AVPlayer.class, @selector(setRate:time:atHostTime:));
+    set_rate = (void *)method_setImplementation(m, (IMP)catch_rate);
+    Style s = bare();
+    lens_style(&s);
+    lay(edited, 3, 60, 0, NULL);
+    lens_seek(0.5);
+    free(keep_newest(1280, 800).at);
+    double t0 = clock_now();
+    lens_play(true);
+    Play p = {};
+    while (lens_player(&p), p.at <= 0.5 && clock_now() - t0 < 2) lens_preview(1280, 800), spin(0.002, NULL);
+    double lag = clock_now() - t0;
+    check(lag < 0.25, @"playing starts %.0f ms after it is asked for", lag * 1000);
+
+    int shown = 0, wrong = 0;
+    double worst = 0, start = clock_now(), at0 = p.at, longest = 0, last_new = clock_now(), slowest = 0;
+    while (lens_player(&p), p.playing && clock_now() - start < 10) {
+        double a = clock_now();
+        uint64_t b = lens_preview(1280, 800);
+        slowest = fmax(slowest, clock_now() - a);
+        if (b) {
+            Pixels q = pixels_copy((CVPixelBufferRef)b);
+            int n = number_in(q);
+            free(q.at);
+            // Any frame of the last three moments will do.
+            bool near = false;
+            for (int k = -2; k < 5; k++) near |= n == (int)floor(source_at(edited, 3, floor(fmax(p.at * 60 - k + 1, 0)) / 60) * FPS + 1e-3);
+            wrong += !near;
+            shown++;
+            longest = fmax(longest, clock_now() - last_new);
+            last_new = clock_now();
+        }
+        if (caught && p.at < 5.8) worst = fmax(worst, fabs(CMTimeGetSeconds(caught.currentTime) - ({ Play q; lens_player(&q); q.at; })));
+        spin(0.004, NULL);
+    }
+    double wall = clock_now() - start;
+    check(fabs(wall - (6 - at0)) < 0.05, @"it plays at the right pace (%.2f s of film in %.2f s)", 6 - at0, wall);
+    check(p.at == 6 && !p.playing, @"and stops at the end (%.3f)", p.at);
+    check(shown > 0.95 * 60 * wall && wrong == 0, @"%d pictures in %.1f s, %d of them wrong, longest gap %.0f ms", shown, wall, wrong, longest * 1000);
+    check(caught && worst < 0.03, @"sound and picture stay within %.0f ms", worst * 1000);
+    check(slowest < 0.008, @"no preview call holds the main thread for more than %.1f ms", slowest * 1000);
+    method_setImplementation(m, (IMP)set_rate);
+}
+
+static double nearest(NSArray<NSNumber *> *list, double t) {
+    double best = INFINITY;
+    for (NSNumber *n in list) best = fmin(best, fabs(n.doubleValue - t));
+    return best;
+}
+
+static void exports(void) {
+    const char *names[] = { "HEVC", "H.264", "ProRes" };
+    // Pictures first, so every frame can be read.
+    for (uint32_t codec = HEVC; codec <= PRORES; codec++) {
+        Style s = bare();
+        lens_style(&s);
+        lay(edited, 3, 60, 1, NULL);
+        NSString *path = in_folder(codec == PRORES ? @"out.mov" : @"out.mp4");
+        Job j;
+        export_to(path, (Export) { 1280, 800, 60, codec, 0.7f }, &j);
+        check(j.phase == DONE && j.progress == 1 && j.bytes > 0, @"%s: done, %.1f MB %@", names[codec], j.bytes / 1e6, j.phase == DONE ? @"" : last_error());
+        if (j.phase != DONE) continue;
+        __block int frames = 0, wrong = 0, worst = 0;
+        read_film(path, ^(CVPixelBufferRef b, double t) {
+            Pixels p = pixels_copy(b);
+            int want = (int)floor(source_at(edited, 3, frames / 60.0) * FPS + 1e-3);
+            wrong += number_in(p) != want || fabs(t - frames / 60.0) > 1e-3;
+            if (frames == 30) for (size_t i = 0; i < sizeof patches / sizeof *patches; i++) {
+                uint32_t c = patches[i].rgb;
+                worst = MAX(worst, apart(px(p, (patches[i].x + 100) / 2, 200), (RGB) { c >> 16, c >> 8 & 255, c & 255 }));
+            }
+            frames++;
+            free(p.at);
+        });
+        check(frames == 360 && wrong == 0, @"%s: %d frames, %d show the wrong moment", names[codec], frames, wrong);
+        check(worst <= 3, @"%s: colours survive (worst channel off by %d)", names[codec], worst);
+
+        AVURLAsset *a = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:path]];
+        AVAssetTrack *v = [a tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        CMFormatDescriptionRef f = (__bridge CMFormatDescriptionRef)v.formatDescriptions.firstObject;
+        NSDictionary *ext = (__bridge NSDictionary *)CMFormatDescriptionGetExtensions(f);
+        FourCharCode type = CMFormatDescriptionGetMediaSubType(f), wanted = (FourCharCode[]) { 'hvc1', 'avc1', 'apch' }[codec];
+        check(type == wanted && [ext[(id)kCVImageBufferColorPrimariesKey] isEqual:(id)kCVImageBufferColorPrimaries_ITU_R_709_2]
+              && [ext[(id)kCVImageBufferTransferFunctionKey] isEqual:(id)kCVImageBufferTransferFunction_sRGB] && [ext[(id)kCVImageBufferYCbCrMatrixKey] isEqual:(id)kCVImageBufferYCbCrMatrix_ITU_R_709_2],
+              @"%s: right codec, tagged 709 / sRGB / 709", names[codec]);
+        check(fabs(CMTimeGetSeconds(a.duration) - 6) < 0.05, @"%s: %.3f s long", names[codec], CMTimeGetSeconds(a.duration));
+        if (codec != PRORES) {
+            NSData *head = [NSData dataWithContentsOfFile:path];
+            NSRange moov = [head rangeOfData:[@"moov" dataUsingEncoding:4] options:0 range:NSMakeRange(0, head.length)], mdat = [head rangeOfData:[@"mdat" dataUsingEncoding:4] options:0 range:NSMakeRange(0, head.length)];
+            check(moov.location < mdat.location, @"%s: starts playing before it is all there", names[codec]);
+        }
+
+        // Beeps of the first track are on source seconds 2, 6, 7, 8, 4 and of the second on 1.5, 2.5,
+        // 5.5, 6.5, 7.5, 8.5, 3.5. The spectral stretcher smears a beep by up to a few hundredths.
+        NSArray *high = beeps_in(path, 1000), *low = beeps_in(path, 440);
+        double off = 0;
+        for (NSNumber *t in @[ @1, @2.5, @3, @3.5, @5 ]) off = fmax(off, nearest(high, t.doubleValue));
+        for (NSNumber *t in @[ @0.5, @1.5, @2.25, @2.75, @3.25, @3.75 ]) off = fmax(off, nearest(low, t.doubleValue));
+        check(off < 0.04, @"%s: every beep is where the cuts put it, within %.0f ms", names[codec], off * 1000);
+    }
+
+    // And the whole look against a still, with the encoder's loss as the only difference.
+    Style s = full_style();
+    lens_style(&s);
+    lay(edited, 3, 60, 0, ^(Frame *f, uint32_t i) { full_shape(f, i); });
+    Job j;
+    NSString *path = in_folder(@"look.mov");
+    export_to(path, (Export) { 1600, 900, 60, PRORES, 1 }, &j);
+    __block int i = 0;
+    __block double least = 99;
+    read_film(path, ^(CVPixelBufferRef b, double t) {
+        if (i % 30 == 20) {
+            Pixels a = pixels_copy(b), c = still(i / 60.0, 1600, 900);
+            least = fmin(least, psnr(a, c));
+            free(a.at);
+            free(c.at);
+        }
+        i++;
+    });
+    check(least > 38, @"export and still match at the same moments (PSNR %.1f dB at worst)", least);
+    check([beeps_in(path, 1000) count] == 0, @"volume 0 is silent");
+}
+
+static void gif(void) {
+    Style s = bare();
+    lens_style(&s);
+    Cut some = { 1, 4, 1 };
+    lay(&some, 1, 60, 1, NULL);
+    NSString *path = in_folder(@"out.gif");
+    Job j;
+    export_to(path, (Export) { 960, 600, 60, GIF, 0.7f }, &j);
+    CGImageSourceRef f = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    size_t n = f ? CGImageSourceGetCount(f) : 0;
+    double sum = 0;
+    int wrong = 0;
+    for (size_t i = 0; i < n; i++) {
+        NSDictionary *d = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(f, i, NULL));
+        Pixels p = pixels_load(path, i);
+        wrong += number_in(p) != (int)floor((1 + round(sum * 25) / 25) * FPS + 1e-3);
+        sum += [d[(id)kCGImagePropertyGIFDictionary][(id)kCGImagePropertyGIFUnclampedDelayTime] doubleValue];
+        free(p.at);
+    }
+    if (f) CFRelease(f);
+    check(j.phase == DONE && n == 75 && fabs(sum - 3) < 0.02 && wrong == 0, @"GIF: %zu frames, %.2f s, %d wrong, %.2f MB", n, sum, wrong, j.bytes / 1e6);
+    Pixels p = pixels_load(path, 10);
+    int worst = 0;
+    for (size_t i = 0; p.at && i < sizeof patches / sizeof *patches; i++) {
+        // The mean of a patch: dithering is allowed to mix.
+        double r = 0, g = 0, b = 0;
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+            RGB c = px(p, (patches[i].x + 60) * 0.375 + x, (PATCH_Y + 60) * 0.375 + y);
+            r += c.r, g += c.g, b += c.b;
+        }
+        uint32_t c = patches[i].rgb;
+        worst = MAX(worst, apart((RGB) { r / 1024, g / 1024, b / 1024 }, (RGB) { c >> 16, c >> 8 & 255, c & 255 }));
+    }
+    if (getenv("KEEP")) pixels_save(p, @(getenv("KEEP")));
+    check(worst <= 6, @"GIF: colours are close (worst channel off by %d)", worst);
+    free(p.at);
+}
+
+static NSArray *listing(void) { return [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:NULL]; }
+
+static void trouble(void) {
+    Style s = full_style();
+    lens_style(&s);
+    lay(edited, 3, 60, 1, ^(Frame *f, uint32_t i) { full_shape(f, i); });
+    NSArray *before = listing();
+    for (uint32_t codec = HEVC; codec <= GIF; codec += 3) {
+        NSString *path = in_folder(@"cancelled.mp4");
+        Export e = { 3840, 2160, 60, codec, 1 };
+        lens_export(&e, bytes(path), strlen(path.UTF8String));
+        spin(20, ^bool { Job j; lens_job(&j); return j.progress > 0.02; });
+        double t0 = clock_now();
+        lens_export_cancel();
+        spin(10, ^bool { Job j; lens_job(&j); return j.phase == IDLE; });
+        double took = clock_now() - t0;
+        NSMutableArray *left = [listing() mutableCopy];
+        [left removeObjectsInArray:before];
+        check(took < 0.5 && left.count == 0, @"a cancelled %s is gone in %.0f ms and leaves nothing%@", codec == GIF ? "GIF" : "film", took * 1000, [left componentsJoinedByString:@", "]);
+    }
+    Job j;
+    export_to(@"/System/no.mp4", (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
+    check(j.phase == FAILED && last_error().length > 0, @"an unwritable folder fails: %@", last_error());
+    export_to(in_folder(@"nowhere/no.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
+    check(j.phase == FAILED, @"a missing folder fails: %@", last_error());
+}
+
+static void strip_and_wave(void) {
+    enum { N = 20, W = 128, H = 80 };
+    uint8_t *rgba = malloc(W * H * 4);
+    int *seen = malloc(N * sizeof *seen);
+    __block int count = 0;
+    for (int i = 0; i < N; i++) seen[i] = -1;
+    double t0 = clock_now();
+    lens_strip(N, W, H);
+    __block double first = 0;
+    spin(5, ^bool {
+        int32_t i = lens_strip_take(rgba, W * H * 4);
+        if (i < 0) return clock_now() - t0 > 2;
+        if (++count == N) first = clock_now() - t0;
+        // RGBA, so the red patch has red first. Numbers are 4 pixels a square here.
+        int n = 0;
+        for (int bit = 0; bit < BITS; bit++) n = n << 1 | (rgba[4 * ((NUMBER_Y + 40) / 20 * W + (NUMBER_X + bit * SIDE + 40) / 20) + 1] > 128);
+        seen[i] = n;
+        const uint8_t *red = rgba + 4 * (400 / 20 * W + 540 / 20);
+        if (!(red[0] > 200 && red[2] < 90)) seen[i] = -2;
+        return false;
+    });
+    int wrong = 0;
+    for (int i = 0; i < N; i++) wrong += seen[i] != (int)floor((i + 0.5) * 12 / N * FPS + 1e-3);
+    check(wrong == 0, @"%d thumbnails, first full strip after %.0f ms, %d wrong at the end", N, first * 1000, wrong);
+    free(rgba);
+    free(seen);
+
+    static float wave[2][1200];
+    spin(5, ^bool { return lens_wave(0, wave[0], 1200) && lens_wave(1, wave[1], 1200); });
+    int bad = 0;
+    for (int t = 0; t < 2; t++) for (int i = 0; i < 1200; i++) {
+        double into = fmod(i / 100.0 + (t ? 0.5 : 0), 1);
+        bool beep = into > 0.005 && into < 0.045 && (!t || i > 40), hush = into > 0.12 && into < 0.93;
+        bad += (beep && wave[t][i] < 0.4) || (hush && wave[t][i] > 0.15);
+    }
+    check(bad == 0, @"the waves are loud on their beeps and quiet between them (%d off)", bad);
+}
+
+typedef struct {
+    NSString *name;
+    void (*checks[8])(void);
+} Group;
+
+static const Group groups[] = {
+    { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
+    { @"play", { preview, playing, strip_and_wave } },
+    { @"movie", { exports } },
+    { @"rest", { gif, trouble } },
+};
+
+#include "compose_show.h"
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", getpid()]];
+        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+        lens_boot();
+        NSString *mode = argc > 1 ? @(argv[1]) : @"", *where = argc > 2 ? @(argv[2]) : folder;
+        take_folder = where;
+        if ([mode isEqual:@"make"]) write_take(12);
+        if ([mode isEqual:@"bench"]) bench();
+        if ([mode isEqual:@"stills"]) stills(where);
+        for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
+            if (![mode isEqual:groups[i].name]) continue;
+            open_take();
+            check(wait_ready(), @"the take opens");
+            for (int k = 0; groups[i].checks[k]; k++) groups[i].checks[k]();
+            lens_close();
+            printf("%s: %s, %d of %d checks passed\n", failures ? "FAIL" : "PASS", argv[1], checks - failures, checks);
+        }
+        [NSFileManager.defaultManager removeItemAtPath:folder error:NULL];
+        return failures ? 1 : 0;
+    }
+}

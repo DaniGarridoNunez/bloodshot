@@ -3,7 +3,15 @@
 #include <string.h>
 
 void lens_boot(void) {}
-size_t lens_error(uint8_t *out, size_t cap) { return 0; }
+static char why[1024];
+void lens_fail(const char *text) { @synchronized (@"lens") { strlcpy(why, text, sizeof why); } }
+size_t lens_error(uint8_t *out, size_t cap) {
+    @synchronized (@"lens") {
+        size_t n = strlen(why) < cap ? strlen(why) : cap;
+        memcpy(out, why, n);
+        return n;
+    }
+}
 uint32_t lens_allowed(uint32_t what) { return 0; }
 void lens_ask(uint32_t what) {}
 void lens_scan(void) {}

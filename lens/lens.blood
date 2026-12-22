@@ -222,8 +222,8 @@ pub extern service Host {
     /// Events from index `from` on, oldest first. Returns how many were written.
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64 = "lens_rec_events"
 
-    /// Loads a take's files from `dir`. `scale` is pixels per point, `cam_start` as in `Rec`.
-    fn open(dir: [u8], scale: f32, cam_start: f64) = "lens_open"
+    /// Loads a take's files from `dir`. `scale` is pixels per point, the rest as in `Rec`.
+    fn open(dir: [u8], scale: f32, cam_start: f64, system: bool, mic: bool) = "lens_open"
     fn close() = "lens_close"
     /// Which spans play, in order, and the loudness of each track, 1 as recorded.
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) = "lens_cut"
