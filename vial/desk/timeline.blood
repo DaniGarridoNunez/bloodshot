@@ -45,7 +45,7 @@ priv fn surface(mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
                 .Wheel { dx, dy, .. } => if ev.mods.opt || ev.mods.cmd {
                     .Send(.Scale { by: std.f64.exp(-dy.to_f64() * 0.01), x })
                 } else {
-                    .Send(.Pan(if dx.abs() > dy.abs() { -dx } else { -dy }))
+                    .Send(.Pan(if dx.abs() > dy.abs() { dx } else { dy }))
                 }
                 _ => .Pass
             }
