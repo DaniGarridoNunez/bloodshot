@@ -6,7 +6,7 @@
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
-//   compose_test bench           speed of export, preview and scrubbing on a 4K take
+//   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 #define Style MacStyle
 #import <AVFoundation/AVFoundation.h>
@@ -14,6 +14,7 @@
 #import <ImageIO/ImageIO.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <objc/runtime.h>
+#include <sys/resource.h>
 #undef Style
 #import "lens.h"
 
@@ -940,7 +941,7 @@ int main(int argc, char **argv) {
         NSString *mode = argc > 1 ? @(argv[1]) : @"", *where = argc > 2 ? @(argv[2]) : folder;
         take_folder = where;
         if ([mode isEqual:@"make"]) write_take(12);
-        if ([mode isEqual:@"bench"]) bench();
+        if ([mode isEqual:@"bench"]) bench(where);
         if ([mode isEqual:@"stills"]) stills(where);
         for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
             if (![mode isEqual:groups[i].name]) continue;

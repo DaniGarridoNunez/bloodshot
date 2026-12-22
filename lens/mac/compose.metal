@@ -206,13 +206,13 @@ struct Painter {
         return out;
     }
 
+    // A thin line round a faint disc, with a soft dark edge so that white shows on white.
     float4 ring(float2 mid, float zoom) const {
-        float d = abs(length(onto(p, s.size / 2, mid, zoom) - s.ring) - s.ring_radius) * zoom;
-        float w = s.ring_width * zoom / 2;
-        float line = 1 - smoothstep(w - 0.75, w + 0.75, d);
-        float glow = exp(-d * d / (w * w * 9)) * 0.35;
-        float a = s.ring_rgba.a * max(line, glow);
-        return float4(s.ring_rgba.rgb * a, a);
+        float d = (length(onto(p, s.size / 2, mid, zoom) - s.ring) - s.ring_radius) * zoom;
+        float w = s.ring_width * zoom / 2, soft = 1.2 * w + 1.5;
+        float a = s.ring_rgba.a * max(1 - smoothstep(w - 0.75, w + 0.75, abs(d)), 0.03 * saturate(0.5 - d));
+        float dark = s.ring_rgba.a * 0.6 * exp(-d * d / (2 * soft * soft));
+        return float4(s.ring_rgba.rgb * a, a + (1 - a) * dark);
     }
 
     float4 pointer(texture2d<float> t) const {

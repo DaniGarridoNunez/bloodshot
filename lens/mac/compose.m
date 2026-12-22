@@ -350,8 +350,8 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         float age = f->ring_t, left = 1 - age;
         float grown = 1 - left * left * left;
         shot.ring = (s->card.xy + simd_make_float2(f->ring_x, f->ring_y) * s->card.zw) * size;
-        shot.ring_radius = (4 + 15 * grown) * unit;
-        shot.ring_width = (2.2f - 1.4f * grown) * unit;
+        shot.ring_radius = (4 + 14 * grown) * unit;
+        shot.ring_width = (1.6f - 0.9f * grown) * unit;
         shot.ring_rgba = linear(s->ring_rgba);
         shot.ring_rgba.w *= left * sqrtf(left) * fminf(1, age * 12);
     }
