@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the capture half of `lens` with its test program and runs it. Opens small windows of its own
-# for about a minute, records only those, and removes the recordings.
+# for about a minute, records only those, and removes the recordings. The screen has to be unlocked.
 #   scripts/test_capture.sh                 every check
 #   ONLY=area,move scripts/test_capture.sh  only those, see the list at the end of capture_test.m
 #   scripts/test_capture.sh load W H SECS   what recording a window of W by H points costs

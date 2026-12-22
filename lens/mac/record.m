@@ -468,6 +468,10 @@ void rec_mic(const float *samples, size_t n, double at) {
 void lens_rec_start(const Capture *c, Bytes dir, size_t n) {
     lens_fail("");
     [recorder stop:false];
+    // The system lists only apps that have a window, and `filterFrom` can leave out only what is listed.
+    // This one is never shown. It stands for every window of ours that opens later.
+    static NSWindow *listed;
+    if (!listed) listed = [[NSWindow alloc] initWithContentRect:NSZeroRect styleMask:0 backing:NSBackingStoreBuffered defer:NO];
     Recorder *r = [[Recorder alloc] initWith:*c folder:[NSURL fileURLWithPath:text(dir, n) isDirectory:YES]];
     os_unfair_lock_lock(&lock);
     recorder = r;

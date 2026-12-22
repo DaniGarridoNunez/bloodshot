@@ -260,6 +260,11 @@ static NSTask *launch(NSArray *args, uint64_t *answer) {
     return t;
 }
 static NSTask *stage(double x, double y, double w, double h, double seconds, NSString *words, uint64_t *id) {
+    // The lock screen would lie over it, and an area would record that.
+    if ([CFBridgingRelease(CGSessionCopyCurrentDictionary())[@"CGSSessionScreenIsLocked"] boolValue]) {
+        printf("FAIL: the screen is locked, so nothing more can be recorded. Unlock it and run this again.\n");
+        exit(1);
+    }
     NSTask *t = launch(@[@"stage", @(x).stringValue, @(y).stringValue, @(w).stringValue, @(h).stringValue, @(seconds).stringValue, words], id);
     spin(0.3); // it is on screen now
     return t;
@@ -276,12 +281,13 @@ static void close_fakes(void) {
 }
 
 // The recording most of the checks look at: a window with everything on, paused once.
+// Stages whose pictures are counted lie on top: macOS draws a covered window as rarely as 12 times a second.
 enum { X = 60, Y = 330, W = 480, H = 320 };
 
 static void test_everything(void) {
     printf("a window with sound, camera, pointer and a pause\n");
     uint64_t id;
-    NSTask *s = stage(X, Y, W, H, 14, @"beep", &id);
+    NSTask *s = stage(X, Y, W, H, 14, @"top,beep", &id);
     open_fakes();
     spin(1);
     NSString *dir = folder(@"all");
@@ -363,7 +369,6 @@ static void test_everything(void) {
         for (NSNumber *b in on) {
             double t = b.doubleValue, host = t + (t < still ? before : after);
             if (t < 0.05 || fabs(t - still) < 0.15) continue; // a beep that was on already
-            if (getenv("DEBUG")) printf("track %d beep at %.4f: %+.1f ms\n", track, t, (host - round(host)) * 1000);
             far = MAX(far, fabs(host - round(host)));
             heard++;
         }
@@ -437,7 +442,7 @@ static void write_script(NSString *path) {
 static void test_move(void) {
     printf("a window that moves\n");
     uint64_t id;
-    NSTask *s = stage(X, Y, W, H, 8, @"move", &id);
+    NSTask *s = stage(X, Y, W, H, 8, @"top,move", &id);
     start((Capture){.id = id, .kind = WINDOW, .fps = 60}, folder(@"move"));
     reach(1 << ROLLING, 5);
     spin(3);
@@ -464,9 +469,18 @@ static void test_area(void) {
     NSTask *s = stage(X, Y, W, H, 8, @"top", &id);
     start((Capture){.id = CGMainDisplayID(), .kind = AREA, .fps = 60, .x = X + 4, .y = Y + 40, .w = 401, .h = 200}, folder(@"area"));
     reach(1 << ROLLING, 5);
-    spin(1.5);
+    spin(0.5);
+    // As the recorder's own controls would, a green window opens on top of the area.
+    NSWindow *own = [[NSWindow alloc] initWithContentRect:NSMakeRect(X + 100, NSScreen.screens[0].frame.size.height - Y - 200, 100, 60)
+                                                styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    own.releasedWhenClosed = NO;
+    own.backgroundColor = hex(0x00FF00);
+    own.level = NSScreenSaverWindowLevel + 1;
+    [own orderFrontRegardless];
+    spin(1);
     lens_rec_stop();
     check(reach(1 << DONE, 5), @"done %@", trouble());
+    [own close];
     [s terminate];
     Rec r = rec();
     Tape *tape = [[Tape alloc] initWith:[root stringByAppendingPathComponent:@"area/screen.mov"]];
@@ -480,6 +494,12 @@ static void test_area(void) {
         double want = cross(W, shot[i].host);
         if (want > 25 && want < 385) astray = MAX(astray, fabs(shot[i].square - want));
     }
+    __block int least = 255;
+    [tape pictures:^(CVPixelBufferRef p, double t) {
+        const uint8_t *c = (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(p, 1) + 130 * CVPixelBufferGetBytesPerRowOfPlane(p, 1);
+        least = MIN(least, c[2 * 146 + 1]); // Cr in the middle of the green window
+    }];
+    check(least > 80, @"our own window on top of it is left out (Cr %d, green has 12)", least);
     check(n > 60 * r.elapsed * 0.95 && late < 0.02 && astray < 1, @"%zu pictures of the right place, within %.1f ms and %.2f points", n, late * 1000, astray);
     Event all[512];
     size_t count = lens_rec_events(0, all, 512);
@@ -642,6 +662,17 @@ static void test_bubble(void) {
     CVPixelBufferRelease(p);
     check(agree > 45 && moved > 30, @"mirrored: %d of 60 columns match from the other side", agree);
 
+    int wide = 0; // the disc is 180 of the camera's 1920 pixels across, so 60 of these 640
+    b.crop = 2;
+    for (double end = host_now() + 1.2; host_now() < end; spin(0.02)) {
+        CVPixelBufferLockBaseAddress(q = bubble(b), 1);
+        int white = 0;
+        for (int x = 0; x < 640; x++) pixel(q, x, 180, c), white += c[0] > 245 && c[1] > 245 && c[2] > 245;
+        CVPixelBufferUnlockBaseAddress(q, 1);
+        wide = MAX(wide, white);
+    }
+    check(abs(wide - 120) <= 4, @"crop 2 shows the disc %d pixels wide, 120 expected", wide);
+
     float low = 1, high = 0;
     for (double end = host_now() + 1.6; host_now() < end; spin(0.004)) low = MIN(low, lens_mic_level()), high = MAX(high, lens_mic_level());
     check(low < 0.02 && high > 0.7 && high <= 1, @"the meter goes from %.2f to %.2f", low, high);
@@ -746,10 +777,11 @@ static void test_sound(void) {
     check(fabs(CMTimeGetSeconds(tape->audio[0].timeRange.duration) - 60) < 0.01, @"%.3f s long", CMTimeGetSeconds(tape->audio[0].timeRange.duration));
 }
 
-// What a big recording costs. Nothing here passes or fails.
+// What a big recording costs. Nothing here passes or fails. The stage hangs over the right edge of the
+// display with 60 points showing.
 static void load(double w, double h, double seconds) {
     uint64_t id;
-    NSTask *s = stage(0, 0, w, h, seconds + 6, @"back", &id);
+    NSTask *s = stage(NSScreen.screens[0].frame.size.width - 60, 0, w, h, seconds + 6, @"top", &id);
     open_fakes();
     spin(1);
     NSString *dir = folder(@"load");
@@ -803,7 +835,7 @@ int main(int argc, char **argv) {
         if ([mode isEqual:@"victim"]) {
             root = root.stringByDeletingLastPathComponent;
             uint64_t id;
-            stage(X, Y, W, H, 6, @"", &id);
+            stage(X, Y, W, H, 6, @"top", &id);
             open_fakes();
             start((Capture){.id = id, .kind = WINDOW, .fps = 60, .system = 1}, args[0]);
             printf("rolling\n");
