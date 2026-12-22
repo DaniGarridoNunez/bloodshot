@@ -8,6 +8,7 @@ Package {
         symbols: ["lens_*"]
         macos: Link {
             c_sources: [
+                "mac/around.m"
                 "mac/stub_capture.m"
 
                 "mac/stub_compose.m"

@@ -10,6 +10,10 @@ size_t lens_error(uint8_t *out, size_t cap);
 uint32_t lens_allowed(uint32_t what);
 void lens_ask(uint32_t what);
 
+size_t lens_screens(Screen *out, size_t cap);
+void lens_pointer(float *out, size_t n);
+uint64_t lens_space(void);
+
 void lens_scan(void);
 uint64_t lens_scan_gen(void);
 size_t lens_targets(Target *out, size_t cap);

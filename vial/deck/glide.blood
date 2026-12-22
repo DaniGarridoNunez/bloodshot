@@ -1,0 +1,39 @@
+/// Springs that move whole windows. `ui.View.spring` lives inside one window and dies with it.
+namespace vial.deck
+
+/// Shape and place of the bar: no overshoot, a third of a second.
+pub const EASY: ui.motion.Spring = ui.motion.Spring { duration: 0.32, bounce: 0.0 }
+/// A bubble that was thrown lands with a little life.
+pub const LIVELY: ui.motion.Spring = ui.motion.Spring { duration: 0.4, bounce: 0.2 }
+
+/// A number on its way. It keeps its speed when it is sent somewhere else.
+@derive(Copy)
+pub struct Glide {
+    priv way: ui.motion.Segment
+    priv since: f64 = 0.0
+}
+
+pub fn Glide.still(x: f32) -> vial.deck.Glide { vial.deck.Glide { way: ui.motion.segment(EASY, x, 0.0, x) } }
+
+pub fn Glide.at(g: vial.deck.Glide, now: f64) -> f32 { ui.motion.pose(g.way, (now - g.since).to_f32()).x }
+
+pub fn Glide.goal(g: vial.deck.Glide) -> f32 { g.way.target }
+
+/// Less than a quarter point and hardly moving: nobody can see the rest.
+pub fn Glide.moving(g: vial.deck.Glide, now: f64) -> bool {
+    let p = ui.motion.pose(g.way, (now - g.since).to_f32())
+    std.f32.abs(p.x - g.way.target) > 0.2 || std.f32.abs(p.v) > 4.0
+}
+
+/// Heads for `to`. Asking again for where it is going changes nothing.
+pub fn Glide.go(mut g: vial.deck.Glide, to: f32, now: f64) {
+    if to != g.way.target {
+        let p = ui.motion.pose(g.way, (now - g.since).to_f32())
+        g = vial.deck.Glide { way: ui.motion.segment(EASY, p.x, p.v, to), since: now }
+    }
+}
+
+/// Leaves `from` at `speed` for `to`.
+pub fn Glide.fling(from: f32, speed: f32, to: f32, now: f64) -> vial.deck.Glide {
+    vial.deck.Glide { way: ui.motion.segment(LIVELY, from, speed, to), since: now }
+}
