@@ -131,7 +131,8 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
 
 /// The export panel's answer came back: go.
 fn Desk.launch(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
-    // What is exported is the edit, not the flat picture that may be on screen to aim a zoom.
+    // What is exported is the edit, not what may be on screen to aim a zoom or to place the camera.
+    d.placed = false
     d.send(false)
     lens.Host.export(d.order(), path)
     d.ship.path = move path

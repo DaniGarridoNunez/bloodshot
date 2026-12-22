@@ -114,7 +114,7 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
         p.next += 1
         match cue.act {
             .Quit => tell(mut r, mut s, .Quit)
-            .Open(dir) => vial.open(mut s, dir)
+            .Open(dir) => vial.tell(mut r, mut s, .Open(dir))
             .Target(path) => vial.tell(mut r, mut s, .Desk(.Target(path)))
             .Image(path) => vial.tell(mut r, mut s, .Desk(.Image(path)))
             .Size { w, h } => with_named(mut r, s, cue.win) { mut win =>

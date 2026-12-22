@@ -1,0 +1,220 @@
+/// Takes the waiting out of a recording. Pauses are cut and long typing plays faster.
+///
+/// It cuts as a careful editor would: only where nothing is said and nothing is done, never right
+/// after something happened, because somebody has to read what it did, and never for a gain too small
+/// to be worth the jump. What it does depends on the take alone, so doing it twice is doing it once.
+///
+/// `loud` is the microphone's loudness as `lens.Host.wave` tells it, `rate` numbers a second, at best
+/// 50 or more. It is empty when there is no microphone.
+namespace reel
+
+/// Air around speech, in source seconds. A voice starts more sharply than it dies away.
+priv const BEFORE_VOICE: f64 = 0.4
+priv const AFTER_VOICE: f64 = 0.5
+/// Air before the hands do something. The pointer, hidden while it rested, fades in during it.
+priv const BEFORE_HANDS: f64 = 0.7
+/// Air after it: time to read the result. A zoom made for it is over by then, so the cut is not seen.
+priv const AFTER_HANDS: f64 = LINGER + LEAD
+/// A cut must save at least this much.
+priv const WORTH: f64 = 1.0
+/// At the start, at the end and beside a cut that is there already it makes no jump of its own.
+priv const WORTH_AT_EDGE: f64 = 0.3
+/// Pointer travel that counts as doing something, a share of the picture. A hand at rest drifts less.
+priv const STIR: f32 = 0.004
+
+/// The way to the button or the keys that stop the recording takes no longer than this,
+priv const TRIP: f64 = 3.0
+/// without a rest longer than this.
+priv const HALT: f64 = 0.5
+
+/// Sound shorter than this is a click or a knock, not a word.
+priv const WORD: f64 = 0.1
+/// Nothing softer than this is somebody speaking to a microphone, however quiet the room.
+priv const SOFTEST: f64 = 0.1
+/// In a take without a word the loudest second is barely louder than the room: less than this ratio.
+priv const HUM: f64 = 1.8
+
+/// Typing pauses for thought. Longer than this and it has stopped.
+priv const THOUGHT: f64 = 2.0
+/// Typing plays at normal speed for this long, so that the viewer sees it begin.
+priv const SETTLE: f64 = 0.6
+/// Typing shorter than this is left alone.
+priv const LONG: f64 = 5.0
+/// A stretch of typing is played fast enough to be over in this time, up to 8 times.
+priv const PATIENCE: f64 = 6.0
+
+/// Cuts the pauses out of the clips. Returns how many. An edit that shows nothing but a pause stays.
+pub fn tighten(mut e: reel.Edit, take: reel.Take, events: [reel.Event], loud: [f32], rate: f64) -> u32 {
+    let list = pauses(take, events, loud, rate)
+    let kept: Vec<reel.Clip> = []
+    let cuts: u32 = 0
+    let last: Option<u64> = .None
+    for c in e.clips {
+        for piece in carve(c.at, list, WORTH_AT_EDGE) {
+            if piece.1 is .None {
+                kept.push(reel.Clip { at: piece.0, speed: c.speed })
+            } else if piece.1 != last {
+                // A pause that runs over a split is still one cut.
+                cuts += 1
+                last = piece.1
+            }
+        }
+    }
+    if kept.is_empty() { return 0 }
+    e.clips = kept
+    cuts
+}
+
+/// Speeds up long typing in clips that play at normal speed. Returns how many stretches.
+pub fn hurry(mut e: reel.Edit, events: [reel.Event], loud: [f32], rate: f64) -> u32 {
+    let list = typing(events, speech(loud, rate))
+    let clips: Vec<reel.Clip> = []
+    let count: u32 = 0
+    for c in e.clips {
+        if c.speed != 1.0 {
+            clips.push(c)
+            continue
+        }
+        for (at, run) in carve(c.at, list, LONG) {
+            let speed: f64 = 1.0
+            if run.is_some() {
+                count += 1
+                speed = 2.0
+                while speed < 8.0 && (at.b - at.a) / speed > PATIENCE { speed *= 2.0 }
+            }
+            clips.push(reel.Clip { at, speed })
+        }
+    }
+    e.clips = clips
+    count
+}
+
+/// Splits `at` along the spans it shares at least `least` seconds with. Each piece comes with the span
+/// it lies in. A rest too short for a clip goes with the span beside it.
+priv fn carve(at: reel.Span, spans: Vec<reel.Span>, least: f64) -> Vec<(reel.Span, Option<u64>)> {
+    let out: Vec<(reel.Span, Option<u64>)> = []
+    let from = at.a
+    for i in 0..spans.len() {
+        let a = std.f64.max(spans[i].a, at.a)
+        let b = std.f64.min(spans[i].b, at.b)
+        if b - a < least { continue }
+        if a - from < LEAST { a = from } else { out.push((reel.Span { a: from, b: a }, .None)) }
+        if at.b - b < LEAST { b = at.b }
+        out.push((reel.Span { a, b }, .Some(i)))
+        from = b
+    }
+    if from < at.b { out.push((reel.Span { a: from, b: at.b }, .None)) }
+    out
+}
+
+/// The spans worth cutting: sorted, apart. None when nothing ever happens, because then the picture
+/// itself must be what matters.
+priv fn pauses(take: reel.Take, events: [reel.Event], loud: [f32], rate: f64) -> Vec<reel.Span> {
+    let busy = handled(take, events)
+    // The viewer looks at the whole picture first.
+    if busy.len() > 0 { busy[0].a -= INTRO }
+    for v in speech(loud, rate) { busy.push(reel.Span { a: v.a - BEFORE_VOICE, b: v.b + AFTER_VOICE }) }
+    if busy.is_empty() { return [] }
+    busy.sort_by { p, q => p.a.cmp(q.a) }
+    let out: Vec<reel.Span> = []
+    let end: f64 = 0.0
+    for p in busy {
+        if p.a - end >= (if end == 0.0 { WORTH_AT_EDGE } else { WORTH }) { out.push(reel.Span { a: end, b: p.a }) }
+        end = std.f64.max(end, p.b)
+    }
+    if take.duration - end >= WORTH_AT_EDGE { out.push(reel.Span { a: end, b: take.duration }) }
+    out
+}
+
+/// When the hands did something, with air around it.
+priv fn handled(take: reel.Take, events: [reel.Event]) -> Vec<reel.Span> {
+    let stop = leaving(take, events)
+    let out: Vec<reel.Span> = []
+    let rest: Option<reel.Event> = .None
+    let press: Option<f64> = .None
+    for e in events {
+        if e.t >= stop { break }
+        if e.kind == reel.MOVE {
+            let stirred = if rest is .Some(r) { (e.x - r.x).abs() > STIR || (e.y - r.y).abs() > STIR } else { false }
+            if stirred || rest.is_none() { rest = .Some(e) }
+            if !stirred { continue }
+        }
+        if e.kind == reel.DOWN { press = .Some(e.t) }
+        // Holding the button down is doing something.
+        let a = (press ?? e.t) - BEFORE_HANDS
+        let b = e.t + AFTER_HANDS
+        if e.kind == reel.UP { press = .None }
+        let n = out.len()
+        if n > 0 && a <= out[n - 1].b { out[n - 1].b = b } else { out.push(reel.Span { a, b }) }
+    }
+    out
+}
+
+/// When the person set off to stop the recording. The way there, and the click or the keys at its end,
+/// are not meant for the viewer.
+priv fn leaving(take: reel.Take, events: [reel.Event]) -> f64 {
+    let from = take.duration
+    let gap = OUTRO
+    for back in 0..events.len {
+        let e = events[events.len - 1 - back]
+        if e.t >= take.duration { continue }
+        if from - e.t > gap || (e.kind != reel.MOVE && e.t < take.duration - OUTRO) { return from }
+        if e.t < take.duration - TRIP { return take.duration }
+        from = e.t
+        gap = HALT
+    }
+    from
+}
+
+/// When somebody speaks. The room and the voice are both told from the take itself, because
+/// microphones differ by more than a whisper and a shout. Speech gets half the way from one to the
+/// other in decibels, which a breath seldom does, and lasts until it is back near the room, so the
+/// soft end of a word is kept.
+priv fn speech(loud: [f32], rate: f64) -> Vec<reel.Span> {
+    let out: Vec<reel.Span> = []
+    if loud.len == 0 { return out }
+    let ranked = loud.to_vec()
+    ranked.sort()
+    let n = ranked.len()
+    let room = std.f64.max(ranked[n / 10].to_f64(), 0.01)
+    let voice = ranked[n - 1 - std.num.min(rate.to_u64(), n - 1)].to_f64()
+    let way = std.f64.max(voice / room, HUM)
+    let clear = std.f64.max(room * std.f64.pow(way, 0.5), SOFTEST).to_f32()
+    let over = (room * std.f64.pow(way, 0.3)).to_f32()
+    let start: u64 = 0
+    let top: f32 = 0.0
+    for i in 0..=n {
+        if i < n && loud[i] > over {
+            top = std.f32.max(top, loud[i])
+            continue
+        }
+        if top > clear && (i - start).to_f64() >= WORD * rate { out.push(reel.Span { a: start.to_f64() / rate, b: i.to_f64() / rate }) }
+        start = i + 1
+        top = 0.0
+    }
+    out
+}
+
+/// Stretches in which somebody only typed and said nothing. A stretch starts with a letter: ␣ or →
+/// again and again turns pages. A shortcut ends it, because its label must stay readable.
+priv fn typing(events: [reel.Event], voice: Vec<reel.Span>) -> Vec<reel.Span> {
+    let out: Vec<reel.Span> = []
+    let run: Option<reel.Span> = .None
+    let said: u64 = 0
+    for e in events {
+        if e.kind == reel.MOVE { continue }
+        let bare = e.kind == reel.KEY && e.arg >> 24 & ~2u32 == 0
+        if run is .Some(r) {
+            while said < voice.len() && voice[said].b <= r.b { said += 1 }
+            let quiet = said == voice.len() || voice[said].a >= e.t
+            if bare && quiet && e.t - r.b <= THOUGHT {
+                run = .Some(reel.Span { a: r.a, b: e.t })
+                continue
+            }
+            out.push(r)
+        }
+        run = if bare && e.arg == 0 { .Some(reel.Span { a: e.t, b: e.t }) } else { .None }
+    }
+    if run is .Some(r) { out.push(r) }
+    [reel.Span { a: r.a + SETTLE, b: r.b } for r in out if r.b - r.a >= LONG + SETTLE]
+}

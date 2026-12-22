@@ -123,6 +123,8 @@ pub enum Choice {
     /// The camera's middle on the canvas.
     Spot { x: f32, y: f32 }
     Mirror(bool)
+    /// Make way for the pointer.
+    Dodge(bool)
     BorderColor(u32)
     Pace(reel.Pace)
     /// Pick zooms again from what the pointer did.
@@ -149,8 +151,9 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
         .HideIdle(on) => d.edit.pointer.hide_idle = on
         .ShowCamera(on) => d.edit.camera.show = on
         .Shape(s) => d.edit.camera.shape = s
-        .Spot { x, y } => { d.edit.camera.x = x; d.edit.camera.y = y }
+        .Spot { x, y } => { d.edit.camera.x = x; d.edit.camera.y = y; d.placed = true }
         .Mirror(on) => d.edit.camera.mirror = on
+        .Dodge(on) => { d.edit.camera.dodge = on; d.placed = false }
         .BorderColor(rgb) => d.edit.camera.border_rgb = rgb
         .Pace(p) => d.edit.motion.pace = p
         .Rezoom => { d.edit.rezoom(d.take, d.events); d.pick = .None }

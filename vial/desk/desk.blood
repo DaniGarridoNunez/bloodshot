@@ -99,9 +99,8 @@ pub struct Desk {
     old: reel.Edit
     old_at: f64 = 0.0
     changing: bool = false
-    /// What the host was last given, and whether that was the flat picture for aiming.
+    /// What the host shows.
     sent: reel.Edit
-    sent_flat: bool = false
     sent_any: bool = false
     frames: Vec<reel.Frame> = []
 
@@ -119,6 +118,9 @@ pub struct Desk {
     playing: bool = false
     /// The host still has to be told about `at`.
     sought: bool = false
+    /// The camera was just put somewhere. It is shown there until the playhead moves, also when it
+    /// would make way for the pointer.
+    placed: bool = false
 
     axis: vial.desk.Axis
     glide: vial.desk.Glide = vial.desk.Glide {}
@@ -197,6 +199,7 @@ fn Desk.reseat(mut d: vial.desk.Desk) {
 fn Desk.seek(mut d: vial.desk.Desk, t: f64) {
     d.at = std.num.clamp<f64>(t, 0.0, d.edit.duration())
     d.sought = true
+    d.placed = false
 }
 
 /// Goes one step through the history.
@@ -216,6 +219,7 @@ fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
     if on && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
     d.playing = on
     d.follow = on
+    d.placed = false
     d.send(d.aiming())
     lens.Host.play(on)
 }
@@ -298,26 +302,32 @@ fn Desk.aiming(d: vial.desk.Desk) -> bool {
     p.lane is .Zooms && !(d.edit.zooms[p.i].focus is .Follow)
 }
 
-/// Hands the host whatever changed since the last time. `flat` leaves out the selected zoom.
+/// The document as the host should show it. `flat` leaves out the selected zoom.
+priv fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
+    let e = d.edit.clone()
+    if flat { if d.pick is .Some(p) { e.remove_zoom(p.i) } }
+    if d.placed { e.camera.dodge = false }
+    e
+}
+
+/// Hands the host whatever changed since the last time.
 fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
     let all = !d.sent_any
-    if all || flat != d.sent_flat || d.edit != d.sent {
-        let shown = d.edit.clone()
-        if flat { if d.pick is .Some(p) { shown.remove_zoom(p.i) } }
-        d.frames = reel.bake(d.take, d.events, shown, FPS)
+    let e = d.shown(flat)
+    if all || e != d.sent {
+        d.frames = reel.bake(d.take, d.events, e, FPS)
         lens.Host.frames(d.frames, FPS)
-        if all || d.edit.look != d.sent.look || d.edit.pointer != d.sent.pointer || d.edit.camera != d.sent.camera || d.edit.motion != d.sent.motion {
-            if all || d.edit.look.backdrop != d.sent.look.backdrop {
-                lens.Host.backdrop(if d.edit.look.backdrop is .Image(path) { path.clone() } else { "" })
+        if all || e.look != d.sent.look || e.pointer != d.sent.pointer || e.camera != d.sent.camera || e.motion != d.sent.motion {
+            if all || e.look.backdrop != d.sent.look.backdrop {
+                lens.Host.backdrop(if e.look.backdrop is .Image(path) { path.clone() } else { "" })
             }
-            lens.Host.style(reel.style(d.take, d.edit))
+            lens.Host.style(reel.style(d.take, e))
         }
-        if all || d.edit.clips != d.sent.clips || d.edit.sound != d.sent.sound {
-            let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in d.edit.clips]
-            lens.Host.cut(cuts, d.edit.sound.system, d.edit.sound.mic)
+        if all || e.clips != d.sent.clips || e.sound != d.sent.sound {
+            let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in e.clips]
+            lens.Host.cut(cuts, e.sound.system, e.sound.mic)
         }
-        d.sent = d.edit.clone()
-        d.sent_flat = flat
+        d.sent = move e
         d.sent_any = true
         d.awake = d.now + 1.0
     }
@@ -328,7 +338,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
     }
 }
 
-fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.aiming() != d.sent_flat || d.edit != d.sent }
+fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.shown(d.aiming()) != d.sent }
 
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {

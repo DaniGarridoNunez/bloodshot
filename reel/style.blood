@@ -45,6 +45,8 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
     }
     let half = 0.5 / std.f32.max(e.camera.crop, 1.0)
     let (u0, u1) = if e.camera.mirror { (0.5 + half, 0.5 - half) } else { (0.5 - half, 0.5 + half) }
+    // A person who was cut out has no bubble to give a border or a shadow.
+    let bubble: f32 = if e.camera.back == .Remove { 0.0 } else { 1.0 }
     reel.Style {
         card: std.simd.f32x4.from_array([card.x.to_f32(), card.y.to_f32(), card.w.to_f32(), card.h.to_f32()])
         bg0: bg[0], bg1: bg[1], bg2: bg[2], bg3: bg[3], bg4: bg[4]
@@ -57,10 +59,11 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
         radius: std.f32.min(e.look.radius * point, 2.0 * margin)
         shadow: e.look.shadow, motion_blur: e.motion.blur
         cur_pt: point * e.pointer.size
-        cam_border: e.camera.border / 1080.0, cam_shadow: e.camera.shadow
+        cam_border: bubble * e.camera.border / 1080.0, cam_shadow: bubble * e.camera.shadow
         cam_squircle: if e.camera.shape == .Circle { 0.0 } else { 1.0 }
         ring: if e.pointer.show && e.pointer.click == .Ripple { 1.0 } else { 0.0 }
         aspect: reel.aspect(take, e.look)
+        cam_back: match e.camera.back { .Keep => reel.CAM_KEEP, .Blur => reel.CAM_BLUR, .Remove => reel.CAM_REMOVE }
     }
 }
 

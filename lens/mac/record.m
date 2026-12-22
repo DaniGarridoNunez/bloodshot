@@ -29,6 +29,7 @@ typedef struct { double a, b; } Gap;
     NSMutableData *gaps;
     bool ending, discard;
     NSString *trouble;
+    id awake; // keeps the display on
 
     Pointer *pointer;
     CGPoint seen_at;
@@ -88,11 +89,11 @@ static NSString *explain(NSError *e) {
             if (w.windowID == what.id) return [[SCContentFilter alloc] initWithDesktopIndependentWindow:w];
         return nil;
     }
-    NSMutableArray *own = NSMutableArray.new;
+    NSMutableArray *out = NSMutableArray.new;
     for (SCRunningApplication *a in all.applications)
-        if (a.processID == getpid()) [own addObject:a];
+        if (a.processID == getpid() || (what.quiet && [a.bundleIdentifier isEqual:@"com.apple.notificationcenterui"])) [out addObject:a];
     for (SCDisplay *d in all.displays)
-        if (d.displayID == what.id) return [[SCContentFilter alloc] initWithDisplay:d excludingApplications:own exceptingWindows:@[]];
+        if (d.displayID == what.id) return [[SCContentFilter alloc] initWithDisplay:d excludingApplications:out exceptingWindows:@[]];
     return nil;
 }
 
@@ -262,6 +263,8 @@ static NSString *explain(NSError *e) {
 
 - (void)beginAt:(double)at {
     start = at;
+    awake = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled
+                                                         reason:@"Recording the screen"];
     os_unfair_lock_lock(&lock);
     if (state.phase == STARTING) state.phase = ROLLING;
     base = at;
@@ -419,6 +422,7 @@ static NSString *explain(NSError *e) {
 
 - (void)finish {
     if (timer) dispatch_source_cancel(timer);
+    if (awake) [NSProcessInfo.processInfo endActivity:awake];
     [stream stopCaptureWithCompletionHandler:^(NSError *e) {}];
     [stand_in stop];
     bool keep = start != INFINITY && !discard;

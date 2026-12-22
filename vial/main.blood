@@ -13,16 +13,23 @@ pub enum Msg {
     Fresh
     /// Quit, once nothing would be lost.
     Quit
+    /// Open this recording in the editor. Ignored while one is being made.
+    Open(str)
     Deck(vial.deck.Msg)
     Desk(vial.desk.Msg)
 }
+
+/// What follows once the editor has closed, which it may refuse once.
+@derive(Eq, Show)
+pub enum After { Bar, Open(str), Quit }
 
 pub struct App {
     pub deck: vial.deck.Deck
     /// The open editor. At most one: a list because Blood cannot change what is inside an `Option`.
     pub desk: Vec<vial.desk.Desk> = []
-    /// Quit when the editor closes, which it may refuse once.
-    pub leaving: bool = false
+    pub after: vial.After = .Bar
+    /// The recording to open next, taken up by `vial.grant`.
+    pub open: Option<str> = .None
     /// Seconds, from the app's own steady clock.
     pub now: f64 = 0.0
 }
@@ -74,7 +81,10 @@ pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs
         }
         .Toggle => if s.desk.len() > 0 { vial.update(mut s, .Fresh, mut c) } else { vial.update(mut s, .Deck(.Toggle), mut c) }
         .Fresh => if s.desk.len() > 0 { vial.update(mut s, .Desk(.Close), mut c) } else { vial.update(mut s, .Deck(.Show), mut c) }
-        .Quit => if s.desk.len() > 0 { vial.update(mut s, .Desk(.Close), mut c); s.leaving = true } else { vial.update(mut s, .Deck(.Quit), mut c) }
+        .Quit => if s.desk.len() > 0 { s.after = .Quit; vial.update(mut s, .Desk(.Close), mut c) } else { vial.update(mut s, .Deck(.Quit), mut c) }
+        .Open(dir) => if s.desk.len() > 0 {
+            if s.desk[0].dir != dir { s.after = .Open(move dir); vial.update(mut s, .Desk(.Close), mut c) }
+        } else if !s.deck.busy() { s.open = .Some(move dir) }
         .Deck(m) => {
             let own = ui.Cmds.new<vial.deck.Msg>()
             s.deck.update(move m, mut own)
@@ -82,7 +92,7 @@ pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs
         }
         .Desk(m) => if s.desk.len() > 0 {
             // Anything but closing means the person stays.
-            if !(m is .Close) { s.leaving = false }
+            if !(m is .Close) { s.after = .Bar }
             let own = ui.Cmds.new<vial.desk.Msg>()
             s.desk[0].update(move m, mut own)
             while own.pop() is .Some(e) { c.push((move e).map({ move m => vial.Msg.Desk(move m) })) }

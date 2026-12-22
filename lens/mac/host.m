@@ -58,6 +58,7 @@ static NSEvent *pinch(NSEvent *e) {
 
 void lens_boot(void) {
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify handler:^NSEvent *(NSEvent *e) { return pinch(e); }];
+    listen_for_files();
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     fake_devices = [env[@"VIAL_FAKE"] isEqual:@"1"];
     pointer_script = env[@"VIAL_POINTER"];

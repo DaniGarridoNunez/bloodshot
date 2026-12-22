@@ -46,6 +46,7 @@ pub extern service Mac {
     fn still(at: f64, w: u32, h: u32, path: [u8]) -> bool = "lens_still"
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
+    fn tray_file(mut out: [u8]) -> u64 = "lens_tray_file"
 }
 
 pub layer Host.Live: Host needs { Mac } {
@@ -92,4 +93,5 @@ pub layer Host.Live: Host needs { Mac } {
     fn still(at: f64, w: u32, h: u32, path: str) -> bool { Mac.still(at, w, h, path) }
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }
+    fn tray_file(mut out: [u8]) -> u64 { Mac.tray_file(mut out) }
 }

@@ -1,0 +1,27 @@
+/// A look somebody made once and wants again.
+namespace reel
+
+/// How a video looks and moves, without anything that belongs to one recording. Fields missing from
+/// a saved one take their defaults.
+@derive(Eq, Show, std.Json)
+pub struct Preset {
+    pub name: str
+    pub look: reel.Look = reel.Look {}
+    pub pointer: reel.Pointer = reel.Pointer {}
+    pub camera: reel.Camera = reel.Camera {}
+    pub motion: reel.Motion = reel.Motion {}
+}
+
+pub fn Edit.preset(e: reel.Edit, name: str) -> reel.Preset {
+    reel.Preset { name: name.clone(), look: e.look.clone(), pointer: e.pointer, camera: e.camera, motion: e.motion }
+}
+
+/// Puts `p` on. What fits this recording alone stays: everything on the timeline, the sound, the key
+/// labels, and of the camera whether it shows, where it stands and how the face sits in it.
+pub fn Edit.apply(mut e: reel.Edit, p: reel.Preset) {
+    let c = e.camera
+    e.look = p.look.clone()
+    e.pointer = p.pointer
+    e.camera = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, ..p.camera }
+    e.motion = p.motion
+}

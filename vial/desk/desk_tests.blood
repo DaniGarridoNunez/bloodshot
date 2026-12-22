@@ -309,6 +309,41 @@ test "the camera is dragged on the picture and settles in the corner" {
     }
 }
 
+test "a camera that makes way is picked up where it stands, and stays where it is put" {
+    provide { lens.Host.Memory } {
+        // The pointer comes to work under the camera's home for three seconds.
+        let events = [reel.Event { t: 5.0 + i.to_f64() * 0.1, x: 0.95, y: 0.88, kind: if i % 5 == 0 { reel.DOWN } else { reel.MOVE }, arg: 0 } for i in 0..30]
+        let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] }
+        let d = vial.desk.Desk.open("/t.vial", take_of(), events, e)
+        send(mut d, .Go(6.5))
+        d.tick(1.0)
+        let home = d.edit.camera
+        let .Some(b) = d.bubble() else { assert false; return }
+        let (x, y) = (b.x / d.aspect(), b.y)
+        assert (y - (1.0 - home.y)).abs() < 0.01
+        // A click leaves it alone.
+        send(mut d, .Stage { touch: .Down, x, y })
+        send(mut d, .Stage { touch: .Up, x, y })
+        assert d.edit.camera == home
+        send(mut d, .Stage { touch: .Down, x, y })
+        // Back under the pointer, where it would leave again.
+        let (to_x, to_y) = (x - 0.03, home.y - 0.05)
+        send(mut d, .Stage { touch: .Move, x: to_x, y: to_y })
+        d.tick(1.1)
+        send(mut d, .Stage { touch: .Up, x: to_x, y: to_y })
+        d.tick(1.2)
+        let .Some(now) = d.bubble() else { assert false; return }
+        assert (now.x / d.aspect() - to_x).abs() < 0.001 && (now.y - to_y).abs() < 0.001
+        assert d.edit.camera.dodge
+        assert d.wishes.len() == 1
+        send(mut d, .Undo)
+        assert d.edit.camera == home
+        send(mut d, .Play)
+        let .Some(away) = d.bubble() else { assert false; return }
+        assert (away.y - y).abs() < 0.01
+    }
+}
+
 test "a camera in the corner stays there whatever its size and the video's shape" {
     provide { lens.Host.Memory } {
         let d = desk()

@@ -1,0 +1,216 @@
+namespace reel
+
+/// An edit with a camera in the lower right, and nothing around the picture.
+priv fn corner(duration: f64) -> (reel.Take, reel.Edit) {
+    let take = filmed(duration)
+    let e = bare(take)
+    e.camera.x = 0.87
+    (take, e)
+}
+
+/// True when the drawn pointer's tip lies on a camera that can be seen.
+priv fn covered(card: [f32; 4], f: reel.Frame) -> bool {
+    let x = (card[0] + f.cur_x * card[2] - f.cx) * f.zoom + 0.5
+    let y = (card[1] + f.cur_y * card[3] - f.cy) * f.zoom + 0.5
+    f.cur_alpha > 0.0 && f.cam_alpha > 0.1 && (x - f.cam_x).abs() < f.cam_w / 2.0 && (y - f.cam_y).abs() < f.cam_h / 2.0
+}
+
+/// How often the camera sets off from where it rests.
+priv fn departures(frames: Vec<reel.Frame>) -> u64 {
+    let count: u64 = 0
+    let moving = false
+    for i in 1..frames.len() {
+        let (p, q) = (frames[i - 1], frames[i])
+        let now = std.f32.max((p.cam_x - q.cam_x).abs(), std.f32.max((p.cam_y - q.cam_y).abs(), (p.cam_alpha - q.cam_alpha).abs())) > 1e-4
+        if now && !moving { count += 1 }
+        moving = now
+    }
+    count
+}
+
+test "the camera is gone before the pointer comes to work under it, and comes home after a rest" {
+    let (take, e) = corner(20.0)
+    let events = reach(6.0, 0.8, 0.3, 0.3, 0.87, 0.82)
+    events.append_copy(clicks([(6.1, 0.87, 0.82), (8.0, 0.87, 0.82)]))
+    events.append_copy(reach(9.0, 0.6, 0.87, 0.82, 0.3, 0.3))
+    let card = reel.style(take, e).card.to_array()
+    let frames = reel.bake(take, events, e, 60)
+    assert !frames.any({ f => covered(card, f) })
+    assert frames[240].cam_y == 0.82
+    // The nearest free corner is straight up.
+    assert (frames[480].cam_x - 0.87).abs() < 1e-6 && (frames[480].cam_y - 0.18).abs() < 1e-3
+    assert (frames[590].cam_y - 0.18).abs() < 1e-3
+    assert (frames[800].cam_y - 0.82).abs() < 1e-3
+    assert departures(frames) == 2
+    e.camera.dodge = false
+    assert reel.bake(take, events, e, 60).all({ f => f.cam_y == 0.82 && f.cam_alpha == 1.0 })
+}
+
+test "the camera ignores a pointer that only crosses it" {
+    let (take, e) = corner(12.0)
+    let events = reach(4.0, 0.8, 0.5, 0.82, 0.99, 0.82)
+    events.append_copy(reach(8.0, 0.8, 0.99, 0.6, 0.6, 0.99))
+    assert departures(reel.bake(take, events, e, 60)) == 0
+}
+
+test "the camera does not shuttle while the pointer comes and goes" {
+    let (take, e) = corner(40.0)
+    let events: Vec<reel.Event> = []
+    for i in 0..6 {
+        let t = 5.0 + i.to_f64() * 4.0
+        events.append_copy(reach(t, 0.4, 0.5, 0.5, 0.87, 0.82))
+        events.append_copy(clicks([(t + 0.1, 0.87, 0.82)]))
+        events.append_copy(reach(t + 1.5, 0.4, 0.87, 0.82, 0.5, 0.5))
+    }
+    assert departures(reel.bake(take, events, e, 60)) == 2
+}
+
+test "the camera goes where the pointer is not going next" {
+    let (take, e) = corner(20.0)
+    let events = reach(5.0, 0.8, 0.3, 0.5, 0.87, 0.82)
+    events.append_copy(clicks([(5.1, 0.87, 0.82)]))
+    // Straight up, where the camera would have gone.
+    events.append_copy(reach(6.5, 0.6, 0.87, 0.82, 0.87, 0.18))
+    events.append_copy(clicks([(6.6, 0.87, 0.18)]))
+    events.append_copy(reach(8.0, 0.6, 0.87, 0.18, 0.87, 0.82))
+    events.append_copy(clicks([(8.1, 0.87, 0.82)]))
+    let card = reel.style(take, e).card.to_array()
+    let frames = reel.bake(take, events, e, 60)
+    assert (frames[400].cam_x - 0.13).abs() < 1e-2
+    assert !frames.any({ f => covered(card, f) })
+    // The pointer stays, and so does the camera.
+    assert departures(frames) == 1
+}
+
+test "the camera does not come back over what is typed where the click was" {
+    let (take, e) = corner(40.0)
+    let events = reach(5.0, 0.8, 0.3, 0.3, 0.87, 0.82)
+    events.append_copy(clicks([(5.1, 0.87, 0.82)]))
+    events.append_copy(many(reel.KEY, 6.0, 0.3, 50, 0.87, 0.82))
+    let frames = reel.bake(take, events, e, 60)
+    assert frames[1200].cur_alpha == 0.0
+    for i in 330..1260 { assert (frames[i].cam_y - 0.18).abs() < 0.05 }
+    assert frames[2300].cam_y == 0.82
+}
+
+test "a pointer parked under the camera and faded out does not keep it away" {
+    let (take, e) = corner(30.0)
+    let frames = reel.bake(take, reach(1.0, 0.8, 0.3, 0.3, 0.87, 0.82), e, 60)
+    assert (frames[120].cam_y - 0.18).abs() < 1e-3
+    assert frames[1000].cam_y == 0.82
+}
+
+test "a camera with nowhere to go steps out of sight" {
+    let (take, e) = corner(20.0)
+    e.camera.x = 0.5
+    e.camera.y = 0.5
+    let events = reach(6.0, 0.8, 0.1, 0.1, 0.5, 0.5)
+    events.append_copy(clicks([(6.1, 0.5, 0.5)]))
+    events.append_copy(reach(8.0, 0.8, 0.5, 0.5, 0.1, 0.1))
+    let frames = reel.bake(take, events, e, 60)
+    assert frames[300].cam_alpha == 1.0
+    assert frames[420].cam_alpha < 0.01
+    assert frames[1000].cam_alpha == 1.0
+    assert frames.all({ f => f.cam_x == 0.5 && f.cam_y == 0.5 })
+}
+
+test "the camera stays while the pointer is not shown" {
+    let (take, e) = corner(12.0)
+    e.pointer.show = false
+    assert departures(reel.bake(take, clicks([(5.0, 0.87, 0.82)]), e, 60)) == 0
+}
+
+test "the camera moves on a cut, not beside it" {
+    let (take, e) = corner(20.0)
+    e.clips = [clip(0.0, 4.03), clip(9.0, 20.0)]
+    let events = reach(8.0, 0.8, 0.3, 0.3, 0.87, 0.82)
+    let frames = reel.bake(take, events, e, 60)
+    let cut: u64 = 242
+    assert frames[cut - 1].src < 4.03 && frames[cut].src >= 9.0
+    for i in 0..cut { assert frames[i].cam_y == 0.82 }
+    assert (frames[cut].cam_y - 0.18).abs() < 1e-6
+}
+
+test "a camera that fills the canvas or is hidden has nothing to dodge" {
+    let (take, e) = corner(12.0)
+    e.scenes = [reel.Scene { at: span(2.0, 10.0), shot: .Full }]
+    let frames = reel.bake(take, clicks([(5.0, 0.87, 0.82)]), e, 60)
+    assert frames[330].cam_w == 1.0 && frames[330].cam_alpha == 1.0
+    assert frames[700].cam_y == 0.82
+}
+
+test "whatever the pointer does, clicks are seen and the camera glides inside the canvas" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = filmed(60.0)
+    let events = work_events(60.0, mut r)
+    let e = reel.Edit.fresh(take, events)
+    if seed % 2 == 0 { e.zooms.clear() }
+    e.camera.size = r.range_f32(0.15, 0.4)
+    e.camera.x = r.unit_f32()
+    e.camera.y = r.unit_f32()
+    let card = reel.style(take, e).card.to_array()
+    let frames = reel.bake(take, events, e, 60)
+    for ev in events {
+        if ev.kind == reel.DOWN { assert !covered(card, frames[(ev.t * 60.0 + 0.5).to_u64()]) }
+    }
+    let worst: f32 = 0.0
+    for i in 1..frames.len() {
+        let (p, q) = (frames[i - 1], frames[i])
+        assert q.cam_x - q.cam_w / 2.0 > -1e-6 && q.cam_x + q.cam_w / 2.0 < 1.000001
+        assert q.cam_y - q.cam_h / 2.0 > -1e-6 && q.cam_y + q.cam_h / 2.0 < 1.000001
+        if p.cam_alpha > 0.01 { worst = std.f32.max(worst, std.f32.max((p.cam_x - q.cam_x).abs(), (p.cam_y - q.cam_y).abs())) }
+    }
+    assert worst < 0.06
+}
+
+test "in a busy minute the camera moves a few times at most" (seed: u64) {
+    let (take, e) = corner(60.0)
+    let events = work_events(60.0, mut std.rand.seeded(seed))
+    assert departures(reel.bake(take, events, e, 60)) <= 6
+}
+
+test "a person cut out of the room stands on the bottom edge" {
+    let take = filmed(14.0)
+    let e = reel.Edit.fresh(take, [])
+    e.camera.back = .Remove
+    e.camera.size = 0.4
+    e.camera.crop = 1.5
+    e.camera.border = 6.0
+    e.zooms = [zoom(5.0, 9.0)]
+    e.scenes = [reel.Scene { at: span(11.0, 14.0), shot: .Hidden }]
+    let frames = reel.bake(take, [], e, 60)
+    for f in frames {
+        assert (f.cam_y + f.cam_h / 2.0 - 1.0).abs() < 1e-6
+        assert f.cam_r == 0.0
+        assert (f.cam_w * 1.6 / f.cam_h - 1920.0 / 1080.0).abs() < 1e-4
+    }
+    assert frames[500].cam_h < 0.3
+    let s = reel.style(take, e)
+    assert s.cam_back == reel.CAM_REMOVE && s.cam_border == 0.0 && s.cam_shadow == 0.0
+    // Placed higher up, they stay there.
+    e.camera.y = 0.4
+    assert (reel.bake(take, [], e, 60)[60].cam_y - 0.4).abs() < 1e-6
+}
+
+test "a person cut out of the room makes way sideways, never to the ceiling" {
+    let take = filmed(20.0)
+    let e = bare(take)
+    e.camera.back = .Remove
+    let events = reach(6.0, 0.8, 0.3, 0.3, 0.87, 0.9)
+    events.append_copy(clicks([(6.1, 0.87, 0.9)]))
+    events.append_copy(reach(8.0, 0.8, 0.87, 0.9, 0.5, 0.3))
+    let frames = reel.bake(take, events, e, 60)
+    assert frames.all({ f => (f.cam_y + f.cam_h / 2.0 - 1.0).abs() < 1e-6 })
+    assert departures(frames) == 2
+    assert frames[420].cam_x < 0.3
+}
+
+test "a blurred room changes nothing about the bubble" {
+    let take = filmed(3.0)
+    let e = reel.Edit.fresh(take, [])
+    let plain = reel.bake(take, [], e, 60)
+    assert reel.style(take, e).cam_back == reel.CAM_KEEP
+    e.camera.back = .Blur
+    assert reel.bake(take, [], e, 60) == plain
+    assert reel.style(take, e).cam_back == reel.CAM_BLUR
+}

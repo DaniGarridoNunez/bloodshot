@@ -2,6 +2,8 @@
 ///
 /// Clicks close in time and place share a framing, as an editor would shoot them. Framings with little
 /// time between them become one zoom that pans, because going out and in again makes viewers queasy.
+///
+/// A click is a guess at what matters. A mark is not: it always gets its zoom.
 namespace reel
 
 /// Level for a framing that is all in one spot. Text is easy to read and there is still context.
@@ -34,6 +36,8 @@ priv struct Framing {
     y0: f32
     x1: f32
     y1: f32
+    /// When its first mark was made. Infinite when it has none.
+    mark: f64 = std.f64.INFINITY
 }
 
 /// Zooms for a whole take: sorted, disjoint, every one `auto`.
@@ -43,6 +47,7 @@ pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
     let rushed = false
     for i in 0..list.len() {
         let s = list[i]
+        let marked = s.mark <= take.duration
         // Clicks that race across the screen can't be followed: skip each spot that is left at once,
         // and the spots after it until something clearly settles.
         let racing = rushed && s.a - list[i - 1].b < DWELL
@@ -50,17 +55,23 @@ pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
         let brief = s.b - s.a < (if racing { 2.0 * DWELL } else { DWELL })
         rushed = brief && (racing || leaving)
         let level = framing_level(s)
-        if rushed || level < LEAST_LEVEL || std.f64.min(s.b, take.duration) < INTRO + LEAD || s.a > take.duration - OUTRO { continue }
+        let useless = rushed || level < LEAST_LEVEL || std.f64.min(s.b, take.duration) < INTRO + LEAD || s.a > take.duration - OUTRO
+        if (useless && !marked) || take.duration < reel.MIN_SPAN { continue }
 
-        let a = std.f64.max(s.a - LEAD, INTRO)
+        // A mark in the first moments cuts the look at the whole picture short.
+        let from = std.f64.min(std.f64.max(s.a - LEAD, INTRO), s.mark)
+        let a = std.f64.max(std.f64.min(from, take.duration - LEAD), 0.0)
         // No time to get back out before the end: stay.
         let b = if s.b + LINGER + LEAD > take.duration { take.duration } else { s.b + LINGER }
         let n = zooms.len()
         if n > 0 && a - zooms[n - 1].at.b < REST {
             zooms[n - 1].at.b = b
             zooms[n - 1].level = std.f32.min(zooms[n - 1].level, level)
+            zooms[n - 1].focus = .Follow
         } else {
-            zooms.push(reel.Zoom { at: reel.Span { a, b }, level, auto: true })
+            // Nothing but the mark: hold what was pointed at, even when the pointer goes on.
+            let spot = marked && s.x0 == s.x1 && s.y0 == s.y1
+            zooms.push(reel.Zoom { at: reel.Span { a, b }, level, focus: if spot { .At { x: s.x0, y: s.y0 } } else { .Follow }, auto: true })
         }
     }
     zooms
@@ -77,6 +88,7 @@ priv fn both(p: Framing, q: Framing) -> Framing {
         a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b)
         x0: std.f32.min(p.x0, q.x0), y0: std.f32.min(p.y0, q.y0)
         x1: std.f32.max(p.x1, q.x1), y1: std.f32.max(p.y1, q.y1)
+        mark: std.f64.min(p.mark, q.mark)
     }
 }
 
@@ -100,6 +112,16 @@ priv fn framings(events: [reel.Event]) -> Vec<Framing> {
                     add_framing(mut list, if inside { both(p, here) } else { Framing { b: e.t, ..p } })
                     press = .None
                 }
+            }
+            reel.MARK => {
+                let (x, y) = (std.f32.clamp(e.x, 0.0, 1.0), std.f32.clamp(e.y, 0.0, 1.0))
+                let spot = Framing { a: e.t, b: e.t, x0: x, y0: y, x1: x, y1: y, mark: e.t }
+                // In the middle of a drag, the drag so far comes first and then goes on from here.
+                if press is .Some(p) {
+                    add_framing(mut list, p)
+                    press = .Some(Framing { mark: std.f64.INFINITY, ..spot })
+                }
+                add_framing(mut list, spot)
             }
             _ => {
                 let n = list.len()

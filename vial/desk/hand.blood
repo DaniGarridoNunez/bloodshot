@@ -43,13 +43,17 @@ fn Desk.bubble(d: vial.desk.Desk) -> Option<vial.desk.Bubble> {
     if d.take.cam_w == 0 || !d.edit.camera.show { return .None }
     let .Some(f) = d.frame() else { return .None }
     if f.cam_alpha < 0.5 || f.cam_h > 0.7 { return .None }
-    let c = d.edit.camera
     let wide = d.aspect()
     .Some(vial.desk.Bubble {
         x: f.cam_x * wide, y: f.cam_y, w: f.cam_w * wide, h: f.cam_h, r: f.cam_r
-        out_x: if c.x < 0.5 { -1.0 } else { 1.0 }, out_y: if c.y < 0.5 { -1.0 } else { 1.0 }
+        // In the middle it counts as right and low, whatever its last digit.
+        out_x: if f.cam_x < 0.499 { -1.0 } else { 1.0 }, out_y: if f.cam_y < 0.499 { -1.0 } else { 1.0 }
     })
 }
+
+/// One axis of where the camera's middle stands, on the side `out` points to. While it makes way for
+/// the pointer that is the mirror image of its home, and a hand takes it from there.
+priv fn stand(home: f32, out: f32) -> f32 { if (home < 0.5) == (out < 0.0) { home } else { 1.0 - home } }
 
 /// The camera's middle, 0..1, when it stands in column `col` and row `row` of three.
 fn Desk.place(d: vial.desk.Desk, col: u64, row: u64) -> (f32, f32) {
@@ -131,7 +135,10 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
             let resume = d.playing
             if resume && !(held is .Picture) { d.play(false) }
             let (dx, dy): (f32, f32) = match held {
-                .Camera => (d.edit.camera.x - x, d.edit.camera.y - y)
+                .Camera => match d.bubble() {
+                    .Some(b) => (stand(d.edit.camera.x, b.out_x) - x, stand(d.edit.camera.y, b.out_y) - y)
+                    .None => (0.0, 0.0)
+                }
                 .Corner { .. } => match d.bubble() {
                     .Some(b) => { let (hx, hy) = b.handle(); (hx / d.aspect() - x, hy - y) }
                     .None => (0.0, 0.0)
@@ -167,17 +174,19 @@ priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) {
             d.edit.set_zoom(p.i, d.edit.zooms[p.i].level, .At { x: (at_x - c.x) / c.w, y: (at_y - c.y) / c.h })
         }
         .Camera => if moved {
+            d.placed = true
             d.edit.camera.x = settle(at_x, [d.place(0, 0).0, 0.5, d.place(2, 0).0], SETTLE / box.w)
             d.edit.camera.y = settle(at_y, [d.place(0, 0).1, 0.5, d.place(0, 2).1], SETTLE / box.h)
             d.fence()
         }
         .Corner { out_x, out_y } => if moved {
+            d.placed = true
             // The outer corner stays. The hand's travel along the diagonal is the change in size.
             let c = d.old.camera
             let wide = d.aspect()
             let (w, h) = d.cam_size()
             let (half_w, half_h) = (w / h * c.size / 2.0, c.size / 2.0)
-            let (ox, oy) = (c.x * wide + out_x * half_w, c.y + out_y * half_h)
+            let (ox, oy) = (stand(c.x, out_x) * wide + out_x * half_w, stand(c.y, out_y) + out_y * half_h)
             let (rx, ry) = ((g.x + g.dx) * wide - ox, g.y + g.dy - oy)
             let k = ((at_x * wide - ox) * rx + (at_y - oy) * ry) / (rx * rx + ry * ry)
             let spec = vial.desk.Knob.CamSize.spec()

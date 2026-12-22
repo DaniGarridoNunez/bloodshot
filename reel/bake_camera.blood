@@ -1,9 +1,49 @@
-/// The camera picture: a bubble that steps back while zoomed in, fills the canvas, or hides.
+/// The camera picture: a bubble that steps back while zoomed in, makes way for the pointer, fills the
+/// canvas, or hides.
 namespace reel
 
 /// Size of a bubble that is fully hidden, as a share of its own size, so it leaves and does not
 /// just fade.
 priv const GONE: f64 = 0.85
+/// A person cut out of their room ends where the camera picture does. This close to the bottom of
+/// the canvas they stand on it, so that nobody sees where they were cut.
+priv const FLOOR: f64 = 0.15
+/// The middle part of a cut-out camera picture that a person fills. The rest hides nothing.
+priv const BODY: f64 = 0.6
+
+/// The bubble as it is when nothing makes it smaller. Lengths are shares of canvas height, so the
+/// canvas is `wide` by 1.
+@derive(Copy)
+priv struct Bubble {
+    wide: f64
+    /// Its middle, 0..1 of the canvas.
+    x: f64
+    y: f64
+    w: f64
+    h: f64
+    /// Corner radius as a share of half the shorter side.
+    round: f64
+    /// The bottom edge stays on the bottom of the canvas.
+    stands: bool
+    /// The share of its width that hides what is behind it.
+    body: f64
+}
+
+priv fn bubble_of(take: reel.Take, e: reel.Edit) -> Bubble {
+    let cam = e.camera
+    let wide = reel.aspect(take, e.look).to_f64()
+    let cut_out = cam.back == .Remove
+    let ratio = if cut_out { take.cam_w.to_f64() / take.cam_h.to_f64() } else { shape_ratio(cam.shape) }
+    let h = std.f64.min(cam.size.to_f64(), 0.9 * wide / ratio)
+    let y = cam.y.to_f64()
+    let round: f64 = if cam.shape == .Circle { 1.0 } else { cam.round.to_f64() }
+    Bubble {
+        wide, x: cam.x.to_f64(), y, w: h * ratio, h
+        round: if cut_out { 0.0 } else { round }
+        stands: cut_out && y + h / 2.0 > 1.0 - FLOOR
+        body: if cut_out { BODY } else { 1.0 }
+    }
+}
 
 /// Width divided by height.
 priv fn shape_ratio(shape: reel.CamShape) -> f64 {
@@ -18,60 +58,86 @@ priv fn shape_ratio(shape: reel.CamShape) -> f64 {
 /// near the edge of the canvas, at its middle when it sits in the middle.
 priv fn anchor(at: f64) -> f64 { std.f64.clamp((at - 0.5) * 1.5, -0.5, 0.5) }
 
-priv fn fill_camera(take: reel.Take, e: reel.Edit, mut r: Reel) {
-    // Lengths here are shares of canvas height, so the canvas is `wide` by 1.
-    let wide = reel.aspect(take, e.look).to_f64()
-    let cam = e.camera
-    let ratio = shape_ratio(cam.shape)
-    let full_h = std.f64.min(cam.size.to_f64(), 0.9 * wide / ratio)
-    let full_w = full_h * ratio
-    let round: f64 = if cam.shape == .Circle { 1.0 } else { cam.round.to_f64() }
-    let (at_x, at_y) = (cam.x.to_f64(), cam.y.to_f64())
+/// The bubble at `size` times its size. The place is its middle, in shares of canvas height.
+priv fn shrunk(b: Bubble, size: f64) -> Rect {
+    let (w, h) = (b.w * size, b.h * size)
+    let y = b.y + anchor(b.y) * (b.h - h)
+    Rect {
+        x: std.f64.clamp(b.x * b.wide + anchor(b.x) * (b.w - w), w / 2.0, b.wide - w / 2.0)
+        y: if b.stands { 1.0 - h / 2.0 } else { std.f64.clamp(y, h / 2.0, 1.0 - h / 2.0) }
+        w, h
+    }
+}
 
+priv fn fill_camera(take: reel.Take, events: [reel.Event], e: reel.Edit, mut r: Reel) {
+    let b = bubble_of(take, e)
+    let sizes = bubble_sizes(e, r)
+    let ways: Vec<Way> = if e.camera.dodge && e.pointer.show { make_way(take, events, e, b, sizes, r) } else { [] }
     let pull = reel.Pull.new(response(e.motion.pace), r.fps)
-    let zooms = [z.at for z in e.zooms]
+    let aside = reel.Pull.new(ASIDE * response(e.motion.pace), r.fps)
     let scenes = [c.at for c in e.scenes]
-    let (zoom_seek, scene_seek) = (Seek {}, Seek {})
+    let scene_seek = Seek {}
+    let next: u64 = 0
+    let way = Way {}
     for part in 1..r.breaks.len() {
-        let small = reel.Spring { at: 0.0 }
         let fill = reel.Spring { at: 0.0 }
         let shows = reel.Spring { at: 1.0 }
+        let (over_x, over_y) = (reel.Spring { at: 0.0 }, reel.Spring { at: 0.0 })
         for i in r.breaks[part - 1]..r.breaks[part] {
-            let s = r.frames[i].src
-            let to_small: f64 = if seek(mut zoom_seek, zooms, s).is_some() { 1.0 } else { 0.0 }
-            let shot: reel.Shot = if seek(mut scene_seek, scenes, s) is .Some(n) { e.scenes[n].shot } else { .Bubble }
-            let to_shows: f64 = if shot == .Hidden { 0.0 } else { 1.0 }
+            while next < ways.len() && ways[next].from <= i {
+                way = ways[next]
+                next += 1
+            }
+            let shot: reel.Shot = if seek(mut scene_seek, scenes, r.frames[i].src) is .Some(n) { e.scenes[n].shot } else { .Bubble }
+            let to_shows: f64 = if shot == .Hidden || (way.gone && shot == .Bubble) { 0.0 } else { 1.0 }
             // Hiding keeps the shape it had. Coming back starts in the shape it is coming back to.
             let to_fill: f64 = match shot {
                 .Full => 1.0
                 .Bubble => 0.0
                 .Hidden => if fill.at > 0.5 { 1.0 } else { 0.0 }
             }
-            if i == r.breaks[part - 1] {
-                small.at = to_small
-                fill.at = to_fill
-                shows.at = to_shows
+            let first = i == r.breaks[part - 1]
+            if first { shows.at = to_shows } else { shows.step(to_shows, pull) }
+            if first || shows.at < 1e-3 {
+                fill = reel.Spring { at: to_fill }
+                over_x = reel.Spring { at: way.x }
+                over_y = reel.Spring { at: way.y }
             } else {
-                if shows.at < 1e-3 { fill = reel.Spring { at: to_fill } }
-                small.step(to_small, pull)
                 fill.step(to_fill, pull)
-                shows.step(to_shows, pull)
+                over_x.step(way.x, aside)
+                over_y.step(way.y, aside)
             }
-            let size = (1.0 - (1.0 - cam.shrink.to_f64()) * small.at) * std.f64.lerp(GONE, 1.0, shows.at)
-            let (w, h) = (full_w * size, full_h * size)
-            let x = std.f64.clamp(at_x * wide + anchor(at_x) * (full_w - w), w / 2.0, wide - w / 2.0)
-            let y = std.f64.clamp(at_y + anchor(at_y) * (full_h - h), h / 2.0, 1.0 - h / 2.0)
+            let c = shrunk(b, sizes[i] * std.f64.lerp(GONE, 1.0, shows.at))
+            let x = std.f64.lerp(c.x, b.wide - c.x, over_x.at)
+            let y = std.f64.lerp(c.y, 1.0 - c.y, over_y.at)
             // A spring's last hundredth takes as long as the rest, and leaves a line of screen around
             // the camera all that time.
             let full = std.f64.min(fill.at / 0.99, 1.0)
             let f = r.frames[i]
-            f.cam_x = (std.f64.lerp(x, wide / 2.0, full) / wide).to_f32()
+            f.cam_x = (std.f64.lerp(x, b.wide / 2.0, full) / b.wide).to_f32()
             f.cam_y = std.f64.lerp(y, 0.5, full).to_f32()
-            f.cam_w = (std.f64.lerp(w, wide, full) / wide).to_f32()
-            f.cam_h = std.f64.lerp(h, 1.0, full).to_f32()
-            f.cam_r = (round * std.f64.min(w, h) / 2.0 * (1.0 - full)).to_f32()
+            f.cam_w = (std.f64.lerp(c.w, b.wide, full) / b.wide).to_f32()
+            f.cam_h = std.f64.lerp(c.h, 1.0, full).to_f32()
+            f.cam_r = (b.round * std.f64.min(c.w, c.h) / 2.0 * (1.0 - full)).to_f32()
             f.cam_alpha = std.f64.clamp(shows.at, 0.0, 1.0).to_f32()
             r.frames[i] = f
         }
     }
+}
+
+/// How large the bubble is in each frame, as a share of its size: 1, or less while zoomed in.
+priv fn bubble_sizes(e: reel.Edit, r: Reel) -> Vec<f64> {
+    let pull = reel.Pull.new(response(e.motion.pace), r.fps)
+    let zooms = [z.at for z in e.zooms]
+    let k = Seek {}
+    let out: Vec<f64> = Vec.with_capacity(r.frames.len())
+    for part in 1..r.breaks.len() {
+        let small = reel.Spring { at: 0.0 }
+        for i in r.breaks[part - 1]..r.breaks[part] {
+            let to: f64 = if seek(mut k, zooms, r.frames[i].src).is_some() { 1.0 } else { 0.0 }
+            if i == r.breaks[part - 1] { small.at = to } else { small.step(to, pull) }
+            out.push(1.0 - (1.0 - e.camera.shrink.to_f64()) * small.at)
+        }
+    }
+    out
 }

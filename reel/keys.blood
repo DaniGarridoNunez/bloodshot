@@ -1,0 +1,72 @@
+/// The shortcuts somebody pressed, as labels for the viewer.
+namespace reel
+
+/// Keys to show from `a` to `b`, in source seconds.
+@derive(Eq, Show)
+pub struct Label {
+    pub a: f64
+    pub b: f64
+    /// Modifiers in Apple's order, then the key: "⌃⌥⇧⌘K".
+    pub text: str
+}
+
+/// Seconds a label stays after its keys were last pressed. Enough to notice it and read four signs.
+priv const STAY: f64 = 1.2
+/// A space or a return this close to a letter is part of writing, not a key worth showing.
+priv const WRITING: f64 = 1.0
+
+/// What to show for `events`: sorted, never two at once. Pressing the same keys again while they show
+/// keeps them there. Other keys take their place at once.
+pub fn labels(events: [reel.Event]) -> Vec<reel.Label> {
+    let list: Vec<reel.Label> = []
+    let wrote = -std.f64.INFINITY
+    for i in 0..events.len {
+        let e = events[i]
+        if e.kind != reel.KEY { continue }
+        if writes(e) && (e.t - wrote < WRITING || letter_follows(events, i)) {
+            wrote = e.t
+            continue
+        }
+        let text = key_text(e.arg)
+        let n = list.len()
+        if n > 0 && e.t <= list[n - 1].b {
+            if list[n - 1].text == text {
+                list[n - 1].b = e.t + STAY
+                continue
+            }
+            list[n - 1].b = e.t
+        }
+        list.push(reel.Label { a: e.t, b: e.t + STAY, text })
+    }
+    // Two keys reported at the same instant leave the first with no time to show.
+    list.retain { l => l.a < l.b }
+    list
+}
+
+/// True for a letter and for the other keys that put text in or take it out.
+priv fn writes(e: reel.Event) -> bool {
+    if e.kind != reel.KEY || e.arg >> 24 & ~2u32 != 0 { return false }
+    // A letter, ␣, ⌫, ⏎ and ⇥.
+    match e.arg & 0xFFFF {
+        0 | 0x2423 | 0x232B | 0x23CE | 0x21E5 => true
+        _ => false
+    }
+}
+
+/// True when event `i` is a letter or one comes right after it.
+priv fn letter_follows(events: [reel.Event], i: u64) -> bool {
+    for j in i..events.len {
+        if events[j].t - events[i].t >= WRITING { return false }
+        if events[j].kind == reel.KEY && events[j].arg == 0 { return true }
+    }
+    false
+}
+
+priv fn key_text(arg: u32) -> str {
+    let text = ""
+    for (bit, sign) in [(8u32, "⌃"), (4, "⌥"), (2, "⇧"), (1, "⌘")] {
+        if arg >> 24 & bit != 0 { text.push(sign) }
+    }
+    text.push_scalar(arg & 0xFFFF)
+    text
+}

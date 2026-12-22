@@ -19,11 +19,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 try { vial.save(p)? } catch { _ => {} }
                 edit(mut s, move p)
             }
-            .Browse => match pick("Open", vial.movies(), ["vial"]) {
-                .Some(dir) => vial.open(mut s, dir)
-                .None => {}
-            }
-            .Open(dir) => vial.open(mut s, dir)
+            .Browse => vial.browse(mut r, mut s)
+            .Open(dir) => tell(mut r, mut s, .Open(dir))
             .Quit => r.request_quit()
         }
     }
@@ -53,23 +50,31 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Close => {
                     lens.Host.close()
                     s.desk.clear()
-                    if s.leaving { r.request_quit(); break }
                     s.deck.recent = vial.recent()
-                    tell(mut r, mut s, .Deck(.Show))
+                    match std.mem.replace(mut s.after, .Bar) {
+                        .Bar => tell(mut r, mut s, .Deck(.Show))
+                        .Open(next) => s.open = .Some(next)
+                        .Quit => r.request_quit()
+                    }
                     break
                 }
             }
         }
         break
     }
+    if std.mem.replace(mut s.open, .None) is .Some(dir) {
+        try { edit(mut s, vial.load(dir)?) } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
+        r.invalidate_all()
+    }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
 }
 
 priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
-/// Opens a recording from disk in the editor.
-pub fn open(mut s: vial.App, dir: str) needs { lens.Host, std.sys.Fs } {
-    try { edit(mut s, vial.load(dir)?) } catch { vial.NotARecording {} => {} }
+/// Lets the person choose a recording to open.
+pub fn browse(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.desktop.Host, lens.Host, std.sys.Env } {
+    if s.deck.busy() { return }
+    if pick("Open", vial.movies(), ["vial"]) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
 }
 
 priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host } {
