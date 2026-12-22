@@ -35,19 +35,26 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `take.json` | Vial | `reel.Take` |
 | `edit.json` | Vial | `reel.Edit` |
 
-A take is never changed after recording stops. All editing lives in `edit.json`.
+A take is never changed after recording stops. All editing lives in `edit.json`. A field that is
+added later has a default, so an old file keeps opening and looks as it did.
+
+An event never says which letter was typed. A key keeps its name only when it is part of a shortcut
+or has no letter, like ⏎ and the arrows. A letter is written as "something was typed", so a password
+cannot be read out of a recording. ⇧ alone does not make a shortcut.
 
 ## Time
 
 Source seconds are positions in the take with pauses removed. Output seconds are positions in the
-finished video. Clips, zooms and scenes are stored in source seconds, so trimming the start never
-moves a zoom off the click it belongs to. `Edit.to_src` and `Edit.to_out` are the only conversions.
+finished video. Clips, zooms, scenes and covers are stored in source seconds, so trimming the start
+never moves a zoom off the click it belongs to. `Edit.to_src` and `Edit.to_out` are the only
+conversions. Key labels are in source seconds too. The host draws covers and labels by `Frame.src`.
 
 ## Units on the canvas
 
 x runs 0..1 across the canvas and y runs 0..1 down it. Any other length is a share of canvas
 height. A canvas point `p` is drawn at `(p - c) * zoom + 0.5`, where `c` is `Frame.cx, Frame.cy`.
-The camera bubble is drawn after that, straight on the output, so zooming never moves it.
+The camera bubble is drawn after that, straight on the output, so zooming never moves it. A cover's
+box is in shares of the recorded picture, so it stays on what it hides or lights while zoomed.
 
 ## Motion
 
@@ -59,6 +66,53 @@ at 4x does not make the zoom four times as fast. Pointer smoothing is done in so
 - The view never shows anything outside the canvas.
 - When a cut skips content the view snaps to where it was going. The cut hides it.
 - The smoothed pointer passes exactly through every click.
+- With `Pointer.loop` the pointer glides back to where it began in the last 0.6 s. Zooms and camera do
+  not, so a zoom at the very end still jumps when the video repeats.
+
+A click is a guess at what matters, a mark is not. The person makes a mark with a hotkey while they
+record, and it always gets a zoom. A mark alone holds the place that was pointed at. A mark among
+clicks joins their zoom.
+
+## Camera
+
+The camera makes way when the pointer comes to work under it. It has a home and three other places,
+the mirror images of home. All of the pointer's visits are known before the first frame, so the moves
+are planned over the whole video at once, and the calmest plan wins. The camera leaves 0.5 s early,
+ignores a pointer that only crosses it, and stays away while the pointer keeps coming back. It fades
+out only when no place is free. While somebody drags the camera in the editor, bake with
+`Camera.dodge` off, or it may stand elsewhere than the hand.
+
+`Style.cam_back` tells the host what to do with the room behind the person. With `CAM_REMOVE` there is
+no bubble: the camera rect has the camera picture's own aspect, no corners, no border and no shadow,
+and the host draws only the person in it. Placed near the bottom, the rect stands on the edge of the
+canvas, because a person cut off in mid air looks wrong.
+
+## Cutting for the person
+
+`reel.tighten` cuts the pauses and `reel.hurry` speeds up long typing. Both depend on the take alone,
+so doing one twice changes nothing. Each is one step of undo.
+
+- A pause is where nobody speaks and no hand moves. A pointer that drifts less than 0.4 percent of the
+  picture is at rest.
+- 2.8 s stay after anything the hands did, to read the result. A zoom is over by then, so the cut
+  does not show. 0.7 s stay before the hands move again, 0.4 s before a voice and 0.5 s after it.
+- A cut must save 1 s. So 4.5 s without a hand moving is the shortest pause that is cut.
+- The wait before the first action and the way to the stop button go first. They need to save only
+  0.3 s, because no jump is seen there.
+- The room and the voice are both told from the take's own loudness, because microphones differ.
+  Speech has to get half the way from one to the other, in decibels. In doubt the sound stays.
+- A take in which nobody did or said anything stays whole. The picture must be what matters.
+- Typing plays normally for 0.6 s, then at 2, 4 or 8 times, whichever first brings it under 6 s.
+  Stretches under 5 s stay. A click, a shortcut or a word ends a stretch.
+- Neither knows whether the picture itself moves. A video that plays while nobody touches anything
+  counts as a pause unless its sound is in `loud`, so pass the louder of the microphone and the
+  system sound when that sound matters.
+
+## Presets
+
+A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
+what fits this recording alone: everything on the timeline, the sound, the key labels, and of the
+camera whether it shows, where it stands, its mirroring and how the face is cropped.
 
 ## Look
 
