@@ -34,7 +34,7 @@ cat > "$work/clock/drive" <<E1
 8.3 key Desk 115
 8.5 key Desk 63235 2
 8.7 key Desk 115
-9.0 click Desk 720 737
+9.0 click Desk 720 775
 9.3 key Desk 127
 9.6 shot Desk $work/clock/desk.png
 9.9 target $work/clock/out.mp4
