@@ -16,6 +16,7 @@ typedef struct { double a, b; } Gap;
     dispatch_queue_t queue; // owns everything down to `lock`
 
     SCStream *stream;
+    StandIn *stand_in;
     dispatch_source_t timer;
     NSMutableArray<Movie *> *movies; // the files that were made
     Movie *screen, *face;
@@ -54,7 +55,8 @@ typedef struct { double a, b; } Gap;
     movies = NSMutableArray.new, gaps = NSMutableData.new, pending = NSMutableData.new, events = NSMutableData.new;
     state.phase = STARTING;
     pointer = [[Pointer alloc] initWithFolder:dir queue:queue poke:^(Poke p) { [self poke:p]; }];
-    [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO
+    if (screen_movie) dispatch_async(queue, ^{ [self openStandIn]; });
+    else [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO
                                                  completionHandler:^(SCShareableContent *all, NSError *error) {
         dispatch_async(self->queue, ^{ [self open:all error:error]; });
     }];
@@ -96,17 +98,9 @@ static NSString *explain(NSError *e) {
     SCContentFilter *filter = [self filterFrom:all];
     if (!filter) return [self endAt:0 because:what.kind == WINDOW ? @"That window is no longer open." : @"That display is no longer connected."];
 
-    double scale = filter.pointPixelScale;
-    CGRect part = {CGPointZero, filter.contentRect.size}; // points from the target's top left
-    if (what.kind == AREA) // on whole pixels, or every edge in it would be blurred
-        part = CGRectMake(floor(what.x * scale) / scale, floor(what.y * scale) / scale, what.w, what.h);
-    // 4:2:0 needs even sizes. One black row more beats scaling every pixel.
-    uint32_t w = (uint32_t)ceil(part.size.width * scale / 2) * 2, h = (uint32_t)ceil(part.size.height * scale / 2) * 2;
-    part.size = CGSizeMake(w / scale, h / scale);
-    target = CGRectOffset(part, filter.contentRect.origin.x, filter.contentRect.origin.y);
-
+    CGRect part = [self frame:filter.contentRect scale:filter.pointPixelScale];
     SCStreamConfiguration *c = SCStreamConfiguration.new;
-    c.width = w, c.height = h;
+    c.width = state.w, c.height = state.h;
     if (what.kind == AREA) c.sourceRect = part;
     // A little under the frame time: asking for all of it loses a frame whenever one comes early.
     c.minimumFrameInterval = CMTimeMakeWithSeconds(0.95 / what.fps, 1000000);
@@ -125,23 +119,51 @@ static NSString *explain(NSError *e) {
     c.channelCount = 2;
     c.excludesCurrentProcessAudio = YES;
 
-    NSMutableArray *sound = NSMutableArray.new;
-    if (what.system) [sound addObject:system = [[Sound alloc] initWithChannels:2]];
-    if (with_mic) [sound addObject:mic = [[Sound alloc] initWithChannels:1]];
-    screen = [[Movie alloc] initWithFile:[folder URLByAppendingPathComponent:@"screen.mov"]
-                                   width:w height:h fps:what.fps screen:true sound:sound];
-    if (screen.error) return [self endAt:0 because:explain(screen.error)];
-    [movies addObject:screen];
-
+    if (![self openFile]) return;
     stream = [[SCStream alloc] initWithFilter:filter configuration:c delegate:self];
     [stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:queue error:nil];
     if (what.system) [stream addStreamOutput:self type:SCStreamOutputTypeAudio sampleHandlerQueue:queue error:nil];
     [stream startCaptureWithCompletionHandler:^(NSError *e) {
         if (e) dispatch_async(self->queue, ^{ [self endAt:0 because:explain(e)]; });
     }];
+}
+
+- (void)openStandIn {
+    if (ending) return;
+    CGRect all = what.kind == WINDOW ? StandIn.window : CGDisplayBounds((CGDirectDisplayID)what.id);
+    double scale = StandIn.scale;
+    [self frame:all scale:scale];
+    if (![self openFile]) return;
+    CGRect part = CGRectMake(target.origin.x * scale, target.origin.y * scale, state.w, state.h);
+    stand_in = [[StandIn alloc] initWithPart:part show:^(CVPixelBufferRef p, double at) { [self picture:p at:at]; }];
+    [stand_in startOn:queue];
+}
+
+// Fixes the size of the picture and where it lies on the screen. Returns the part of `all` to record,
+// in points from its top left.
+- (CGRect)frame:(CGRect)all scale:(double)scale {
+    CGRect part = {CGPointZero, all.size};
+    if (what.kind == AREA) // on whole pixels, or every edge in it would be blurred
+        part = CGRectMake(floor(what.x * scale) / scale, floor(what.y * scale) / scale, what.w, what.h);
+    // 4:2:0 needs even sizes. One black row more beats scaling every pixel.
+    uint32_t w = (uint32_t)ceil(part.size.width * scale / 2) * 2, h = (uint32_t)ceil(part.size.height * scale / 2) * 2;
+    part.size = CGSizeMake(w / scale, h / scale);
+    target = CGRectOffset(part, all.origin.x, all.origin.y);
     os_unfair_lock_lock(&lock);
     state.w = w, state.h = h, state.scale = scale, state.system = what.system, state.mic = with_mic;
     os_unfair_lock_unlock(&lock);
+    return part;
+}
+
+- (bool)openFile {
+    NSMutableArray *sound = NSMutableArray.new;
+    if (what.system) [sound addObject:system = [[Sound alloc] initWithChannels:2]];
+    if (with_mic) [sound addObject:mic = [[Sound alloc] initWithChannels:1]];
+    screen = [[Movie alloc] initWithFile:[folder URLByAppendingPathComponent:@"screen.mov"]
+                                   width:state.w height:state.h fps:what.fps screen:true sound:sound];
+    if (screen.error) [self endAt:0 because:explain(screen.error)];
+    else [movies addObject:screen];
+    return !screen.error;
 }
 
 // Time
@@ -220,6 +242,10 @@ static NSString *explain(NSError *e) {
         double scale = state.scale, w = state.w / scale, h = state.h / scale;
         content = CGRectMake(r.origin.x / w, r.origin.y / h, r.size.width / w, r.size.height / h);
     }
+    [self picture:p at:at];
+}
+
+- (void)picture:(CVPixelBufferRef)p at:(double)at {
     CVPixelBufferRetain(p);
     CVPixelBufferRelease(newest);
     newest = p;
@@ -320,7 +346,7 @@ static NSString *explain(NSError *e) {
 }
 
 - (void)findWindow:(double)now {
-    if (what.kind != WINDOW) return;
+    if (what.kind != WINDOW || stand_in) return;
     CFArrayRef ids = CFArrayCreate(NULL, (const void *[]){(void *)(uintptr_t)what.id}, 1, NULL);
     NSArray<NSDictionary *> *found = CFBridgingRelease(CGWindowListCreateDescriptionFromArray(ids));
     CFRelease(ids);
@@ -384,6 +410,7 @@ static NSString *explain(NSError *e) {
 - (void)finish {
     if (timer) dispatch_source_cancel(timer);
     [stream stopCaptureWithCompletionHandler:^(NSError *e) {}];
+    [stand_in stop];
     bool keep = start != INFINITY && !discard;
     double length = 0;
     if (keep) [self place:nextafter(self.lastGap->a, 0) to:&length];

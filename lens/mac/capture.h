@@ -15,9 +15,9 @@ enum { MOVE, DOWN, UP, SCROLL, KEY };
 
 #define RATE 48000
 
-// VIAL_FAKE and VIAL_POINTER.
+// VIAL_FAKE, VIAL_POINTER and VIAL_SCREEN.
 extern bool fake_devices;
-extern NSString *pointer_script;
+extern NSString *pointer_script, *screen_movie;
 
 double host_now(void);
 static inline NSString *text(Bytes s, size_t n) {
@@ -29,6 +29,15 @@ void put_text(uint8_t *out, size_t cap, NSString *s);
 void rec_camera(CVPixelBufferRef picture, double at);
 void rec_mic(const float *samples, size_t n, double at);
 bool mic_is_open(void);
+
+// The movie `screen_movie`, playing in place of the main display. `show` gets each picture and its host time.
+@interface StandIn : NSObject
++ (double)scale; // pixels per point
++ (CGRect)window; // a part of it that is listed as a window
+- (instancetype)initWithPart:(CGRect)pixels show:(void (^)(CVPixelBufferRef, double))show;
+- (void)startOn:(dispatch_queue_t)queue;
+- (void)stop;
+@end
 
 // Something the pointer or keyboard did, before it is placed in the picture.
 typedef struct {

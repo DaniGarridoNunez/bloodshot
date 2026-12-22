@@ -3,7 +3,7 @@
 #import <os/lock.h>
 
 bool fake_devices;
-NSString *pointer_script;
+NSString *pointer_script, *screen_movie;
 
 static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
 static NSString *why;
@@ -42,6 +42,7 @@ void lens_boot(void) {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     fake_devices = [env[@"VIAL_FAKE"] isEqual:@"1"];
     pointer_script = env[@"VIAL_POINTER"];
+    screen_movie = env[@"VIAL_SCREEN"];
     screen_allowed = CGPreflightScreenCaptureAccess();
 }
 
@@ -51,6 +52,7 @@ static AVMediaType media(uint32_t what) { return what == CAMERA ? AVMediaTypeVid
 static NSString *const asked = @"vial.asked.screen";
 
 uint32_t lens_allowed(uint32_t what) {
+    if (what == SCREEN && screen_movie) return GRANTED;
     if (what == SCREEN) {
         // Asking the system takes 7 ms, so the answer is a second old at most and never waited for.
         os_unfair_lock_lock(&lock);
@@ -97,7 +99,19 @@ static NSData *target(Target t, NSString *name, NSString *app) {
     return [NSData dataWithBytes:&t length:sizeof t];
 }
 
+static NSArray<NSData *> *list_stand_in(void) {
+    CGDirectDisplayID main = CGMainDisplayID();
+    CGRect all = CGDisplayBounds(main), w = StandIn.window;
+    float scale = StandIn.scale;
+    return @[
+        target((Target){.id = main, .kind = DISPLAY, .display = main, .w = all.size.width, .h = all.size.height, .scale = scale}, @"Test Display", @""),
+        target((Target){.id = 1, .kind = WINDOW, .display = main, .x = w.origin.x, .y = w.origin.y,
+                        .w = w.size.width, .h = w.size.height, .scale = scale}, @"Launch plan", @"Stage"),
+    ];
+}
+
 static NSArray<NSData *> *list_targets(NSDictionary<NSNumber *, NSString *> *names) {
+    if (screen_movie) return list_stand_in();
     NSMutableArray *out = NSMutableArray.new;
     CGDirectDisplayID ids[16];
     uint32_t n = 0;
