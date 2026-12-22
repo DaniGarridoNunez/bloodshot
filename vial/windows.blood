@@ -28,6 +28,8 @@ pub fn dress(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut done: Ve
 /// Hands the host's newest pictures to the windows that show them.
 pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host } {
     for t in s.deck.textures() { show(mut r, vial.Win.Deck(t.win), t.slot, t.buffer) }
+    // The desk hands each picture over once, so not before there is a window to take it.
+    if !r.is_open(vial.Win.Desk) { return }
     for i in 0..s.desk.len() {
         for t in s.desk[i].textures() { show(mut r, vial.Win.Desk, t.slot, t.buffer) }
         for up in s.desk[i].uploads() {
