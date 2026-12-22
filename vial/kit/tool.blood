@@ -53,9 +53,10 @@ pub fn tip<Msg>(mut v: ui.View<Msg>, id: ui.Id, label: str, keys: str, side: f32
     let over = v.is_hovered(id)
     let waited = v.spring("tip", if over { 1.0 } else { 0.0 }, PATIENCE)
     if !over || waited < WAIT { return }
-    let r = ui.Rect.new(side / 2.0 - 120.0, if names is .Above { -34.0 } else { side + 6.0 }, 240.0, 28.0)
+    // Reaches down over the button, because `at` draws nothing that ends above its stack.
+    let r = if names is .Above { ui.Rect.new(side / 2.0 - 120.0, -34.0, 240.0, 34.0 + side) } else { ui.Rect.new(side / 2.0 - 120.0, side + 6.0, 240.0, 28.0) }
     vial.kit.at(mut v, "tip", 0, r) { mut v =>
-        v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: ui.clamp01((waited - WAIT) / 0.04) }) }) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: ui.clamp01((waited - WAIT) / 0.04) }) }) { mut v =>
             v.decorative()
             v.row("chip", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style {
                 radius: 8.0, squircle: true, bg: .Some(ui.Color.srgb(46, 46, 51, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.14))

@@ -56,10 +56,15 @@ fn Strip.take(mut s: vial.desk.Strip) -> Vec<vial.desk.Upload> needs { lens.Host
     out
 }
 
-/// The picture nearest to source second `t`.
+/// The picture nearest to source second `t`, of those that are ready.
 fn Strip.near(s: vial.desk.Strip, t: f64, length: f64) -> ui.ImageId {
     let n = s.images.len()
-    s.images[std.num.min<u64>((t / length * n.to_f64()).to_u64(), n - 1)]
+    let i = std.num.min<u64>((t / length * n.to_f64()).to_u64(), n - 1)
+    for k in 0..n {
+        if k <= i && !s.images[i - k].is_none() { return s.images[i - k] }
+        if i + k < n && !s.images[i + k].is_none() { return s.images[i + k] }
+    }
+    ui.ImageId.none()
 }
 
 /// The loudest moment between two source seconds, at the volumes now set.
