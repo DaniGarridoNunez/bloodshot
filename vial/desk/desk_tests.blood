@@ -298,9 +298,9 @@ test "the camera is dragged on the picture and settles in the corner" {
     provide { lens.Host.Memory } {
         let d = desk()
         d.frames = [reel.Frame { src: 0.0, zoom: 1.0, cx: 0.5, cy: 0.5, cur_x: 0.0, cur_y: 0.0, cur_scale: 1.0, cur_alpha: 0.0, shape: 0, ring_x: 0.0, ring_y: 0.0, ring_t: 1.0
-            cam_x: 0.87, cam_y: 0.82, cam_w: 0.22 / 1.6, cam_h: 0.22, cam_r: 0.05, cam_alpha: 1.0 }]
+            cam_x: 0.8875, cam_y: 0.82, cam_w: 0.22 / 1.6, cam_h: 0.22, cam_r: 0.05, cam_alpha: 1.0 }]
         let (x, y) = d.place(0, 0)
-        send(mut d, .Stage { touch: .Down, x: 0.87, y: 0.82 })
+        send(mut d, .Stage { touch: .Down, x: 0.8875, y: 0.82 })
         send(mut d, .Stage { touch: .Move, x: x + 0.004, y: y + 0.004 })
         send(mut d, .Stage { touch: .Up, x: x + 0.004, y: y + 0.004 })
         assert d.edit.camera.x == x && d.edit.camera.y == y

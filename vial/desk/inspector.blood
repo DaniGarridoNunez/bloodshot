@@ -125,7 +125,7 @@ priv fn backdrop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 /// A picture to press, with a ring around the one in use.
 @inline
 priv fn well(mut v: ui.View<vial.desk.Msg>, i: u64, w: f32, h: f32, on: bool, label: str, move msg: vial.desk.Msg, body: |mut ui.View<vial.desk.Msg>| -> ()) {
-    v.stack_at("well", i, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+    v.stack_at("well", i, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { radius: 8.0, squircle: true, focus_for: v.id_at("well", i) }) }) { mut v =>
         v.on_click(move msg)
         v.describe(if on { ui.CHECKED } else { 0u8 }, label)
         let id = v.scope_id()
@@ -133,6 +133,7 @@ priv fn well(mut v: ui.View<vial.desk.Msg>, i: u64, w: f32, h: f32, on: bool, la
         let rim = if on { vial.kit.white(1.0) } else if v.hover_within(id) { vial.kit.white(0.5) } else { vial.kit.white(0.14) }
         v.rect("rim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 8.0, squircle: true, border_w: if on { 2.0 } else { 1.0 }, border: .Some(rim) }) })
     }
+    vial.kit.ringed(mut v)
 }
 
 priv fn pointer(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
@@ -206,12 +207,13 @@ priv fn motion(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     choose(mut v, "p", [seg("", "Calm"), seg("", "Smooth"), seg("", "Quick")], match d.edit.motion.pace { .Calm => 0, .Smooth => 1, .Quick => 2 }, [.Pace(.Calm), .Pace(.Smooth), .Pace(.Quick)])
     knob(d, mut v, .MotionBlur)
     if d.clicks.len() > 0 {
-        v.row("auto", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.16)) }) }) { mut v =>
+        v.row("auto", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.16)), focus_for: v.scope_id().child("auto") }) }) { mut v =>
             v.on_click(.Choose(.Rezoom))
             v.describe(0u8, "Choose zooms again")
             v.system_symbol("s", "wand.and.stars", 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(0.85) })
             v.text("t", "Choose zooms again", v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(0.85)) }))
         }
+        vial.kit.ringed(mut v)
     }
     if d.take.system || d.take.mic { vial.kit.heading(mut v, "sound", "Sound") }
     if d.take.system { knob(d, mut v, .System) }

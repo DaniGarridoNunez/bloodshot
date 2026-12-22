@@ -21,8 +21,8 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let pop = v.spring("pop", if d.ship.phase is .Done { .. } { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     let w = v.width()
     if d.ship.open {
-        // A press anywhere else puts it away.
-        v.stack("away", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // A press anywhere else puts it away, and Tab stays in the panel.
+        v.stack("away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
             v.on_click(.Ship(.Open(false)))
             v.decorative()
         }
@@ -37,6 +37,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             bg: .Some(ui.Color.mix_srgb(shut, ui.Color.srgb(36, 36, 40, 1.0), ui.clamp01(open * 1.6)))
             border_w: 0.5, border: .Some(vial.kit.white(0.14 * open)), shadow_blur: 40.0 * open, shadow_dy: 14.0 * open, shadow_alpha: 0.55 * open
         }) }) { mut v =>
+            if d.ship.open { keys(d, mut v) }
             if open < 0.5 { button(d, mut v, 1.0 - open * 2.0) }
             if open > 0.3 {
                 // Laid out at full size and uncovered, so nothing inside reflows on the way.
@@ -71,13 +72,14 @@ priv fn button(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, opacity: f32) {
         return
     }
     v.row("go", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
-        opacity, corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(0.16)), pressed_bg: .Some(vial.kit.black(0.2))
+        opacity, corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(0.16)), pressed_bg: .Some(vial.kit.black(0.2)), focus_for: v.scope_id().child("go")
     }) }) { mut v =>
         v.on_click(.Ship(.Open(true)))
         v.describe(0u8, "Export")
         v.system_symbol("s", "square.and.arrow.up", 16.0, 12.0, ui.FACE_SEMIBOLD, .Color { color: vial.kit.white(1.0) })
         v.text("t", "Export", v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(1.0)) }))
     }
+    vial.kit.ringed(mut v)
 }
 
 priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
@@ -164,9 +166,11 @@ priv fn note(mut v: ui.View<vial.desk.Msg>, text: str) {
 /// A button as wide as its row lets it be.
 priv fn wide(mut v: ui.View<vial.desk.Msg>, key: str, label: str, loud: bool, move msg: vial.desk.Msg) {
     let (rest, over, held) = if loud { (vial.kit.blood(1.0), ui.Color.srgb(255, 74, 101, 1.0), ui.Color.srgb(214, 30, 60, 1.0)) } else { (vial.kit.white(0.12), vial.kit.white(0.17), vial.kit.white(0.24)) }
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held) }) }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held), focus_for: v.scope_id().child(key) }) }) { mut v =>
+        v.on_key(.Enter, ui.Mods {}, msg.clone())
         v.on_click(move msg)
         v.describe(0u8, label)
         v.text("t", label, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
     }
+    vial.kit.ringed(mut v)
 }

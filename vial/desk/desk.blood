@@ -24,6 +24,9 @@ pub enum Touch { Down, Move, Up, Leave, Cancel }
 
 @derive(Eq, Show)
 pub enum Msg {
+    /// A shortcut of the window. The control that was clicked last lets go of the keyboard, or the
+    /// key would light it up.
+    Stroke(std.Box<vial.desk.Msg>)
     /// The answer to `Wish.SaveAs`.
     Target(str)
     /// The answer to `Wish.Image`.
@@ -243,6 +246,7 @@ fn Desk.escape(mut d: vial.desk.Desk) {
 
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     match move m {
+        .Stroke(b) => { c.focus(ui.Id.none()); d.update(b.get(), mut c) }
         // An export that runs is not thrown away by one press.
         .Close => if d.ship.phase is .Working && !d.ship.leaving { d.ship.leaving = true; d.ship.open = true } else { d.wishes.push(.Close) }
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
@@ -280,7 +284,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Pan(dx) => d.pan(dx)
         .Scale { by, x } => d.zoom_axis(by, x)
         .Fit => d.reframe(true)
-        .Ship(s) => d.shipping(s)
+        .Ship(s) => { d.shipping(s); c.focus(ui.Id.none()) }
         .Target(path) => if path != "" { d.launch(move path) }
     }
 }
