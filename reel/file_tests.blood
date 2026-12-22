@@ -38,7 +38,7 @@ test "a file the first version wrote opens as it was, with what is new at rest" 
     assert e.zooms.len() == 1 && e.scenes == [reel.Scene { at: span(9.0, 12.0), shot: .Hidden }]
     assert e.look == reel.Look {} && e.motion == reel.Motion {}
     assert e.pointer == reel.Pointer { size: 3.0, r#loop: false }
-    assert e.camera == reel.Camera { shape: .Circle, dodge: true, back: .Keep }
+    assert e.camera == reel.Camera { x: 0.87, shape: .Circle, dodge: true, back: .Keep }
     assert e.sound == reel.Sound { mic: 1.5, clean: false }
     assert e.covers.is_empty() && !e.keys.show
 }

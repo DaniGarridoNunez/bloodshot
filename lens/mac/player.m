@@ -247,8 +247,11 @@ static CVPixelBufferRef blank(uint32_t w, uint32_t h) {
     return b;
 }
 
-// Asks for the pictures around `t` and picks the ones to draw there. False while still and the right
-// ones are not decoded yet, so that the last picture stays.
+static double gap(Film *f, uint32_t a, uint32_t b) { return fabs(f->samples[f->order[a]].pts - f->samples[f->order[b]].pts); }
+
+// Asks for the pictures around `t` and picks the ones to draw there. Under a scrub that outruns the
+// decoder they are the closest there are. False after a leap to where nothing is decoded yet, so that
+// the last picture stays.
 static bool pick(double t) {
     Film *films[] = { take->screen, take->camera };
     double shift[] = { 0, take->cam_start }, dt = 1.0 / open_plan->fps;
@@ -261,8 +264,14 @@ static bool pick(double t) {
         if (still) for (uint32_t back = 1; back <= 4 && back <= list[0]; back++) list[n++] = list[0] - back;
         [lanes[i] want:list count:n];
         Still *p = [lanes[i] look:list[0]];
+        if (!p && still) {
+            const double close = 1.5;
+            p = [lanes[i] nearest:list[0]];
+            if (shown[i] && (!p || gap(films[i], shown[i]->at, list[0]) < gap(films[i], p->at, list[0]))) p = shown[i];
+            if (!p || gap(films[i], p->at, list[0]) > close) return false;
+        }
         if (p) shown[i] = p;
-        else if (still || !shown[i]) return false;
+        else if (!shown[i]) return false;
     }
     return true;
 }
