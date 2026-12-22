@@ -133,6 +133,8 @@ pub enum Choice {
     Speed(f64)
 }
 
+/// The speeds offered for a clip. The slider reaches the rest.
+pub const SPEEDS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 4.0, 8.0]
 /// Six solid backdrops, and the camera border's inks.
 pub const COLORS: [u32; 6] = [0x0E0E10, 0x3A3A40, 0xF2F2F4, 0x1D3A5F, 0x5B1A2B, 0x24483A]
 

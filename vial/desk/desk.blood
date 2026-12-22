@@ -38,12 +38,16 @@ pub enum Msg {
     Go(f64)
     Split
     AddZoom
+    AddScene
     Delete
     Undo
     Redo
     /// Lets go of the drag, the open panel or the selection, whichever is in hand.
     Escape
     Take(vial.desk.Pick)
+    /// Opens or closes the speeds of a clip.
+    Menu(Option<u64>)
+    Pace { clip: u64, speed: f64 }
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
@@ -103,6 +107,8 @@ pub struct Desk {
     scale: f32 = 2.0
     page: vial.desk.Page = .Backdrop
     pick: Option<vial.desk.Pick> = .None
+    /// The clip whose speeds are on offer.
+    menu: Option<u64> = .None
     ship: vial.desk.Ship
 
     /// The playhead in output seconds.
@@ -126,6 +132,9 @@ pub struct Desk {
     clicks: Vec<f64>
 
     strip: vial.desk.Strip
+    /// The built-in backdrops in small, `none` until uploaded.
+    swatches: Vec<ui.ImageId>
+    painted: u64 = 0
     now: f64 = 0.0
     /// The host may still have something new to show until then.
     awake: f64 = 0.0
@@ -141,6 +150,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
         axis: vial.desk.Axis.whole(e.duration(), 1360.0 - EDGE * 2.0)
         clicks: [ev.t for ev in events if ev.kind == reel.DOWN]
         strip: vial.desk.Strip.start(take)
+        swatches: [ui.ImageId.none() for _ in reel.meshes()]
     }
 }
 
@@ -195,6 +205,7 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
     d.old_at = d.at
     d.reseat()
     d.pick = .None
+    d.menu = .None
     d.wishes.push(.Keep(d.edit.clone()))
 }
 
@@ -206,6 +217,10 @@ fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
     lens.Host.play(on)
 }
 
+fn Desk.droppable(d: vial.desk.Desk) -> bool {
+    if d.pick is .Some(p) { !(p.lane is .Clips) || d.edit.clips.len() > 1 } else { false }
+}
+
 fn Desk.delete(mut d: vial.desk.Desk) {
     let .Some(p) = d.pick else { return }
     d.begin()
@@ -215,11 +230,13 @@ fn Desk.delete(mut d: vial.desk.Desk) {
         .Scenes => d.edit.remove_scene(p.i)
     }
     d.pick = .None
+    d.menu = .None
     d.keep()
 }
 
 fn Desk.escape(mut d: vial.desk.Desk) {
     if d.grip is .Some(_) { d.cancel() }
+    else if d.menu is .Some(_) { d.menu = .None }
     else if d.ship.open { d.ship.open = false }
     else { d.pick = .None }
 }
@@ -238,11 +255,14 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             d.keep()
         }
         .AddZoom => d.add(.Zooms, d.at)
+        .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
         .Delete => d.delete()
         .Undo => d.travel(true)
         .Redo => d.travel(false)
         .Escape => d.escape()
-        .Take(p) => d.pick = .Some(p)
+        .Take(p) => { d.pick = .Some(p); d.glance(p) }
+        .Menu(clip) => d.menu = clip
+        .Pace { clip, speed } => { d.begin(); d.edit.set_speed(clip, speed); d.keep(); d.menu = .None }
         .Nudge { part, by } => d.nudge(part, by)
         .Page(p) => { d.page = p; d.pick = .None }
         .Turn { knob, to, hold } => {
@@ -309,7 +329,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.aiming()
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.moving() || d.stale() { 8 }
-    else if d.strip.waiting(d.now) || d.ship.phase is .Working { 60 }
+    else if d.painted < d.swatches.len() || d.strip.waiting(d.now) || d.ship.phase is .Working { 60 }
     else { 0 }
 }
 
@@ -344,9 +364,21 @@ pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs {
     [vial.kit.Texture { win: (), slot: PREVIEW, buffer }]
 }
 
-/// Finished filmstrip pictures to upload this turn. The app answers each with `uploaded`.
-pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens.Host } { d.strip.take() }
-pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) { d.strip.images[index.to_u64()] = image }
+/// Small pictures to upload this turn: the backdrops first, then the filmstrip as it gets ready.
+/// The app answers each with `uploaded`.
+pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens.Host } {
+    if d.painted < d.swatches.len() {
+        let i = d.painted
+        d.painted += 1
+        return [vial.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H }]
+    }
+    d.strip.take()
+}
+pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {
+    if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image } else { d.strip.images[index.to_u64()] = image }
+}
+/// `Upload.index` of the first backdrop. The filmstrip counts from 0.
+priv const SWATCH: u32 = 1000u32
 
 pub struct Upload {
     pub index: u32
@@ -355,6 +387,3 @@ pub struct Upload {
     pub h: u32
 }
 
-pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    v.space()
-}

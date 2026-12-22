@@ -150,6 +150,7 @@ fn Desk.point(mut d: vial.desk.Desk, x: f32, y: f32) {
 }
 
 fn Desk.press(mut d: vial.desk.Desk, x: f32) needs { lens.Host } {
+    d.menu = .None
     let resume = d.playing
     if resume { d.play(false) }
     let under = d.axis.t(x)
