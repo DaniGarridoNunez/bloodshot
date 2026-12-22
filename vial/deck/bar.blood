@@ -9,7 +9,10 @@ pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) 
         .Bubble => bubble(d, mut v)
         .Picker(i) => picker(d, i, mut v)
         .Count => count(d, mut v)
-        .Edge => v.rect("edge", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { border_w: 2.0, border: .Some(vial.kit.blood(0.9)) }) })
+        // Red alone is lost on red.
+        .Edge => v.stack("edge", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { border_w: 1.0, border: .Some(ui.Color.srgb(255, 255, 255, 0.85)), pad: ui.Insets.all(1.0) }) }) { mut v =>
+            v.rect("red", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { border_w: 2.0, border: .Some(vial.kit.blood(1.0)) }) })
+        }
     }
 }
 

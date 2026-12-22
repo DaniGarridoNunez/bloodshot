@@ -159,9 +159,10 @@ fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
         .Camera => lens.CAMERA
         .Mic => lens.MIC
     }
-    let out: Vec<vial.deck.Row> = []
-    out.push(vial.deck.Row { label: if of == .Camera { "No Camera" } else { "No Microphone" }, on: !d.on(what) })
     let all = if of == .Camera { d.cameras } else { d.mics }
+    let none = if of == .Camera { if all.len() == 0 { "No camera found" } else { "No Camera" } } else if all.len() == 0 { "No microphone found" } else { "No Microphone" }
+    let out: Vec<vial.deck.Row> = []
+    out.push(vial.deck.Row { label: none, on: !d.on(what) })
     for i in 0..all.len() { out.push(vial.deck.Row { label: lens.text(all[i].name), on: d.on(what) && d.device(what) == .Some(i) }) }
     out
 }
@@ -198,7 +199,7 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
             }
         })
         .Screens(_) => .Some(vial.deck.Notice { text: "Choose a display", back: "Cancel" })
-        .Windows(_) => .Some(vial.deck.Notice { text: "Choose a window", back: "Cancel" })
+        .Windows(_) => .Some(vial.deck.Notice { text: if d.targets.any({ t => t.kind == lens.WINDOW }) { "Choose a window" } else { "No window is open" }, back: "Cancel" })
         .Area(a) => .Some(vial.deck.Notice { text: if a.at is .Some(_) { "Adjust the area" } else { "Drag to choose an area" }, back: "Cancel" })
         .Tape { ask: .Some(ask), .. } => .Some(match ask {
             .Restart => vial.deck.Notice { text: "Start over?", go: "Start Over", back: "Keep Going" }
