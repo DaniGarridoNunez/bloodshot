@@ -13,6 +13,11 @@ test "an edit survives a round trip" (seed: u64) {
     for _ in 0..60 { poke(mut e, take, events, mut r) }
     e.look = reel.Look { backdrop: .Image { path: "/tmp/ä b.png" }, aspect: .Tall, blur: 0.3 }
     e.camera.shape = .Portrait
+    e.camera.dodge = false
+    e.camera.back = .Remove
+    e.pointer.loop = true
+    e.sound.clean = true
+    e.keys.show = true
     e.motion.pace = .Quick
     assert reel.Edit.decode(e.encode())? == e
 }
@@ -24,6 +29,18 @@ test "an old or newer edit still opens" {
     assert e.look == reel.Look { pad: 0.1 }
     assert e.camera == reel.Camera {}
     assert reel.Edit.decode("{}")? == reel.Edit {}
+}
+
+test "a file the first version wrote opens as it was, with what is new at rest" {
+    let text = "{\"clips\":[{\"at\":{\"a\":0.0,\"b\":8.0},\"speed\":1.0},{\"at\":{\"a\":8.0,\"b\":12.0},\"speed\":1.0}],\"zooms\":[{\"at\":{\"a\":3.0,\"b\":5.8999999999999995},\"level\":2.0,\"focus\":\"Follow\",\"auto\":true}],\"scenes\":[{\"at\":{\"a\":9.0,\"b\":12.0},\"shot\":\"Hidden\"}],\"look\":{\"backdrop\":{\"Mesh\":{\"index\":0}},\"blur\":0.0,\"aspect\":\"Auto\",\"pad\":0.07,\"radius\":12.0,\"shadow\":0.55},\"pointer\":{\"show\":true,\"size\":3.0,\"smooth\":0.6,\"click\":\"Ripple\",\"hide_idle\":true},\"camera\":{\"show\":true,\"shape\":\"Circle\",\"size\":0.22,\"x\":0.87,\"y\":0.82,\"mirror\":true,\"round\":0.5,\"crop\":1.0,\"border\":0.0,\"border_rgb\":16777215,\"shadow\":0.5,\"shrink\":0.7},\"motion\":{\"pace\":\"Smooth\",\"blur\":0.4},\"sound\":{\"system\":1.0,\"mic\":1.5}}"
+    let e = reel.Edit.decode(text)?
+    assert e.clips == [clip(0.0, 8.0), clip(8.0, 12.0)]
+    assert e.zooms.len() == 1 && e.scenes == [reel.Scene { at: span(9.0, 12.0), shot: .Hidden }]
+    assert e.look == reel.Look {} && e.motion == reel.Motion {}
+    assert e.pointer == reel.Pointer { size: 3.0, r#loop: false }
+    assert e.camera == reel.Camera { shape: .Circle, dodge: true, back: .Keep }
+    assert e.sound == reel.Sound { mic: 1.5, clean: false }
+    assert e.covers.is_empty() && !e.keys.show
 }
 
 test "text that is not a document is unreadable" {

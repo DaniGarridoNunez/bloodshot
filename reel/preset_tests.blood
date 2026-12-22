@@ -1,0 +1,49 @@
+namespace reel
+
+/// A camera, pointer, look and motion unlike the defaults in every way a preset carries.
+priv fn midnight() -> reel.Preset {
+    reel.Preset {
+        name: "Mitternacht ☾"
+        look: reel.Look { backdrop: .Color { rgb: 0x101018 }, aspect: .Tall, pad: 0.1, radius: 4.0, shadow: 0.2 }
+        pointer: reel.Pointer { size: 3.0, smooth: 0.9, click: .Press, hide_idle: false }
+        camera: reel.Camera { show: false, shape: .Circle, size: 0.4, x: 0.1, y: 0.1, mirror: false, crop: 2.0, border: 4.0, dodge: false, back: .Blur }
+        motion: reel.Motion { pace: .Calm, blur: 0.0 }
+    }
+}
+
+test "a preset brings its look and leaves the recording alone" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(40.0)
+    let events = busy_events(40.0, mut r)
+    let e = reel.Edit.fresh(take, events)
+    for _ in 0..40 { poke(mut e, take, events, mut r) }
+    e.sound.mic = 0.4
+    e.keys.show = true
+    e.camera = reel.Camera { x: 0.3, y: 0.4, crop: 1.5 }
+    let before = e.clone()
+    let p = midnight()
+    e.apply(p)
+    assert e.look == p.look && e.pointer == p.pointer && e.motion == p.motion
+    assert e.camera.shape == .Circle && e.camera.size == 0.4 && e.camera.border == 4.0 && e.camera.back == .Blur && !e.camera.dodge
+    // Somebody who tries one preset after the other never has to place the camera again.
+    let c = e.camera
+    assert c.show && c.x == 0.3 && c.y == 0.4 && c.crop == 1.5 && c.mirror
+    assert e.clips == before.clips && e.zooms == before.zooms && e.scenes == before.scenes && e.covers == before.covers
+    assert e.sound == before.sound && e.keys == before.keys
+}
+
+test "a preset made from an edit changes nothing there" {
+    let e = reel.Edit.fresh(take_of(10.0), [])
+    e.apply(midnight())
+    let p = e.preset("mine")
+    let same = e.clone()
+    same.apply(p)
+    assert same == e
+}
+
+test "a preset survives a round trip, and an old one still opens" {
+    let p = midnight()
+    assert std.json.decode<reel.Preset>(std.json.encode(p))? == p
+    let old = std.json.decode<reel.Preset>("{\"name\":\"plain\",\"look\":{\"pad\":0.1},\"camera\":{\"size\":0.3}}")?
+    assert old == reel.Preset { name: "plain", look: reel.Look { pad: 0.1 }, camera: reel.Camera { size: 0.3 } }
+}
