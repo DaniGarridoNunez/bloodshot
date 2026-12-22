@@ -115,6 +115,20 @@ so doing one twice changes nothing. Each is one step of undo.
   counts as a pause unless its sound is in `loud`, so pass the louder of the microphone and the
   system sound when that sound matters.
 
+## Speaker notes
+
+A glass panel under the camera holds the words somebody wants to say. It is out while the bar is
+idle, for writing. While recording it is a teleprompter that cannot take the keys. Neither is in the
+video, like every window of Vial.
+
+- With a microphone the words move while somebody speaks and wait while they are silent. A voice is
+  7 dB louder than the quietest moments of the last seconds, and a gap of 0.6 s is a breath. Without
+  a microphone they go by at a steady pace.
+- A line takes as long as its letters need. An empty line is a breath.
+- Scrolling always wins. A small correction also teaches the pace: half of the way to how fast the
+  words were really said since the last one. Four lines and more only look for another place.
+- A click stops the words and another lets them go on.
+
 ## Presets
 
 A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
@@ -151,6 +165,7 @@ they take the path a real click takes and never move the real pointer.
 | `scroll <window> <dx> <dy> [<modifier bits>]` | Scrolls at the last place moved to |
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
 | `type <window> <word>` | Types plain letters |
+| `focus <window>` | Tells the window that the keys go to it, which a locked Mac never does |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
 | `open <folder.vial>` | Opens a recording in the editor |
 | `size <window> <w> <h>` | Resizes the window |

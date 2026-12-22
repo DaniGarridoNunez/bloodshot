@@ -53,6 +53,7 @@ fn shell(s: vial.App, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
         for p in s.deck.panes() {
             sh.window_with(vial.Win.Deck(p.win), p.title, p.spec)
             if p.win == .Bar { sh.on_change({ info => .Deck(.Focus(info.focused)) }) }
+            if p.win == .Notes { sh.on_change({ info => .Deck(.Typing(info.focused)) }) }
         }
     }
     sh.every("beat", std.time.millis(beat.to_i64()), .Beat)
@@ -121,6 +122,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std
             script.play(mut r, mut s, kept)
             vial.dress(mut r, s, mut glass)
             for d in s.desk { let _ = r.with_window(vial.Win.Desk) { mut w => let _ = w.set_cursor(d.cursor()) } }
+            vial.assist(mut r, mut s)
             vial.bind(mut r, mut s)
             vial.menubar(mut r, mut s, mut tray)
             vial.grant(mut r, mut s, mut kept)

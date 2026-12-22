@@ -7,6 +7,8 @@ pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) 
         .Menu => menu(d, mut v)
         .Tip => tip(d, mut v)
         .Bubble => bubble(d, mut v)
+        .Notes => notes(d, false, mut v)
+        .Prompter => notes(d, true, mut v)
         .Picker(i) => picker(d, i, mut v)
         .Count => count(d, mut v)
         // Red alone is lost on red.
@@ -47,6 +49,7 @@ priv fn keys(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         v.key(letter('c'), ui.Mods {}, .Open(.Camera))
         v.key(letter('m'), ui.Mods {}, .Open(.Mic))
         v.key(letter('s'), ui.Mods {}, .Sound)
+        v.key(letter('n'), ui.Mods {}, .Notes)
         if o is .Menu { .. } {
             v.key(.Down, ui.Mods {}, .Step(1))
             v.key(.Up, ui.Mods {}, .Step(-1))
@@ -54,6 +57,7 @@ priv fn keys(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     }
     if d.stage is .Tape { ask: .None, .. } {
         v.key(letter('p'), ui.Mods {}, .Pause)
+        v.key(letter('n'), ui.Mods {}, .Notes)
         v.key(letter('r'), ui.Mods {}, .Ask(.Restart))
         v.key(.Backspace, ui.Mods {}, .Ask(.Discard))
     }

@@ -1,0 +1,362 @@
+/// A page of plain text: its caret, its selection, and the lines it falls into.
+///
+/// `ui` draws a text of many lines but edits only single ones, so the editing is here. Widths come
+/// from the app, which can measure type: `Page.unknown` asks, `Page.learn` answers, and a letter
+/// nobody has measured yet is guessed.
+namespace vial.deck
+
+pub struct Page {
+    /// What stands on the page, with `raw` in it.
+    pub text: str
+    pub lines: Vec<vial.deck.Line> = []
+    /// The selection goes from `anchor` to `caret`.
+    pub anchor: u64 = 0
+    pub caret: u64 = 0
+    /// How much before the caret an input method is still composing. It is not saved and not undone.
+    pub raw: u64 = 0
+
+    pub size: f32
+    pub room: f32
+    /// The text has changed since `unknown` was asked.
+    priv unsure: bool = true
+    /// `known` was measured at another size.
+    priv rough: bool = false
+    /// Widths in points at `size`, of one letter and of two side by side.
+    priv known: Map<str, f32>
+    /// Where Up and Down are heading.
+    priv aim: Option<f32> = .None
+    priv past: Vec<vial.deck.Moment> = []
+    priv future: Vec<vial.deck.Moment> = []
+    priv run: Option<vial.deck.Run> = .None
+}
+
+/// Bytes `from..to` of the text. A line that wraps keeps the space it broke at.
+@derive(Copy, Eq, Show)
+pub struct Line {
+    pub from: u64
+    pub to: u64
+    pub letters: u32
+}
+
+/// The page as it was, for undo.
+struct Moment {
+    text: str
+    caret: u64
+}
+
+/// Changes of one kind in a row are undone together.
+@derive(Copy, Eq)
+enum Run { Typed, Rubbed }
+
+@derive(Copy, Eq, Show)
+pub enum Reach { Letter, Word, Line, All }
+
+/// What a key does to the page.
+@derive(Copy, Eq, Show)
+pub enum Stroke {
+    /// Moves the caret, and the end of the selection with it when `pick`.
+    Back { by: vial.deck.Reach, pick: bool }
+    Fore { by: vial.deck.Reach, pick: bool }
+    Rows { by: i32, pick: bool }
+    /// Deletes before the caret, or after it.
+    Rub(vial.deck.Reach)
+    Clear(vial.deck.Reach)
+    Everything
+    Undo
+    Redo
+}
+
+pub fn Page.new(text: str, size: f32, room: f32) -> vial.deck.Page {
+    let p = vial.deck.Page { text: text.clone(), anchor: text.len, caret: text.len, size, room, known: Map.new<str, f32>() }
+    wrap(mut p)
+    p
+}
+
+/// Sets the type anew.
+pub fn Page.set(mut p: vial.deck.Page, size: f32, room: f32) {
+    if size == p.size && room == p.room { return }
+    if size != p.size {
+        // Nearly right until they are measured again, so nothing jumps meanwhile.
+        let by = size / p.size
+        p.known.for_each_mut({ _, mut w => w *= by })
+        p.rough = true
+    }
+    p.size = size
+    p.room = room
+    wrap(mut p)
+}
+
+/// What the person has written, without what is only being composed.
+pub fn Page.words(p: vial.deck.Page) -> str { "${p.text[0..p.caret - p.raw]}${p.text[p.caret..p.text.len]}" }
+
+/// The selected bytes, in order.
+pub fn Page.picked(p: vial.deck.Page) -> (u64, u64) { (std.num.min<u64>(p.anchor, p.caret), std.num.max<u64>(p.anchor, p.caret)) }
+
+// Changing
+
+/// Puts `said` in place of the selection.
+pub fn Page.write(mut p: vial.deck.Page, said: str) {
+    drop_raw(mut p)
+    let (a, b) = p.picked()
+    // A word is undone as one, and so is everything pasted.
+    let starts = a > 0 && p.text.byte(a - 1) == 32 && said != " "
+    remember(mut p, .Typed, a == b && std.text.char_count(said) == 1 && !starts && said != "\n")
+    swap(mut p, a, b, said)
+}
+
+/// Shows what an input method has so far, in place of what it had. Empty when it gave up.
+pub fn Page.compose(mut p: vial.deck.Page, said: str) {
+    if p.raw == 0 && p.anchor != p.caret { p.write("") }
+    drop_raw(mut p)
+    let at = p.caret
+    swap(mut p, at, at, said)
+    p.raw = said.len
+}
+
+pub fn Page.stroke(mut p: vial.deck.Page, s: vial.deck.Stroke) {
+    drop_raw(mut p)
+    match s {
+        .Back { by, pick } => {
+            let (a, b) = p.picked()
+            let to = if a != b && !pick && by == .Letter { a } else { p.before(p.caret, by) }
+            p.place(to, pick)
+        }
+        .Fore { by, pick } => {
+            let (a, b) = p.picked()
+            let to = if a != b && !pick && by == .Letter { b } else { p.after(p.caret, by) }
+            p.place(to, pick)
+        }
+        .Rows { by, pick } => {
+            let x = p.aim ?? p.x_of(p.caret)
+            let row = p.row_of(p.caret).to_i64() + by.to_i64()
+            p.place(if row < 0 { 0 } else if row >= p.lines.len().to_i64() { p.text.len } else { p.offset_at(row.to_u64(), x) }, pick)
+            p.aim = .Some(x)
+        }
+        .Rub(by) => rub(mut p, p.before(p.caret, by))
+        .Clear(by) => rub(mut p, p.after(p.caret, by))
+        .Everything => { p.anchor = 0; p.caret = p.text.len; p.run = .None }
+        .Undo => travel(mut p, true)
+        .Redo => travel(mut p, false)
+    }
+}
+
+/// Puts the caret at `to`, and leaves the other end of the selection where it is when `pick`.
+pub fn Page.place(mut p: vial.deck.Page, to: u64, pick: bool) {
+    drop_raw(mut p)
+    p.caret = std.num.min<u64>(to, p.text.len)
+    if !pick { p.anchor = p.caret }
+    p.aim = .None
+    p.run = .None
+}
+
+/// Selects the word around `at`, or with `whole` the paragraph.
+pub fn Page.grab(mut p: vial.deck.Page, at: u64, whole: bool) {
+    drop_raw(mut p)
+    let (a, b) = (at, at)
+    while a > 0 && together(p.text.byte(a - 1), whole) { a -= 1 }
+    while b < p.text.len && together(p.text.byte(b), whole) { b += 1 }
+    if a == b && b < p.text.len { b = std.text.next_grapheme(p.text, b) }
+    p.anchor = a
+    p.caret = b
+    p.run = .None
+}
+
+priv fn together(b: u8, whole: bool) -> bool { if whole { b != 10 } else { in_word(b) } }
+
+priv fn rub(mut p: vial.deck.Page, to: u64) {
+    let (a, b) = p.picked()
+    if a == b { a = std.num.min<u64>(to, p.caret); b = std.num.max<u64>(to, p.caret) }
+    if a == b { return }
+    remember(mut p, .Rubbed, true)
+    swap(mut p, a, b, "")
+}
+
+priv fn swap(mut p: vial.deck.Page, a: u64, b: u64, said: str) {
+    p.text = "${p.text[0..a]}$said${p.text[b..p.text.len]}"
+    p.caret = a + said.len
+    p.anchor = p.caret
+    p.aim = .None
+    wrap(mut p)
+}
+
+priv fn drop_raw(mut p: vial.deck.Page) {
+    let n = std.mem.replace(mut p.raw, 0)
+    if n > 0 { let at = p.caret; swap(mut p, at - n, at, "") }
+}
+
+priv fn remember(mut p: vial.deck.Page, run: vial.deck.Run, joins: bool) {
+    if !joins || p.run != .Some(run) { p.past.push(vial.deck.Moment { text: p.text.clone(), caret: p.caret }) }
+    p.run = .Some(run)
+    p.future.clear()
+}
+
+priv fn travel(mut p: vial.deck.Page, back: bool) {
+    let now = vial.deck.Moment { text: p.text.clone(), caret: p.caret }
+    let to = try { if back { p.past.pop()? } else { p.future.pop()? } } catch { NotFound { .. } => return }
+    if back { p.future.push(move now) } else { p.past.push(move now) }
+    p.text = to.text.clone()
+    p.place(to.caret, false)
+    wrap(mut p)
+}
+
+// Finding
+
+priv fn in_word(b: u8) -> bool { b >= 128 || b == 39 || (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
+
+fn Page.before(p: vial.deck.Page, at: u64, by: vial.deck.Reach) -> u64 {
+    if at == 0 { return 0 }
+    match by {
+        .Letter => std.text.prev_grapheme(p.text, at)
+        .Word => {
+            let i = at
+            while i > 0 && !in_word(p.text.byte(i - 1)) { i -= 1 }
+            while i > 0 && in_word(p.text.byte(i - 1)) { i -= 1 }
+            i
+        }
+        .Line => p.lines[p.row_of(at)].from
+        .All => 0
+    }
+}
+
+fn Page.after(p: vial.deck.Page, at: u64, by: vial.deck.Reach) -> u64 {
+    if at == p.text.len { return at }
+    match by {
+        .Letter => std.text.next_grapheme(p.text, at)
+        .Word => {
+            let i = at
+            while i < p.text.len && !in_word(p.text.byte(i)) { i += 1 }
+            while i < p.text.len && in_word(p.text.byte(i)) { i += 1 }
+            i
+        }
+        .Line => p.end_of(p.row_of(at))
+        .All => p.text.len
+    }
+}
+
+/// The last place for a caret on `row`. The end of a line that wraps is the start of the next.
+priv fn Page.end_of(p: vial.deck.Page, row: u64) -> u64 {
+    let l = p.lines[row]
+    if row + 1 < p.lines.len() && p.lines[row + 1].from == l.to && l.to > l.from { std.text.prev_grapheme(p.text, l.to) } else { l.to }
+}
+
+pub fn Page.row_of(p: vial.deck.Page, at: u64) -> u64 {
+    let row: u64 = 0
+    for i in 0..p.lines.len() { if p.lines[i].from <= at { row = i } }
+    row
+}
+
+/// How far from the start of its line `at` is, in points.
+pub fn Page.x_of(p: vial.deck.Page, at: u64) -> f32 {
+    let l = p.lines[p.row_of(at)]
+    let x: f32 = 0.0
+    let i = l.from
+    while i < at && i < l.to {
+        let j = std.text.next_grapheme(p.text, i)
+        x += p.advance(i, j)
+        i = j
+    }
+    x
+}
+
+/// Where line `row` ends, in points.
+pub fn Page.x_to(p: vial.deck.Page, row: u64) -> f32 {
+    let x: f32 = 0.0
+    let i = p.lines[row].from
+    while i < p.lines[row].to { let j = std.text.next_grapheme(p.text, i); x += p.advance(i, j); i = j }
+    x
+}
+
+/// The place for a caret on `row` nearest to `x`.
+pub fn Page.offset_at(p: vial.deck.Page, row: u64, x: f32) -> u64 {
+    let end = p.end_of(row)
+    let at: f32 = 0.0
+    let i = p.lines[row].from
+    while i < end {
+        let j = std.text.next_grapheme(p.text, i)
+        let w = p.advance(i, j)
+        if x < at + w / 2.0 { return i }
+        at += w
+        i = j
+    }
+    end
+}
+
+// Setting type
+
+/// How far the letter `i..j` moves the pen. Letters lean on the one that follows.
+priv fn Page.advance(p: vial.deck.Page, i: u64, j: u64) -> f32 {
+    if j < p.text.len && p.text.byte(j) != 10 {
+        let k = std.text.next_grapheme(p.text, j)
+        if p.known.get_view_str(p.text[i..k]) is .Some(both) && p.known.get_view_str(p.text[j..k]) is .Some(next) { return both.to_owned() - next.to_owned() }
+    }
+    if p.known.get_view_str(p.text[i..j]) is .Some(w) { return w.to_owned() }
+    p.size * if p.text.byte(i) == 32 { 0.25 } else { 0.55 }
+}
+
+priv fn wrap(mut p: vial.deck.Page) {
+    let lines: Vec<vial.deck.Line> = []
+    let n = p.text.len
+    let (from, i) = (0u64, 0u64)
+    let (x, letters) = (0.0f32, 0u32)
+    // The last place where this line may break, and the letters up to it.
+    let fold: Option<(u64, u32)> = .None
+    while i < n {
+        if p.text.byte(i) == 10 {
+            lines.push(vial.deck.Line { from, to: i, letters })
+            i += 1
+            from = i; x = 0.0; letters = 0; fold = .None
+            continue
+        }
+        let j = std.text.next_grapheme(p.text, i)
+        let w = p.advance(i, j)
+        let (space, han) = (p.text.byte(i) == 32, in_han(p.text.byte(i)))
+        // A space may hang over the edge, where nobody sees it.
+        if !space && x + w > p.room && i > from {
+            let (to, had) = fold ?? (i, letters)
+            lines.push(vial.deck.Line { from, to, letters: had })
+            i = to
+            from = i; x = 0.0; letters = 0; fold = .None
+            continue
+        }
+        x += w
+        letters += 1
+        i = j
+        // Chinese and Japanese may break between any two letters.
+        if space || p.text.byte(j - 1) == 45 || han || (j < n && in_han(p.text.byte(j))) { fold = .Some((i, letters)) }
+    }
+    lines.push(vial.deck.Line { from, to: n, letters })
+    p.lines = move lines
+    p.unsure = true
+}
+
+/// Whether a letter that starts with this byte is Chinese, Japanese or Korean.
+priv fn in_han(b: u8) -> bool { b >= 0xE3 && b <= 0xED }
+
+/// What has to be measured, at `Page.size`, before the lines are right.
+pub fn Page.unknown(mut p: vial.deck.Page) -> Vec<str> {
+    if !p.unsure { return [] }
+    p.unsure = false
+    let out: Vec<str> = []
+    let seen: Map<str, bool> = Map.new<str, bool>()
+    let i: u64 = 0
+    while i < p.text.len {
+        let j = std.text.next_grapheme(p.text, i)
+        let ends = if j < p.text.len { [j, std.text.next_grapheme(p.text, j)] } else { [j, j] }
+        for k in ends {
+            let some = p.text[i..k]
+            if (!p.rough && p.known.contains_str(some)) || seen.contains_str(some) { continue }
+            seen.insert(some.clone(), true)
+            out.push(some.clone())
+        }
+        i = j
+    }
+    if p.rough { p.known.clear(); p.rough = false }
+    out
+}
+
+/// Takes the width of each of `asked`, and sets the lines anew.
+pub fn Page.learn(mut p: vial.deck.Page, asked: Vec<str>, widths: Vec<f32>) {
+    for i in 0..asked.len() { p.known.insert(asked[i].clone(), widths[i]) }
+    wrap(mut p)
+    p.unsure = false
+}

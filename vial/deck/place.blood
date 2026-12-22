@@ -138,4 +138,4 @@ pub fn thrown_to(at: vial.deck.Spot, v: vial.deck.Spot, corners: [vial.deck.Spot
     best
 }
 
-priv fn length(v: vial.deck.Spot) -> f32 { std.f32.sqrt(v.x * v.x + v.y * v.y) }
+fn length(v: vial.deck.Spot) -> f32 { std.f32.sqrt(v.x * v.x + v.y * v.y) }

@@ -26,6 +26,23 @@ pub fn dress(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut done: Ve
     done.retain({ d => r.is_open(d.0) })
 }
 
+/// Does for the speaker notes what `ui` does for its own fields: it measures their letters, tells
+/// input methods where the caret is, and changes the pointer.
+pub fn assist(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost } {
+    let (asked, size) = s.deck.unmeasured()
+    if asked.len() > 0 {
+        let widths: Vec<f32> = []
+        let done = r.with_window(vial.Win.Deck(.Bar)) { mut w => for a in asked { widths.push(w.measure_text(a, size, ui.FACE_MEDIUM, "")) } }
+        if done { s.deck.measured(asked, widths); r.invalidate_all() }
+    }
+    for win in [vial.deck.Win.Notes, vial.deck.Win.Prompter] {
+        let _ = r.with_window(vial.Win.Deck(win)) { mut w =>
+            let _ = w.set_cursor(s.deck.cursor())
+            if s.deck.caret() is .Some(c) { let _ = w.set_ime_cursor(ui.ImeCursor { x: c.x, y: c.y, w: c.w, h: c.h, active: 1, ..ui.ImeCursor.inactive() }) }
+        }
+    }
+}
+
 /// Hands the host's newest pictures to the windows that show them.
 pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host } {
     for t in s.deck.textures() { show(mut r, vial.Win.Deck(t.win), t.slot, t.buffer) }

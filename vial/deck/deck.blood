@@ -14,6 +14,8 @@ pub enum Win {
     /// The name and the key of the control under the pointer.
     Tip
     Bubble
+    /// The speaker notes, to write and to read.
+    Notes, Prompter
     /// Over the whole display with this index while choosing.
     Picker(u32)
     Count
@@ -138,7 +140,32 @@ pub enum Msg {
     Mirror
     Tuck
 
-    /// Dragging the bar or the bubble. Spots are inside that window, times in nanoseconds.
+    /// Opens or closes the speaker notes.
+    Notes
+    /// The notes became the window that keys go to, or stopped being it.
+    Typing(bool)
+    Write(str)
+    /// What an input method has so far, not text yet.
+    Compose(str)
+    Stroke(vial.deck.Stroke)
+    /// Copies what is selected, and cuts it out if so.
+    Copy(bool)
+    Paste
+    /// Escape in the notes: the keys go back to the bar.
+    Leave
+    /// A press on the words, the number of presses in a row, and whether Shift was down. Then the drag.
+    Touch(vial.deck.Spot, u32, bool)
+    Sweep(vial.deck.Spot)
+    Lift
+    /// The wheel over the notes, in points down.
+    Scroll(f32)
+    Bigger(i32)
+    /// Stops the words, or lets them go on.
+    Hold
+    /// What the pointer over the notes should look like.
+    Aims(ui.PointerCursor)
+
+    /// Dragging the bar, the bubble or the notes. Spots are inside that window, times in nanoseconds.
     Grab(vial.deck.Win, vial.deck.Spot, u64)
     Drag(vial.deck.Spot, u64)
     Drop(u64)
@@ -164,6 +191,7 @@ pub struct Prefs {
     pub bar: Option<vial.deck.Spot> = .None
     /// The last recorded area and its display. Points from that display's top left.
     pub area: Option<vial.deck.Kept> = .None
+    pub notes: vial.deck.Notes = vial.deck.Notes {}
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -194,6 +222,12 @@ pub enum Wish {
     Browse
     /// Open this one of `Deck.recent`.
     Open(str)
+    /// Put this on the clipboard.
+    Copy(str)
+    /// Answered with `Msg.Write`.
+    Paste
+    /// Let the bar have the keys.
+    Keys
     Quit
 }
 
@@ -201,6 +235,11 @@ pub enum Wish {
 @derive(Copy)
 pub struct Held {
     pub win: vial.deck.Win
+    /// What of the window follows the pointer. Only the notes have edges to take.
+    pub grip: vial.deck.Grip
+    pub was: vial.deck.Rect
+    /// It has left the place where it was pressed, so it is not a click.
+    pub far: bool
     /// The pointer as it really is, or as the window heard of it. Only the first is exact while the
     /// window moves, but a drive script presses where the pointer is not.
     pub real: bool
@@ -248,9 +287,11 @@ pub struct Deck {
 
     bar: vial.deck.Slab
     bubble: vial.deck.Slab
-    /// Where the two were put before the events of this turn.
+    notes: vial.deck.Slab
+    /// Where the three were put before the events of this turn.
     laid_bar: vial.deck.Rect
     laid_bubble: vial.deck.Rect
+    laid_notes: vial.deck.Rect
     held: Option<vial.deck.Held> = .None
     hint: Option<vial.deck.Hint> = .None
     /// How far the menu has grown, 0..1.
@@ -261,6 +302,23 @@ pub struct Deck {
     keys: bool = true
     /// The shade over the bar's glass, on its way to 0 or `DARK`.
     dark: vial.deck.Glide
+
+    page: vial.deck.Page
+    read: vial.deck.Read
+    /// Whether keys go to the notes.
+    typing: bool = false
+    /// When the last key or press came to the notes, and whether the text is still to be remembered.
+    touched: f64 = 0.0
+    fresh: bool = false
+    /// How far the page is scrolled while writing, in points.
+    scroll: f32 = 0.0
+    /// A press on the words that has not been let go.
+    sweeping: bool = false
+    aim: ui.PointerCursor = .Default
+    /// While reading: how many lines the words still stand above their place, and how much of the
+    /// fading there is. Both ease the change from writing.
+    slide: f64 = 0.0
+    calm: f32 = 0.0
 
     /// The bubble's window is open, and has a picture to draw.
     open: bool = false
@@ -282,13 +340,16 @@ pub struct Deck {
 
 pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck needs { lens.Host } {
     let none = vial.deck.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    let d = vial.deck.Deck { prefs: prefs.clone(), bar: vial.deck.Slab.still(none), bubble: vial.deck.Slab.still(none), laid_bar: none, laid_bubble: none, grow: vial.deck.Glide.still(0.0), dark: vial.deck.Glide.still(0.0), rec: lens.blank() }
+    let d = vial.deck.Deck { prefs: prefs.clone(), bar: vial.deck.Slab.still(none), bubble: vial.deck.Slab.still(none), laid_bar: none, laid_bubble: none, grow: vial.deck.Glide.still(0.0), dark: vial.deck.Glide.still(0.0), rec: lens.blank(), notes: vial.deck.Slab.still(none), laid_notes: none, page: vial.deck.Page.new(prefs.notes.text, prefs.notes.size, prefs.notes.w), read: vial.deck.Read { pace: prefs.notes.pace } }
     lens.Host.scan()
     look(mut d)
     d.bar = vial.deck.Slab.still(d.bar_rect())
     d.bubble = vial.deck.Slab.still(d.bubble_rect())
     d.laid_bar = d.bar_rect()
     d.laid_bubble = d.bubble_rect()
+    d.notes = vial.deck.Slab.still(d.notes_rect())
+    d.laid_notes = d.notes_rect()
+    d.set_type()
     d
 }
 
@@ -316,7 +377,11 @@ pub fn Deck.leave(mut d: vial.deck.Deck) needs { lens.Host } {
 }
 
 pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<vial.deck.Msg>) needs { lens.Host } {
-    match m { .Focus(_) | .Hint(_, _) | .Unhint(_) | .Folder(_) => {}, _ => d.hint = .None }
+    match m { .Focus(_) | .Hint(_, _) | .Unhint(_) | .Folder(_) | .Aims(_) | .Typing(_) => {}, _ => d.hint = .None }
+    match m {
+        .Write(_) | .Compose(_) | .Stroke(_) | .Touch(_, _, _) | .Sweep(_) => d.touched = d.now
+        _ => {}
+    }
     match move m {
         .Quit => match d.stage {
             .Tape { .. } => { d.leaving = true; stop(mut d) }
@@ -373,13 +438,48 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
         .Mirror => d.prefs.look.mirror = !d.prefs.look.mirror
         // The recording keeps its camera: the editor can still bring it back.
         .Tuck => if d.stage is .Tape { .. } { d.tucked = true } else { d.prefs.camera = "" }
+        .Notes => if d.stage is .Ready(_) || d.stage is .Tape { .. } {
+            d.prefs.notes.open = !d.prefs.notes.open
+            if d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
+        }
+        .Typing(on) => { d.typing = on; d.sweeping = false; if on { d.touched = d.now; c.focus(notes_id()) } }
+        .Write(said) => { d.page.write(plain(said)); d.fresh = true; d.show_caret() }
+        .Compose(said) => { d.page.compose(said); d.show_caret() }
+        .Stroke(s) => { d.page.stroke(s); d.fresh = true; d.show_caret() }
+        .Copy(cut) => {
+            let (a, b) = d.page.picked()
+            if a < b { d.wishes.push(.Copy(d.page.text[a..b].clone())) }
+            if a < b && cut { d.page.write(""); d.fresh = true; d.show_caret() }
+        }
+        .Paste => d.wishes.push(.Paste)
+        .Leave => d.wishes.push(.Keys)
+        .Touch(at, clicks, more) => {
+            let to = d.place_at(at)
+            if clicks == 1 { d.page.place(to, more); d.sweeping = true } else { d.page.grab(to, clicks > 2) }
+        }
+        .Sweep(at) => { d.page.place(d.place_at(at), true); d.show_caret() }
+        .Lift => d.sweeping = false
+        .Scroll(by) => d.scroll_notes(by)
+        // A button takes the keys from the words when it is pressed.
+        .Bigger(by) => { d.bigger(by); if d.writes() { c.focus(notes_id()) } }
+        .Hold => d.read.held = !d.read.held
+        .Aims(to) => d.aim = to
         .Grab(win, at, t) => d.grab(win, at, t)
         .Drag(at, t) => d.drag(at, t)
         .Drop(t) => d.drop(t)
         .Hint(part, x) => d.hint = .Some(vial.deck.Hint { part, x, due: .None })
         .Unhint(part) => if d.hint is .Some(h) && h.part == part { d.hint = .None }
     }
+    // The window that had the keys is gone, and the bar is where Return and Escape mean something.
+    if d.typing && !d.writes() { d.typing = false; d.wishes.push(.Keys) }
+    if !d.typing { keep_words(mut d) }
     sync(mut d)
+}
+
+/// Remembers the notes. While they are written that waits for a pause, because it goes to disk.
+priv fn keep_words(mut d: vial.deck.Deck) {
+    if d.fresh { d.prefs.notes.text = d.page.words() }
+    d.fresh = false
 }
 
 /// What Return means here.
@@ -403,6 +503,7 @@ priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
         .Count { shot, .. } => fetch(mut d, shot)
         .Tape { shot, ask: .Some(ask) } => {
             lens.Host.rec_cancel()
+            d.rewind()
             d.stage = if ask == .Restart { .Count { shot, since: .None } } else { .Ready(.Bare) }
         }
         .Broken { saved: .Some(shot) } => finish(mut d, shot)
@@ -443,6 +544,7 @@ priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.H
         .Without => if of == .Camera { d.prefs.camera = "" } else { d.prefs.mic = "" }
         .Use(n) => if of == .Camera { d.prefs.camera = lens.text(d.cameras[n].id); need(mut d, lens.CAMERA) }
             else { d.prefs.mic = lens.text(d.mics[n].id); need(mut d, lens.MIC) }
+        .Notes => d.prefs.notes.open = !d.prefs.notes.open
         .Browse => d.wishes.push(.Browse)
         .Recent(n) => d.wishes.push(.Open(d.recent[n].clone()))
         .Quiet => d.prefs.quiet = !d.prefs.quiet
@@ -532,7 +634,9 @@ priv fn drain(mut d: vial.deck.Deck) needs { lens.Host } {
 
 /// Reads what the Mac has to say. `now` is in seconds and only ever grows.
 pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
+    let dt = std.num.min<f64>(now - d.now, 0.1)
     d.now = now
+    if d.fresh && now >= d.touched + 1.0 { keep_words(mut d) }
     if d.stage is .Away || d.stage is .Hidden { return }
     if now >= d.glance {
         look(mut d)
@@ -548,11 +652,10 @@ pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
         if h.due is .None { d.hint = .Some(vial.deck.Hint { due: .Some(if now < d.warm { now } else { now + 0.5 }), ..h }) }
         if d.hinted() { d.warm = now + 0.3 }
     }
-    if d.mic != "" {
-        // Up at once, down slowly: a voice reads as one swell and not as a flicker.
-        let heard = lens.Host.mic_level()
-        d.level = if heard > d.level { heard } else { d.level + (heard - d.level) * 0.18 }
-    }
+    let heard: Option<f32> = if d.mic == "" { .None } else { .Some(lens.Host.mic_level()) }
+    // Up at once, down slowly: a voice reads as one swell and not as a flicker.
+    if heard is .Some(l) { d.level = if l > d.level { l } else { d.level + (l - d.level) * 0.18 } }
+    d.turn(heard, dt)
     sync(mut d)
     d.settle()
 }
@@ -630,8 +733,11 @@ priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
 pub fn Deck.beat(d: vial.deck.Deck) -> u64 {
     if d.stage is .Away || d.stage is .Hidden { return 0 }
     if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() { return 16 }
+    if d.reads() && d.read.moves() { return 16 }
     if d.stage is .Tape { .. } || d.stage is .Closing(_) || d.mic != "" { return 33 }
     if d.stage is .Ready(.Menu { .. }) || (d.hint is .Some(_) && !d.hinted()) { return 60 }
+    // The caret blinks.
+    if d.typing { return 250 }
     500
 }
 
@@ -639,6 +745,7 @@ pub fn Deck.beat(d: vial.deck.Deck) -> u64 {
 pub fn Deck.textures(mut d: vial.deck.Deck) -> Vec<vial.kit.Texture<vial.deck.Win>> needs { lens.Host } {
     d.laid_bar = d.bar.at(d.now)
     d.laid_bubble = d.bubble.at(d.now)
+    d.laid_notes = d.notes.at(d.now)
     // A window that was asked for this turn opens in the next one.
     let ready = d.open && d.shows_bubble()
     d.open = d.shows_bubble()

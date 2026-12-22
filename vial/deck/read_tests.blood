@@ -1,0 +1,78 @@
+namespace vial.deck
+
+/// Ten lines of thirty letters: two seconds each at the usual pace.
+priv fn ten_lines() -> Vec<Line> {
+    let out: Vec<Line> = []
+    for i in 0..10u64 { out.push(Line { from: i * 30, to: i * 30 + 30, letters: 30 }) }
+    out
+}
+
+/// Lets `seconds` go by at the bar's rate and returns the time then.
+priv fn goes(mut r: Read, level: Option<f32>, from: f64, seconds: f64) -> f64 {
+    let lines = ten_lines()
+    let n = (seconds * 30.0).to_u64()
+    for i in 1..n + 1 { r.tick(lines, level, true, from + i.to_f64() / 30.0, 1.0 / 30.0) }
+    from + seconds
+}
+
+test "without a microphone the words go by at a steady pace" {
+    let r = Read { pace: PACE }
+    let t = goes(mut r, .None, 0.0, 4.0)
+    assert r.row > 1.8 && r.row < 2.0
+    let _ = goes(mut r, .None, t, 60.0)
+    // The last line stays.
+    assert r.row == 9.0
+}
+
+test "the words wait for the voice, and a breath does not stop them" {
+    let r = Read { pace: PACE }
+    let t = goes(mut r, .Some(0.1), 0.0, 3.0)
+    assert r.row == 0.0 && !r.begun
+    t = goes(mut r, .Some(0.6), t, 2.0)
+    t = goes(mut r, .Some(0.1), t, 0.4)
+    t = goes(mut r, .Some(0.6), t, 1.6)
+    assert r.begun && r.row > 1.8 && r.row < 2.1
+    t = goes(mut r, .Some(0.1), t, 2.0)
+    let there = r.row
+    let _ = goes(mut r, .Some(0.1), t, 5.0)
+    assert r.row - there < 0.01
+}
+
+test "a loud room is not a voice" {
+    let r = Read { pace: PACE }
+    let _ = goes(mut r, .Some(0.35), 0.0, 20.0)
+    assert r.row == 0.0
+}
+
+test "a click stops the words" {
+    let r = Read { pace: PACE, held: true }
+    let _ = goes(mut r, .None, 0.0, 4.0)
+    assert r.row == 0.0
+}
+
+test "a hand on the words wins, and they go on from where it left them" {
+    let r = Read { pace: PACE }
+    let t = goes(mut r, .None, 0.0, 2.0)
+    r.scroll(ten_lines(), 5.0, t)
+    let there = r.row
+    t = goes(mut r, .None, t, 0.4)
+    assert r.row == there
+    let _ = goes(mut r, .None, t, 2.0)
+    assert r.row > there + 0.5
+    // It was looking for another place.
+    assert r.pace == PACE
+}
+
+test "scrolling on a little says the words were too slow, and scrolling back too fast" {
+    let r = Read { pace: PACE }
+    let t = goes(mut r, .None, 0.0, 6.0)
+    r.scroll(ten_lines(), 1.5, t)
+    t = goes(mut r, .None, t, 1.0)
+    assert r.pace > 16.0 && r.pace < 20.0 && r.told > t
+    let faster = r.pace
+    t = goes(mut r, .None, t, 5.0)
+    r.scroll(ten_lines(), -1.5, t)
+    let _ = goes(mut r, .None, t, 1.0)
+    assert r.pace < faster
+    assert Read { pace: PACE }.words_a_minute() == 150
+}

@@ -1,0 +1,350 @@
+/// Speaker notes: a glass panel under the camera with the words somebody wants to say.
+///
+/// Two windows stand at the same place, because AppKit fixes when a window opens whether it may take
+/// the keys. `Win.Notes` is for writing. `Win.Prompter` takes its place while recording and leaves the
+/// keys to the app that is recorded. Neither is ever in the video.
+namespace vial.deck
+
+/// Remembered between launches.
+@derive(Eq, Show, std.Json)
+pub struct Notes {
+    pub open: bool = false
+    pub text: str = ""
+    /// Type size in points.
+    pub size: f32 = 24.0
+    /// Letters a second.
+    pub pace: f64 = PACE
+    /// From the middle of the screen's upper edge to the middle of the panel's, in points.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub w: f32 = 460.0
+    pub h: f32 = 206.0
+}
+
+/// Around the words.
+priv const SIDE: f32 = 26.0
+priv const TOP: f32 = 20.0
+priv const LEAST_W: f32 = 260.0
+priv const LEAST_H: f32 = 120.0
+/// How far down the line being said starts, in lines. The words above it are gone.
+priv const LEAD: f64 = 0.9
+/// Closer than this to the middle, a panel that is let go is meant to be in the middle.
+priv const NEARLY: f32 = 12.0
+/// How far into the panel its edges reach.
+priv const RIM: f32 = 8.0
+pub const NOTES_ROUND: f32 = 24.0
+const SIZES: [f32; 7] = [18.0, 21.0, 24.0, 28.0, 33.0, 39.0, 46.0]
+
+fn line_h(size: f32) -> f32 { std.f32.round(size * 1.42) }
+
+/// The notes are out to be written.
+fn Deck.writes(d: vial.deck.Deck) -> bool { d.prefs.notes.open && (d.stage is .Ready(.Bare) || d.stage is .Ready(.Menu { .. })) }
+
+/// The notes are out to be read. Empty ones would only be in the way.
+fn Deck.reads(d: vial.deck.Deck) -> bool {
+    d.prefs.notes.open && std.text.trim_view(d.page.text).len > 0 && match d.stage { .Count { .. } | .Folder(_) | .Tape { .. } => true, _ => false }
+}
+
+/// Where the notes should be: under the camera of the screen that is recorded.
+fn Deck.notes_rect(d: vial.deck.Deck) -> vial.deck.Rect {
+    let room = free(d.stage_screen())
+    let n = d.prefs.notes
+    vial.deck.Rect { x: room.x + room.w / 2.0 + n.x - n.w / 2.0, y: room.y + GAP + n.y, w: n.w, h: n.h }.fit(room.inset(GAP))
+}
+
+/// Remembers where the notes were let go.
+fn Deck.settle_notes(mut d: vial.deck.Deck, r: vial.deck.Rect) {
+    let room = free(d.screen_at(r.middle()))
+    let x = r.x + r.w / 2.0 - room.x - room.w / 2.0
+    d.prefs.notes.x = if std.f32.abs(x) < NEARLY { 0.0 } else { x }
+    d.prefs.notes.y = std.num.max<f32>(r.y - room.y - GAP, 0.0)
+    d.prefs.notes.w = r.w
+    d.prefs.notes.h = r.h
+}
+
+/// The edges a press at `p` takes, or the whole panel.
+fn rim_at(r: vial.deck.Rect, p: vial.deck.Spot) -> vial.deck.Grip {
+    let g = vial.deck.Grip { l: p.x < r.x + RIM, t: p.y < r.y + RIM, r: p.x >= r.x + r.w - RIM, b: p.y >= r.y + r.h - RIM }
+    if g == (vial.deck.Grip {}) { WHOLE } else { g }
+}
+
+/// `to`, held back so that the edges of `g` leave room to read.
+fn held_back(was: vial.deck.Rect, g: vial.deck.Grip, from: vial.deck.Spot, to: vial.deck.Spot) -> vial.deck.Spot {
+    let (dx, dy) = (was.w - LEAST_W, was.h - LEAST_H)
+    vial.deck.Spot {
+        x: if g.l { std.num.min<f32>(to.x, from.x + dx) } else { std.num.max<f32>(to.x, from.x - dx) }
+        y: if g.t { std.num.min<f32>(to.y, from.y + dy) } else { std.num.max<f32>(to.y, from.y - dy) }
+    }
+}
+
+// Writing
+
+/// What a key means while writing. None for one that is not the notes' own.
+fn stroke(key: ui.KeyIn, m: ui.Mods) -> Option<vial.deck.Msg> {
+    let by: vial.deck.Reach = if m.cmd { .Line } else if m.opt { .Word } else { .Letter }
+    let far: vial.deck.Reach = if m.cmd { .All } else { .Letter }
+    match key {
+        .Left => .Some(.Stroke(.Back { by, pick: m.shift }))
+        .Right => .Some(.Stroke(.Fore { by, pick: m.shift }))
+        .Up => .Some(.Stroke(if m.cmd { .Back { by: far, pick: m.shift } } else { .Rows { by: -1, pick: m.shift } }))
+        .Down => .Some(.Stroke(if m.cmd { .Fore { by: far, pick: m.shift } } else { .Rows { by: 1, pick: m.shift } }))
+        .Home => .Some(.Stroke(.Back { by: .Line, pick: m.shift }))
+        .End => .Some(.Stroke(.Fore { by: .Line, pick: m.shift }))
+        .Backspace => .Some(.Stroke(.Rub(by)))
+        .Delete => .Some(.Stroke(.Clear(by)))
+        .Enter => .Some(if m.cmd { .Go } else { .Write("\n") })
+        // The host tells of these as keys and not as text.
+        .Space | .Tab => .Some(.Write(" "))
+        .Escape => .Some(.Leave)
+        .Char { ch } => if !m.cmd { .None } else { match ch {
+            'a' => .Some(.Stroke(.Everything))
+            'c' => .Some(.Copy(false))
+            'x' => .Some(.Copy(true))
+            'v' => .Some(.Paste)
+            'z' => .Some(.Stroke(if m.shift { .Redo } else { .Undo }))
+            '+' | '=' => .Some(.Bigger(1))
+            '-' => .Some(.Bigger(-1))
+            _ => .None
+        } }
+        _ => .None
+    }
+}
+
+/// Text from elsewhere, as a page can hold it.
+fn plain(text: str) -> str {
+    std.text.replace(std.text.replace(std.text.replace(text, "\r\n", "\n"), "\r", "\n"), "\t", " ")
+}
+
+/// The place in the text for a press at `at`, a spot in the window.
+fn Deck.place_at(d: vial.deck.Deck, at: vial.deck.Spot) -> u64 {
+    let row = (at.y - TOP + d.scroll) / line_h(d.page.size)
+    if row >= d.page.lines.len().to_f32() { return d.page.text.len }
+    d.page.offset_at(std.num.max<f32>(row, 0.0).to_u64(), at.x - SIDE)
+}
+
+priv fn Deck.scroll_most(d: vial.deck.Deck) -> f32 {
+    std.num.max<f32>(d.page.lines.len().to_f32() * line_h(d.page.size) + 2.0 * TOP - d.notes.at(d.now).h, 0.0)
+}
+
+/// Scrolls the page as little as brings the caret into view.
+fn Deck.show_caret(mut d: vial.deck.Deck) {
+    let h = line_h(d.page.size)
+    let y = d.page.row_of(d.page.caret).to_f32() * h
+    let room = d.notes.at(d.now).h - 2.0 * TOP
+    d.scroll = std.num.min<f32>(std.num.max<f32>(d.scroll, y + h - room), y)
+    d.scroll = std.num.clamp<f32>(d.scroll, 0.0, d.scroll_most())
+}
+
+fn Deck.scroll_notes(mut d: vial.deck.Deck, by: f32) {
+    if d.writes() { d.scroll = std.num.clamp<f32>(d.scroll + by, 0.0, d.scroll_most()) }
+        else { d.read.scroll(d.page.lines, (by / line_h(d.page.size)).to_f64(), d.now) }
+}
+
+/// The next size of type up or down.
+fn Deck.bigger(mut d: vial.deck.Deck, by: i32) {
+    let at: u64 = 0
+    for i in 0..SIZES.len { if SIZES[i] <= d.prefs.notes.size { at = i } }
+    d.prefs.notes.size = SIZES[std.num.clamp<i64>(at.to_i64() + by.to_i64(), 0, SIZES.len.to_i64() - 1).to_u64()]
+    d.set_type()
+    if d.writes() { d.show_caret() }
+}
+
+/// Sets the type for the panel as it is now. The line being said stays where it is.
+fn Deck.set_type(mut d: vial.deck.Deck) {
+    let room = d.notes.at(d.now).w - 2.0 * SIDE
+    if d.page.size == d.prefs.notes.size && d.page.room == room { return }
+    let was = d.page.lines[std.num.min<u64>(d.read.row.to_u64(), d.page.lines.len() - 1)]
+    let at = was.from.to_f64() + (d.read.row - d.read.row.to_u64().to_f64()) * (was.to - was.from).to_f64()
+    d.page.set(d.prefs.notes.size, room)
+    let row = d.page.row_of(at.to_u64())
+    let now = d.page.lines[row]
+    d.read.row = row.to_f64() + (at - now.from.to_f64()) / std.num.max<u64>(now.to - now.from, 1).to_f64()
+}
+
+/// Letters whose width the deck has to know. Answered with `Deck.measured`.
+pub fn Deck.unmeasured(mut d: vial.deck.Deck) -> (Vec<str>, f32) { (d.page.unknown(), d.page.size) }
+
+pub fn Deck.measured(mut d: vial.deck.Deck, asked: Vec<str>, widths: Vec<f32>) {
+    d.page.learn(asked, widths)
+}
+
+/// Where the caret is in the window of the notes, while keys go there.
+pub fn Deck.caret(d: vial.deck.Deck) -> Option<ui.Rect> {
+    if !d.typing || !d.writes() { return .None }
+    let h = line_h(d.page.size)
+    let row = d.page.row_of(d.page.caret).to_f32()
+    let tall = std.f32.round(d.page.size * 1.2)
+    .Some(ui.Rect.new(SIDE + d.page.x_of(d.page.caret) - 0.5, TOP + row * h - d.scroll + (h - tall) / 2.0, 2.0, tall))
+}
+
+pub fn Deck.cursor(d: vial.deck.Deck) -> ui.PointerCursor { d.aim }
+
+/// The pointer over the notes at `p`.
+fn cursor_at(r: ui.Rect, p: vial.deck.Spot, reading: bool) -> ui.PointerCursor {
+    let g = rim_at(vial.deck.Rect { x: 0.0, y: 0.0, w: r.w, h: r.h }, p)
+    if g != WHOLE { if g.l || g.r { .ResizeEW } else { .ResizeNS } } else if !reading && on_words(r, p) { .Text } else { .Default }
+}
+
+/// Inside the margins, where a press sets the caret. The margins move the panel.
+priv fn on_words(r: ui.Rect, p: vial.deck.Spot) -> bool { p.x >= SIDE - 6.0 && p.x < r.w - SIDE + 6.0 && p.y >= TOP - 4.0 && p.y < r.h - TOP + 4.0 }
+
+// Reading
+
+/// Moves the words: along with the voice while recording, and to the top before.
+fn Deck.turn(mut d: vial.deck.Deck, heard: Option<f32>, dt: f64) {
+    let soon = 1.0 - (-dt / 0.11).exp()
+    if !d.reads() {
+        d.read = vial.deck.Read { pace: d.prefs.notes.pace }
+        d.slide = LEAD + (d.scroll / line_h(d.page.size)).to_f64()
+        d.calm = 0.0
+        return
+    }
+    d.slide -= d.slide * soon
+    d.calm += (1.0 - d.calm) * soon.to_f32()
+    if d.stage is .Tape { .. } { d.read.tick(d.page.lines, heard, d.rec.phase == lens.ROLLING, d.now, dt) }
+    d.prefs.notes.pace = d.read.pace
+}
+
+/// Back to the first line, for a recording that starts over.
+fn Deck.rewind(mut d: vial.deck.Deck) {
+    d.slide += d.read.row
+    d.read = vial.deck.Read { pace: d.prefs.notes.pace }
+}
+
+/// How strong the ink of a line is whose middle is `off` lines below the one being said.
+priv fn ink(off: f32) -> f32 {
+    let steps: [(f32, f32); 6] = [(-1.5, 0.0), (-0.5, vial.kit.FULL), (0.5, vial.kit.FULL), (1.5, 0.56), (2.5, 0.38), (4.5, 0.2)]
+    if off <= steps[0].0 { return steps[0].1 }
+    for i in 1..steps.len {
+        let ((x0, a), (x1, b)) = (steps[i - 1], steps[i])
+        if off <= x1 { return a + (b - a) * (off - x0) / (x1 - x0) }
+    }
+    steps[steps.len - 1].1
+}
+
+/// What the panel says about the reading itself, if anything.
+fn Deck.aside(d: vial.deck.Deck) -> str {
+    if !(d.stage is .Tape { .. }) { "" }
+        else if d.read.held { "Paused" }
+        else if d.now < d.read.told { "${d.read.words_a_minute()} words a minute" }
+        else if !d.read.begun && d.rec.elapsed > 2.5 { "Goes on when you speak" }
+        else { "" }
+}
+
+// Drawing
+
+/// Who gets the keys when the notes have them. The handler hangs on the whole panel.
+fn notes_id() -> ui.Id { ui.key("deck").child("notes") }
+
+fn notes(d: vial.deck.Deck, reading: bool, mut v: ui.View<vial.deck.Msg>) {
+    v.key(ui.KeyIn.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
+    let win: vial.deck.Win = if reading { .Prompter } else { .Notes }
+    let at = d.notes.at(d.now)
+    let dark = v.spring("dark", if reading { READ_DARK } else if d.typing { 0.0 } else { DARK }, ui.motion.SWIFT)
+    v.stack("notes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: NOTES_ROUND, squircle: true, clip_children: true, bg: .Some(vial.kit.shade(dark)) }) }) { mut v =>
+        let over = v.hover_within(v.scope_id()) || d.held is .Some(_)
+        if d.page.text == "" { empty(d, mut v) }
+        words(d, at, reading, mut v)
+        foot(d, over && !d.sweeping, reading, mut v)
+    }
+    panel_input(d, win, reading, mut v)
+}
+
+priv fn empty(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
+    vial.kit.at(mut v, "empty", 0, ui.Rect.new(SIDE, TOP, d.page.room, line_h(d.page.size))) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.text("say", "Write what to say. Only you see it.", v.style(ui.Style { font: ui.Font.sized(d.page.size, ui.FACE_MEDIUM), color: .Some(vial.kit.white(vial.kit.HALF)) }))
+        }
+    }
+}
+
+priv fn words(d: vial.deck.Deck, at: vial.deck.Rect, reading: bool, mut v: ui.View<vial.deck.Msg>) {
+    let p = d.page
+    let h = line_h(p.size)
+    let row = d.read.row + d.slide
+    let top = if reading { TOP + (LEAD - row).to_f32() * h } else { TOP - d.scroll }
+    let (a, b) = p.picked()
+    for i in 0..p.lines.len() {
+        let y = top + i.to_f32() * h
+        if y + h <= 0.0 { continue }
+        if y >= at.h { break }
+        let l = p.lines[i]
+        if !reading && a < b && a < std.num.max<u64>(l.to, l.from + 1) && b > l.from {
+            let x0 = if a > l.from { p.x_of(a) } else { 0.0 }
+            // A selection that goes on shows the end of the line too.
+            let x1 = if b > l.to || (b == l.to && i + 1 < p.lines.len() && p.lines[i + 1].from == b) { p.x_to(i) + 6.0 } else { p.x_of(b) }
+            vial.kit.mark(mut v, "pick", i, ui.Rect.new(SIDE + x0, y + 1.0, x1 - x0, h - 2.0), vial.kit.white(0.26), 4.0)
+        }
+        // The edges take the words away softly.
+        let middle = y + h / 2.0
+        let edge = ui.clamp01(std.num.min<f32>(middle, at.h - middle) / (h * 0.5) - 0.2)
+        let said = vial.kit.FULL + (ink(i.to_f32() + 0.5 - row.to_f32()) - vial.kit.FULL) * d.calm
+        if l.to > l.from { vial.kit.at(mut v, "line", i, ui.Rect.new(SIDE, y, at.w, h)) { mut v =>
+            v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.text("t", p.text[l.from..l.to], v.style(ui.Style { font: ui.Font.sized(p.size, ui.FACE_MEDIUM), color: .Some(vial.kit.white(said * edge)) }))
+            }
+        } }
+    }
+    if d.caret() is .Some(c) {
+        if p.raw > 0 {
+            let from = p.x_of(p.caret - p.raw)
+            vial.kit.mark(mut v, "raw", 0, ui.Rect.new(SIDE + from, c.y + c.h, p.x_of(p.caret) - from, 2.0), vial.kit.white(vial.kit.HALF), 1.0)
+        }
+        // Steady while the hands are busy.
+        if a == b && ((d.now - d.touched) * 2.0).to_u64() % 2 == 0 { vial.kit.mark(mut v, "caret", 0, c, vial.kit.blood(1.0), 1.0) }
+    }
+}
+
+/// The controls while the pointer is on the panel, else what there is to say.
+priv fn foot(d: vial.deck.Deck, over: bool, reading: bool, mut v: ui.View<vial.deck.Msg>) {
+    let seen = v.spring("seen", if over { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    let say = d.aside()
+    let told = v.spring("told", if say != "" && !over { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    if seen > 0.01 {
+        low(mut v, "tools", seen) { mut v =>
+            vial.kit.icon_sized(mut v, "smaller", "Smaller", "textformat.size.smaller", 28.0, 13.0, false, .Bigger(-1))
+            vial.kit.icon_sized(mut v, "larger", "Larger", "textformat.size.larger", 28.0, 13.0, false, .Bigger(1))
+            if reading && d.stage is .Tape { .. } { vial.kit.icon_sized(mut v, "hold", if d.read.held { "Go on" } else { "Pause" }, if d.read.held { "play.fill" } else { "pause.fill" }, 28.0, 12.0, d.read.held, .Hold) }
+            vial.kit.icon_sized(mut v, "close", "Close", "xmark", 28.0, 12.0, false, .Notes)
+        }
+    }
+    if told > 0.01 && say != "" {
+        low(mut v, "aside", told) { mut v =>
+            v.row("say", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+                v.decorative()
+                v.text("t", say, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(0.85)) }))
+            }
+        }
+    }
+}
+
+/// A capsule at the foot of the panel, solid because it lies on the words.
+@inline
+priv fn low(mut v: ui.View<vial.deck.Msg>, key: str, seen: f32, body: |mut ui.View<vial.deck.Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { opacity: seen, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 10.0 } }) }) { mut v =>
+        v.row("capsule", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.srgb(44, 44, 48, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.2)), pad: ui.Insets.all(3.0) }) }) { mut v => body(mut v) }
+    }
+}
+
+priv fn panel_input(d: vial.deck.Deck, win: vial.deck.Win, reading: bool, mut v: ui.View<vial.deck.Msg>) {
+    let mine = d.held is .Some(h) && h.win == win
+    let (sweeping, aim) = (d.sweeping, d.aim)
+    v.on_input { move e =>
+        let at = vial.deck.Spot { x: e.x, y: e.y }
+        match e.kind {
+            .Down { button: .Left, clicks } =>
+                if !reading && cursor_at(e.rect, at, false) is .Text { .Send(.Touch(at, clicks, e.mods.shift)) } else { .Send(.Grab(win, at, e.time_ns)) }
+            .Move => if mine { .Send(.Drag(at, e.time_ns)) } else if sweeping { .Send(.Sweep(at)) } else {
+                let now = cursor_at(e.rect, at, reading)
+                if now == aim { .Take } else { .Send(.Aims(now)) }
+            }
+            .Up { .. } | .Cancel => if mine { .Send(.Drop(e.time_ns)) } else if sweeping { .Send(.Lift) } else { .Pass }
+            .Leave => .Send(.Aims(.Default))
+            .Wheel { dy, .. } => .Send(.Scroll(dy))
+            .Key { key, .. } => if !reading && stroke(key, e.mods) is .Some(m) { .Send(m) } else { .Pass }
+            .Text { text } => if reading { .Pass } else { .Send(.Write(text.clone())) }
+            .Composing { text, .. } => if reading { .Pass } else { .Send(.Compose(text.clone())) }
+            _ => .Pass
+        }
+    }
+}
