@@ -34,7 +34,7 @@ cat > "$work/clock/drive" <<E1
 8.3 key Desk 115
 8.5 key Desk 63235 2
 8.7 key Desk 115
-9.0 click Desk 720 737
+9.0 click Desk 720 773
 9.3 key Desk 127
 9.6 shot Desk $work/clock/desk.png
 9.9 target $work/clock/out.mp4
@@ -72,13 +72,20 @@ clips = [(c["at"]["a"], c["at"]["b"]) for c in edit["clips"]]
 check(len(clips) == 2 and abs(clips[0][1] - 2) < 0.02 and abs(clips[1][0] - 3) < 0.02, f"the third second is cut out: {clips}")
 kept = sum(b - a for a, b in clips)
 check(abs(seconds("clock", "v:0") - kept) < 0.03 and abs(seconds("clock", "a:0") - kept) < 0.06, f"{kept:.2f} s of picture and sound")
-rows = [l.split() for l in subprocess.check_output([sys.executable, "tools/stage/read.py", f"{work}/clock/out.mp4", "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True).splitlines()]
-read = [(float(t), float(c)) for t, c in rows if c != "-"]
-check(len(read) > 0.98 * 60 * kept, f"the clock can be read in {len(read)} of {len(rows)} frames")
-if read:
-    zero = read[0][1] - read[0][0]
-    off = [c - (t + zero + (1 if t >= 2 - 1e-6 else 0)) for t, c in read]
-    check(max(map(abs, off)) < 0.034, f"every frame shows its time, at most {1000 * max(map(abs, off)):.0f} ms off")
+def clock(name):
+    """The (frame time, clock) pairs of a video of the clock."""
+    out = subprocess.check_output([sys.executable, "tools/stage/read.py", glob.glob(f"{work}/clock/{name}")[0], "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True)
+    return [(float(t), float(c)) for t, c in (l.split() for l in out.splitlines()) if c != "-"]
+film, read = clock("Movies/Vial/*/screen.mov"), clock("out.mp4")
+check(len(read) > 0.98 * 60 * kept, f"the clock can be read in {len(read)} frames")
+# A busy Mac drops frames while recording. The export has to show the last one before each moment.
+off = []
+for t, c in read:
+    source = t if t < 2 - 1e-6 else t + 1
+    off.append(abs(c - max(x for at, x in film if at <= source + 0.009)))
+check(max(off) < 0.018, f"every frame shows its time, at most {1000 * max(off):.0f} ms off")
+gaps = [b[0] - a[0] for a, b in zip(film, film[1:])]
+print("    ", f"recording dropped {sum(round(g * 60) - 1 for g in gaps)} of {round(film[-1][0] * 60)} frames, longest wait {1000 * max(gaps):.0f} ms")
 
 edit = load("zoom", "edit")
 zooms = [(round(z["at"]["a"], 1), round(z["at"]["b"], 1), z["level"]) for z in edit["zooms"]]
