@@ -110,7 +110,7 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
         let picked = d.pick == .Some(p)
         let r = ui.Rect.new(lo, top, hi - lo, h)
         match lane {
-            .Clips => clip(d, mut v, i, r, a, picked)
+            .Clips => clip(d, mut v, i, r, a, b, picked)
             .Zooms => {
                 let z = d.edit.zooms[i]
                 let symbol = if z.focus is .Follow { "cursorarrow" } else { "scope" }
@@ -170,10 +170,11 @@ priv fn handles(mut v: ui.View<vial.desk.Msg>, r: ui.Rect, picked: bool) {
     vial.kit.mark(mut v, "grab", 1, ui.Rect.new(r.w - 6.0, (r.h - h) / 2.0, 2.0, h), vial.kit.white(0.8), 1.0)
 }
 
-/// `a` is where the clip begins, which may be left of what `r` shows of it.
-priv fn clip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, r: ui.Rect, a: f32, picked: bool) {
+/// `a` and `b` are the clip's ends, and `r` what shows of it.
+priv fn clip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, r: ui.Rect, a: f32, b: f32, picked: bool) {
     let c = d.edit.clips[i]
-    let rate = c.speed / d.axis.pps
+    // Source seconds in a point.
+    let rate = (c.at.b - c.at.a) / (b - a).to_f64()
     vial.kit.at(mut v, "clip", i, r) { mut v =>
         let none = vial.kit.white(0.0)
         v.stack("film", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: ROUND, clip_children: true, bg: .Some(vial.kit.white(0.09)) }) }) { mut v =>
@@ -193,7 +194,7 @@ priv fn clip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, r: ui.Rec
                     }
                 }
             }
-            if d.strip.system.len() + d.strip.mic.len() > 0 { wave(d, mut v, c, r, a, rate) }
+            if d.strip.system.fine.len() + d.strip.mic.fine.len() > 0 { wave(d, mut v, c, r, a, rate) }
         }
         v.button_box("b", "Clip ${i + 1}", .Fill, .Fill, v.style(ui.Style {
             radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none)
@@ -267,6 +268,7 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
     let len = d.edit.duration()
     v.stack("tools", ui.Box { w: .Fill, h: .Fixed { pt: TOOLS }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
         v.row("left", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
+            vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "wand.and.sparkles", label: "Cut the pauses", keys: "T" }, .Tighten)
             vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S" }, .Split)
             vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z" }, .AddZoom)
             if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C" }, .AddScene) }

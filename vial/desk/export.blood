@@ -45,7 +45,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                     v.col("c", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: v.style(ui.Style { pad: ui.Insets.all(GUT), opacity: ui.clamp01((open - 0.3) / 0.6) }) }) { mut v =>
                         match d.ship.phase {
                             .Ready => choices(d, mut v)
-                            .Working => leaving(mut v)
+                            .Working => leaving(mut v, d.quitting)
                             .Done { path, bytes, copied } => done(mut v, path, bytes, copied, pop)
                             .Failed(why) => failed(mut v, why)
                         }
@@ -84,7 +84,6 @@ priv fn button(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, opacity: f32) {
 
 priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     title(mut v, "Export")
-    let gif = d.ship.format is .Gif
     let kinds = [vial.kit.Seg { symbol: "", label: "MP4" }, vial.kit.Seg { symbol: "", label: "GIF" }, vial.kit.Seg { symbol: "", label: "ProRes" }]
     let forms: [vial.desk.Format; 3] = [.Mp4, .Gif, .ProRes]
     let at: u64 = match d.ship.format { .Mp4 => 0, .Gif => 1, .ProRes => 2 }
@@ -96,7 +95,7 @@ priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     for i in 0..sizes.len() { if sizes[i] == d.ship.size { size_at = i } }
     vial.kit.segments(mut v, "size", names, size_at, (WIDE - 4.0) / sizes.len().to_f32(), 32.0, { i => vial.desk.Msg.Ship(.Size(sizes[i])) })
 
-    let rates: [u32; 2] = if gif { [15, 30] } else { [30, 60] }
+    let rates: [u32; 2] = if d.ship.format is .Gif { GIF_RATES } else { [30, 60] }
     let speeds = [vial.kit.Seg { symbol: "", label: "${r} fps" } for r in rates]
     vial.kit.segments(mut v, "fps", speeds, if d.ship.fps == rates[1] { 1 } else { 0 }, (WIDE - 4.0) / 2.0, 32.0, { i => vial.desk.Msg.Ship(.Fps(rates[i])) })
 
@@ -115,12 +114,12 @@ priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     wide(mut v, "go", "Export", true, .Ship(.Start))
 }
 
-priv fn leaving(mut v: ui.View<vial.desk.Msg>) {
+priv fn leaving(mut v: ui.View<vial.desk.Msg>, quit: bool) {
     title(mut v, "Still exporting")
-    note(mut v, "Closing stops it and leaves no file.")
+    note(mut v, if quit { "Quitting stops it and leaves no file." } else { "Closing stops it and leaves no file." })
     v.space()
     v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        wide(mut v, "stop", "Stop and close", false, .Close)
+        wide(mut v, "stop", if quit { "Stop and quit" } else { "Stop and close" }, false, if quit { .Quit } else { .Close })
         wide(mut v, "stay", "Keep going", true, .Ship(.Open(false)))
     }
 }

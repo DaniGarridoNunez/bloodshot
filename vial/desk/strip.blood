@@ -3,16 +3,26 @@ namespace vial.desk
 
 /// Pixel height of one picture: twice the clip lane.
 const TALL: u32 = 108u32
-priv const LOUD: u64 = 3000
+/// Loudness heard for each second of the take.
+const RATE: f64 = 50.0
+/// So many of them make one of `Loud.rough`.
+priv const ROUGH: u64 = 32
+
+/// Loudness 0..1 along the whole take. Empty until known.
+pub struct Loud {
+    fine: Vec<f32> = []
+    /// The loudest of every `ROUGH`, for a look from far away.
+    rough: Vec<f32> = []
+}
 
 pub struct Strip {
     w: u32
     /// One for each picture, `none` until it arrived.
     images: Vec<ui.ImageId>
     got: u32 = 0
-    /// Loudness 0..1 spread evenly over the take. Empty until known.
-    system: Vec<f32> = []
-    mic: Vec<f32> = []
+    length: f64
+    system: vial.desk.Loud = vial.desk.Loud {}
+    mic: vial.desk.Loud = vial.desk.Loud {}
     want_system: bool
     want_mic: bool
     /// The host gave up if nothing came by then.
@@ -23,7 +33,7 @@ pub fn Strip.start(take: reel.Take) -> vial.desk.Strip needs { lens.Host } {
     let n = std.num.clamp<f64>(take.duration * 2.0, 24.0, 160.0).to_u64()
     let w = (TALL * take.w / take.h) & ~1u32
     lens.Host.strip(n.to_u32(), w, TALL)
-    vial.desk.Strip { w, images: [ui.ImageId.none() for _ in 0..n], want_system: take.system, want_mic: take.mic }
+    vial.desk.Strip { w, length: take.duration, images: [ui.ImageId.none() for _ in 0..n], want_system: take.system, want_mic: take.mic }
 }
 
 fn Strip.waiting(s: vial.desk.Strip, now: f64) -> bool {
@@ -32,15 +42,27 @@ fn Strip.waiting(s: vial.desk.Strip, now: f64) -> bool {
 
 fn Strip.listen(mut s: vial.desk.Strip, now: f64) needs { lens.Host } {
     if s.until == 0.0 { s.until = now + 60.0 }
-    if s.want_system { s.want_system = !hear(lens.TRACK_SYSTEM, mut s.system) }
-    if s.want_mic { s.want_mic = !hear(lens.TRACK_MIC, mut s.mic) }
+    if s.want_system { s.want_system = !hear(lens.TRACK_SYSTEM, s.length, mut s.system) }
+    if s.want_mic { s.want_mic = !hear(lens.TRACK_MIC, s.length, mut s.mic) }
 }
 
-priv fn hear(track: u32, mut into: Vec<f32>) -> bool needs { lens.Host } {
-    let out: Vec<f32> = [0.0 for _ in 0..LOUD]
-    if !lens.Host.wave(track, mut out) { return false }
-    into = move out
+priv fn hear(track: u32, length: f64, mut into: vial.desk.Loud) -> bool needs { lens.Host } {
+    let fine: Vec<f32> = [0.0 for _ in 0..(length * RATE).ceil().to_u64()]
+    if !lens.Host.wave(track, mut fine) { return false }
+    let rough: Vec<f32> = [0.0 for _ in 0..(fine.len() + ROUGH - 1) / ROUGH]
+    for i in 0..fine.len() { rough[i / ROUGH] = std.num.max<f32>(rough[i / ROUGH], fine[i]) }
+    into = vial.desk.Loud { fine: move fine, rough: move rough }
     true
+}
+
+/// What the video lets one hear of the take, `RATE` numbers a second, to tell where nothing is said.
+/// The Mac's own sound counts as much as the voice, and never drowns it.
+fn Strip.heard(s: vial.desk.Strip, sound: reel.Sound) -> Vec<f32> {
+    if sound.system == 0.0 || s.system.fine.is_empty() { return if sound.mic == 0.0 { [] } else { s.mic.fine.clone() } }
+    if sound.mic == 0.0 || s.mic.fine.is_empty() { return s.system.fine.clone() }
+    let (voice, other) = (top(s.mic.fine, 0, s.mic.fine.len()), top(s.system.fine, 0, s.system.fine.len()))
+    let k: f32 = if other > voice && voice > 0.1 { voice / other } else { 1.0 }
+    [std.num.max<f32>(s.mic.fine[i], s.system.fine[i] * k) for i in 0..s.mic.fine.len()]
 }
 
 /// At most four pictures a turn, so that a turn stays short.
@@ -72,12 +94,16 @@ fn Strip.loud(s: vial.desk.Strip, a: f64, b: f64, length: f64, sound: reel.Sound
     std.num.max<f32>(peak(s.system, a / length, b / length) * sound.system, peak(s.mic, a / length, b / length) * sound.mic)
 }
 
-priv fn peak(v: Vec<f32>, a: f64, b: f64) -> f32 {
-    let n = v.len()
+priv fn peak(l: vial.desk.Loud, a: f64, b: f64) -> f32 {
+    let far = (b - a) * l.fine.len().to_f64() > 2.0 * ROUGH.to_f64()
+    let n = if far { l.rough.len() } else { l.fine.len() }
     if n == 0 { return 0.0 }
     let i = std.num.min<u64>((a * n.to_f64()).to_u64(), n - 1)
     let end = std.num.clamp<u64>((b * n.to_f64()).to_u64(), i + 1, n)
-    let top: f32 = 0.0
-    for k in i..end { top = std.num.max<f32>(top, v[k]) }
-    top
+    if far { top(l.rough, i, end) } else { top(l.fine, i, end) }
+}
+priv fn top(v: Vec<f32>, from: u64, to: u64) -> f32 {
+    let most: f32 = 0.0
+    for k in from..to { most = std.num.max<f32>(most, v[k]) }
+    most
 }

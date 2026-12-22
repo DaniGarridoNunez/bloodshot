@@ -40,7 +40,7 @@ pub extern service Mac {
     fn strip(n: u32, w: u32, h: u32) = "lens_strip"
     fn strip_take(mut rgba: [u8]) -> i32 = "lens_strip_take"
     fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
-    fn export(e: lens.Export, path: [u8]) = "lens_export"
+    fn export(e: lens.Export, path: [u8]) -> bool = "lens_export"
     fn export_cancel() = "lens_export_cancel"
     fn job(mut out: lens.Job) = "lens_job"
     fn still(at: f64, w: u32, h: u32, path: [u8]) -> bool = "lens_still"
@@ -87,7 +87,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn strip(n: u32, w: u32, h: u32) { Mac.strip(n, w, h) }
     fn strip_take(mut rgba: [u8]) -> i32 { Mac.strip_take(mut rgba) }
     fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }
-    fn export(e: lens.Export, path: str) { Mac.export(e, path) }
+    fn export(e: lens.Export, path: str) -> bool { Mac.export(e, path) }
     fn export_cancel() { Mac.export_cancel() }
     fn job(mut out: lens.Job) { Mac.job(mut out) }
     fn still(at: f64, w: u32, h: u32, path: str) -> bool { Mac.still(at, w, h, path) }

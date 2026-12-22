@@ -16,8 +16,9 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             .Edit(done) => {
                 done.take.created_ms = now_ms()
                 let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
-                try { vial.save(p)? } catch { _ => {} }
+                let whole = try { vial.save(p)?; true } catch { _ => false }
                 edit(mut s, move p)
+                if !whole { tell(mut r, mut s, .Desk(.Kept(false))) }
             }
             .Browse => vial.browse(mut r, mut s)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
@@ -31,7 +32,15 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         for w in move asked {
             match move w {
                 .Keep(e) => {
-                    try { vial.keep(dir, e)? } catch { _ => {} }
+                    let d = s.desk[i]
+                    let ok = try {
+                        // A recording that could not be saved when it was made is still missing its other files.
+                        if std.sys.Fs.exists("$dir/take.json")? { vial.keep(dir, e)? } else {
+                            vial.save(vial.Project { dir: dir.clone(), take: d.take.clone(), events: d.events.clone(), edit: e.clone() })?
+                        }
+                        true
+                    } catch { _ => false }
+                    tell(mut r, mut s, .Desk(.Kept(ok)))
                     kept.look = e.look.clone()
                     kept.pointer = e.pointer
                     kept.motion = e.motion

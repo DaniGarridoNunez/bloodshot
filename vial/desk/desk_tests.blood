@@ -116,9 +116,9 @@ test "trimming the start keeps the playhead on its moment and closes the gap" {
         assert close(d.edit.clips[0].at.a, 5.0)
         assert close(d.edit.duration(), 55.0)
         assert close(d.edit.to_src(d.at), 30.0)
-        assert d.glide.gap.x > 4.0
+        assert close(d.axis.t(d.x(0.0)), 5.0)
         for i in 0..200 { d.tick(1.0 + i.to_f64() * 0.01) }
-        assert d.glide.gap.x == 0.0
+        assert d.x(0.0) == d.axis.x(0.0)
         assert d.axis == vial.desk.Axis.whole(d.edit.duration(), d.line_w())
     }
 }
@@ -402,6 +402,126 @@ test "closing asks once while an export runs" {
         assert d.wishes.len() == 0
         send(mut d, .Close)
         assert d.wishes.len() == 1
+        // Nothing may land after the editor is gone.
+        lens.Fake.world({ mut w => assert w.job.phase == lens.IDLE })
+    }
+}
+
+test "an export that is refused is not taken for the one that runs" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => w.job.phase = lens.WORKING })
+        send(mut d, .Target("/out/Mine.mp4"))
+        lens.Fake.world({ mut w => w.job.phase = lens.DONE })
+        d.tick(2.0)
+        assert d.ship.phase == .Failed("Another export is still running.")
+    }
+}
+
+test "a GIF is offered at speeds it can have" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Ship(.Format(.Gif)))
+        assert d.order().fps == 12
+        send(mut d, .Ship(.Format(.Mp4)))
+        assert d.order().fps == 60
+    }
+}
+
+test "a disk that is full is spoken of once, and asked again before the editor closes" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        send(mut d, .Kept(false))
+        assert d.note is .Some(_)
+        d.tick(60.0)
+        assert d.note is .None
+        send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Up })
+        send(mut d, .Kept(false))
+        assert d.note is .None && d.unsaved
+        d.wishes.clear()
+        send(mut d, .Close)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+        send(mut d, .Kept(false))
+        assert d.wishes.len() == 1
+        let .Some(n) = d.note else { assert false; return }
+        assert n.offer is .Leave
+        // The question stays until it is answered.
+        d.tick(600.0)
+        assert d.note is .Some(_)
+        send(mut d, .Close)
+        assert d.wishes.len() == 2 && d.wishes[1] is .Close
+    }
+}
+
+test "a disk with room again lets the editor close by itself" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Kept(false))
+        send(mut d, .Quit)
+        send(mut d, .Kept(true))
+        assert d.wishes.len() == 2 && d.wishes[1] is .Close
+    }
+}
+
+/// A minute in which somebody speaks from 5 to 10 s and from 40 to 45 s, beside a silent Mac.
+priv fn talk() needs { lens.Fake } {
+    let voice: Vec<f32> = [if i / 5 == 1 || i / 5 == 8 { 0.6 } else { 0.05 } for i in 0..60]
+    lens.Fake.world({ mut w => w.loud = [[0.0], voice.clone()] })
+}
+
+test "T cuts the pauses in one step, says so, and the clips glide together" {
+    provide { lens.Host.Memory } {
+        talk()
+        let d = desk()
+        let before = d.edit.clone()
+        send(mut d, .Go(42.0))
+        send(mut d, .Tighten)
+        assert d.edit.clips.len() == 3
+        assert d.edit.duration() < 25.0
+        assert close(d.edit.to_src(d.at), 42.0)
+        // Nothing jumps: each clip starts from where it was.
+        for i in 0..3 {
+            let .Some((a, b)) = d.ends(vial.desk.Pick { lane: .Clips, i }) else { assert false; return }
+            assert (a - d.axis.x(d.edit.clips[i].at.a)).abs() < 0.1 && (b - d.axis.x(d.edit.clips[i].at.b)).abs() < 0.1
+        }
+        for i in 0..100 { d.tick(1.0 + i.to_f64() * 0.01) }
+        assert d.x(d.edit.duration()) == d.axis.x(d.edit.duration())
+        let .Some(n) = d.note else { assert false; return }
+        assert n.text == "Cut 4 pauses. ${(60.0 - d.edit.duration()).round().to_u64()} seconds shorter."
+        assert n.offer is .Undo
+        send(mut d, .Tighten)
+        assert (if d.note is .Some(n) { n.text } else { "" }) == "No pauses to cut."
+        send(mut d, .Undo)
+        assert d.edit == before
+        assert d.note is .None
+    }
+}
+
+test "pauses are cut only once the sound has been listened to" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Tighten)
+        assert d.edit.clips.len() == 1
+        talk()
+        d.tick(1.1)
+        assert d.edit.clips.len() == 3
+    }
+}
+
+test "a video that plays its own sound is not a pause, unless it is muted" {
+    provide { lens.Host.Memory } {
+        talk()
+        let song: Vec<f32> = [if i >= 25 && i < 40 { 0.9 } else { 0.0 } for i in 0..60]
+        lens.Fake.world({ mut w => w.loud[0] = song.clone() })
+        let d = desk()
+        send(mut d, .Turn { knob: .System, to: 0.0, hold: .Up })
+        send(mut d, .Tighten)
+        let short = d.edit.duration()
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        send(mut d, .Tighten)
+        assert d.edit.duration() > short + 14.0
     }
 }
 

@@ -267,8 +267,11 @@ static NSString *write_animation(Work *j, Take *take) {
     return ok || j->stop ? nil : trouble(why, j->path);
 }
 
-void lens_export(const Export *e, Bytes path, size_t n) {
-    if (job && (job->phase == WORKING || job->phase == FINISHING)) return lens_fail("Another export is still running.");
+bool lens_export(const Export *e, Bytes path, size_t n) {
+    if (job && (job->phase == WORKING || job->phase == FINISHING)) {
+        lens_fail("Another export is still running.");
+        return false;
+    }
     Work *j = job = [Work new];
     j->e = *e;
     j->path = text(path, n);
@@ -290,6 +293,7 @@ void lens_export(const Export *e, Bytes path, size_t n) {
         if (why) lens_fail(why.UTF8String);
         j->phase = why ? FAILED : cancelled ? IDLE : DONE;
     });
+    return true;
 }
 
 void lens_export_cancel(void) {

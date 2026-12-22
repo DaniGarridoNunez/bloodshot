@@ -21,6 +21,9 @@ pub struct World {
     /// How long every movie file plays.
     pub film: f64 = 0.0
     pub play: lens.Play = lens.Play { at: 0.0, playing: 0, ready: 0 }
+    /// The loudness of the Mac's sound and of the microphone, spread over the take. Empty while the
+    /// host is still listening.
+    pub loud: [Vec<f32>; 2] = [[], []]
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     pub error: str = ""
     /// Every call that changes something, oldest first, as `name` or `name argument`.
@@ -146,9 +149,18 @@ pub layer Host.Memory: Host, Fake {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("strip $n") })
     }
     fn strip_take(mut rgba: [u8]) -> i32 { -1 }
-    fn wave(track: u32, mut out: [f32]) -> bool { false }
-    fn export(e: lens.Export, path: str) {
-        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export ${e.w}x${e.h}@${e.fps} $path"); w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 } })
+    fn wave(track: u32, mut out: [f32]) -> bool {
+        let all = std.sync.Shared.with_mutex<World, Vec<f32>>(mac, { mut w => w.loud[track.to_u64()].clone() })
+        for i in 0..(if all.is_empty() { 0 } else { out.len }) { out[i] = all[i * all.len() / out.len] }
+        !all.is_empty()
+    }
+    fn export(e: lens.Export, path: str) -> bool {
+        std.sync.Shared.with_mutex<World, bool>(mac, { mut w =>
+            if w.job.phase == WORKING { w.error = "Another export is still running."; return false }
+            w.calls.push("export ${e.w}x${e.h}@${e.fps} $path")
+            w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 }
+            true
+        })
     }
     fn export_cancel() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_cancel"); w.job.phase = IDLE })

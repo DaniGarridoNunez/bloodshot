@@ -283,8 +283,9 @@ pub service Host {
     /// Fills `out` with loudness 0..1 spread evenly over the whole take. False until it is known.
     fn wave(track: u32, mut out: [f32]) -> bool
 
-    /// Renders the open take to `path` with the frames, style, cuts and loudness set now.
-    fn export(e: lens.Export, path: str)
+    /// Renders the open take to `path` with the frames, style, cuts and loudness set now. False when
+    /// another export still runs: `error` says so, and `job` goes on telling about that one.
+    fn export(e: lens.Export, path: str) -> bool
     fn export_cancel()
     fn job(mut out: lens.Job)
     /// Writes one composed frame at output second `at` as a PNG. For tests and "copy frame".
