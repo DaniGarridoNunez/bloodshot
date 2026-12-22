@@ -41,9 +41,9 @@ priv fn walk_to(mut w: Walk, path: Vec<reel.Event>, s: f64) -> (f64, f64) {
     (x + (q.x.to_f64() - x) * k, y + (q.y.to_f64() - y) * k)
 }
 
-/// The path at `GRID` samples a second, x and y side by side.
-priv fn resample(path: Vec<reel.Event>, duration: f64) -> Vec<f64> {
-    let n = (duration * GRID).to_u64() + 2
+/// The first `seconds` of the path at `GRID` samples a second, x and y side by side.
+priv fn resample(path: Vec<reel.Event>, seconds: f64) -> Vec<f64> {
+    let n = (seconds * GRID).to_u64() + 2
     let out: Vec<f64> = Vec.with_capacity(2 * n)
     let w = Walk {}
     for i in 0..n {
@@ -76,11 +76,12 @@ priv fn average(grid: [f64], at: f64, width: f64) -> (f64, f64) {
     (x / sum, y / sum)
 }
 
-priv fn fill_pointer(take: reel.Take, events: [reel.Event], look: reel.Pointer, mut r: Reel) {
+/// The path is filled in even when the pointer is not drawn, because zooms follow it.
+priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
     let path = [ev for ev in events if ev.kind == reel.MOVE || ev.kind == reel.DOWN || ev.kind == reel.UP]
-    if path.is_empty() { return }
-    let grid = resample(path, take.duration)
+    if path.is_empty() || r.frames.is_empty() { return }
     let width = CALM * look.smooth.to_f64()
+    let grid = resample(path, r.frames[r.frames.len() - 1].src + 3.0 * width)
     let shape: u32 = for ev in path { if ev.kind == reel.MOVE { break ev.arg } } else { 0 }
     let raw = Walk {}
     // Entries before `seen` have happened. The other two look for what comes next.
@@ -116,8 +117,8 @@ priv fn fill_pointer(take: reel.Take, events: [reel.Event], look: reel.Pointer, 
 
         // The smoothed path starts moving this much before the recorded one does.
         let back = time_of(path, next_move) - 3.0 * width
-        let shows: f64 = 1.0
-        if look.hide_idle && back - moved > IDLE + HIDE_FOR {
+        let shows: f64 = if look.show { 1.0 } else { 0.0 }
+        if look.show && look.hide_idle && back - moved > IDLE + HIDE_FOR {
             shows = std.f64.max(1.0 - (s - moved - IDLE) / FADE, 1.0 - (back - s) / FADE)
         }
         let outside = std.f64.max(std.f64.max(-x, x - 1.0), std.f64.max(-y, y - 1.0))

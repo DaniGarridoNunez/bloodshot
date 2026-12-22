@@ -6,10 +6,8 @@ namespace reel
 /// One `Frame` for each output frame at `fps`. Same input, same bytes.
 pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32) -> Vec<reel.Frame> {
     let r = lay_out(e, fps)
-    if e.pointer.show {
-        fill_pointer(take, events, e.pointer, mut r)
-        fill_clicks(events, e.pointer.click, mut r)
-    }
+    fill_pointer(events, e.pointer, mut r)
+    fill_clicks(events, e.pointer.click, mut r)
     fill_view(take, e, mut r)
     if e.camera.show && take.cam_w > 0 { fill_camera(take, e, mut r) }
     r.frames

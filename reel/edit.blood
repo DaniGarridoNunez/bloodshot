@@ -4,6 +4,9 @@
 /// Zooms and scenes are blocks. A block is dragged through kept time, which is source time with the
 /// cuts closed up, so it keeps its length when it crosses a cut. A block that lies in a cut can't be
 /// seen, so it never stops a drag. It gives way to whatever is dropped on it.
+///
+/// Dragging works best from a copy: apply each step to the document as it was at the press, with the
+/// place the pointer is at now. Then nothing adds up, and only the drop pushes hidden blocks away.
 namespace reel
 
 /// Keeps rounding on the right side of `MIN_SPAN`.

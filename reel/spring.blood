@@ -11,9 +11,9 @@ pub struct Spring {
 @derive(Copy)
 pub struct Pull {
     /// Undamped angular frequency, radians a second.
-    w: f64
-    dt: f64
-    decay: f64
+    priv w: f64
+    priv dt: f64
+    priv decay: f64
 }
 
 /// `response` is about how many seconds the spring takes to arrive: it has 99 % of the way behind it

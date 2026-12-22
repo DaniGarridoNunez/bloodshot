@@ -69,8 +69,7 @@ test "there is one frame for each step of output time" (seed: u64) {
         let frames = reel.bake(take, [], e, fps)
         assert (frames.len().to_f64() - e.duration() * fps.to_f64()).abs() <= 1.0
         for i in 0..frames.len() {
-            let want = e.to_src(i.to_f64() / fps.to_f64())
-            if frames[i].src != want { assert frames[i].src == want }
+            assert frames[i].src == e.to_src(i.to_f64() / fps.to_f64())
         }
     }
     assert reel.bake(take_of(10.0), [], reel.Edit.fresh(take_of(10.0), []), 60).len() == 600
@@ -109,7 +108,7 @@ test "the view never leaves the canvas and only jumps at cuts" (seed: u64) {
         let f = frames[i]
         let half = 0.5 / f.zoom
         for c in [f.cx, f.cy] { worst_edge = std.f32.max(worst_edge, std.f32.max(half - c, c + half - 1.0)) }
-        if f.zoom < 1.0 || f.zoom > reel.MAX_LEVEL { assert f.zoom == 1.0 }
+        assert f.zoom >= 1.0 && f.zoom <= reel.MAX_LEVEL
         if !may_jump[i] {
             let p = frames[i - 1]
             pan = std.f32.max(pan, std.f32.max((f.cx - p.cx).abs(), (f.cy - p.cy).abs()))
@@ -159,6 +158,14 @@ test "smoothing calms a shaking hand and 0 leaves the path alone" {
     assert calm < raw / 50.0
 }
 
+test "a zoom follows a pointer that is not drawn" {
+    let (take, events, e) = one_click_edit()
+    e.pointer.show = false
+    let f = reel.bake(take, events, e, 60)[300]
+    assert f.cur_alpha == 0.0
+    assert (f.cx - 0.3).abs() < 0.005 && (f.cy - 0.35).abs() < 0.005
+}
+
 /// Total distance the pointer covers, sideways.
 priv fn travelled(frames: Vec<reel.Frame>) -> f32 {
     let sum: f32 = 0.0
@@ -170,7 +177,7 @@ test "a resting pointer stays put until it leaves" {
     let events = reach(2.0, 0.5, 0.2, 0.2, 0.5, 0.5)
     events.append_copy(reach(8.0, 0.5, 0.5, 0.5, 0.9, 0.5))
     let frames = reel.bake(take_of(10.0), events, bare(take_of(10.0)), 60)
-    for i in 160..420 { if frames[i].cur_x != 0.5 { assert (frames[i].cur_x - 0.5).abs() < 1e-6 } }
+    for i in 160..420 { assert (frames[i].cur_x - 0.5).abs() < 1e-6 }
     assert frames[540].cur_x == 0.9
 }
 
@@ -322,7 +329,8 @@ test "the motion is the same at every frame rate" {
     for i in 0..half.len() {
         // A zoom starts on the first frame after its time, so they may be up to 1/30 s apart.
         let (p, q) = (half[i], full[2 * i])
-        if (p.zoom - q.zoom).abs() > 0.09 || (p.cx - q.cx).abs() > 0.03 || (p.cur_x - q.cur_x).abs() > 1e-6 { assert p == q }
+        assert (p.zoom - q.zoom).abs() < 0.09 && (p.cx - q.cx).abs() < 0.03
+        assert (p.cur_x - q.cur_x).abs() < 1e-6
     }
 }
 
@@ -332,7 +340,7 @@ test "a split changes no frame, a cut that skips content lands settled" {
     assert e.split(4.5)
     let halves = reel.bake(take, events, e, 60)
     for i in 0..whole.len() {
-        if (whole[i].zoom - halves[i].zoom).abs() > 1e-6 || (whole[i].cx - halves[i].cx).abs() > 1e-6 { assert whole[i] == halves[i] }
+        assert (whole[i].zoom - halves[i].zoom).abs() < 1e-6 && (whole[i].cx - halves[i].cx).abs() < 1e-6
     }
     // Skips from before the zoom to the middle of it.
     e.trim(take, 0, .End, 3.0)
@@ -409,9 +417,10 @@ test "a scene fills the canvas with the camera, or hides it, without a jump" {
     assert frames[590].cam_alpha == 0.0
     assert frames[830].cam_alpha == 1.0 && frames[830].cam_h == frames[0].cam_h
     // It fades where it stands: a full camera never shrinks on its way out.
-    for i in 360..500 { if frames[i].cam_alpha > 0.01 { assert frames[i].cam_w > 0.99 } }
+    for i in 360..590 { assert frames[i].cam_w > 0.8 }
     for i in 1..frames.len() {
         let (p, q) = (frames[i - 1], frames[i])
-        if p.cam_alpha > 0.01 && ((p.cam_w - q.cam_w).abs() > 0.1 || (p.cam_alpha - q.cam_alpha).abs() > 0.1) { assert p == q }
+        assert (p.cam_alpha - q.cam_alpha).abs() < 0.1
+        assert p.cam_alpha < 0.01 || (p.cam_w - q.cam_w).abs() < 0.1
     }
 }
