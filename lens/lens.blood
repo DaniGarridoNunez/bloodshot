@@ -251,6 +251,8 @@ pub service Host {
     fn rec_stop()
     /// Stops and removes the folder.
     fn rec_cancel()
+    /// Adds a `reel.MARK` at the pointer now. Does nothing while paused or not recording.
+    fn rec_mark()
     fn rec(mut out: lens.Rec)
     /// Events from index `from` on, oldest first. Returns how many were written.
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64

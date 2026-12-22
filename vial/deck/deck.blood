@@ -96,7 +96,7 @@ pub struct Pull {
 
 /// Controls that say what they are when the pointer rests on them.
 @derive(Copy, Eq, Show)
-pub enum Part { Camera, Mic, Sound, Record, More, Pause, Restart, Discard, Stop }
+pub enum Part { Camera, Mic, Sound, Record, More, Mark, Pause, Restart, Discard, Stop }
 
 @derive(Eq, Show)
 pub enum Msg {
@@ -133,6 +133,8 @@ pub enum Msg {
     Pause
     Ask(vial.deck.Ask)
     Stop
+    /// "Zoom here", with the button if so and not with a key.
+    Mark(bool)
 
     /// The bubble's controls.
     Size
@@ -332,6 +334,9 @@ pub struct Deck {
     drafted: Option<u32> = .None
     rec: lens.Rec
     events: Vec<reel.Event> = []
+    /// When the last mark was made, and the marks whose place is yet to be found.
+    marked: Option<f64> = .None
+    asides: Vec<vial.deck.Aside> = []
     dropped: u32 = 0
     /// Until when to say that frames were lost.
     slow: f64 = 0.0
@@ -433,6 +438,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
         }
         .Ask(ask) => if d.stage is .Tape { shot, .. } { d.stage = .Tape { shot, ask: .Some(ask) } }
         .Stop => if d.stage is .Tape { .. } { stop(mut d) }
+        .Mark(by_hand) => d.mark(by_hand)
         .Size => d.prefs.look.size = larger(d.prefs.look.size)
         .Shape => d.prefs.look.shape = match d.prefs.look.shape { .Circle => .Squircle, .Squircle => .Wide, .Wide => .Portrait, .Portrait => .Circle }
         .Mirror => d.prefs.look.mirror = !d.prefs.look.mirror
@@ -576,6 +582,7 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
         .Some(dir) => {
             d.dir = move dir
             d.events.clear()
+            d.asides.clear()
             d.rec = lens.blank()
             d.dropped = 0
             d.tucked = false
@@ -603,6 +610,7 @@ priv fn finish(mut d: vial.deck.Deck, shot: vial.deck.Shot) needs { lens.Host } 
     drain(mut d)
     let done = d.so_far(shot)
     done.events = std.mem.take(mut d.events)
+    aim_marks(mut done.events, d.asides)
     d.wishes.push(.Edit(move done))
     d.stage = .Away
     if d.leaving { d.wishes.push(.Quit) }
@@ -732,7 +740,7 @@ priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
 /// Milliseconds the deck would like between two `tick`s, 0 for none.
 pub fn Deck.beat(d: vial.deck.Deck) -> u64 {
     if d.stage is .Away || d.stage is .Hidden { return 0 }
-    if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() { return 16 }
+    if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() || d.waves() { return 16 }
     if d.reads() && d.read.moves() { return 16 }
     if d.stage is .Tape { .. } || d.stage is .Closing(_) || d.mic != "" { return 33 }
     if d.stage is .Ready(.Menu { .. }) || (d.hint is .Some(_) && !d.hinted()) { return 60 }

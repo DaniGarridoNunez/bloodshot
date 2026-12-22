@@ -24,6 +24,7 @@ pub extern service Mac {
     fn rec_pause(on: bool) = "lens_rec_pause"
     fn rec_stop() = "lens_rec_stop"
     fn rec_cancel() = "lens_rec_cancel"
+    fn rec_mark() = "lens_rec_mark"
     fn rec(mut out: lens.Rec) = "lens_rec"
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64 = "lens_rec_events"
     fn film_seconds(path: [u8]) -> f64 = "lens_film_seconds"
@@ -71,6 +72,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn rec_pause(on: bool) { Mac.rec_pause(on) }
     fn rec_stop() { Mac.rec_stop() }
     fn rec_cancel() { Mac.rec_cancel() }
+    fn rec_mark() { Mac.rec_mark() }
     fn rec(mut out: lens.Rec) { Mac.rec(mut out) }
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64 { Mac.rec_events(from, mut out) }
     fn film_seconds(path: str) -> f64 { Mac.film_seconds(path) }

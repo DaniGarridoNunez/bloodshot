@@ -106,6 +106,9 @@ pub layer Host.Memory: Host, Fake {
     fn rec_cancel() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_cancel"); w.rec.phase = IDLE })
     }
+    fn rec_mark() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_mark") })
+    }
     fn rec(mut out: lens.Rec) {
         out = std.sync.Shared.with_mutex<World, lens.Rec>(mac, { mut w => w.rec })
     }

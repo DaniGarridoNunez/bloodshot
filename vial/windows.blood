@@ -26,6 +26,18 @@ pub fn dress(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut done: Ve
     done.retain({ d => r.is_open(d.0) })
 }
 
+/// Takes the key for marks when a recording begins and gives it back to the Mac after. `taken` says
+/// whether Vial has it.
+pub fn lend_mark_key(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut taken: bool) needs { ui.WindowHost } {
+    let want = s.deck.stage is .Tape { .. }
+    if want == taken { return }
+    let done = r.with_window(vial.Win.Deck(.Bar)) { mut w =>
+        let _ = if want { w.register_hotkey(vial.MARK_KEY, vial.MARK_CODE, ui.Mods { cmd: true, shift: true }) } else { w.unregister_hotkey(vial.MARK_KEY) }
+    }
+    // Without the bar's window the editor is open, and the key went with the window.
+    if done || !want { taken = want }
+}
+
 /// Does for the speaker notes what `ui` does for its own fields: it measures their letters, tells
 /// input methods where the caret is, and changes the pointer.
 pub fn assist(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost } {

@@ -29,6 +29,8 @@ pub const BUTTON: f32 = 32.0
 pub const NEAR: f32 = 6.0
 pub const FAR: f32 = 14.0
 pub const RECORD_W: f32 = 98.0
+/// The middle of the recording light in the capsule.
+pub const LIGHT: f32 = 23.0
 priv const DEVICES: f32 = PAD + 3.0 * SEG_W + 4.0 + FAR
 priv const FULL_W: f32 = DEVICES + 3.0 * BUTTON + 2.0 * NEAR + FAR + RECORD_W + NEAR + BUTTON + PAD
 pub const MENU_W: f32 = 288.0
@@ -284,7 +286,7 @@ fn Deck.bar_size(d: vial.deck.Deck) -> (f32, f32) {
         _ => {
             let word = d.word()
             let hour = if d.rec.elapsed >= 3600.0 { 18.0 } else { 0.0 }
-            (286.0 + hour + if word == "" { 0.0 } else { wide(word) + 14.0 }, 48.0)
+            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + 14.0 }, 48.0)
         }
     }
 }

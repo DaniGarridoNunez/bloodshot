@@ -78,7 +78,8 @@ at 4x does not make the zoom four times as fast. Pointer smoothing is done in so
 
 A click is a guess at what matters, a mark is not. The person makes a mark with a hotkey while they
 record, and it always gets a zoom. A mark alone holds the place that was pointed at. A mark among
-clicks joins their zoom.
+clicks joins their zoom. A mark made with the button in the capsule is moved to where the pointer
+last rested or clicked before it came to the bar.
 
 ## Camera
 
