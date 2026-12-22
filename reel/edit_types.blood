@@ -119,6 +119,8 @@ pub struct Pointer {
     pub click: reel.ClickFx = .Ripple
     /// Fade the pointer out while it rests.
     pub hide_idle: bool = true
+    /// End with the pointer where it began, for a video that repeats.
+    pub r#loop: bool = false
 }
 
 @derive(Copy, Eq, Show, std.Json)

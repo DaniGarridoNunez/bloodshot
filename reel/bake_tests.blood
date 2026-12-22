@@ -215,6 +215,42 @@ test "the pointer picture is the one last seen" {
     assert frames[120].shape == 7
 }
 
+test "a looping video ends with the pointer where it began" {
+    let events: Vec<reel.Event> = [reel.Event { arg: 3, ..event(0.0, reel.MOVE, 0.2, 0.3) }]
+    events.append_copy(reach(3.0, 1.0, 0.2, 0.3, 0.8, 0.9))
+    let take = take_of(5.0)
+    let e = bare(take)
+    let plain = reel.bake(take, events, e, 60)
+    e.pointer.r#loop = true
+    let frames = reel.bake(take, events, e, 60)
+    let (first, last) = (frames[0], frames[299])
+    assert last.cur_x == first.cur_x && last.cur_y == first.cur_y && last.cur_alpha == first.cur_alpha && last.shape == first.shape
+    // Only the last 0.6 s differ, and nothing jumps.
+    for i in 0..264 { assert frames[i] == plain[i] }
+    for i in 264..300 { assert (frames[i].cur_x - frames[i - 1].cur_x).abs() < 0.03 }
+}
+
+test "the view follows the pointer back for a loop" {
+    let take = take_of(8.0)
+    let events = reach(3.0, 1.0, 0.1, 0.5, 0.9, 0.5)
+    let e = bare(take)
+    e.zooms = [zoom(0.0, 8.0)]
+    e.pointer.r#loop = true
+    let frames = reel.bake(take, events, e, 60)
+    assert frames[400].cx == 0.75
+    assert (frames[479].cur_x - frames[479].cx).abs() * 2.0 < 0.5
+}
+
+test "a video of a frame or two can loop" {
+    for seconds in [0.01f64, 0.03, 0.2] {
+        let take = take_of(seconds)
+        let e = bare(take)
+        e.pointer.r#loop = true
+        let frames = reel.bake(take, reach(0.2, 0.2, 0.1, 0.1, 0.9, 0.9), e, 60)
+        assert (frames[frames.len() - 1].cur_x - frames[0].cur_x).abs() < 1e-6
+    }
+}
+
 test "a click dips the pointer and sends out a ring" {
     let take = take_of(6.0)
     let events = clicks([(2.0, 0.3, 0.7)])
