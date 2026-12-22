@@ -11,7 +11,7 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, on: boo
 }
 
 pub fn icon_sized<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, side: f32, pt: f32, on: bool, move msg: Msg) {
-    vial.kit.icon_with(mut v, key, label, symbol, side, pt, on, move msg, { mut v => })
+    vial.kit.icon_with(mut v, key, label, symbol, side, pt, on, move msg, { _ => })
 }
 
 /// `more` runs right after the button itself is drawn, so it can attach a handler to it.
