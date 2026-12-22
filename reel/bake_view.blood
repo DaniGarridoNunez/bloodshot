@@ -1,0 +1,103 @@
+/// Where the view looks: zooming, following the pointer, and staying inside the canvas.
+///
+/// The view's centre is kept as an offset from the middle, as a share of the furthest it may go at
+/// the current magnification. Any share in -1..1 is inside the canvas, and holding one still while
+/// the magnification changes zooms straight at one point of the picture.
+namespace reel
+
+/// Half of the part of the view the pointer can roam without moving it, as a share of the view.
+priv const ROAM: f64 = 0.2
+/// For this many seconds a new zoom aims at where the pointer will be at the end of them, so it
+/// goes straight to the click it is there for. The same second `auto_zooms` starts early.
+priv const AIM: f64 = LEAD
+
+/// Seconds a zoom takes to arrive.
+priv fn response(pace: reel.Pace) -> f64 {
+    match pace {
+        .Calm => 1.0
+        .Smooth => 0.7
+        .Quick => 0.45
+    }
+}
+
+/// Finds the span around each of a series of rising times.
+@derive(Copy)
+priv struct Seek { i: u64 = 0 }
+
+priv fn seek(mut k: Seek, spans: Vec<reel.Span>, s: f64) -> Option<u64> {
+    while k.i < spans.len() && spans[k.i].b <= s { k.i += 1 }
+    if k.i < spans.len() && spans[k.i].a <= s { .Some(k.i) } else { .None }
+}
+
+/// Eases towards a place on one axis.
+@derive(Copy)
+priv struct Axis {
+    /// The canvas point the view wants in its middle.
+    aim: f64 = 0.5
+    /// The offset, -1..1, and where it is going.
+    share: reel.Spring = reel.Spring { at: 0.0 }
+    to: f64 = 0.0
+}
+
+priv fn aim_axis(mut a: Axis, look: f64, roam: f64, level: f64) {
+    let reach = 0.5 - 0.5 / level
+    let aim = std.f64.clamp(a.aim, look - roam, look + roam)
+    a.aim = std.f64.clamp(aim, 0.5 - reach, 0.5 + reach)
+    a.to = (a.aim - 0.5) / reach
+}
+
+priv fn step_axis(mut a: Axis, jump: bool, pull: reel.Pull) {
+    if jump { a.share = reel.Spring { at: a.to } } else { a.share.step(a.to, pull) }
+}
+
+priv fn centre(a: Axis, zoom: f64) -> f32 {
+    (0.5 + std.f64.clamp(a.share.at, -1.0, 1.0) * (0.5 - 0.5 / zoom)).to_f32()
+}
+
+priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
+    if e.zooms.is_empty() { return }
+    let card = card_of(take, e.look)
+    let pull = reel.Pull.new(response(e.motion.pace), r.fps)
+    let lag = (pull.lag() * r.fps).to_u64()
+    let spans = [z.at for z in e.zooms]
+    let k = Seek {}
+    for part in 1..r.breaks.len() {
+        let (from, to) = (r.breaks[part - 1], r.breaks[part])
+        // In log space, so 1 to 2 feels like 2 to 4.
+        let level = reel.Spring { at: 0.0 }
+        let (x, y) = (Axis {}, Axis {})
+        let current: Option<u64> = .None
+        let arrives: u64 = 0
+        for i in from..to {
+            let now = seek(mut k, spans, r.frames[i].src)
+            let goal: f64 = 0.0
+            if now is .Some(n) {
+                let z = e.zooms[n]
+                let magnify = z.level.to_f64()
+                goal = std.f64.ln(magnify)
+                let fresh = now != current
+                if fresh { arrives = if i == from { i } else { i + (AIM * r.fps).to_u64() } }
+                let (px, py): (f32, f32) = match z.focus {
+                    .At { x, y } => (x, y)
+                    .Follow => {
+                        let ahead = std.num.min(std.num.max(i + lag, arrives), to - 1)
+                        (r.frames[ahead].cur_x, r.frames[ahead].cur_y)
+                    }
+                }
+                let roam: f64 = if fresh || z.focus != .Follow { 0.0 } else { ROAM / magnify }
+                aim_axis(mut x, card.x + std.f64.clamp(px.to_f64(), 0.0, 1.0) * card.w, roam, magnify)
+                aim_axis(mut y, card.y + std.f64.clamp(py.to_f64(), 0.0, 1.0) * card.h, roam, magnify)
+            }
+            current = now
+            // While nothing is magnified the offset can't be seen, so it needs no easing.
+            let hidden = i == from || level.at < 1e-3
+            step_axis(mut x, hidden, pull)
+            step_axis(mut y, hidden, pull)
+            if i == from { level.at = goal } else { level.step(goal, pull) }
+            let zoom = std.f64.exp(level.at)
+            r.frames[i].zoom = zoom.to_f32()
+            r.frames[i].cx = centre(x, zoom)
+            r.frames[i].cy = centre(y, zoom)
+        }
+    }
+}

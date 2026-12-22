@@ -1,46 +1,52 @@
-/// Turns a document into the exact list of frames to draw.
+/// Turns a document into the exact list of frames to draw. The timeline is laid out first, then the
+/// pointer, its clicks, the view and the camera are each filled in over all of it, so the view can
+/// look ahead to where the pointer will be.
 namespace reel
 
 /// One `Frame` for each output frame at `fps`. Same input, same bytes.
 pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32) -> Vec<reel.Frame> {
-    let n = (e.duration() * fps.to_f64()).to_u64()
-    let out: Vec<reel.Frame> = Vec.with_capacity(n)
-    for i in 0..n {
-        out.push(reel.Frame {
-            src: e.to_src(i.to_f64() / fps.to_f64()), zoom: 1.0, cx: 0.5, cy: 0.5
-            cur_x: 0.5, cur_y: 0.5, cur_scale: 1.0, cur_alpha: 0.0, shape: 0u32
-            ring_x: 0.0, ring_y: 0.0, ring_t: 1.0
-            cam_x: 0.5, cam_y: 0.5, cam_w: 0.0, cam_h: 0.0, cam_r: 0.0, cam_alpha: 0.0
-        })
+    let r = lay_out(e, fps)
+    if e.pointer.show {
+        fill_pointer(take, events, e.pointer, mut r)
+        fill_clicks(events, e.pointer.click, mut r)
     }
-    out
+    fill_view(take, e, mut r)
+    if e.camera.show && take.cam_w > 0 { fill_camera(take, e, mut r) }
+    r.frames
 }
 
-/// The part of the look that holds for the whole export.
-pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
-    let none: simd<f32, 4> = std.simd.f32x4.from_array([0.0, 0.0, 0.0, 0.0])
-    reel.Style {
-        card: std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0]), bg0: none, bg1: none, bg2: none, bg3: none, bg4: none
-        cam_border_rgba: none, cam_uv: std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0]), ring_rgba: none
-        bg_kind: reel.BG_COLOR, bg_seed: 0.0, bg_blur: 0.0, radius: 0.0, shadow: 0.0, motion_blur: 0.0
-        cur_pt: 0.001, cam_border: 0.0, cam_shadow: 0.0, cam_squircle: 0.0, ring: 0.0, aspect: reel.aspect(take, e.look)
-    }
+/// Frames being filled in.
+priv struct Reel {
+    frames: Vec<reel.Frame>
+    fps: f64
+    /// Where a cut skips content, as the index of the first frame after it. Starts with 0 and ends
+    /// with the frame count, so frames between two of these play without a break.
+    breaks: Vec<u64>
 }
 
-/// Canvas width divided by height for `look`.
-pub fn aspect(take: reel.Take, look: reel.Look) -> f32 {
-    match look.aspect {
-        .Auto => take.w.to_f32() / take.h.to_f32()
-        .Wide => 16.0 / 9.0
-        .Classic => 4.0 / 3.0
-        .Square => 1.0
-        .Tall => 9.0 / 16.0
+priv fn lay_out(e: reel.Edit, fps: u32) -> Reel {
+    let rate = fps.to_f64()
+    let n = std.f64.ceil(e.duration() * rate - 1e-6).to_u64()
+    let frames: Vec<reel.Frame> = Vec.with_capacity(n)
+    let breaks: Vec<u64> = []
+    let start: f64 = 0.0
+    let last: f64 = -1.0
+    for c in e.clips {
+        if c.at.a > last { breaks.push(frames.len()) }
+        let end = start + c.length()
+        while frames.len() < n {
+            let t = frames.len().to_f64() / rate
+            if t >= end { break }
+            frames.push(reel.Frame {
+                src: std.f64.min(c.at.a + (t - start) * c.speed, c.at.b), zoom: 1.0, cx: 0.5, cy: 0.5
+                cur_x: 0.5, cur_y: 0.5, cur_scale: 1.0, cur_alpha: 0.0, shape: 0
+                ring_x: 0.5, ring_y: 0.5, ring_t: 1.0
+                cam_x: 0.5, cam_y: 0.5, cam_w: 0.0, cam_h: 0.0, cam_r: 0.0, cam_alpha: 0.0
+            })
+        }
+        start = end
+        last = c.at.b
     }
-}
-
-/// Export size in pixels at `height`, both even.
-pub fn canvas(take: reel.Take, look: reel.Look, height: u32) -> (u32, u32) {
-    let h = height & ~1u32
-    let w = (h.to_f32() * reel.aspect(take, look) / 2.0 + 0.5).to_u32() * 2u32
-    (w, h)
+    breaks.push(frames.len())
+    Reel { frames, fps: rate, breaks }
 }

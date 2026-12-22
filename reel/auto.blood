@@ -67,25 +67,25 @@ pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
 }
 
 /// The magnification that shows the whole box with its margin.
-priv fn framing_level(s: reel.Framing) -> f32 {
+priv fn framing_level(s: Framing) -> f32 {
     std.f32.min(LEVEL, 1.0 / (std.f32.max(s.x1 - s.x0, s.y1 - s.y0) + 2.0 * MARGIN))
 }
 
 /// The smallest framing that holds both.
-priv fn both(p: reel.Framing, q: reel.Framing) -> reel.Framing {
-    reel.Framing {
+priv fn both(p: Framing, q: Framing) -> Framing {
+    Framing {
         a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b)
         x0: std.f32.min(p.x0, q.x0), y0: std.f32.min(p.y0, q.y0)
         x1: std.f32.max(p.x1, q.x1), y1: std.f32.max(p.y1, q.y1)
     }
 }
 
-priv fn framings(events: [reel.Event]) -> Vec<reel.Framing> {
-    let list: Vec<reel.Framing> = []
+priv fn framings(events: [reel.Event]) -> Vec<Framing> {
+    let list: Vec<Framing> = []
     // The button that is down now, and everywhere it has been dragged.
-    let press: Option<reel.Framing> = .None
+    let press: Option<Framing> = .None
     for e in events {
-        let here = reel.Framing { a: e.t, b: e.t, x0: e.x, y0: e.y, x1: e.x, y1: e.y }
+        let here = Framing { a: e.t, b: e.t, x0: e.x, y0: e.y, x1: e.x, y1: e.y }
         let inside = e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0
         match e.kind {
             reel.DOWN => {
@@ -97,7 +97,7 @@ priv fn framings(events: [reel.Event]) -> Vec<reel.Framing> {
             }
             reel.UP => {
                 if press is .Some(p) {
-                    add_framing(mut list, if inside { both(p, here) } else { reel.Framing { b: e.t, ..p } })
+                    add_framing(mut list, if inside { both(p, here) } else { Framing { b: e.t, ..p } })
                     press = .None
                 }
             }
@@ -112,7 +112,7 @@ priv fn framings(events: [reel.Event]) -> Vec<reel.Framing> {
 }
 
 /// Joins `s` to the newest framing when one view can hold both, or starts a new one.
-priv fn add_framing(mut list: Vec<reel.Framing>, s: reel.Framing) {
+priv fn add_framing(mut list: Vec<Framing>, s: Framing) {
     let n = list.len()
     if n > 0 && s.a - list[n - 1].b <= PAUSE {
         let joined = both(list[n - 1], s)
