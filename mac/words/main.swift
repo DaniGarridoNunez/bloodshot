@@ -128,9 +128,9 @@ func hear(_ movie: URL, _ language: String) async throws {
         } catch let failure as Failure {
             say("fail " + failure.why)
         } catch {
-            // The engine's descriptions go on for a hundred lines.
+            // Only the first line: the engine adds its whole stack.
             let e = error as NSError
-            fputs("vial-words: \(e.domain) \(e.code) \(e.localizedDescription.prefix(200))\n", stderr)
+            fputs("vial-words: \(e.domain) \(e.code) \(e.localizedDescription.prefix { $0 != "\n" })\n", stderr)
             say("fail The speech engine of this Mac does not answer. Restarting the Mac usually helps.")
         }
         _exit(0) // the engine's own threads may be stuck
