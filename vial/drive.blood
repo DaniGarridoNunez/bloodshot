@@ -17,6 +17,7 @@ pub enum Act {
     Event { kind: u32, mods: u32, a: i32, b: i32 }
     Shot(str)
     Open(str)
+    Toggle
     Quit
 }
 
@@ -45,6 +46,7 @@ pub fn cues(script: str) -> Vec<vial.Cue> fails { std.Malformed } {
 priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
     let at = std.num.parse_f64(word(w, 0)?)?
     match word(w, 1)? {
+        "toggle" => out.push(vial.Cue { at, win: "", act: .Toggle })
         "quit" => out.push(vial.Cue { at, win: "", act: .Quit })
         "open" => out.push(vial.Cue { at, win: "", act: .Open(word(w, 2)?) })
         "shot" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Shot(word(w, 3)?) })
@@ -104,6 +106,7 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
         let cue = p.cues[p.next].clone()
         p.next += 1
         match cue.act {
+            .Toggle => tell(mut r, mut s, .Toggle)
             .Quit => tell(mut r, mut s, .Quit)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
             .Shot(path) => with_named(mut r, s, cue.win) { mut w => { let _ = w.screenshot(path) } }

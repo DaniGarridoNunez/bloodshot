@@ -1,0 +1,66 @@
+namespace reel
+
+priv const CMD: u32 = 1u32 << 24
+priv const SHIFT: u32 = 2u32 << 24
+priv const OPTION: u32 = 4u32 << 24
+priv const CONTROL: u32 = 8u32 << 24
+priv const ESCAPE: u32 = 0x238B
+priv const RETURN: u32 = 0x23CE
+priv const DELETE: u32 = 0x232B
+priv const SPACE: u32 = 0x2423
+priv const RIGHT: u32 = 0x2192
+
+priv fn key(t: f64, arg: u32) -> reel.Event { reel.Event { arg, ..event(t, reel.KEY, 0.5, 0.5) } }
+
+/// The labels as text: "start-end keys", to a tenth.
+priv fn labels_of(events: Vec<reel.Event>) -> str {
+    let parts = ["${tenth(l.a)}-${tenth(l.b)} ${l.text}" for l in reel.labels(events)]
+    std.text.join(parts, ", ")
+}
+
+test "a shortcut shows its modifiers in Apple's order" {
+    assert labels_of([key(1.0, 'K' | CMD | SHIFT | OPTION | CONTROL)]) == "1.0-2.2 ⌃⌥⇧⌘K"
+    assert labels_of([key(1.0, 'S' | CMD)]) == "1.0-2.2 ⌘S"
+    assert labels_of([key(1.0, ESCAPE), key(5.0, RIGHT | OPTION)]) == "1.0-2.2 ⎋, 5.0-6.2 ⌥→"
+}
+
+test "the same keys again stay, other keys take over at once" {
+    let undo = 'Z' | CMD
+    assert labels_of([key(1.0, undo), key(1.5, undo), key(2.6, undo)]) == "1.0-3.8 ⌘Z"
+    assert labels_of([key(1.0, undo), key(1.5, 'Z' | CMD | SHIFT)]) == "1.0-1.5 ⌘Z, 1.5-2.7 ⇧⌘Z"
+    assert labels_of([key(1.0, undo), key(4.0, undo)]) == "1.0-2.2 ⌘Z, 4.0-5.2 ⌘Z"
+}
+
+test "writing shows nothing, not even its spaces and returns" {
+    let words = many(reel.KEY, 1.0, 0.2, 10, 0.5, 0.5)
+    words.append_copy([key(3.0, SPACE), key(3.2, 0), key(3.4, DELETE), key(3.6, DELETE), key(4.5, RETURN)])
+    assert labels_of(words) == ""
+    // Copying while writing is still a shortcut.
+    words.append_copy([key(4.6, 'C' | CMD)])
+    assert labels_of(words) == "4.6-5.8 ⌘C"
+}
+
+test "a space on its own shows" {
+    assert labels_of([key(1.0, SPACE), key(6.0, 0)]) == "1.0-2.2 ␣"
+}
+
+test "clicks and moves are not keys" {
+    assert labels_of(clicks([(1.0, 0.5, 0.5)])) == ""
+}
+
+test "labels are sorted and never overlap" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let keys: [u32; 6] = [0, SPACE, RETURN, 'C' | CMD, 'V' | CMD, RIGHT]
+    let events: Vec<reel.Event> = []
+    let t: f64 = 0.0
+    for _ in 0..300 {
+        events.push(key(t, keys[r.below(6)]))
+        if r.below(5) > 0 { t += r.unit() * 0.8 }
+    }
+    let list = reel.labels(events)
+    assert list.len() > 0
+    for i in 0..list.len() {
+        assert list[i].b > list[i].a
+        if i > 0 { assert list[i].a >= list[i - 1].b }
+    }
+}

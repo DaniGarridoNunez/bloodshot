@@ -1,0 +1,94 @@
+#!/bin/sh
+# Uses the real app from the first key to the finished file, twice at once, and reads the results back.
+# Works on a locked Mac, with a movie in place of the screen and made up devices.
+#   clock   records a clock, cuts out its third second and exports. Every frame has to show the right time
+#   zoom    records two clicks and exports. The video has to zoom in on them by itself
+#   scripts/test_app.sh [<program>]
+#   WORK=<new folder>  keeps everything there. It is deleted otherwise
+set -eu
+cd "$(dirname "$0")/.."
+app=${1:-build/Vial.app/Contents/MacOS/Vial}
+mkdir -p build
+[ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
+[ -f build/clock.mov ] || build/stage build/clock.mov 8
+work=$(mktemp -d)
+pids=
+trap 'for p in $pids; do kill -9 $p 2>/dev/null || true; done; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
+
+# Starts Vial at home in $1 with the settings $2. The script and the pointer are in that folder.
+vial() {
+    mkdir -p "$1/Library/Application Support/Vial"
+    printf '%s' "$2" > "$1/Library/Application Support/Vial/settings.json"
+    HOME=$1 VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$1/pointer VIAL_DRIVE=$1/drive "$app" 2>"$1/err.txt" &
+    pids="$pids $!"
+}
+mkdir "$work/clock" "$work/zoom"
+printf '0 864 900 move\n' > "$work/clock/pointer"
+# Two of these keys are Right with Shift, which steps a second.
+cat > "$work/clock/drive" <<E1
+1.0 key Bar 13
+1.4 key Bar 13
+6.0 toggle
+8.0 key Desk 63235 2
+8.1 key Desk 63235 2
+8.3 key Desk 115
+8.5 key Desk 63235 2
+8.7 key Desk 115
+9.0 click Desk 720 737
+9.3 key Desk 127
+9.6 shot Desk $work/clock/desk.png
+9.9 target $work/clock/out.mp4
+E1
+printf '0 864 900 move\n1.4 864 900 move\n2.2 558 370 move\n2.4 558 370 down\n2.5 558 370 up\n3.2 700 430 move\n3.4 700 430 down\n3.5 700 430 up\n' > "$work/zoom/pointer"
+cat > "$work/zoom/drive" <<E2
+1.0 key Bar 13
+1.4 key Bar 13
+7.0 toggle
+9.0 target $work/zoom/out.mp4
+E2
+plain='"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}'
+vial "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}"
+vial "$work/zoom" '{"deck":{"camera":"fake:camera","mic":""}}'
+sleep 10
+for i in $(seq 30); do
+    for w in clock zoom; do [ -f "$work/$w/done" ] || { ffprobe -v error "$work/$w/out.mp4" 2>/dev/null && : > "$work/$w/done"; }; done
+    [ -f "$work/clock/done" ] && [ -f "$work/zoom/done" ] && break
+    sleep 0.5
+done
+for p in $pids; do kill -0 "$p" 2>/dev/null || echo "FAIL Vial died"; done
+python3 - "$work" <<'P'
+import glob, json, subprocess, sys
+work, bad = sys.argv[1], 0
+def check(ok, what):
+    global bad
+    bad += not ok
+    print("ok  " if ok else "FAIL", what)
+def load(w, name): return json.load(open(glob.glob(f"{work}/{w}/Movies/Vial/*/{name}.json")[0]))
+def seconds(w, kind):
+    return float(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", kind, "-show_entries", "stream=duration", "-of", "csv=p=0", f"{work}/{w}/out.mp4"]).split()[0])
+
+take, edit = load("clock", "take"), load("clock", "edit")
+clips = [(c["at"]["a"], c["at"]["b"]) for c in edit["clips"]]
+check(len(clips) == 2 and abs(clips[0][1] - 2) < 0.02 and abs(clips[1][0] - 3) < 0.02, f"the third second is cut out: {clips}")
+kept = sum(b - a for a, b in clips)
+check(abs(seconds("clock", "v:0") - kept) < 0.03 and abs(seconds("clock", "a:0") - kept) < 0.06, f"{kept:.2f} s of picture and sound")
+rows = [l.split() for l in subprocess.check_output([sys.executable, "tools/stage/read.py", f"{work}/clock/out.mp4", "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True).splitlines()]
+read = [(float(t), float(c)) for t, c in rows if c != "-"]
+check(len(read) > 0.98 * 60 * kept, f"the clock can be read in {len(read)} of {len(rows)} frames")
+if read:
+    zero = read[0][1] - read[0][0]
+    off = [c - (t + zero + (1 if t >= 2 - 1e-6 else 0)) for t, c in read]
+    check(max(map(abs, off)) < 0.034, f"every frame shows its time, at most {1000 * max(map(abs, off)):.0f} ms off")
+
+edit = load("zoom", "edit")
+zooms = [(round(z["at"]["a"], 1), round(z["at"]["b"], 1), z["level"]) for z in edit["zooms"]]
+check(len(zooms) == 1 and zooms[0][0] < 2.4 < zooms[0][1], f"one zoom around both clicks: {zooms}")
+def pixel(t, x, y):
+    """The colour at a share of the frame at `t`."""
+    p = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(t), "-i", f"{work}/zoom/out.mp4", "-frames:v", "1", "-vf", f"crop=2:2:iw*{x}:ih*{y},scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    return tuple(p)
+wide, near = pixel(0.5, 0.02, 0.5), pixel(3.0, 0.02, 0.5)
+check(max(abs(a - b) for a, b in zip(wide, near)) > 12, f"the backdrop at the left edge {wide} makes way for the picture {near}")
+check(abs(seconds("zoom", "v:0") - load("zoom", "take")["duration"]) < 0.03, "all of it is exported")
+sys.exit(bad > 0)
+P

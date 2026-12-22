@@ -97,8 +97,9 @@ typedef struct Style {
     float cam_squircle;
     float ring;
     float aspect;
+    uint32_t cam_back;
 } Style;
-_Static_assert(sizeof(Style) == 192, "Style: size");
+_Static_assert(sizeof(Style) == 208, "Style: size");
 _Static_assert(_Alignof(Style) == 16, "Style: align");
 _Static_assert(offsetof(Style, card) == 0, "Style.card: offset");
 _Static_assert(offsetof(Style, bg0) == 16, "Style.bg0: offset");
@@ -121,6 +122,7 @@ _Static_assert(offsetof(Style, cam_shadow) == 176, "Style.cam_shadow: offset");
 _Static_assert(offsetof(Style, cam_squircle) == 180, "Style.cam_squircle: offset");
 _Static_assert(offsetof(Style, ring) == 184, "Style.ring: offset");
 _Static_assert(offsetof(Style, aspect) == 188, "Style.aspect: offset");
+_Static_assert(offsetof(Style, cam_back) == 192, "Style.cam_back: offset");
 
 typedef struct Target {
     uint64_t id;

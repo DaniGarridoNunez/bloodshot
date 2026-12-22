@@ -1,4 +1,8 @@
-/// Where the view looks: zooming, following the pointer, and staying inside the canvas.
+/// Where the view looks: zooming, following the pointer, and staying on the recorded picture.
+///
+/// A magnified view comes to rest where it shows nothing but the picture, because a thin line of
+/// backdrop along one side looks like a mistake. Where the picture is smaller than the view, it sits
+/// in the middle.
 ///
 /// The view's centre is kept as an offset from the middle, as a share of the furthest it may go at
 /// the current magnification. Any share in -1..1 is inside the canvas, and holding one still while
@@ -47,9 +51,11 @@ priv struct Axis {
     to: f64 = 0.0
 }
 
-priv fn aim_axis(mut a: Axis, look: f64, roam: f64, level: f64) {
+/// The picture lies between `lo` and `hi`.
+priv fn aim_axis(mut a: Axis, look: f64, roam: f64, level: f64, lo: f64, hi: f64) {
     let reach = 0.5 - 0.5 / level
-    let aim = std.f64.clamp(a.aim, look - roam, look + roam)
+    let slack = std.f64.max((hi - lo) / 2.0 - 0.5 / level, 0.0)
+    let aim = std.f64.clamp(std.f64.clamp(a.aim, look - roam, look + roam), (lo + hi) / 2.0 - slack, (lo + hi) / 2.0 + slack)
     a.aim = std.f64.clamp(aim, 0.5 - reach, 0.5 + reach)
     a.to = (a.aim - 0.5) / reach
 }
@@ -58,10 +64,13 @@ priv fn step_axis(mut a: Axis, jump: bool, pull: reel.Pull) {
     if jump { a.share = reel.Spring { at: a.to } } else { a.share.step(a.to, pull) }
 }
 
-/// Keeps the canvas point `at` in view when the spring is too slow for it.
-priv fn push_axis(mut a: Axis, at: f64, zoom: f64, most: f64) {
+/// Keeps the canvas point `look` in view when the spring is too slow for it. At the edge of the picture,
+/// from `lo` to `hi`, it may come up to the edge of the view.
+priv fn push_axis(mut a: Axis, look: f64, zoom: f64, most: f64, lo: f64, hi: f64) {
     let reach = 0.5 - 0.5 / zoom
     let centre = 0.5 + a.share.at * reach
+    let edge = std.f64.min((0.5 - PUSH) / zoom, (hi - lo) / 2.0)
+    let at = std.f64.clamp(look, lo + edge, hi - edge)
     let push = std.f64.clamp(centre, at - PUSH / zoom, at + PUSH / zoom) - centre
     a.share.at += std.f64.clamp(push, -most, most) / reach
 }
@@ -100,8 +109,8 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
                     .Follow => pointer_on_canvas(card, r.frames[std.num.min(std.num.max(i + lag, arrives), to - 1)])
                 }
                 let roam: f64 = if fresh || !follows { 0.0 } else { ROAM / magnify }
-                aim_axis(mut x, look_x, roam, magnify)
-                aim_axis(mut y, look_y, roam, magnify)
+                aim_axis(mut x, look_x, roam, magnify, card.x, card.x + card.w)
+                aim_axis(mut y, look_y, roam, magnify, card.y, card.y + card.h)
             }
             current = now
             // While nothing is magnified the offset can't be seen, so it needs no easing.
@@ -112,8 +121,8 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
             let zoom = std.f64.exp(level.at)
             if follows && i >= arrives {
                 let (at_x, at_y) = pointer_on_canvas(card, r.frames[i])
-                push_axis(mut x, at_x, zoom, PUSH_SPEED / r.fps)
-                push_axis(mut y, at_y, zoom, PUSH_SPEED / r.fps)
+                push_axis(mut x, at_x, zoom, PUSH_SPEED / r.fps, card.x, card.x + card.w)
+                push_axis(mut y, at_y, zoom, PUSH_SPEED / r.fps, card.y, card.y + card.h)
             }
             r.frames[i].zoom = zoom.to_f32()
             r.frames[i].cx = centre(x, zoom)

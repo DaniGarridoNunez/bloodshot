@@ -1,7 +1,8 @@
 /// Every way the document can change. Each call leaves clips, zooms and scenes sorted, disjoint,
-/// at least `MIN_SPAN` long and inside the take, whatever it is asked for.
+/// at least `MIN_SPAN` long and inside the take, whatever it is asked for. Covers are the same but
+/// may overlap.
 ///
-/// Zooms and scenes are blocks. A block is dragged through kept time, which is source time with the
+/// Zooms, scenes and covers are blocks. A block is dragged through kept time, which is source time with the
 /// cuts closed up, so it keeps its length when it crosses a cut. A block that lies in a cut can't be
 /// seen, so it never stops a drag. It gives way to whatever is dropped on it.
 ///
@@ -130,12 +131,54 @@ priv fn Edit.place_scene(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
 pub fn Edit.set_scene(mut e: reel.Edit, i: u64, shot: reel.Shot) { e.scenes[i].shot = shot }
 pub fn Edit.remove_scene(mut e: reel.Edit, i: u64) { let _ = e.scenes.try_remove(i) }
 
+/// The same edits for covers. Other covers never stop one. A new one lies in the middle of the picture.
+pub fn Edit.add_cover(mut e: reel.Edit, take: reel.Take, s: f64, kind: reel.CoverKind) -> Option<u64> {
+    let .Some(at) = fresh_block(e, take, [], s) else { return .None }
+    .Some(insert(mut e.covers, reel.Cover { at, kind, x: 0.35, y: 0.4, w: 0.3, h: 0.2 }) { c => c.at })
+}
+
+pub fn Edit.move_cover(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) -> u64 {
+    let .Some(at) = moved(e, take, [e.covers[i].at], 0, s) else { return i }
+    e.place_cover(i, at)
+}
+
+pub fn Edit.resize_cover(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) -> u64 {
+    let .Some(at) = resized(e, take, [e.covers[i].at], 0, edge, s) else { return i }
+    e.place_cover(i, at)
+}
+
+priv fn Edit.place_cover(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
+    let c = reel.Cover { at, ..e.covers[i] }
+    e.covers.try_remove(i)
+    insert(mut e.covers, c) { c => c.at }
+}
+
+/// Gives cover `i` a new box. What lies outside the picture is cut off, so this fits a dragged
+/// corner. `shift_cover` fits a dragged box.
+pub fn Edit.set_cover(mut e: reel.Edit, i: u64, x: f32, y: f32, w: f32, h: f32) {
+    let (x0, y0) = (std.f32.clamp(x, 0.0, 1.0 - reel.MIN_COVER), std.f32.clamp(y, 0.0, 1.0 - reel.MIN_COVER))
+    let (x1, y1) = (std.f32.clamp(x + w, x0 + reel.MIN_COVER, 1.0), std.f32.clamp(y + h, y0 + reel.MIN_COVER, 1.0))
+    e.covers[i] = reel.Cover { x: x0, y: y0, w: x1 - x0, h: y1 - y0, ..e.covers[i] }
+}
+
+/// Moves the box of cover `i` to `x, y`. It keeps its size and stops at the edge of the picture.
+pub fn Edit.shift_cover(mut e: reel.Edit, i: u64, x: f32, y: f32) {
+    e.covers[i].x = std.f32.clamp(x, 0.0, 1.0 - e.covers[i].w)
+    e.covers[i].y = std.f32.clamp(y, 0.0, 1.0 - e.covers[i].h)
+}
+
+pub fn Edit.remove_cover(mut e: reel.Edit, i: u64) { let _ = e.covers.try_remove(i) }
+
 priv fn overlap(p: reel.Span, q: reel.Span) -> bool { p.a < q.b && q.a < p.b }
 
 /// Puts `x` in its sorted place, dropping whatever it lands on. Returns its index.
 priv fn put<T: std.Copy>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64 {
     list.retain { o => !overlap(at(o), at(x)) }
-    let i = list.count { o => at(o).a < at(x).a }
+    insert(mut list, x, at)
+}
+
+priv fn insert<T: std.Copy>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64 {
+    let i = list.count { o => at(o).a <= at(x).a }
     list.push(x)
     list.sort_by { p, q => at(p).a.cmp(at(q).a) }
     i
