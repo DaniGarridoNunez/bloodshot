@@ -379,6 +379,11 @@ static NSString *explain(NSError *e) {
     [self add:(Event){.t = t, .x = at.x, .y = at.y, .kind = p.kind, .arg = p.arg}];
 }
 
+- (void)mark {
+    double now = host_now();
+    dispatch_async(queue, ^{ [self poke:(Poke){.at = now, .where = [self->pointer whereAt:now], .kind = MARK}]; });
+}
+
 - (void)add:(Event)e {
     const Event *all = pending.bytes;
     size_t i = pending.length / sizeof e;
@@ -527,6 +532,7 @@ void lens_rec_start(const Capture *c, Bytes dir, size_t n) {
 void lens_rec_pause(bool on) { [recorder pause:on]; }
 void lens_rec_stop(void) { [recorder stop:false]; }
 void lens_rec_cancel(void) { [recorder stop:true]; }
+void lens_rec_mark(void) { [recorder mark]; }
 
 void lens_rec(Rec *out) { *out = recorder ? recorder.state : (Rec){.phase = IDLE}; }
 size_t lens_rec_events(uint64_t from, Event *out, size_t cap) { return [recorder eventsFrom:from to:out cap:cap]; }

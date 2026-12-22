@@ -723,6 +723,60 @@ static void test_pointer(void) {
     check([listing(dir) isEqual:(@[@"cursor-0.png", @"cursor-1.png", @"cursor-2.png", @"cursors.txt"])], @"saved once each");
 }
 
+static uint32_t kept(unsigned short code, NSEventModifierFlags held, NSString *typed) {
+    return kept_of_key([NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:held timestamp:0 windowNumber:0 context:nil
+                                      characters:typed charactersIgnoringModifiers:typed isARepeat:NO keyCode:code]);
+}
+
+// Records the movie `test_capture.sh` made, so this one works on a locked screen.
+static void test_keys(void) {
+    printf("keys and marks\n");
+    const NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift, opt = NSEventModifierFlagOption, ctrl = NSEventModifierFlagControl, caps = NSEventModifierFlagCapsLock;
+    // Every key there is, but for the ten with a name.
+    int told = 0;
+    for (unsigned short code = 0; code < 128; code++) {
+        if ([@[@36, @76, @53, @48, @51, @49, @123, @124, @125, @126] containsObject:@(code)]) continue;
+        NSEventModifierFlags writing[] = {0, shift, opt, shift | opt, caps, caps | shift};
+        for (int i = 0; i < 6; i++) told += kept(code, writing[i], @"s") != 0;
+    }
+    check(told == 0, @"nothing is kept of a key that can write (%d of 708 were)", told);
+    check(kept(40, cmd, @"k") == ('K' | 1 << 24) && kept(40, cmd | shift, @"K") == ('K' | 3 << 24) && kept(40, ctrl | opt, @"\v") == ('K' | 12 << 24), @"a shortcut keeps its letter and what was held");
+    check(kept(36, 0, @"\r") == u'⏎' && kept(53, 0, @"\e") == u'⎋' && kept(49, cmd, @" ") == (u'␣' | 1 << 24) && kept(124, opt, @"") == (u'→' | 4 << 24), @"keys without a letter keep their sign");
+    check(kept(96, cmd, @"\uF708") == 0, @"a function key has none");
+
+    NSString *before = pointer_script, *file = [root stringByAppendingPathComponent:@"keys.script"];
+    [@"0 100 100 move\n0.4 100 100 key\n0.5 100 100 key ⇧⌘P\n0.6 200 100 key ⏎\n0.7 200 100 mark\n3 200 100 move\n" writeToFile:file atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    pointer_script = file, screen_movie = @"build/clock.mov";
+    lens_rec_mark();
+    start((Capture){.id = CGMainDisplayID(), .kind = DISPLAY, .fps = 60}, folder(@"keys"));
+    check(reach(1 << ROLLING, 5), @"rolling");
+    spin(1);
+    double at = rec().elapsed;
+    lens_rec_mark();
+    spin(0.2);
+    lens_rec_pause(true);
+    spin(0.1);
+    lens_rec_mark();
+    spin(0.1);
+    lens_rec_pause(false);
+    spin(0.3);
+    lens_rec_stop();
+    reach(1 << DONE, 5);
+    lens_rec_mark();
+    spin(0.1);
+    pointer_script = before, screen_movie = nil;
+    Event all[4096];
+    size_t n = lens_rec_events(0, all, 4096);
+    NSMutableString *said = NSMutableString.new;
+    double mark = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (all[i].kind == KEY) [said appendFormat:@"%x ", all[i].arg];
+        if (all[i].kind == MARK) [said appendString:@"mark "], mark = all[i].t;
+    }
+    check([said isEqual:@"0 3000050 23ce mark mark "], @"the take has these: %@", said);
+    check(fabs(mark - at) < 0.05, @"a mark made now is in the take now (%.3f, %.3f)", mark, at);
+}
+
 static void test_tray(void) {
     printf("menu bar item\n");
     lens_tray(0, 0);
@@ -846,7 +900,7 @@ int main(int argc, char **argv) {
         if (args.count > 1) disk = args[1];
         static const struct { const char *name; void (*run)(void); } tests[] = {
             {"killed", test_killed}, {"everything", test_everything}, {"move", test_move}, {"area", test_area}, {"still", test_still},
-            {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"tray", test_tray},
+            {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"tray", test_tray},
             {"lists", test_lists}, {"bubble", test_bubble}, {"sound", test_sound}};
         const char *only = getenv("ONLY");
         for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)

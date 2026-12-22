@@ -129,10 +129,14 @@ static void show_cam(Frame *f, float h, float round) {
     f->cam_h = h, f->cam_w = h / (16 / 9.0f), f->cam_x = 0.985f - f->cam_w / 2 - 0.012f, f->cam_y = 0.965f - h / 2, f->cam_r = round * h / 2, f->cam_alpha = 1;
 }
 
-static void shot(NSString *path, double t) {
-    if (!lens_still(t, 3840, 2160, bytes(path), strlen(path.UTF8String))) printf("%s\n", last_error().UTF8String);
+// With ONLY set, just the pictures with that in their name.
+static void shot_of(NSString *path, double t, uint32_t w, uint32_t h) {
+    if (getenv("ONLY") && !strstr(path.lastPathComponent.UTF8String, getenv("ONLY"))) return;
+    if (!lens_still(t, w, h, bytes(path), strlen(path.UTF8String))) printf("%s\n", last_error().UTF8String);
     else printf("%s\n", path.UTF8String);
 }
+
+static void shot(NSString *path, double t) { shot_of(path, t, 3840, 2160); }
 
 static void stills(NSString *out) {
     NSString *(^to)(NSString *) = ^(NSString *n) { return [out stringByAppendingPathComponent:n]; };
@@ -177,6 +181,44 @@ static void stills(NSString *out) {
     lens_style(&s);
     shot(to(@"7-image-blurred.png"), 0.5);
     lens_close();
+}
+
+// What is drawn over the picture: things hidden and lit, captions and keys.
+static void over(NSString *out) {
+    NSString *(^to)(NSString *) = ^(NSString *n) { return [out stringByAppendingPathComponent:n]; };
+    Cut all = { 0, 2, 1 };
+    for (int light = 0; light < 2; light++) {
+        show_take(in_folder(light ? @"light" : @"dark"), light);
+        Style s = show_style(&melts[light ? 3 : 0]);
+        lens_style(&s);
+        for (int near = 0; near < 2; near++) {
+            lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->zoom = near ? 2 : 1, f->cx = near ? 0.4f : 0.5f, f->cy = near ? 0.38f : 0.5f, f->cur_x = 0.46f, f->cur_y = 0.42f, f->cur_alpha = 1, f->shape = 9; show_cam(f, 0.24f, 0.55f); });
+            Veil hide[] = { { 0, 2, 0.21f, 0.13f, 0.17f, 0.024f, 0 }, { 0, 2, 0.205f, 0.378f, 0.32f, 0.1f, 0 }, { 0, 2, 0.02f, 0.18f, 0.08f, 0.02f, 0 } };
+            lens_veils(hide, 3);
+            shot(to([NSString stringWithFormat:@"hide-%s-%d.png", light ? "light" : "dark", near]), 0.5);
+            Veil lamp[] = { { 0, 2, 0.205f, 0.3f, 0.45f, 0.2f, 1 } };
+            lens_veils(lamp, 1);
+            shot(to([NSString stringWithFormat:@"lamp-%s-%d.png", light ? "light" : "dark", near]), 0.5);
+            lens_veils(NULL, 0);
+            Text both[] = { { .a = 0, .b = 2, .kind = 0 }, { .a = 0, .b = 2, .kind = 1 } };
+            say(both, near ? @[ @"So that is the whole trick.", @"⌃⌥⇧⌘⎋" ] : @[ @"A spring lands where it was sent, at any frame rate, and that is what makes it feel right.", @"⇧⌘P" ]);
+            shot(to([NSString stringWithFormat:@"text-%s-%d.png", light ? "light" : "dark", near]), 0.5);
+            lens_labels(NULL, 0, NULL, 0);
+        }
+
+        // Where there is less room: a tall video, and a large camera in one corner and in the other.
+        Text both[] = { { .a = 0, .b = 2, .kind = 0 }, { .a = 0, .b = 2, .kind = 1 } };
+        say(both, @[ @"A spring lands where it was sent, at any frame\nrate, and that is what makes it feel right.", @"⌘Z" ]);
+        lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { show_cam(f, 0.4f, 0.55f); if (light) f->cam_x = 1 - f->cam_x; });
+        shot(to([NSString stringWithFormat:@"text-large-%d.png", light]), 0.5);
+        s.aspect = 9 / 16.0f;
+        s.card = (blood_f32x4) { 0.06f, 0.34f, 0.88f, 0.88f * 9 / 16 * 2234 / 3456 };
+        lens_style(&s);
+        lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->cam_alpha = !light, f->cam_h = 0.2f, f->cam_w = 0.2f * 16 / 9, f->cam_x = 0.76f, f->cam_y = 0.86f, f->cam_r = 0.05f; });
+        shot_of(to([NSString stringWithFormat:@"text-tall-%d.png", light]), 0.5, 1080, 1920);
+        lens_labels(NULL, 0, NULL, 0);
+        lens_close();
+    }
 }
 
 static void sort(double *v, int n) {
