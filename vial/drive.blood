@@ -121,7 +121,12 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
                 win.set_logical_size(w, h)
                 let _ = win.post_event(ui.engine.EV_RESIZE, 0, w.to_i32() * 16, h.to_i32() * 16)
             }
-            .Shot(path) => with_named(mut r, s, cue.win) { mut w => { let _ = w.screenshot(path) } }
+            .Shot(path) => {
+                let refused = false
+                with_named(mut r, s, cue.win) { mut w => { refused = !w.screenshot(path) } }
+                // A window whose picture has just changed cannot be photographed until it draws again.
+                if refused && s.now < cue.at + 1.0 { p.next -= 1; return }
+            }
             .Event { kind, mods, a, b } => with_named(mut r, s, cue.win) { mut w => { let _ = w.post_event(kind, mods, a, b) } }
         }
     }
