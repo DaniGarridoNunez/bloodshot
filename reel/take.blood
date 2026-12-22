@@ -1,0 +1,49 @@
+/// What the recorder wrote. A take never changes after recording stops.
+namespace reel
+
+/// What was captured.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Source { Display, Window, Area }
+
+/// Facts about one recording. Times are seconds with pauses already removed.
+@derive(Eq, Show, std.Json)
+pub struct Take {
+    pub name: str
+    pub source: reel.Source = .Display
+    /// Captured size in pixels.
+    pub w: u32
+    pub h: u32
+    /// Pixels per point on the captured display.
+    pub scale: f32 = 2.0
+    pub duration: f64
+    /// Camera picture size in pixels, 0 when no camera was recorded.
+    pub cam_w: u32 = 0
+    pub cam_h: u32 = 0
+    /// Camera second = screen second - `cam_start`.
+    pub cam_start: f64 = 0.0
+    /// `screen.mov` carries its audio tracks in this order: system, then mic, each only if true.
+    pub system: bool = false
+    pub mic: bool = false
+    pub created_ms: u64 = 0
+}
+
+/// `Event.kind` values.
+pub const MOVE: u32 = 0u32
+pub const DOWN: u32 = 1u32
+pub const UP: u32 = 2u32
+pub const SCROLL: u32 = 3u32
+/// A key went down. Which key is never recorded.
+pub const KEY: u32 = 4u32
+
+/// One thing the pointer or keyboard did: 24 bytes, sorted by `t`.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Event {
+    /// Seconds from the start of the take, pauses removed.
+    pub t: f64
+    /// Pointer tip inside the captured picture, 0..1 from the top left. Outside 0..1 when it left.
+    pub x: f32
+    pub y: f32
+    pub kind: u32
+    /// `MOVE`: index of the pointer picture (`cursor-<n>.png`). `DOWN`/`UP`: 0 left, 1 right.
+    pub arg: u32
+}

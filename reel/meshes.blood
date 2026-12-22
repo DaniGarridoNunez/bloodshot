@@ -1,0 +1,13 @@
+/// Built-in backdrops. Each is five colours the shader melts together.
+namespace reel
+
+pub struct Mesh {
+    pub name: str
+    /// sRGB, back to front.
+    pub rgb: [u32; 5]
+    pub seed: f32
+}
+
+pub fn meshes() -> Vec<reel.Mesh> {
+    [reel.Mesh { name: "Vial", rgb: [0x12060A, 0x7A0F1E, 0xE5304A, 0xFF7A59, 0x2B0B2E], seed: 0.3 }]
+}

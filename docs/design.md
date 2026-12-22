@@ -1,0 +1,77 @@
+# Vial design
+
+Vial records a Mac screen and hands back a polished video. It is written in Blood. A thin
+Objective-C and Metal host does the work that only Apple frameworks can do.
+
+The goal is that somebody presses Record, does their thing, presses Stop, and already likes what
+they see. Everything after that is optional.
+
+## Packages
+
+| Package | Holds | May touch |
+| --- | --- | --- |
+| `reel` | The take, the edit, every rule about time, zoom, pointer and camera | Nothing. Pure functions |
+| `lens` | Capture, camera, compositing, playback, export | Apple frameworks, through one polled C interface |
+| `vial.kit` | Colours, type, springs, shared controls | `ui` |
+| `vial.deck` | The recording side: bar, picker, countdown, camera bubble | `reel`, `lens`, `vial.kit` |
+| `vial.desk` | The editor | `reel`, `lens`, `vial.kit` |
+| `vial` | Windows, menu bar item, hotkey, settings, routing between deck and desk | All of the above |
+
+One idea carries the whole app. `reel.bake` turns an edit into a flat list of `reel.Frame`, one for
+each output frame, and the host draws frame `i` when asked for output time `i / fps`. The preview
+and the export draw the same list with the same shader, so they cannot disagree. No Blood code runs
+on a foreign thread. Everything interesting can be tested without a screen.
+
+## Files of a recording
+
+`~/Movies/Vial/<name>.vial/` holds:
+
+| File | Written by | Holds |
+| --- | --- | --- |
+| `screen.mov` | `lens` | HEVC picture with no pointer in it, then up to two audio tracks: system, mic |
+| `camera.mov` | `lens` | HEVC camera picture, no sound. Absent without a camera |
+| `cursor-<n>.png`, `cursors.txt` | `lens` | Each pointer picture seen. A line `<n> <hot x> <hot y> <w> <h>` in points for each |
+| `events.bin` | Vial | Packed `reel.Event` |
+| `take.json` | Vial | `reel.Take` |
+| `edit.json` | Vial | `reel.Edit` |
+
+A take is never changed after recording stops. All editing lives in `edit.json`.
+
+## Time
+
+Source seconds are positions in the take with pauses removed. Output seconds are positions in the
+finished video. Clips, zooms and scenes are stored in source seconds, so trimming the start never
+moves a zoom off the click it belongs to. `Edit.to_src` and `Edit.to_out` are the only conversions.
+
+## Units on the canvas
+
+x runs 0..1 across the canvas and y runs 0..1 down it. Any other length is a share of canvas
+height. A canvas point `p` is drawn at `(p - c) * zoom + 0.5`, where `c` is `Frame.cx, Frame.cy`.
+The camera bubble is drawn after that, straight on the output, so zooming never moves it.
+
+## Motion
+
+Motion is critically damped unless a drag gave it speed. It is simulated in output time, so a clip
+at 4x does not make the zoom four times as fast. Pointer smoothing is done in source time.
+
+- Zoom level eases in log space, so 1x to 2x feels like 2x to 4x.
+- While following, the view holds still until the pointer leaves the middle 40 percent of it.
+- The view never shows anything outside the canvas.
+- When a cut skips content the view snaps to where it was going. The cut hides it.
+- The smoothed pointer passes exactly through every click.
+
+## Look
+
+Dark, quiet, almost no chrome. White ink at three strengths, one crimson accent, SF Pro. The bar and
+its menus are real Liquid Glass (`NSGlassEffectView` through `Window.set_glass`). Controls answer on
+press, not release. Nothing explains itself in a sentence where a symbol and a tooltip will do.
+
+## Test switches
+
+The host reads these once in `lens_boot`. None of them does anything when unset.
+
+| Variable | Effect |
+| --- | --- |
+| `VIAL_FAKE=1` | Adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second) |
+| `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `key` or `scroll`. Seconds count from the first recorded frame. Straight lines between points |
+| `VIAL_DRIVE=<file>` | Read by the app. Plays a list of commands and writes screenshots |

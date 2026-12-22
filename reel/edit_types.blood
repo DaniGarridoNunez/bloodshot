@@ -1,0 +1,153 @@
+/// The editable document. Every time in it is a source second, so a cut or a speed change never
+/// moves a zoom off the moment it belongs to.
+namespace reel
+
+/// A stretch of source time, `a < b`.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Span {
+    pub a: f64
+    pub b: f64
+}
+
+/// Which end of a span a drag moves.
+@derive(Copy, Eq, Show)
+pub enum Edge { Start, End }
+
+/// A kept piece of the take. Clips are sorted and never overlap.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Clip {
+    pub at: reel.Span
+    pub speed: f64 = 1.0
+}
+
+/// Where a zoom looks.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Focus {
+    /// Stay with the pointer.
+    Follow
+    /// Hold this point of the picture (0..1).
+    At { x: f32, y: f32 }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Zoom {
+    pub at: reel.Span
+    /// Magnification, `MIN_LEVEL..=MAX_LEVEL`.
+    pub level: f32 = 2.0
+    pub focus: reel.Focus = .Follow
+    /// Made by `auto_zooms` and not touched by hand since.
+    pub auto: bool = false
+}
+
+pub const MIN_LEVEL: f32 = 1.1
+pub const MAX_LEVEL: f32 = 5.0
+/// Shortest clip, zoom or scene the editor allows, in source seconds.
+pub const MIN_SPAN: f64 = 0.2
+
+/// How the camera sits in the frame during a scene. Outside every scene it is `Bubble`.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Shot { Bubble, Full, Hidden }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Scene {
+    pub at: reel.Span
+    pub shot: reel.Shot
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Aspect { Auto, Wide, Classic, Square, Tall }
+
+/// What lies behind the recorded picture.
+@derive(Eq, Show, std.Json)
+pub enum Backdrop {
+    /// One of `reel.MESHES`.
+    Mesh { index: u32 }
+    Color { rgb: u32 }
+    /// An image file on disk.
+    Image { path: str }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Look {
+    pub backdrop: reel.Backdrop = .Mesh { index: 0 }
+    /// Blur of an image backdrop, 0..1.
+    pub blur: f32 = 0.0
+    pub aspect: reel.Aspect = .Auto
+    /// Space around the picture as a share of the canvas's shorter side, 0..0.25.
+    pub pad: f32 = 0.07
+    /// Corner radius in points of the recorded picture, 0..40.
+    pub radius: f32 = 12.0
+    /// 0..1.
+    pub shadow: f32 = 0.55
+}
+
+/// What a click does to the pointer.
+@derive(Copy, Eq, Show, std.Json)
+pub enum ClickFx { None, Press, Ripple }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Pointer {
+    pub show: bool = true
+    /// Times its natural size, 0.5..5.
+    pub size: f32 = 2.0
+    /// 0 is the raw path, 1 the calmest.
+    pub smooth: f32 = 0.6
+    pub click: reel.ClickFx = .Ripple
+    /// Fade the pointer out while it rests.
+    pub hide_idle: bool = true
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum CamShape { Circle, Squircle, Wide, Portrait }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Camera {
+    pub show: bool = true
+    pub shape: reel.CamShape = .Squircle
+    /// Height as a share of canvas height, 0.08..0.6.
+    pub size: f32 = 0.22
+    /// Centre in the canvas, 0..1.
+    pub x: f32 = 0.87
+    pub y: f32 = 0.82
+    pub mirror: bool = true
+    /// Corner radius as a share of half the shorter side, 0..1. `Circle` ignores it.
+    pub round: f32 = 0.5
+    /// Magnifies the face inside the shape, 1..3.
+    pub crop: f32 = 1.0
+    /// Border width in points at a 1080-point-high canvas, 0..12.
+    pub border: f32 = 0.0
+    pub border_rgb: u32 = 0xFFFFFF
+    pub shadow: f32 = 0.5
+    /// Size while zoomed in, as a share of `size`, 0.4..1.
+    pub shrink: f32 = 0.7
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Pace { Calm, Smooth, Quick }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Motion {
+    pub pace: reel.Pace = .Smooth
+    /// Motion blur, 0..1.
+    pub blur: f32 = 0.4
+}
+
+/// Volumes, 0..2, 1 as recorded.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Sound {
+    pub system: f32 = 1.0
+    pub mic: f32 = 1.0
+}
+
+/// The whole document, saved as `edit.json`.
+@derive(Eq, Show, std.Json)
+pub struct Edit {
+    pub clips: Vec<reel.Clip> = []
+    pub zooms: Vec<reel.Zoom> = []
+    pub scenes: Vec<reel.Scene> = []
+    pub look: reel.Look = reel.Look {}
+    pub pointer: reel.Pointer = reel.Pointer {}
+    pub camera: reel.Camera = reel.Camera {}
+    pub motion: reel.Motion = reel.Motion {}
+    pub sound: reel.Sound = reel.Sound {}
+}

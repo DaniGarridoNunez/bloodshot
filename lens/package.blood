@@ -1,0 +1,20 @@
+/// `lens`: the only package that touches Apple frameworks. Capture, camera, GPU compositing,
+/// playback and export sit behind one polled C interface.
+Package {
+    name: "lens"
+    caps: []
+    deps: [Dep { name: "abi", source: .Blood }, Dep { name: "reel" }]
+    ffi: Ffi {
+        symbols: ["lens_*"]
+        macos: Link {
+            c_sources: [
+                "mac/stub_capture.m"
+
+                "mac/stub_compose.m"
+            ]
+            include_dirs: ["mac"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
+            frameworks: ["AppKit", "AVFoundation", "Accelerate", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox"]
+        }
+    }
+}

@@ -1,0 +1,16 @@
+/// The C side of every struct that crosses into `lens`, made from the Blood structs themselves.
+namespace tools.abi
+
+fn header() -> str {
+    abi.c_header("LENS_ABI_H", [
+        abi.C.c_decl(Option<reel.Event>.None), abi.C.c_decl(Option<reel.Frame>.None), abi.C.c_decl(Option<reel.Style>.None)
+        abi.C.c_decl(Option<lens.Target>.None), abi.C.c_decl(Option<lens.Device>.None), abi.C.c_decl(Option<lens.Capture>.None)
+        abi.C.c_decl(Option<lens.Rec>.None), abi.C.c_decl(Option<lens.Bubble>.None), abi.C.c_decl(Option<lens.Cut>.None)
+        abi.C.c_decl(Option<lens.Play>.None), abi.C.c_decl(Option<lens.Export>.None), abi.C.c_decl(Option<lens.Job>.None)
+    ])
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${tools.abi.header()}\n")?
+    0u8
+}

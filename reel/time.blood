@@ -1,0 +1,46 @@
+/// Source time and output time. Source time is the take's own clock. Output time is what the viewer
+/// sees after cuts and speed changes.
+namespace reel
+
+/// Output length in seconds.
+pub fn Edit.duration(e: reel.Edit) -> f64 {
+    let sum: f64 = 0.0
+    for c in e.clips { sum += (c.at.b - c.at.a) / c.speed }
+    sum
+}
+
+/// The source second shown at output second `t`, clamped to the edit's ends.
+pub fn Edit.to_src(e: reel.Edit, t: f64) -> f64 {
+    let left: f64 = if t > 0.0 { t } else { 0.0 }
+    let last: f64 = 0.0
+    for c in e.clips {
+        let len = (c.at.b - c.at.a) / c.speed
+        if left < len { return c.at.a + left * c.speed }
+        left -= len
+        last = c.at.b
+    }
+    last
+}
+
+/// The output second at which source second `s` is shown. A moment that was cut maps to the cut.
+pub fn Edit.to_out(e: reel.Edit, s: f64) -> f64 {
+    let out: f64 = 0.0
+    for c in e.clips {
+        if s < c.at.a { return out }
+        if s < c.at.b { return out + (s - c.at.a) / c.speed }
+        out += (c.at.b - c.at.a) / c.speed
+    }
+    out
+}
+
+/// Index of the clip showing at output second `t`, or `None` past the end.
+pub fn Edit.clip_at(e: reel.Edit, t: f64) -> Option<u64> {
+    let left: f64 = if t > 0.0 { t } else { 0.0 }
+    for i in 0..e.clips.len() {
+        let c = e.clips[i]
+        let len = (c.at.b - c.at.a) / c.speed
+        if left < len { return .Some(i) }
+        left -= len
+    }
+    .None
+}

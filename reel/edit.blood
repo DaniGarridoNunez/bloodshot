@@ -1,0 +1,50 @@
+/// Every way the document can change. Each call leaves clips, zooms and scenes sorted, disjoint,
+/// at least `MIN_SPAN` long and inside the take, whatever it is asked for.
+namespace reel
+
+/// A new edit that keeps the whole take, with zooms chosen from `events`.
+pub fn Edit.fresh(take: reel.Take, events: [reel.Event]) -> reel.Edit {
+    reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: take.duration } }], zooms: reel.auto_zooms(take, events) }
+}
+
+/// Cuts the clip showing at output second `t` in two. False when a piece would be too short.
+pub fn Edit.split(mut e: reel.Edit, t: f64) -> bool { false }
+/// Removes clip `i`. False for the last remaining clip.
+pub fn Edit.remove_clip(mut e: reel.Edit, i: u64) -> bool { false }
+/// Drags one end of clip `i` to source second `s`, stopping at its neighbours and the take's ends.
+pub fn Edit.trim(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {}
+/// Speed is clamped to 0.25..=16.
+pub fn Edit.set_speed(mut e: reel.Edit, i: u64, speed: f64) {}
+
+/// Adds a zoom starting at source second `s`, shortened to fit before the next one. `None` when
+/// there is no room. Returns its index.
+pub fn Edit.add_zoom(mut e: reel.Edit, take: reel.Take, s: f64) -> Option<u64> { .None }
+/// Slides zoom `i` so it starts at `s`, stopping at its neighbours. Clears `auto`.
+pub fn Edit.move_zoom(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) {}
+pub fn Edit.resize_zoom(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {}
+pub fn Edit.set_zoom(mut e: reel.Edit, i: u64, level: f32, focus: reel.Focus) {}
+pub fn Edit.remove_zoom(mut e: reel.Edit, i: u64) {}
+/// Replaces every `auto` zoom with a fresh choice. Zooms touched by hand stay.
+pub fn Edit.rezoom(mut e: reel.Edit, take: reel.Take, events: [reel.Event]) {}
+
+/// The same three edits for camera scenes.
+pub fn Edit.add_scene(mut e: reel.Edit, take: reel.Take, s: f64, shot: reel.Shot) -> Option<u64> { .None }
+pub fn Edit.move_scene(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) {}
+pub fn Edit.resize_scene(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {}
+pub fn Edit.set_scene(mut e: reel.Edit, i: u64, shot: reel.Shot) {}
+pub fn Edit.remove_scene(mut e: reel.Edit, i: u64) {}
+
+/// Undo and redo over whole documents.
+pub struct History {
+    priv past: Vec<reel.Edit> = []
+    priv next: Vec<reel.Edit> = []
+}
+
+/// Remembers `before`, the document as it was when a change began. Call once per gesture, not per
+/// drag step. Drops the redo branch. Keeps the newest 200.
+pub fn History.push(mut h: reel.History, before: reel.Edit) {}
+/// Swaps `now` for the previous document. False when there is none.
+pub fn History.undo(mut h: reel.History, mut now: reel.Edit) -> bool { false }
+pub fn History.redo(mut h: reel.History, mut now: reel.Edit) -> bool { false }
+pub fn History.can_undo(h: reel.History) -> bool { h.past.len() > 0 }
+pub fn History.can_redo(h: reel.History) -> bool { h.next.len() > 0 }

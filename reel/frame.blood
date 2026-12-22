@@ -1,0 +1,83 @@
+/// What the GPU is told. `lens` reads both structs byte for byte through `lens_abi.h`, which is
+/// generated from this file (`scripts/abi.sh`).
+///
+/// Canvas units: x is 0..1 across the canvas width and y 0..1 down its height. A length that is
+/// not an x or a y (radius, border, size) is a share of canvas height.
+namespace reel
+
+/// Everything that differs between one output frame and the next.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Frame {
+    /// The source second to show.
+    pub src: f64
+    /// Magnification, 1 when not zoomed. A canvas point `p` is drawn at `(p - c) * zoom + 0.5`.
+    pub zoom: f32
+    /// The canvas point at the middle of the view.
+    pub cx: f32
+    pub cy: f32
+    /// Pointer tip inside the picture, 0..1.
+    pub cur_x: f32
+    pub cur_y: f32
+    /// 1 at rest, smaller while pressed.
+    pub cur_scale: f32
+    pub cur_alpha: f32
+    /// Index of the pointer picture.
+    pub shape: u32
+    /// The latest click ring: its centre in the picture and its age 0..1. No ring at 1.
+    pub ring_x: f32
+    pub ring_y: f32
+    pub ring_t: f32
+    /// Camera centre and size in canvas units. `cam_w` is a share of canvas width.
+    pub cam_x: f32
+    pub cam_y: f32
+    pub cam_w: f32
+    pub cam_h: f32
+    /// Corner radius, a share of canvas height.
+    pub cam_r: f32
+    pub cam_alpha: f32
+    /// Keeps the struct 80 bytes with no hidden padding.
+    pub zero: u32 = 0
+}
+
+/// `Style.bg_kind` values.
+pub const BG_COLOR: u32 = 0u32
+pub const BG_MESH: u32 = 1u32
+pub const BG_IMAGE: u32 = 2u32
+
+/// Everything that holds for the whole export. Colours are sRGB, not premultiplied.
+@repr(C) @derive(abi.C, Copy)
+pub struct Style {
+    /// The picture's x, y, w, h in canvas units.
+    pub card: simd<f32, 4>
+    /// `BG_COLOR` reads the first. `BG_MESH` blends all five.
+    pub bg0: simd<f32, 4>
+    pub bg1: simd<f32, 4>
+    pub bg2: simd<f32, 4>
+    pub bg3: simd<f32, 4>
+    pub bg4: simd<f32, 4>
+    pub cam_border_rgba: simd<f32, 4>
+    /// The part of the camera picture to show: u0, v0, u1, v1. `u0 > u1` mirrors it. The camera
+    /// rect is filled from its middle, so a rect of another aspect trims this further.
+    pub cam_uv: simd<f32, 4>
+    pub ring_rgba: simd<f32, 4>
+    pub bg_kind: u32
+    pub bg_seed: f32
+    /// Backdrop image blur, 0..1.
+    pub bg_blur: f32
+    /// Corner radius of the picture, a share of canvas height.
+    pub radius: f32
+    /// 0..1.
+    pub shadow: f32
+    /// Motion blur, 0..1.
+    pub motion_blur: f32
+    /// Height of one recorded point, a share of canvas height, times the pointer size.
+    pub cur_pt: f32
+    pub cam_border: f32
+    pub cam_shadow: f32
+    /// 1 draws the camera's corners as a continuous curve.
+    pub cam_squircle: f32
+    /// 1 while a click ring is wanted.
+    pub ring: f32
+    /// Canvas width divided by its height.
+    pub aspect: f32
+}

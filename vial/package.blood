@@ -1,0 +1,14 @@
+/// The app: every window, every control, and the document being edited.
+Package {
+    name: "vial"
+    entry: "vial.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+        Dep { name: "reel" }
+        Dep { name: "lens", allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}

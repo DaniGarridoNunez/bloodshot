@@ -1,0 +1,20 @@
+/// Text and byte forms of a project's files. A project folder holds `take.json`, `edit.json` and
+/// `events.bin` (written by `vial`), and `screen.mov`, `camera.mov` and `cursor-<n>.png` (by `lens`).
+namespace reel
+
+/// The text is not a document this version can read.
+@derive(Copy, Eq, Show)
+pub struct Unreadable {}
+
+pub fn Take.encode(t: reel.Take) -> str { std.json.encode(t) }
+pub fn Take.decode(text: str) -> reel.Take fails { Unreadable } {
+    try { std.json.decode<reel.Take>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
+}
+pub fn Edit.encode(e: reel.Edit) -> str { std.json.encode(e) }
+/// Missing fields take their defaults, so older projects keep opening.
+pub fn Edit.decode(text: str) -> reel.Edit fails { Unreadable } {
+    try { std.json.decode<reel.Edit>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
+}
+/// Little-endian, 24 bytes each.
+pub fn pack_events(ev: [reel.Event]) -> Vec<u8> { [] }
+pub fn unpack_events(b: [u8]) -> Vec<reel.Event> fails { Unreadable } { [] }

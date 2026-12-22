@@ -1,0 +1,5 @@
+/// Chooses where to zoom from what the pointer and keyboard did.
+namespace reel
+
+/// Zooms for a whole take: sorted, disjoint, every one `auto`.
+pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> { [] }

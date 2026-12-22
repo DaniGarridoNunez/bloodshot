@@ -1,0 +1,36 @@
+/// Vial, a screen recorder for the Mac.
+namespace vial
+
+@derive(Copy, Eq)
+pub enum Win { Hud }
+
+@derive(Copy, Eq)
+pub enum Msg { Quit }
+
+pub struct State { n: u32 = 0 }
+
+fn shell(s: vial.State, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
+    sh.window_with(vial.Win.Hud, "Vial", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size { w: 520.0, h: 72.0 }, origin: .None } })
+}
+
+fn draw(w: vial.Win, s: vial.State, mut v: ui.View<vial.Msg>) {
+    let pill = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.srgb(230, 36, 64, 1.0)), pad: ui.Insets.xy(16.0, 9.0) })
+    v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.button_styled("quit", "Quit", pill, vial.Msg.Quit)
+    }
+}
+
+fn update(mut s: vial.State, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) {
+    match move m { .Quit => c.quit() }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, lens.Host } {
+        lens.Host.boot()
+        let s = vial.State {}
+        let r = ui.app.Runner.open<vial.Win, vial.Msg>()
+        defer r.close()
+        while r.next(mut s, vial.shell, vial.draw, vial.update) {}
+    }
+    0u8
+}

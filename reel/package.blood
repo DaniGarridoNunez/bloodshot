@@ -1,0 +1,7 @@
+/// `reel`: what a recording is, how it is edited, and what every output frame looks like. Pure: no
+/// files, no clock, no Apple frameworks, so all of it is tested without a screen.
+Package {
+    name: "reel"
+    caps: []
+    deps: [Dep { name: "abi", source: .Blood }]
+}

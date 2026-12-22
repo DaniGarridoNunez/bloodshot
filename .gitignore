@@ -1,0 +1,6 @@
+.toolchain
+.blood
+build
+*.app
+decisions.tsv
+.DS_Store

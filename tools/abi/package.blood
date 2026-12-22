@@ -1,0 +1,6 @@
+/// Prints `lens/mac/lens_abi.h`. Run through `scripts/abi.sh`.
+Package {
+    name: "tools.abi"
+    entry: "tools.abi.main"
+    deps: [Dep { name: "abi", source: .Blood }, Dep { name: "reel" }, Dep { name: "lens", allow_ffi: true }]
+}

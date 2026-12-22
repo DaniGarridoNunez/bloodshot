@@ -1,0 +1,46 @@
+/// Turns a document into the exact list of frames to draw.
+namespace reel
+
+/// One `Frame` for each output frame at `fps`. Same input, same bytes.
+pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32) -> Vec<reel.Frame> {
+    let n = (e.duration() * fps.to_f64()).to_u64()
+    let out: Vec<reel.Frame> = Vec.with_capacity(n)
+    for i in 0..n {
+        out.push(reel.Frame {
+            src: e.to_src(i.to_f64() / fps.to_f64()), zoom: 1.0, cx: 0.5, cy: 0.5
+            cur_x: 0.5, cur_y: 0.5, cur_scale: 1.0, cur_alpha: 0.0, shape: 0u32
+            ring_x: 0.0, ring_y: 0.0, ring_t: 1.0
+            cam_x: 0.5, cam_y: 0.5, cam_w: 0.0, cam_h: 0.0, cam_r: 0.0, cam_alpha: 0.0
+        })
+    }
+    out
+}
+
+/// The part of the look that holds for the whole export.
+pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
+    let none: simd<f32, 4> = std.simd.f32x4.from_array([0.0, 0.0, 0.0, 0.0])
+    reel.Style {
+        card: std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0]), bg0: none, bg1: none, bg2: none, bg3: none, bg4: none
+        cam_border_rgba: none, cam_uv: std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0]), ring_rgba: none
+        bg_kind: reel.BG_COLOR, bg_seed: 0.0, bg_blur: 0.0, radius: 0.0, shadow: 0.0, motion_blur: 0.0
+        cur_pt: 0.001, cam_border: 0.0, cam_shadow: 0.0, cam_squircle: 0.0, ring: 0.0, aspect: reel.aspect(take, e.look)
+    }
+}
+
+/// Canvas width divided by height for `look`.
+pub fn aspect(take: reel.Take, look: reel.Look) -> f32 {
+    match look.aspect {
+        .Auto => take.w.to_f32() / take.h.to_f32()
+        .Wide => 16.0 / 9.0
+        .Classic => 4.0 / 3.0
+        .Square => 1.0
+        .Tall => 9.0 / 16.0
+    }
+}
+
+/// Export size in pixels at `height`, both even.
+pub fn canvas(take: reel.Take, look: reel.Look, height: u32) -> (u32, u32) {
+    let h = height & ~1u32
+    let w = (h.to_f32() * reel.aspect(take, look) / 2.0 + 0.5).to_u32() * 2u32
+    (w, h)
+}

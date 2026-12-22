@@ -1,0 +1,54 @@
+// The C side of `lens.Host`. What each call means is written once, in `lens/lens.blood`.
+#pragma once
+#include "lens_abi.h"
+
+typedef const uint8_t *Bytes;
+
+void lens_boot(void);
+size_t lens_error(uint8_t *out, size_t cap);
+
+uint32_t lens_allowed(uint32_t what);
+void lens_ask(uint32_t what);
+
+void lens_scan(void);
+uint64_t lens_scan_gen(void);
+size_t lens_targets(Target *out, size_t cap);
+size_t lens_devices(uint32_t what, Device *out, size_t cap);
+
+void lens_cam_open(Bytes id, size_t n);
+void lens_cam_close(void);
+uint64_t lens_cam_frame(const Bubble *b);
+void lens_mic_open(Bytes id, size_t n);
+void lens_mic_close(void);
+float lens_mic_level(void);
+
+void lens_rec_start(const Capture *c, Bytes dir, size_t n);
+void lens_rec_pause(bool on);
+void lens_rec_stop(void);
+void lens_rec_cancel(void);
+void lens_rec(Rec *out);
+size_t lens_rec_events(uint64_t from, Event *out, size_t cap);
+
+void lens_open(Bytes dir, size_t n, float scale, double cam_start);
+void lens_close(void);
+void lens_cut(const Cut *cuts, size_t n, float system, float mic);
+void lens_frames(const Frame *frames, size_t n, uint32_t fps);
+void lens_style(const Style *s);
+void lens_backdrop(Bytes path, size_t n);
+
+void lens_play(bool on);
+void lens_seek(double at);
+void lens_player(Play *out);
+uint64_t lens_preview(uint32_t w, uint32_t h);
+
+void lens_strip(uint32_t n, uint32_t w, uint32_t h);
+int32_t lens_strip_take(uint8_t *rgba, size_t cap);
+bool lens_wave(uint32_t track, float *out, size_t n);
+
+void lens_export(const Export *e, Bytes path, size_t n);
+void lens_export_cancel(void);
+void lens_job(Job *out);
+bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n);
+
+void lens_tray(uint32_t state, uint32_t seconds);
+uint32_t lens_tray_took(void);
