@@ -161,4 +161,5 @@ pub layer Host.Memory: Host, Fake {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("tray $state $seconds") })
     }
     fn tray_took() -> u32 { PICK_NONE }
+    fn tray_file(mut out: [u8]) -> u64 { 0 }
 }

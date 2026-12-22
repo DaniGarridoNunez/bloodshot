@@ -1,14 +1,15 @@
-// The menu bar item, and what the Mac says when Vial should quit.
+// The menu bar item, and what else the Mac asks of the app as a whole: quit, come back, open a file.
 #import "capture.h"
 #import <objc/runtime.h>
 
 enum { TRAY_IDLE, TRAY_REC, TRAY_PAUSED };
-enum { PICK_NONE, PICK_ICON, PICK_NEW, PICK_OPEN, PICK_QUIT };
+enum { PICK_NONE, PICK_ICON, PICK_NEW, PICK_OPEN, PICK_QUIT, PICK_FRONT, PICK_FILE };
 
 @interface Tray : NSObject
 @end
 
 static uint32_t picked;
+static NSString *file;
 
 @implementation Tray {
 @public
@@ -124,18 +125,42 @@ static NSApplicationTerminateReply may_quit(id self, SEL _cmd, NSApplication *ap
     return NSTerminateCancel;
 }
 
-static void take_quit(void) {
-    Class c = object_getClass(NSApp.delegate);
-    Method asked = class_getInstanceMethod(c, @selector(applicationShouldTerminate:)), key = class_getInstanceMethod(c, NSSelectorFromString(@"cmdQuit:"));
-    if (asked) method_setImplementation(asked, (IMP)may_quit);
-    if (key) method_setImplementation(key, (IMP)quit_picked);
+static BOOL come_back(id self, SEL _cmd, NSApplication *app, BOOL visible) {
+    picked = PICK_FRONT;
+    return NO;
+}
+
+static void answer(NSString *question, IMP with) {
+    Method m = class_getInstanceMethod(object_getClass(NSApp.delegate), NSSelectorFromString(question));
+    if (m) method_setImplementation(m, with);
+}
+
+@interface Opener : NSObject
+@end
+@implementation Opener
+- (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    NSURL *url = [[[event paramDescriptorForKeyword:keyDirectObject] descriptorAtIndex:1] coerceToDescriptorType:typeFileURL].fileURLValue;
+    if (url) file = url.path, picked = PICK_FILE;
+}
+@end
+
+// The Finder's question can come before the first window, so this listens from the start.
+void listen_for_files(void) {
+    static Opener *opener;
+    opener = Opener.new;
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+        [NSAppleEventManager.sharedAppleEventManager setEventHandler:opener andSelector:@selector(open:reply:)
+                                                       forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
+    }];
 }
 
 void lens_tray(uint32_t state, uint32_t seconds) {
     static Tray *tray;
     if (!tray) {
         tray = Tray.new;
-        take_quit();
+        answer(@"applicationShouldTerminate:", (IMP)may_quit);
+        answer(@"cmdQuit:", (IMP)quit_picked);
+        answer(@"applicationShouldHandleReopen:hasVisibleWindows:", (IMP)come_back);
     }
     [tray show:state seconds:seconds];
 }
@@ -144,4 +169,10 @@ uint32_t lens_tray_took(void) {
     uint32_t p = picked;
     picked = PICK_NONE;
     return p;
+}
+
+size_t lens_tray_file(uint8_t *out, size_t cap) {
+    NSUInteger n = 0;
+    [file getBytes:out maxLength:cap usedLength:&n encoding:NSUTF8StringEncoding options:0 range:NSMakeRange(0, file.length) remainingRange:NULL];
+    return n;
 }

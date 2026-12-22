@@ -76,7 +76,8 @@ pub struct Capture {
     pub h: f32 = 0.0
     /// 1 records what the Mac plays.
     pub system: u32 = 0
-    pub zero: u32 = 0
+    /// 1 leaves out notifications and the widgets on the desktop. Not for `WINDOW`, which has none.
+    pub quiet: u32 = 0
 }
 
 /// `Rec.phase`.
@@ -199,6 +200,10 @@ pub const PICK_ICON: u32 = 1u32
 pub const PICK_NEW: u32 = 2u32
 pub const PICK_OPEN: u32 = 3u32
 pub const PICK_QUIT: u32 = 4u32
+/// Vial was clicked in the Dock, or opened a second time.
+pub const PICK_FRONT: u32 = 5u32
+/// The Finder asks to open what `tray_file` names.
+pub const PICK_FILE: u32 = 6u32
 
 pub service Host {
     /// Once, before anything else. Also applies the app's test switches from the environment.
@@ -288,6 +293,8 @@ pub service Host {
     /// The menu bar item. `seconds` is shown while recording.
     fn tray(state: u32, seconds: u32)
     fn tray_took() -> u32
+    /// The path of the last file the Finder asked to open.
+    fn tray_file(mut out: [u8]) -> u64
 }
 
 /// Zero-filled bytes as text.

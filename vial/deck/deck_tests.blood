@@ -395,14 +395,48 @@ test "a menu works from the keyboard and closes when the person goes elsewhere" 
     }
 }
 
+/// Picks the line of the More menu that reads `label`.
+priv fn more(mut d: Deck, label: str) needs { lens.Host } {
+    did(mut d, [.Open(.More)])
+    let rows = d.rows(.More)
+    for i in 0..rows.len() { if rows[i].label == label { did(mut d, [.Choose(i)]); return } }
+    assert label == ""
+}
+
+test "Escape puts the bar aside, lets the devices go, and the hotkey brings it back recording" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { camera: "cam", mic: "mic" })
+        did(mut d, [.Back])
+        assert calls().contains("cam_close") && calls().contains("mic_close")
+        for p in d.panes() { assert p.win == .Bar && p.spec.kind is .FloatingPanel { visible: false, .. } }
+        assert d.beat() == 0
+        did(mut d, [.Show])
+        assert d.stage == .Ready(.Bare) && wins(d) == [.Bubble, .Bar]
+        more(mut d, "Hide This Bar")
+        did(mut d, [.Toggle])
+        assert d.stage is .Count { .. }
+    }
+}
+
+test "notifications stay out of the picture until they are asked for" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        lens.Fake.world({ mut w => assert w.capture is .Some(c) && c.quiet == 1 })
+        did(mut d, [.Ask(.Discard), .Go])
+        more(mut d, "Hide Notifications")
+        rolls(mut d)
+        lens.Fake.world({ mut w => assert w.capture is .Some(c) && c.quiet == 0 })
+    }
+}
+
 test "the latest recordings are one click away" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs {})
         d.recent = ["/m/Two.vial", "/m/One.vial"]
-        did(mut d, [.Open(.More)])
-        assert d.rows(.More)[1].label == "Two"
-        did(mut d, [.Choose(2), .Open(.More), .Choose(3)])
+        more(mut d, "One")
         assert d.wishes[0] is .Open(dir) && dir == "/m/One.vial"
+        more(mut d, "Quit Vial")
         assert d.wishes[1] is .Quit
     }
 }

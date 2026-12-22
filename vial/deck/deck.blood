@@ -25,6 +25,8 @@ pub enum Win {
 pub enum Stage {
     /// The editor is open. The deck has no windows and holds no device.
     Away
+    /// Put aside with Escape. The bar's window is there, unseen, because the hotkey hangs on it.
+    Hidden
     Ready(vial.deck.Over)
     /// Choosing a display or a window. The one under the pointer is lit.
     Screens(Option<u64>)
@@ -154,6 +156,8 @@ pub struct Prefs {
     pub camera: str = ""
     pub mic: str = ""
     pub system: bool = true
+    /// Leave notifications and the widgets on the desktop out of the picture.
+    pub quiet: bool = true
     /// How the bubble looks while recording, and how a new edit starts. Its place is a share of the display.
     pub look: reel.Camera = reel.Camera {}
     /// The middle of the bar, once it was moved.
@@ -288,6 +292,17 @@ pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck needs { lens.Host } {
     d
 }
 
+/// Whether a recording is on its way, going on, or not yet in the editor.
+pub fn Deck.busy(d: vial.deck.Deck) -> bool {
+    match d.stage { .Count { .. } | .Folder(_) | .Tape { .. } | .Closing(_) | .Broken { saved: .Some(_) } => true, _ => false }
+}
+
+/// Says what went wrong elsewhere, in the bar.
+pub fn Deck.complain(mut d: vial.deck.Deck, why: str) {
+    d.trouble = why.clone()
+    d.stage = .Broken { saved: .None }
+}
+
 /// Offers a recording that was cut short, once, before anything else.
 pub fn Deck.offer(mut d: vial.deck.Deck, dir: str) {
     d.found = dir.clone()
@@ -309,8 +324,9 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
             _ => d.wishes.push(.Quit)
         }
-        .Show => if d.stage is .Away { d.stage = .Ready(.Bare) }
+        .Show => if d.stage is .Away || d.stage is .Hidden { d.stage = .Ready(.Bare) }
         .Toggle => match d.stage {
+            .Hidden => { d.stage = .Ready(.Bare); go(mut d) }
             .Tape { .. } => stop(mut d)
             .Count { .. } => back(mut d)
             .Ready(.Menu { .. }) => record(mut d)
@@ -398,8 +414,9 @@ priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
 /// What Escape means here.
 priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
     match d.stage {
+        .Ready(.Bare) | .Ready(.Need(lens.SCREEN)) => d.stage = .Hidden
         .Ready(.Menu { .. }) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
-        .Ready(.Need(what)) => if what != lens.SCREEN {
+        .Ready(.Need(what)) => {
             if what == lens.CAMERA { d.prefs.camera = "" } else { d.prefs.mic = "" }
             d.stage = .Ready(.Bare)
         }
@@ -422,16 +439,15 @@ priv fn record(mut d: vial.deck.Deck) needs { lens.Host } {
 
 priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.Host } {
     d.stage = .Ready(.Bare)
-    match of {
-        .Camera => {
-            d.prefs.camera = if i == 0 { "" } else { lens.text(d.cameras[i - 1].id) }
-            if i > 0 { need(mut d, lens.CAMERA) }
-        }
-        .Mic => {
-            d.prefs.mic = if i == 0 { "" } else { lens.text(d.mics[i - 1].id) }
-            if i > 0 { need(mut d, lens.MIC) }
-        }
-        .More => if i == 0 { d.wishes.push(.Browse) } else if i <= d.recent.len() { d.wishes.push(.Open(d.recent[i - 1].clone())) } else { d.wishes.push(.Quit) }
+    match d.rows(of)[i].does {
+        .Without => if of == .Camera { d.prefs.camera = "" } else { d.prefs.mic = "" }
+        .Use(n) => if of == .Camera { d.prefs.camera = lens.text(d.cameras[n].id); need(mut d, lens.CAMERA) }
+            else { d.prefs.mic = lens.text(d.mics[n].id); need(mut d, lens.MIC) }
+        .Browse => d.wishes.push(.Browse)
+        .Recent(n) => d.wishes.push(.Open(d.recent[n].clone()))
+        .Quiet => d.prefs.quiet = !d.prefs.quiet
+        .Hide => d.stage = .Hidden
+        .Quit => d.wishes.push(.Quit)
     }
 }
 
@@ -462,7 +478,7 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
             d.dropped = 0
             d.tucked = false
             d.drafted = .None
-            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 } }
+            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 }, quiet: if d.prefs.quiet { 1 } else { 0 } }
             lens.Host.rec_start(match shot.source {
                 .Display => c
                 .Window => lens.Capture { kind: lens.WINDOW, ..c }
@@ -517,7 +533,7 @@ priv fn drain(mut d: vial.deck.Deck) needs { lens.Host } {
 /// Reads what the Mac has to say. `now` is in seconds and only ever grows.
 pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
     d.now = now
-    if d.stage is .Away { return }
+    if d.stage is .Away || d.stage is .Hidden { return }
     if now >= d.glance {
         look(mut d)
         d.glance = now + 0.5
@@ -596,7 +612,7 @@ priv fn look(mut d: vial.deck.Deck) needs { lens.Host } {
 
 /// Runs exactly the devices that should run.
 priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
-    let idle = d.stage is .Away || d.stage is .Broken { .. }
+    let idle = d.stage is .Away || d.stage is .Hidden || d.stage is .Broken { .. }
     let camera = if !idle && d.on(lens.CAMERA) { d.prefs.camera.clone() } else { "" }
     if camera != d.camera {
         if camera == "" { lens.Host.cam_close() } else { lens.Host.cam_open(camera) }
@@ -612,7 +628,7 @@ priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
 
 /// Milliseconds the deck would like between two `tick`s, 0 for none.
 pub fn Deck.beat(d: vial.deck.Deck) -> u64 {
-    if d.stage is .Away { return 0 }
+    if d.stage is .Away || d.stage is .Hidden { return 0 }
     if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() { return 16 }
     if d.stage is .Tape { .. } || d.stage is .Closing(_) || d.mic != "" { return 33 }
     if d.stage is .Ready(.Menu { .. }) || (d.hint is .Some(_) && !d.hinted()) { return 60 }
