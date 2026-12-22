@@ -1,0 +1,100 @@
+/// Motion of the timeline itself, stepped by `tick` so that hit testing and drawing agree.
+namespace vial.desk
+
+/// One number on a critically damped spring.
+@derive(Copy, Eq, Show)
+pub struct Spring {
+    pub x: f64 = 0.0
+    pub v: f64 = 0.0
+}
+
+/// Seconds a glide takes to look finished.
+priv const RESPONSE: f64 = 0.3
+
+/// `s` after `dt` more seconds on its way to `goal`.
+pub fn Spring.toward(s: vial.desk.Spring, goal: f64, dt: f64) -> vial.desk.Spring {
+    let k = 6.283185307179586 / RESPONSE
+    let off = s.x - goal
+    let b = s.v + k * off
+    let fade = std.f64.exp(-(k * dt))
+    vial.desk.Spring { x: goal + (off + b * dt) * fade, v: (b - k * (off + b * dt)) * fade }
+}
+
+/// Where the axis is going, and the room held open while a clip's start is trimmed.
+@derive(Copy, Eq, Show)
+pub struct Glide {
+    goal: Option<vial.desk.Axis> = .None
+    v_from: f64 = 0.0
+    v_pps: f64 = 0.0
+    /// Empty output seconds held open at output second `gap_at`, and whether they are closing.
+    gap: vial.desk.Spring = vial.desk.Spring {}
+    gap_at: f64 = 0.0
+    gap_free: bool = false
+}
+
+fn Glide.moving(g: vial.desk.Glide) -> bool { g.goal is .Some(_) || g.gap_free }
+
+/// Steps every glide by `dt` seconds.
+fn Desk.drift(mut d: vial.desk.Desk, dt: f64) {
+    if d.glide.goal is .Some(goal) {
+        // Scale moves in log space, so that zooming in and out feel alike.
+        let p = vial.desk.Spring { x: std.f64.ln(d.axis.pps), v: d.glide.v_pps }.toward(std.f64.ln(goal.pps), dt)
+        let f = vial.desk.Spring { x: d.axis.from, v: d.glide.v_from }.toward(goal.from, dt)
+        d.axis = vial.desk.Axis { from: f.x, pps: std.f64.exp(p.x) }
+        d.glide.v_pps = p.v
+        d.glide.v_from = f.v
+        if (f.x - goal.from).abs() * goal.pps < 0.1 && (d.axis.pps / goal.pps - 1.0).abs() < 0.0002 {
+            d.axis = goal
+            d.glide.goal = .None
+        }
+    }
+    if d.glide.gap_free {
+        d.glide.gap = d.glide.gap.toward(0.0, dt)
+        if d.glide.gap.x.abs() * d.axis.pps < 0.1 { d.glide.gap = vial.desk.Spring {}; d.glide.gap_free = false }
+    }
+}
+
+/// Sends the axis to `goal`. A second call on the way keeps the speed it has.
+fn Desk.glide_to(mut d: vial.desk.Desk, goal: vial.desk.Axis) {
+    if d.glide.goal is .None { d.glide.v_from = 0.0; d.glide.v_pps = 0.0 }
+    d.glide.goal = if goal == d.axis { .None } else { .Some(goal) }
+}
+
+/// Puts the axis somewhere at once, for the hand that is moving it.
+fn Desk.set_axis(mut d: vial.desk.Desk, a: vial.desk.Axis) {
+    d.axis = a
+    d.glide.goal = .None
+}
+
+fn Desk.line_w(d: vial.desk.Desk) -> f32 { d.w - EDGE * 2.0 }
+
+/// After the video's length or the window's width changed. `all` also brings the whole video in view.
+fn Desk.reframe(mut d: vial.desk.Desk, all: bool) {
+    let (len, w) = (d.edit.duration(), d.line_w())
+    if all { d.whole = true }
+    let to = if d.glide.goal is .Some(g) { g } else { d.axis }
+    d.glide_to(if d.whole { vial.desk.Axis.whole(len, w) } else { to.scaled(1.0, INSET, len, w) })
+}
+
+fn Desk.pan(mut d: vial.desk.Desk, dx: f32) {
+    d.follow = false
+    let a = vial.desk.Axis { from: d.axis.from + dx.to_f64() / d.axis.pps, pps: d.axis.pps }
+    d.set_axis(a.held(d.edit.duration(), d.line_w()))
+}
+
+fn Desk.zoom_axis(mut d: vial.desk.Desk, by: f64, x: f32) {
+    let (len, w) = (d.edit.duration(), d.line_w())
+    d.set_axis(d.axis.scaled(by, x, len, w))
+    d.whole = d.axis.pps <= vial.desk.Axis.whole(len, w).pps * 1.001
+}
+
+/// Brings the playhead back in sight.
+fn Desk.reveal(mut d: vial.desk.Desk) {
+    if d.whole { return }
+    let w = d.line_w()
+    let x = d.axis.x(d.at)
+    let ahead = if x > w * 0.85 { w * if d.playing { 0.85 } else { 0.5 } } else if x < INSET { w * 0.15 } else { return }
+    let a = vial.desk.Axis { from: d.at - (ahead - INSET).to_f64() / d.axis.pps, pps: d.axis.pps }.held(d.edit.duration(), w)
+    // A playhead that runs along the edge carries the timeline with it. A leap glides.
+    if d.playing && x > w * 0.85 && x < w * 0.88 { d.set_axis(a) } else if !(d.glide.goal is .Some(_)) { d.glide_to(a) }
+}

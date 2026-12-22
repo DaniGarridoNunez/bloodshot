@@ -77,6 +77,9 @@ def clock(name):
     out = subprocess.check_output([sys.executable, "tools/stage/read.py", glob.glob(f"{work}/clock/{name}")[0], "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True)
     return [(float(t), float(c)) for t, c in (l.split() for l in out.splitlines()) if c != "-"]
 film, read = clock("Movies/Vial/*/screen.mov"), clock("out.mp4")
+# The last one is held until the end, so it may show less than its time.
+early = max(abs(c - film[0][1] - at) for at, c in film[:-1])
+check(early < 0.018, f"every recorded picture is at its own moment, at most {1000 * early:.0f} ms off")
 check(len(read) > 0.98 * 60 * kept, f"the clock can be read in {len(read)} frames")
 # A busy Mac drops frames while recording. The export has to show the last one before each moment.
 off = []

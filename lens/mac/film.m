@@ -154,6 +154,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     uint32_t wanted[MOST_WANTED];
     uint32_t wants;
     Still *held[MOST_WANTED];
+    Still *last;             // The newest picture, wanted still or not.
     uint32_t in_flight;
     uint8_t *pending;        // 1 for each picture the decoder was asked to hand over.
     uint8_t *broken;         // 1 for each picture the decoder refused.
@@ -212,6 +213,14 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     return p;
 }
 
+- (Still *)nearest:(uint32_t)at {
+    pthread_mutex_lock(&lock);
+    Still *best = last;
+    for (int i = 0; i < MOST_WANTED; i++) if (held[i] && llabs((int64_t)held[i]->at - at) < llabs((int64_t)best->at - at)) best = held[i];
+    pthread_mutex_unlock(&lock);
+    return best;
+}
+
 - (Still *)wait:(uint32_t)at {
     pthread_mutex_lock(&lock);
     Still *p;
@@ -243,6 +252,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     retried[at] = suspect;
     if (asked) {
         pending[at] = 0;
+        if (p) last = p;
         if (!p) broken[at] = !again;
         else if ([self is_wanted:at]) {
             for (int i = 0; i < MOST_WANTED; i++) if (!held[i]) { held[i] = p; break; }
@@ -272,6 +282,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
     };
     VTDecompressionSessionRef vt = NULL;
     uint32_t next = UINT32_MAX, began = 0;
+    int64_t target = -1;
     pthread_mutex_lock(&lock);
     while (!stopped) {
         if (lost) {
@@ -291,17 +302,21 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
                 break;
             }
         }
-        int64_t target = [self target];
+        // A picture once begun is finished, however far its watcher has moved on. A scrub would
+        // otherwise be chased for ever and never seen.
+        if (target < 0) target = [self target];
         if (target < 0 || in_flight >= MOST_IN_FLIGHT) {
             pthread_cond_wait(&changed, &lock);
             continue;
         }
         uint32_t key = film->samples[target].key;
         if (next > target || next < key) next = began = key;
-        Sample s = film->samples[next++];
+        uint32_t now = next++;
+        Sample s = film->samples[now];
         // Shown before the key frame this began at, so it leans on pictures from before that.
         if (s.key < began) continue;
-        bool asked = [self is_wanted:s.shown] && ![self find:s.shown] && !pending[s.shown];
+        bool asked = (now == target || [self is_wanted:s.shown]) && ![self find:s.shown] && !pending[s.shown];
+        if (now == target) target = -1;
         if (asked) pending[s.shown] = 1;
         in_flight++;
         uint32_t from = session;

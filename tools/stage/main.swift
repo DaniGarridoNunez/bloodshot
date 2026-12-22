@@ -122,7 +122,7 @@ func draw(movie: URL, seconds: Double, steps: String?) throws {
 	writer.add(input)
 	writer.startWriting()
 	writer.startSession(atSourceTime: .zero)
-	let desktop = NSGradient(colors: [rgb(0x1C2B4A), rgb(0x5B3E7A), rgb(0xD8735C)])!
+	let desktop = NSGradient(colors: [rgb(0xB9D0DA), rgb(0xE8E0D4), rgb(0xE6B89C)])!
 	// With a script only a press changes the picture.
 	var last: (presses: Int, pixels: CVPixelBuffer)?
 	for frame in 0..<Int(seconds * 60) {

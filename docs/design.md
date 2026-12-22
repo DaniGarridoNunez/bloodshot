@@ -148,11 +148,17 @@ they take the path a real click takes and never move the real pointer.
 | `move <window> <x> <y>` | Moves the pointer over the window |
 | `click <window> <x> <y>` | Moves, presses and releases |
 | `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
-| `scroll <window> <dx> <dy>` | Scrolls at the last place moved to |
+| `scroll <window> <dx> <dy> [<modifier bits>]` | Scrolls at the last place moved to |
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
+| `type <window> <word>` | Types plain letters |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
 | `open <folder.vial>` | Opens a recording in the editor |
+| `size <window> <w> <h>` | Resizes the window |
+| `target <file>` | Starts the export into that file, as the save panel's answer does |
+| `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
 | `toggle` | Does what the hotkey does: starts, or stops a recording |
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
+What leaves Vial is still real: Copy writes to the clipboard, Show in Finder opens the Finder, and
+Export without `target` waits in the save panel.
