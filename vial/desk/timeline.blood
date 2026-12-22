@@ -62,7 +62,7 @@ priv fn ruler(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
         let k = std.num.max<f64>((d.axis.t(0.0) / step).floor(), 0.0)
         while k * step <= len + 1e-6 && d.x(k * step) < r.w {
             let x = d.x(k * step)
-            let ink = vial.kit.LOW * d.clear(x + 4.0, x + 34.0)
+            let ink = vial.kit.LOW * std.num.min<f32>(d.clear(x + 4.0, x + 34.0), ui.clamp01((r.w - x - 34.0) / 8.0))
             if ink > 0.0 { let _ = v.paint_text(clock(k * step, step < 1.0), ui.PaintText { at: ui.Rect.new(x + 4.0, TOOLS + 1.0, 60.0, 14.0), color: vial.kit.white(ink), font: vial.kit.digits(10.0) }) }
             for i in 0..5 {
                 let t = (k + i.to_f64() / 5.0) * step
