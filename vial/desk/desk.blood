@@ -328,7 +328,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.aiming()
 
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
-    if d.playing || d.now < d.awake || d.glide.moving() || d.stale() { 8 }
+    if d.playing || d.now < d.awake || d.glide.moving() || d.stale() || d.crowding() != 0.0 { 8 }
     else if d.painted < d.swatches.len() || d.strip.waiting(d.now) || d.ship.phase is .Working { 60 }
     else { 0 }
 }
@@ -349,6 +349,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
         if d.follow { d.reveal() }
     }
     d.drift(dt)
+    if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }
     d.strip.listen(now)
     d.watch()
 }

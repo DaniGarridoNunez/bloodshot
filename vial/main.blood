@@ -36,6 +36,7 @@ fn shell(s: vial.App, mut sh: ui.app.Shell<vial.Win, vial.Msg>) {
         let p = s.desk[0].pane()
         sh.window_with(vial.Win.Desk, p.title, p.spec)
         sh.on_close(.Desk(.Close))
+        sh.on_change({ i => .Desk(.Sized { w: i.w, h: i.h, scale: i.scale }) })
         beat = quicker(beat, s.desk[0].beat())
     } else {
         for p in s.deck.panes() { sh.window_with(vial.Win.Deck(p.win), p.title, p.spec) }
@@ -94,6 +95,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std
         while r.next(mut s, vial.shell, vial.draw, { mut s, move m, mut c => vial.update(mut s, move m, mut c) }) {
             s.now = (std.sys.Clock.now() - start).to_f64() / 1e9
             vial.dress(mut r, s, mut glass)
+            for d in s.desk { let _ = r.with_window(vial.Win.Desk) { mut w => let _ = w.set_cursor(d.cursor()) } }
             vial.bind(mut r, mut s)
             vial.menubar(mut r, mut s, mut tray)
             vial.grant(mut r, mut s, mut kept)

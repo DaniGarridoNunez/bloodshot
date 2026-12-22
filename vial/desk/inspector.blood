@@ -12,7 +12,7 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             match d.pick {
                 .Some(p) => {
                     let name = match p.lane { .Clips => "Clip", .Zooms => "Zoom", .Scenes => "Camera scene" }
-                    back(d, mut v, name)
+                    back(mut v, name)
                     page(mut v, name) { mut v => match p.lane {
                         .Clips => about_clip(d, mut v, p.i)
                         .Zooms => about_zoom(d, mut v, p.i)
@@ -53,19 +53,17 @@ priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 
 priv fn tab_look(p: vial.desk.Page) -> vial.kit.Seg {
     match p {
-        .Backdrop => vial.kit.Seg { symbol: "photo", label: "" }
-        .Pointer => vial.kit.Seg { symbol: "cursorarrow", label: "" }
-        .Camera => vial.kit.Seg { symbol: "person.crop.square", label: "" }
-        .Motion => vial.kit.Seg { symbol: "waveform", label: "" }
+        .Backdrop => vial.kit.Seg { symbol: "photo", label: "", name: "Backdrop" }
+        .Pointer => vial.kit.Seg { symbol: "cursorarrow", label: "", name: "Pointer" }
+        .Camera => vial.kit.Seg { symbol: "person.crop.square", label: "", name: "Camera" }
+        .Motion => vial.kit.Seg { symbol: "waveform", label: "", name: "Motion and sound" }
     }
 }
 
-priv fn back(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, name: str) {
+priv fn back(mut v: ui.View<vial.desk.Msg>, name: str) {
     v.row("back", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
         vial.kit.tool(mut v, "x", vial.kit.Tool { symbol: "chevron.left", label: "Back", keys: "esc", pt: 13.0, names: .Below }, .Escape)
         v.text("t", name, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
-        v.space()
-        vial.kit.tool(mut v, "drop", vial.kit.Tool { symbol: "trash", label: "Delete", keys: "⌫", pt: 13.0, off: !d.droppable(), names: .Below }, .Delete)
     }
 }
 
@@ -75,6 +73,7 @@ priv fn knob(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, k: vial.desk.Knob
     vial.kit.slider(mut v, "$k", spec.label, k.show(x), FULL_W, x, spec.lo, spec.hi, { to, hold => vial.desk.Msg.Turn { knob: k, to, hold } })
 }
 
+priv fn shape(symbol: str, name: str) -> vial.kit.Seg { vial.kit.Seg { symbol: symbol.clone(), label: "", name: name.clone() } }
 priv fn seg(symbol: str, label: str) -> vial.kit.Seg { vial.kit.Seg { symbol: symbol.clone(), label: label.clone() } }
 
 /// A segmented choice as wide as the panel.
@@ -152,7 +151,7 @@ priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     vial.kit.switch(mut v, "show", "Show camera", FULL_W, c.show, .Choose(.ShowCamera(!c.show)))
     if !c.show { return }
     map(d, mut v)
-    choose(mut v, "shape", [seg("circle", ""), seg("app", ""), seg("rectangle", ""), seg("rectangle.portrait", "")], match c.shape { .Circle => 0, .Squircle => 1, .Wide => 2, .Portrait => 3 }, [.Shape(.Circle), .Shape(.Squircle), .Shape(.Wide), .Shape(.Portrait)])
+    choose(mut v, "shape", [shape("circle", "Circle"), shape("app", "Square"), shape("rectangle", "Wide"), shape("rectangle.portrait", "Tall")], match c.shape { .Circle => 0, .Squircle => 1, .Wide => 2, .Portrait => 3 }, [.Shape(.Circle), .Shape(.Squircle), .Shape(.Wide), .Shape(.Portrait)])
     knob(d, mut v, .CamSize)
     knob(d, mut v, .Shrink)
     knob(d, mut v, .Crop)

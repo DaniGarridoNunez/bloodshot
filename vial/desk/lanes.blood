@@ -186,6 +186,22 @@ fn Desk.drag(mut d: vial.desk.Desk) {
     }
 }
 
+/// Points a second the timeline runs along by itself, because something is dragged against its edge.
+fn Desk.crowding(d: vial.desk.Desk) -> f32 {
+    let .Some(g) = d.grip else { return 0.0 }
+    if d.whole || !g.moved || !(g.held is .Block { .. } | .Playhead(_)) { return 0.0 }
+    let near: f32 = 36.0
+    (std.num.max<f32>(d.hover.x - d.line_w() + near, 0.0) - std.num.max<f32>(near - d.hover.x, 0.0)) * 14.0
+}
+
+/// The shape of the pointer, which says what it would do.
+pub fn Desk.cursor(d: vial.desk.Desk) -> ui.PointerCursor {
+    let part: vial.desk.Part = if d.grip is .Some(g) {
+        if g.held is .Block { part, .. } { part } else { .Body }
+    } else if d.hover.over is .Block { part, .. } { part } else { .Body }
+    if part is .Body { .Default } else { .ResizeEW }
+}
+
 /// Puts one edge of a block at output second `want`, starting again from the document as it was, so
 /// that a drag which comes back leaves no trace.
 fn Desk.carry(mut d: vial.desk.Desk, pick: vial.desk.Pick, part: vial.desk.Part, edge: f64, want: f64, magnetic: bool) {
@@ -289,10 +305,11 @@ priv fn Desk.click(mut d: vial.desk.Desk, over: vial.desk.Over, x: f32) {
     }
 }
 
-/// A block that is looked at should show in the picture.
+/// A block that is looked at should show in the picture, and not on its way in.
 fn Desk.glance(mut d: vial.desk.Desk, pick: vial.desk.Pick) {
     let s = vial.desk.span(d.edit, pick)
-    if d.at < s.a || d.at >= s.b { d.seek(s.a + std.num.min<f64>(1.0, (s.b - s.a) / 2.0)) }
+    let settled = s.a + std.num.min<f64>(1.0, (s.b - s.a) / 2.0)
+    if d.at < settled || d.at >= s.b { d.seek(settled) }
 }
 
 /// Adds a block at output second `t` and selects it, or the one that is there already.
@@ -306,7 +323,10 @@ fn Desk.add(mut d: vial.desk.Desk, lane: vial.desk.Lane, t: f64) {
             if t >= s.a && t < s.b { i = .Some(k) }
         }
     }
-    if i is .Some(i) { d.pick = .Some(vial.desk.Pick { lane, i }) }
+    if i is .Some(i) {
+        d.pick = .Some(vial.desk.Pick { lane, i })
+        d.glance(vial.desk.Pick { lane, i })
+    }
 }
 priv fn put_in(mut e: reel.Edit, take: reel.Take, lane: vial.desk.Lane, t: f64) -> Option<u64> {
     if t < 0.0 || t >= e.duration() { return .None }

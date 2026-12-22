@@ -37,7 +37,7 @@ pub fn tool<Msg>(mut v: ui.View<Msg>, key: str, t: vial.kit.Tool, move msg: Msg)
             pressed_bg: .Some(vial.kit.white(vial.kit.HELD + if t.on { 0.08 } else { 0.0 }))
         }), move msg)
         symbol(mut v, t, if t.on { 1.0 } else { 0.78 })
-        vial.kit.tip(mut v, id, t.label, t.keys, t.side, t.names)
+        vial.kit.tip(mut v, id, t.label, t.keys, t.side, t.side, t.names)
     }
 }
 
@@ -48,13 +48,13 @@ priv fn symbol<Msg>(mut v: ui.View<Msg>, t: vial.kit.Tool, ink: f32) {
     }
 }
 
-/// The name of the control `id`, which is `side` points large, once the pointer has rested on it.
-pub fn tip<Msg>(mut v: ui.View<Msg>, id: ui.Id, label: str, keys: str, side: f32, names: vial.kit.Side) {
+/// The name of the control `id`, which fills the stack this is called in, once the pointer has rested on it.
+pub fn tip<Msg>(mut v: ui.View<Msg>, id: ui.Id, label: str, keys: str, w: f32, h: f32, names: vial.kit.Side) {
     let over = v.is_hovered(id)
     let waited = v.spring("tip", if over { 1.0 } else { 0.0 }, PATIENCE)
     if !over || waited < WAIT { return }
     // Reaches down over the button, because `at` draws nothing that ends above its stack.
-    let r = if names is .Above { ui.Rect.new(side / 2.0 - 120.0, -34.0, 240.0, 34.0 + side) } else { ui.Rect.new(side / 2.0 - 120.0, side + 6.0, 240.0, 28.0) }
+    let r = if names is .Above { ui.Rect.new(w / 2.0 - 120.0, -34.0, 240.0, 34.0 + h) } else { ui.Rect.new(w / 2.0 - 120.0, h + 6.0, 240.0, 28.0) }
     vial.kit.at(mut v, "tip", 0, r) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: ui.clamp01((waited - WAIT) / 0.04) }) }) { mut v =>
             v.decorative()

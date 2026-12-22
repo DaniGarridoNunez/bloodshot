@@ -33,7 +33,7 @@ pub fn Knob.spec(k: vial.desk.Knob) -> vial.desk.KnobSpec {
         .MotionBlur => vial.desk.KnobSpec { label: "Motion blur", lo: 0.0, hi: 1.0 }
         .System => vial.desk.KnobSpec { label: "System sound", lo: 0.0, hi: 2.0 }
         .Mic => vial.desk.KnobSpec { label: "Microphone", lo: 0.0, hi: 2.0 }
-        .Level => vial.desk.KnobSpec { label: "Zoom", lo: reel.MIN_LEVEL, hi: reel.MAX_LEVEL }
+        .Level => vial.desk.KnobSpec { label: "Level", lo: reel.MIN_LEVEL, hi: reel.MAX_LEVEL }
         // Doublings, so 0.5x to 1x is as long a drag as 4x to 8x.
         .Speed => vial.desk.KnobSpec { label: "Speed", lo: -2.0, hi: 4.0 }
     }

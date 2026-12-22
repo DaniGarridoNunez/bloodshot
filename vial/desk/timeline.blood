@@ -7,6 +7,8 @@ priv const SEAM: f32 = 2.0
 /// One bar of the waveform and the space after it.
 priv const BAR: f32 = 2.0
 priv const BAR_STEP: f32 = 3.5
+/// Width of the time flag.
+priv const FLAG: f32 = 52.0
 
 fn draw_line(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.room().line
@@ -60,7 +62,8 @@ priv fn ruler(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
         let k = std.num.max<f64>((d.axis.t(0.0) / step).floor(), 0.0)
         while k * step <= len + 1e-6 && d.x(k * step) < r.w {
             let x = d.x(k * step)
-            let _ = v.paint_text(clock(k * step, step < 1.0), ui.PaintText { at: ui.Rect.new(x + 4.0, TOOLS + 1.0, 60.0, 14.0), color: vial.kit.white(vial.kit.LOW), font: vial.kit.digits(10.0) })
+            let ink = vial.kit.LOW * d.clear(x + 4.0, x + 34.0)
+            if ink > 0.0 { let _ = v.paint_text(clock(k * step, step < 1.0), ui.PaintText { at: ui.Rect.new(x + 4.0, TOOLS + 1.0, 60.0, 14.0), color: vial.kit.white(ink), font: vial.kit.digits(10.0) }) }
             for i in 0..5 {
                 let t = (k + i.to_f64() / 5.0) * step
                 if t > len + 1e-6 || i > 0 && small < 7.0 { break }
@@ -70,6 +73,14 @@ priv fn ruler(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
             k += 1.0
         }
     }
+}
+
+/// How much of a label from `a` to `b` on the ruler shows: none under the playhead or the time flag.
+priv fn Desk.clear(d: vial.desk.Desk, a: f32, b: f32) -> f32 {
+    let head = d.x(d.at)
+    let off = std.num.max<f32>(a - head - 6.0, head - 6.0 - b)
+    if d.flagged() is .Some(x) { off = std.num.min<f32>(off, std.num.max<f32>(a - x - FLAG / 2.0, x - FLAG / 2.0 - b)) }
+    ui.clamp01(off / 8.0)
 }
 
 priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.desk.Lane, w: f32) {
@@ -229,17 +240,20 @@ priv fn lines(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
     }
 }
 
-/// The time under the pointer, or under the edge being dragged.
-priv fn flag(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
+/// Where the time flag stands: under the pointer, or under the edge being dragged.
+priv fn Desk.flagged(d: vial.desk.Desk) -> Option<f32> {
     let x = d.hover.x
     if d.grip is .Some(g) {
-        let .Block { part, .. } = g.held else { return }
-        let .Some(p) = d.pick else { return }
-        let .Some((a, b)) = d.ends(p) else { return }
+        let .Block { part, .. } = g.held else { return .None }
+        let (a, b) = d.ends(d.pick?)?
         x = if part is .End { b } else { a }
-    } else if !d.hover.on || d.hover.over is .Nothing { return }
-    if x < d.axis.x(0.0) - 1.0 || x > d.x(d.edit.duration(), true) + 1.0 { return }
-    vial.kit.at(mut v, "flag", 0, ui.Rect.new(std.num.clamp<f32>(x - 26.0, 4.0, w - 56.0), TOOLS - 2.0, 52.0, 18.0)) { mut v =>
+    } else if !d.hover.on || d.hover.over is .Nothing { return .None }
+    if x < d.axis.x(0.0) - 1.0 || x > d.x(d.edit.duration(), true) + 1.0 { .None } else { .Some(x) }
+}
+
+priv fn flag(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
+    let .Some(x) = d.flagged() else { return }
+    vial.kit.at(mut v, "flag", 0, ui.Rect.new(std.num.clamp<f32>(x - FLAG / 2.0, 4.0, w - FLAG - 4.0), TOOLS - 2.0, FLAG, 18.0)) { mut v =>
         v.row("f", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style {
             radius: 6.0, bg: .Some(ui.Color.srgb(58, 58, 64, 1.0)), shadow_blur: 6.0, shadow_dy: 1.0, shadow_alpha: 0.4
         }) }) { mut v =>
@@ -282,15 +296,15 @@ priv fn speed_chip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, w: 
     let c = d.edit.clips[i]
     let p = vial.desk.Pick { lane: .Clips, i }
     let over = if d.hover.over is .Block { pick, .. } { pick == p } else { false }
-    if c.speed == 1.0 && !over && d.pick != .Some(p) && d.menu != .Some(i) || d.grip is .Some(_) { return }
+    if c.speed == 1.0 && !over && d.pick != .Some(p) || d.menu == .Some(i) || d.grip is .Some(_) { return }
     let .Some((a, b)) = d.ends(p) else { return }
     if b - a < 60.0 { return }
     let x = std.num.max<f32>(a, 0.0) + 5.0
     if x > w { return }
     vial.kit.at(mut v, "chip", i, ui.Rect.new(x, lane_y(.Clips) + 1.0, 44.0, 28.0)) { mut v =>
         let id = v.scope_id().child("hit")
-        v.button_box("hit", "Speed ${times(c.speed.to_f32())}", .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) }), .Menu(if d.menu == .Some(i) { .None } else { .Some(i) }))
-        let lit = v.is_hovered(id) || d.menu == .Some(i)
+        v.button_box("hit", "Speed ${times(c.speed.to_f32())}", .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) }), .Menu(.Some(i)))
+        let lit = v.is_hovered(id)
         v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
             v.decorative()
             v.row("pill", ui.Box { w: .Hug, h: .Fixed { pt: 20.0 }, align: .Center, style: v.style(ui.Style { corners: .Capsule, pad: ui.Insets.xy(8.0, 0.0), bg: .Some(if lit { ui.Color.srgb(70, 70, 77, 1.0) } else { ui.Color.srgb(28, 28, 32, 0.86) }) }) }) { mut v =>
@@ -300,20 +314,22 @@ priv fn speed_chip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, w: 
     }
 }
 
+/// The chip grown into its choices, on the clip.
 priv fn speed_menu(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
     let .Some(i) = d.menu else { return }
     let .Some((a, _)) = d.ends(vial.desk.Pick { lane: .Clips, i }) else { return }
-    let n = SPEEDS.len.to_f32()
-    let r = ui.Rect.new(std.num.clamp<f32>(a, 8.0, w - n * 46.0 - 16.0), lane_y(.Clips) - 42.0, n * 46.0 + 8.0, 38.0)
+    let item: f32 = 44.0
+    let wide = SPEEDS.len.to_f32() * item + 8.0
+    let r = ui.Rect.new(std.num.clamp<f32>(a + 5.0, 8.0, w - wide - 8.0), lane_y(.Clips) + (CLIP_H - 36.0) / 2.0, wide, 36.0)
     v.stack("menu_out", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         vial.kit.at(mut v, "menu", 0, r) { mut v =>
             v.row("m", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style {
                 corners: .Capsule, bg: .Some(ui.Color.srgb(46, 46, 51, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.16)), pad: ui.Insets.all(4.0)
-                shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.5
+                shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.5, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter)
             }) }) { mut v =>
                 for k in 0..SPEEDS.len {
                     let on = d.edit.clips[i].speed == SPEEDS[k]
-                    v.row_ix(k, ui.Box { w: .Fixed { pt: 46.0 }, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style {
+                    v.row_ix(k, ui.Box { w: .Fixed { pt: item }, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style {
                         corners: .Capsule, bg: .Some(vial.kit.white(if on { 0.2 } else { 0.0 })), hover_bg: .Some(vial.kit.white(if on { 0.24 } else { 0.1 })), pressed_bg: .Some(vial.kit.white(0.28))
                     }) }) { mut v =>
                         v.on_click(vial.desk.Msg.Pace { clip: i, speed: SPEEDS[k] })

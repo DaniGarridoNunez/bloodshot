@@ -225,10 +225,52 @@ test "the host hears only what changed, and nothing while nothing does" {
 test "an open editor that is left alone goes to sleep" {
     provide { lens.Host.Memory } {
         let d = desk()
+        assert d.beat() > 0
+        for _ in 0..20 { let _ = d.uploads() }
         d.tick(70.0)
         assert d.beat() == 0
         send(mut d, .Step(1.0))
         assert d.beat() > 0
+    }
+}
+
+test "a block that was just added shows in the picture" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 30.0)
+        assert d.pick == .Some(vial.desk.Pick { lane: .Zooms, i: 1 })
+        assert d.at > 30.5 && d.at < d.edit.zooms[1].at.b
+    }
+}
+
+test "a drag held against the edge carries the timeline along" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Scale { by: 8.0, x: 0.0 })
+        let y = lane_y(.Zooms) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Move, x: d.line_w() - 4.0, y })
+        let (was, from) = (d.edit.zooms[0].at.a, d.axis.from)
+        assert d.beat() == 8
+        for i in 0..30 { d.tick(2.0 + i.to_f64() / 60.0) }
+        assert d.axis.from > from + 0.5
+        assert close(d.edit.zooms[0].at.a - was, d.axis.from - from)
+        send(mut d, .Line { touch: .Up, x: d.line_w() - 4.0, y })
+        assert d.crowding() == 0.0
+    }
+}
+
+test "the pointer says when it would pull an edge" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = lane_y(.Zooms) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
+        assert d.cursor() is .Default
+        send(mut d, .Line { touch: .Move, x: d.axis.x(14.0) - 2.0, y })
+        assert d.cursor() is .ResizeEW
+        send(mut d, .Line { touch: .Leave, x: 0.0, y: 0.0 })
+        assert d.cursor() is .Default
     }
 }
 

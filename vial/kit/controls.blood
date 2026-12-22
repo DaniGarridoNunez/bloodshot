@@ -53,6 +53,8 @@ pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, tone: v
 pub struct Seg {
     pub symbol: str
     pub label: str
+    /// What a choice without a label is called, for a pointer that waits and for VoiceOver.
+    pub name: str = ""
 }
 
 /// One of a few, side by side, with a thumb that slides to the choice.
@@ -66,6 +68,7 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
             v.decorative()
             v.rect("thumb", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(vial.kit.white(0.16)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.25 }) })
         }
+        let ids: Vec<ui.Id> = []
         v.row("items", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             for i in 0..items.len {
                 let ink = vial.kit.white(if i == at { vial.kit.FULL } else { vial.kit.HALF })
@@ -73,7 +76,8 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
                     corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(if i == at { 0.0 } else { 0.06 }))
                 }) }) { mut v =>
                     v.on_click(pick(i))
-                    v.describe(if i == at { ui.CHECKED } else { 0u8 }, items[i].label)
+                    v.describe(if i == at { ui.CHECKED } else { 0u8 }, if items[i].label == "" { items[i].name } else { items[i].label })
+                    ids.push(v.scope_id())
                     if items[i].symbol != "" {
                         v.system_symbol("s", items[i].symbol, 17.0, 13.0, ui.FACE_MEDIUM, .Color { color: ink })
                     }
@@ -82,6 +86,10 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
                     }
                 }
             }
+        }
+        for i in 0..items.len {
+            if items[i].name == "" { continue }
+            vial.kit.at(mut v, "name", i, ui.Rect.new(item_w * i.to_f32(), 0.0, item_w, h - 4.0)) { mut v => vial.kit.tip(mut v, ids[i], items[i].name, "", item_w, h - 4.0, .Below) }
         }
     }
 }
@@ -101,6 +109,10 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32
                 .End | .Cancel => .Some(send(value, .Up))
             }
         }
+        // An `Up` that no `Down` came before is one step from the keyboard.
+        let step = (hi - lo) / 40.0
+        v.on_key(.Left, ui.Mods {}, send(std.num.max<f32>(value - step, lo), .Up))
+        v.on_key(.Right, ui.Mods {}, send(std.num.min<f32>(value + step, hi), .Up))
         v.describe(0u8, shown)
         v.row("under", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
