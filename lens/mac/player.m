@@ -255,7 +255,7 @@ static bool pick(double t) {
     bool still = motion == STILL;
     for (int i = 0; i < 2; i++) {
         if (!lanes[i]) continue;
-        uint32_t list[16], n = still ? 3 : 10;
+        uint32_t list[16], n = still ? 3 : 16;
         n = coming(open_plan, films[i], shift[i], t, dt, 3 * n, list, n);
         // Behind a still playhead too: decoding passes them anyway, and a scrub may go back.
         if (still) for (uint32_t back = 1; back <= 4 && back <= list[0]; back++) list[n++] = list[0] - back;
