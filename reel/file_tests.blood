@@ -1,0 +1,71 @@
+namespace reel
+
+test "a take survives a round trip" {
+    let t = reel.Take { name: "Café \"demo\"", source: .Window, w: 2880, h: 1800, duration: 12.345678901234567, cam_w: 1280, cam_h: 720, cam_start: -0.0417, mic: true, created_ms: 1_766_444_400_123 }
+    assert reel.Take.decode(t.encode())? == t
+}
+
+test "an edit survives a round trip" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(40.0)
+    let events = busy_events(40.0, mut r)
+    let e = reel.Edit.fresh(take, events)
+    for _ in 0..60 { poke(mut e, take, events, mut r) }
+    e.look = reel.Look { backdrop: .Image { path: "/tmp/ä b.png" }, aspect: .Tall, blur: 0.3 }
+    e.camera.shape = .Portrait
+    e.motion.pace = .Quick
+    assert reel.Edit.decode(e.encode())? == e
+}
+
+test "an old or newer edit still opens" {
+    let e = reel.Edit.decode("{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"zooms\":[{\"at\":{\"a\":1,\"b\":2},\"level\":3}],\"look\":{\"pad\":0.1},\"stickers\":[{\"x\":1}]}")?
+    assert e.clips == [clip(0.0, 5.0)]
+    assert e.zooms == [reel.Zoom { at: span(1.0, 2.0), level: 3.0 }]
+    assert e.look == reel.Look { pad: 0.1 }
+    assert e.camera == reel.Camera {}
+    assert reel.Edit.decode("{}")? == reel.Edit {}
+}
+
+test "text that is not a document is unreadable" {
+    let spans = ["", "null", "[]", "{", "{\"clips\":3}", "{\"look\":{\"aspect\":\"Round\"}}"
+        "{\"clips\":[{\"at\":{\"a\":5,\"b\":1}}]}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}},{\"at\":{\"a\":4,\"b\":6}}]}"
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5},\"speed\":0}]}", "{\"zooms\":[{\"at\":{\"a\":1,\"b\":2},\"level\":0}]}"]
+    for text in spans { assert (try reel.Edit.decode(text)).is_err() }
+    for text in ["", "{}", "{\"name\":\"x\",\"w\":0,\"h\":9,\"duration\":1}", "{\"name\":\"x\",\"w\":9,\"h\":9,\"duration\":-1}"] {
+        assert (try reel.Take.decode(text)).is_err()
+    }
+}
+
+test "events survive a round trip in 24 byte rows" (seed: u64) {
+    let events = busy_events(30.0, mut std.rand.seeded(seed))
+    let bytes = reel.pack_events(events)
+    assert bytes.len() == 16 + 24 * events.len()
+    assert reel.unpack_events(bytes)? == events
+    assert reel.unpack_events(reel.pack_events([]))?.len() == 0
+}
+
+test "the bytes of an event are where other readers expect them" {
+    let bytes = reel.pack_events([reel.Event { t: 1.0, x: 0.5, y: 2.0, kind: 3, arg: 258 }])
+    let want: Vec<u8> = [
+        'R', 'E', 'E', 'L', 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0
+        0, 0, 0, 0, 0, 0, 240, 63, 0, 0, 0, 63, 0, 0, 0, 64, 3, 0, 0, 0, 2, 1, 0, 0
+    ]
+    assert bytes == want
+}
+
+test "damaged event bytes are unreadable, never a crash" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let good = reel.pack_events([event(1.0, 0, 0.1, 0.2), event(2.0, 1, 0.3, 0.4)])
+    for n in 0..good.len() { assert (try reel.unpack_events(good.view_of()[0..n])).is_err() }
+    let longer = good.clone()
+    longer.push(0)
+    assert (try reel.unpack_events(longer)).is_err()
+    for _ in 0..200 {
+        let bad = good.clone()
+        for _ in 0..3 { bad[r.below(bad.len())] = r.below(256).to_u8() }
+        if (try reel.unpack_events(bad)) is .Ok(events) {
+            assert events.len() == 2 && events[0].t <= events[1].t && events[1].t.is_finite()
+        }
+    }
+    assert (try reel.unpack_events(reel.pack_events([event(2.0, 0, 0.1, 0.2), event(1.0, 1, 0.3, 0.4)]))).is_err()
+}

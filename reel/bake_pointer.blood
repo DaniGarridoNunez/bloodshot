@@ -1,0 +1,168 @@
+/// The pointer: a calm path through the recorded one, when it shows, and what a click does to it.
+namespace reel
+
+/// Samples a second of the recorded path before smoothing. As fine as the recorder writes them.
+priv const GRID: f64 = 120.0
+/// The pointer is reported many times a second while it moves. A longer silence means it rested,
+/// and covered the distance only at the end.
+priv const RESTED: f64 = 1.0 / 30.0
+/// Gaussian width in seconds at `Pointer.smooth` 1. Hand jitter and overshoot are shorter than this.
+priv const CALM: f64 = 0.2
+/// Seconds without movement before the pointer fades out.
+priv const IDLE: f64 = 2.0
+priv const FADE: f64 = 0.25
+/// Don't fade out for less than this. It would look like a flicker.
+priv const HIDE_FOR: f64 = 1.5
+
+priv const PRESSED: f64 = 0.8
+priv const PRESS_RESPONSE: f64 = 0.12
+/// A quick click still shows as a press for this long.
+priv const PRESS_HOLD: f64 = 0.1
+/// Seconds a click ring lives.
+priv const RING: f64 = 0.55
+
+/// How far from `p` to `q` the pointer is at `s`, 0..1. `p.t <= s < q.t`.
+priv fn along(p: reel.Event, q: reel.Event, s: f64) -> f64 {
+    let moving = std.f64.min(q.t - p.t, RESTED)
+    std.f64.max((s - (q.t - moving)) / moving, 0.0)
+}
+
+/// Walks the recorded path alongside rising times.
+@derive(Copy)
+priv struct Walk { i: u64 = 0 }
+
+priv fn walk_to(mut w: Walk, path: Vec<reel.Event>, s: f64) -> (f64, f64) {
+    while w.i + 1 < path.len() && path[w.i + 1].t <= s { w.i += 1 }
+    let p = path[w.i]
+    let (x, y) = (p.x.to_f64(), p.y.to_f64())
+    if s < p.t || w.i + 1 == path.len() { return (x, y) }
+    let q = path[w.i + 1]
+    let k = along(p, q, s)
+    (x + (q.x.to_f64() - x) * k, y + (q.y.to_f64() - y) * k)
+}
+
+/// The first `seconds` of the path at `GRID` samples a second, x and y side by side.
+priv fn resample(path: Vec<reel.Event>, seconds: f64) -> Vec<f64> {
+    let n = (seconds * GRID).to_u64() + 2
+    let out: Vec<f64> = Vec.with_capacity(2 * n)
+    let w = Walk {}
+    for i in 0..n {
+        let (x, y) = walk_to(mut w, path, i.to_f64() / GRID)
+        out.push(x)
+        out.push(y)
+    }
+    out
+}
+
+/// The Gaussian average of `grid` around sample `at`, `width` samples wide.
+priv fn average(grid: [f64], at: f64, width: f64) -> (f64, f64) {
+    let last = (grid.len / 2 - 1).to_f64()
+    let from = std.f64.max(std.f64.ceil(at - 3.0 * width), 0.0)
+    let to = std.f64.min(std.f64.floor(at + 3.0 * width), last)
+    // Each weight follows from the one before it, which spares an `exp` for each sample.
+    let k = -0.5 / (width * width)
+    let d = from - at
+    let weight = std.f64.exp(k * d * d)
+    let ratio = std.f64.exp(k * (2.0 * d + 1.0))
+    let bend = std.f64.exp(2.0 * k)
+    let (x, y, sum): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for i in from.to_u64()..to.to_u64() + 1 {
+        x += weight * grid[2 * i]
+        y += weight * grid[2 * i + 1]
+        sum += weight
+        weight *= ratio
+        ratio *= bend
+    }
+    (x / sum, y / sum)
+}
+
+/// The path is filled in even when the pointer is not drawn, because zooms follow it.
+priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
+    let path = [ev for ev in events if ev.kind == reel.MOVE || ev.kind == reel.DOWN || ev.kind == reel.UP]
+    if path.is_empty() || r.frames.is_empty() { return }
+    let width = CALM * look.smooth.to_f64()
+    let grid = resample(path, r.frames[r.frames.len() - 1].src + 3.0 * width)
+    let shape: u32 = for ev in path { if ev.kind == reel.MOVE { break ev.arg } } else { 0 }
+    let raw = Walk {}
+    // Entries before `seen` have happened. The other two look for what comes next.
+    let (seen, next_press, next_move): (u64, u64, u64) = (0, 0, 0)
+    let press = -std.f64.INFINITY
+    let moved: f64 = 0.0
+    for f in mut r.frames {
+        let s = f.src
+        while seen < path.len() && path[seen].t <= s {
+            if path[seen].kind == reel.MOVE { shape = path[seen].arg } else { press = path[seen].t }
+            if stirs(path, seen) { moved = path[seen].t }
+            seen += 1
+        }
+        if next_press < seen { next_press = seen }
+        while next_press < path.len() && path[next_press].kind == reel.MOVE { next_press += 1 }
+        if next_move < seen { next_move = seen }
+        while next_move < path.len() && !stirs(path, next_move) { next_move += 1 }
+
+        // The width shrinks to nothing around a press, so the tip is on target when it lands.
+        let (x, y) = walk_to(mut raw, path, s)
+        let away = std.f64.min(s - press, time_of(path, next_press) - s)
+        let samples = width * std.f64.smoothstep(0.0, 1.0, away / (3.0 * width + 1e-9)) * GRID
+        if samples > 0.0 {
+            // An average narrower than a sample means nothing, so the last bit is a blend.
+            let (calm_x, calm_y) = average(grid, s * GRID, std.f64.max(samples, 1.0))
+            let k = std.f64.min(samples, 1.0)
+            x += (calm_x - x) * k
+            y += (calm_y - y) * k
+        }
+        f.cur_x = x.to_f32()
+        f.cur_y = y.to_f32()
+        f.shape = shape
+
+        // The smoothed path starts moving this much before the recorded one does.
+        let back = time_of(path, next_move) - 3.0 * width
+        let shows: f64 = if look.show { 1.0 } else { 0.0 }
+        if look.show && look.hide_idle && back - moved > IDLE + HIDE_FOR {
+            shows = std.f64.max(1.0 - (s - moved - IDLE) / FADE, 1.0 - (back - s) / FADE)
+        }
+        let outside = std.f64.max(std.f64.max(-x, x - 1.0), std.f64.max(-y, y - 1.0))
+        f.cur_alpha = (std.f64.clamp(shows, 0.0, 1.0) * std.f64.clamp(1.0 - outside / 0.02, 0.0, 1.0)).to_f32()
+    }
+}
+
+/// True when entry `i` is the pointer doing something, not the recorder repeating itself.
+priv fn stirs(path: Vec<reel.Event>, i: u64) -> bool {
+    i == 0 || path[i].kind != reel.MOVE || path[i].x != path[i - 1].x || path[i].y != path[i - 1].y
+}
+
+priv fn time_of(path: Vec<reel.Event>, i: u64) -> f64 { if i < path.len() { path[i].t } else { std.f64.INFINITY } }
+
+priv fn fill_clicks(events: [reel.Event], fx: reel.ClickFx, mut r: Reel) {
+    if fx == .None { return }
+    let pull = reel.Pull.new(PRESS_RESPONSE, r.fps)
+    let next: u64 = 0
+    for part in 1..r.breaks.len() {
+        let down = false
+        let press = reel.Spring { at: 1.0 }
+        // The latest click and the frame it landed on.
+        let click: Option<(reel.Event, u64)> = .None
+        for i in r.breaks[part - 1]..r.breaks[part] {
+            let first = i == r.breaks[part - 1]
+            while next < events.len && events[next].t <= r.frames[i].src {
+                let ev = events[next]
+                next += 1
+                if ev.kind == reel.UP { down = false }
+                if ev.kind == reel.DOWN {
+                    down = true
+                    // What happened inside the cut before the first frame is not shown.
+                    if !first { click = .Some((ev, i)) }
+                }
+            }
+            let age = if click is .Some(c) { (i - c.1).to_f64() / r.fps } else { std.f64.INFINITY }
+            let to: f64 = if down || age < PRESS_HOLD { PRESSED } else { 1.0 }
+            if first { press.at = to } else { press.step(to, pull) }
+            r.frames[i].cur_scale = press.at.to_f32()
+            if fx == .Ripple && age < RING && click is .Some(c) {
+                r.frames[i].ring_x = c.0.x
+                r.frames[i].ring_y = c.0.y
+                r.frames[i].ring_t = (age / RING).to_f32()
+            }
+        }
+    }
+}

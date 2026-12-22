@@ -8,13 +8,73 @@ pub struct Unreadable {}
 
 pub fn Take.encode(t: reel.Take) -> str { std.json.encode(t) }
 pub fn Take.decode(text: str) -> reel.Take fails { Unreadable } {
-    try { std.json.decode<reel.Take>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
+    let t = try { std.json.decode<reel.Take>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
+    if t.w == 0 || t.h == 0 || t.scale <= 0.0 || t.duration < 0.0 { fail reel.Unreadable {} }
+    t
 }
+
 pub fn Edit.encode(e: reel.Edit) -> str { std.json.encode(e) }
-/// Missing fields take their defaults, so older projects keep opening.
+/// Missing fields take their defaults, so older projects keep opening. Fails when clips, zooms or
+/// scenes are not in order, because everything else relies on it.
 pub fn Edit.decode(text: str) -> reel.Edit fails { Unreadable } {
-    try { std.json.decode<reel.Edit>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
+    let e = try { std.json.decode<reel.Edit>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
+    let ordered = in_order([c.at for c in e.clips]) && in_order([z.at for z in e.zooms]) && in_order([c.at for c in e.scenes])
+    if !ordered || e.clips.any({ c => c.speed < 0.25 || c.speed > 16.0 }) || e.zooms.any({ z => z.level < reel.MIN_LEVEL || z.level > reel.MAX_LEVEL }) {
+        fail reel.Unreadable {}
+    }
+    e
 }
-/// Little-endian, 24 bytes each.
-pub fn pack_events(ev: [reel.Event]) -> Vec<u8> { [] }
-pub fn unpack_events(b: [u8]) -> Vec<reel.Event> fails { Unreadable } { [] }
+
+priv fn in_order(spans: Vec<reel.Span>) -> bool {
+    let end: f64 = 0.0
+    for p in spans {
+        if p.a < end || p.b <= p.a { return false }
+        end = p.b
+    }
+    true
+}
+
+/// `events.bin`: these four bytes, a version, how many rows, then 24 bytes for each `Event`.
+/// Everything is little-endian.
+priv const MAGIC: [u8; 4] = b"REEL"
+priv const VERSION: u32 = 1
+priv const HEAD: u64 = 16
+priv const ROW: u64 = 24
+
+pub fn pack_events(ev: [reel.Event]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(HEAD + ev.len * ROW)
+    out.push_bytes(MAGIC)
+    out.push_u32_le(VERSION)
+    out.push_u64_le(ev.len)
+    for e in ev {
+        out.push_u64_le(e.t.to_bits())
+        out.push_u32_le(e.x.to_bits())
+        out.push_u32_le(e.y.to_bits())
+        out.push_u32_le(e.kind)
+        out.push_u32_le(e.arg)
+    }
+    out
+}
+
+/// Fails unless the size matches the count and the events are numbers in time order.
+pub fn unpack_events(b: [u8]) -> Vec<reel.Event> fails { Unreadable } {
+    if b.len < HEAD || !b[0..4].eq(MAGIC) || std.bytes.load_u32_le(b, 4) != VERSION { fail reel.Unreadable {} }
+    let n = (b.len - HEAD) / ROW
+    if (b.len - HEAD) % ROW != 0 || std.bytes.load_u64_le(b, 8) != n { fail reel.Unreadable {} }
+    let out: Vec<reel.Event> = Vec.with_capacity(n)
+    let last: f64 = 0.0
+    for i in 0..n {
+        let at = HEAD + i * ROW
+        let e = reel.Event {
+            t: std.f64.from_bits(std.bytes.load_u64_le(b, at))
+            x: std.f32.from_bits(std.bytes.load_u32_le(b, at + 8))
+            y: std.f32.from_bits(std.bytes.load_u32_le(b, at + 12))
+            kind: std.bytes.load_u32_le(b, at + 16)
+            arg: std.bytes.load_u32_le(b, at + 20)
+        }
+        if !(e.t >= last && e.t.is_finite() && e.x.is_finite() && e.y.is_finite()) { fail reel.Unreadable {} }
+        last = e.t
+        out.push(e)
+    }
+    out
+}

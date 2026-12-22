@@ -1,22 +1,29 @@
 /// Source time and output time. Source time is the take's own clock. Output time is what the viewer
 /// sees after cuts and speed changes.
+///
+/// Every function adds clip lengths up in the same order, so they agree to the last bit about where
+/// a clip starts.
 namespace reel
+
+/// How long the clip lasts in the finished video.
+pub fn Clip.length(c: reel.Clip) -> f64 { (c.at.b - c.at.a) / c.speed }
 
 /// Output length in seconds.
 pub fn Edit.duration(e: reel.Edit) -> f64 {
     let sum: f64 = 0.0
-    for c in e.clips { sum += (c.at.b - c.at.a) / c.speed }
+    for c in e.clips { sum += c.length() }
     sum
 }
 
 /// The source second shown at output second `t`, clamped to the edit's ends.
 pub fn Edit.to_src(e: reel.Edit, t: f64) -> f64 {
-    let left: f64 = if t > 0.0 { t } else { 0.0 }
+    let at = std.f64.max(t, 0.0)
+    let start: f64 = 0.0
     let last: f64 = 0.0
     for c in e.clips {
-        let len = (c.at.b - c.at.a) / c.speed
-        if left < len { return c.at.a + left * c.speed }
-        left -= len
+        let end = start + c.length()
+        if at < end { return std.f64.min(c.at.a + (at - start) * c.speed, c.at.b) }
+        start = end
         last = c.at.b
     }
     last
@@ -24,23 +31,22 @@ pub fn Edit.to_src(e: reel.Edit, t: f64) -> f64 {
 
 /// The output second at which source second `s` is shown. A moment that was cut maps to the cut.
 pub fn Edit.to_out(e: reel.Edit, s: f64) -> f64 {
-    let out: f64 = 0.0
+    let start: f64 = 0.0
     for c in e.clips {
-        if s < c.at.a { return out }
-        if s < c.at.b { return out + (s - c.at.a) / c.speed }
-        out += (c.at.b - c.at.a) / c.speed
+        if s < c.at.a { return start }
+        if s < c.at.b { return start + (s - c.at.a) / c.speed }
+        start += c.length()
     }
-    out
+    start
 }
 
 /// Index of the clip showing at output second `t`, or `None` past the end.
 pub fn Edit.clip_at(e: reel.Edit, t: f64) -> Option<u64> {
-    let left: f64 = if t > 0.0 { t } else { 0.0 }
+    let at = std.f64.max(t, 0.0)
+    let start: f64 = 0.0
     for i in 0..e.clips.len() {
-        let c = e.clips[i]
-        let len = (c.at.b - c.at.a) / c.speed
-        if left < len { return .Some(i) }
-        left -= len
+        start += e.clips[i].length()
+        if at < start { return .Some(i) }
     }
     .None
 }

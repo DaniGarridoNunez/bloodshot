@@ -1,0 +1,113 @@
+namespace reel
+
+priv fn card_in(aspect: reel.Aspect, pad: f32) -> [f32; 4] {
+    let take = take_of(5.0)
+    let e = reel.Edit.fresh(take, [])
+    e.look.aspect = aspect
+    e.look.pad = pad
+    reel.style(take, e).card.to_array()
+}
+
+test "with no padding the picture fills its own canvas exactly" {
+    for size in [(2880u32, 1800u32), (1921, 1079), (1000, 3001)] {
+        let take = reel.Take { w: size.0, h: size.1, ..take_of(5.0) }
+        let e = reel.Edit.fresh(take, [])
+        e.look.pad = 0.0
+        let s = reel.style(take, e)
+        assert s.card.to_array() == [0.0, 0.0, 1.0, 1.0]
+        assert s.radius == 0.0
+    }
+}
+
+test "the picture keeps its aspect, sits in the middle and respects the padding" {
+    let shapes = [(reel.Aspect.Auto, 1.6f32), (reel.Aspect.Wide, 16.0 / 9.0), (reel.Aspect.Classic, 4.0 / 3.0), (reel.Aspect.Square, 1.0), (reel.Aspect.Tall, 9.0 / 16.0)]
+    for (aspect, wide) in shapes {
+        for pad in [0.0f32, 0.07, 0.25] {
+            let c = card_in(aspect, pad)
+            assert (c[2] * wide / c[3] - 1.6).abs() < 1e-4
+            assert (c[0] * 2.0 + c[2] - 1.0).abs() < 1e-6 && (c[1] * 2.0 + c[3] - 1.0).abs() < 1e-6
+            // The tighter side sits exactly on the padding, a share of the canvas's shorter side.
+            let margin = std.f32.min(c[0] * wide, c[1])
+            assert (margin - pad * std.f32.min(wide, 1.0)).abs() < 1e-5
+        }
+    }
+}
+
+test "lengths scale with the picture, so they look the same at any padding" {
+    let take = take_of(5.0)
+    let e = reel.Edit.fresh(take, [])
+    e.look.pad = 0.1
+    e.look.radius = 12.0
+    e.pointer.size = 3.0
+    e.camera.border = 5.4
+    let s = reel.style(take, e)
+    // 1800 pixels at 2 per point is 900 points, on 0.8 of the canvas height.
+    assert (s.radius - 12.0 * 0.8 / 900.0).abs() < 1e-7
+    assert (s.cur_pt - 3.0 * 0.8 / 900.0).abs() < 1e-7
+    assert (s.cam_border - 0.005).abs() < 1e-7
+    assert s.aspect == 1.6
+}
+
+test "each backdrop picks its own kind and colours" {
+    let take = take_of(5.0)
+    let e = reel.Edit.fresh(take, [])
+    e.look.backdrop = .Color { rgb: 0xFF8000 }
+    let s = reel.style(take, e)
+    assert s.bg_kind == reel.BG_COLOR
+    assert s.bg0.to_array() == [1.0, 128.0 / 255.0, 0.0, 1.0]
+    e.look.backdrop = .Image { path: "/a.png" }
+    e.look.blur = 0.4
+    let s = reel.style(take, e)
+    assert s.bg_kind == reel.BG_IMAGE && s.bg_blur == 0.4
+    e.look.backdrop = .Mesh { index: 2 }
+    let s = reel.style(take, e)
+    assert s.bg_kind == reel.BG_MESH && s.bg_seed == reel.meshes()[2].seed
+    e.look.backdrop = .Mesh { index: 999 }
+    assert reel.style(take, e).bg_seed == reel.meshes()[0].seed
+}
+
+test "the camera picture is mirrored and cropped around its middle" {
+    let take = take_of(5.0)
+    let e = reel.Edit.fresh(take, [])
+    assert reel.style(take, e).cam_uv.to_array() == [1.0, 0.0, 0.0, 1.0]
+    e.camera.mirror = false
+    e.camera.crop = 2.0
+    assert reel.style(take, e).cam_uv.to_array() == [0.25, 0.25, 0.75, 0.75]
+    assert reel.style(take, e).cam_squircle == 1.0
+    e.camera.shape = .Circle
+    assert reel.style(take, e).cam_squircle == 0.0
+}
+
+test "rings are drawn only for the ripple" {
+    let take = take_of(5.0)
+    let e = reel.Edit.fresh(take, [])
+    assert reel.style(take, e).ring == 1.0
+    e.pointer.click = .Press
+    assert reel.style(take, e).ring == 0.0
+}
+
+test "export sizes are even and keep the aspect" {
+    let take = reel.Take { w: 3023, h: 1889, ..take_of(5.0) }
+    let look = reel.Look { aspect: .Wide }
+    assert reel.canvas(take, look, 1080) == (1920, 1080)
+    assert reel.canvas(take, look, 2160) == (3840, 2160)
+    assert reel.canvas(take, reel.Look { aspect: .Tall }, 1080) == (608, 1080)
+    for h in [721u32, 1080, 1889] {
+        let (w, tall) = reel.canvas(take, reel.Look {}, h)
+        assert w % 2 == 0 && tall % 2 == 0
+        assert (w.to_f32() / tall.to_f32() - 3023.0 / 1889.0).abs() < 0.002
+    }
+}
+
+test "a white window and a black one both stand out on the default backdrop" {
+    for rgb in reel.meshes()[0].rgb {
+        let light = (((rgb >> 16) & 255) * 30 + ((rgb >> 8) & 255) * 59 + (rgb & 255) * 11) / 100
+        assert light > 35 && light < 180
+    }
+}
+
+test "every backdrop has a name of its own" {
+    let names: Set<str> = []
+    for m in reel.meshes() { assert names.insert(m.name.clone()) }
+    assert names.len() == 12
+}
