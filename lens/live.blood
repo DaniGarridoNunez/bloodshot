@@ -47,6 +47,9 @@ pub extern service Mac {
     fn export_cancel() = "lens_export_cancel"
     fn job(mut out: lens.Job) = "lens_job"
     fn still(at: f64, w: u32, h: u32, path: [u8]) -> bool = "lens_still"
+    fn hear(dir: [u8], language: [u8]) = "lens_hear"
+    fn hear_stop() = "lens_hear_stop"
+    fn heard(mut out: lens.Heard) = "lens_heard"
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
     fn tray_file(mut out: [u8]) -> u64 = "lens_tray_file"
@@ -97,6 +100,9 @@ pub layer Host.Live: Host needs { Mac } {
     fn export_cancel() { Mac.export_cancel() }
     fn job(mut out: lens.Job) { Mac.job(mut out) }
     fn still(at: f64, w: u32, h: u32, path: str) -> bool { Mac.still(at, w, h, path) }
+    fn hear(dir: str, language: str) { Mac.hear(dir, language) }
+    fn hear_stop() { Mac.hear_stop() }
+    fn heard(mut out: lens.Heard) { Mac.heard(mut out) }
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }
     fn tray_file(mut out: [u8]) -> u64 { Mac.tray_file(mut out) }
