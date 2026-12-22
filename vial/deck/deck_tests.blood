@@ -214,6 +214,75 @@ test "the hotkey starts, calls off a countdown, and stops" {
     }
 }
 
+test "quitting while recording saves it first, whatever the bar shows" {
+    for step in 0..3 {
+        provide { lens.Host.Memory } {
+            let d = a_deck(Prefs {})
+            rolls(mut d)
+            d.wishes.clear()
+            if step == 1 { did(mut d, [.Stop]) }
+            if step == 2 { phase(lens.DONE, "The disk filled up."); d.tick(10.05) }
+            did(mut d, [.Quit])
+            assert calls().contains("rec_stop") == (step < 2)
+            phase(lens.DONE, "The disk filled up.")
+            d.tick(10.1)
+            assert d.wishes.len() == 2
+            assert d.wishes[0] is .Edit(done) && done.dir == "/m/One.vial"
+            assert d.wishes[1] is .Quit
+        }
+    }
+}
+
+test "quitting gives up on a recording that cannot be saved" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        d.wishes.clear()
+        did(mut d, [.Quit])
+        phase(lens.FAILED, "The window was closed.")
+        d.tick(10.1)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Quit
+    }
+}
+
+/// The camera widths of the drafts the app was asked to note.
+priv fn drafts(d: Deck) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for w in d.wishes { if w is .Draft(done) { out.push(done.take.cam_w) } }
+    out
+}
+
+test "what is known of a recording is noted when it starts and when its camera does" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { camera: "cam" })
+        rolls(mut d)
+        d.tick(10.1)
+        assert drafts(d) == [0]
+        lens.Fake.world({ mut w => { w.rec.cam_w = 1280; w.rec.cam_h = 720; w.rec.cam_start = 0.4 } })
+        d.tick(10.2)
+        d.tick(10.3)
+        assert drafts(d) == [0, 1280]
+        // The next one starts over.
+        did(mut d, [.Ask(.Restart), .Go])
+        rolls(mut d)
+        assert drafts(d) == [0, 1280, 0]
+    }
+}
+
+test "a recording that was cut short is offered once" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        d.offer("/m/Lost.vial")
+        assert d.notice() is .Some(n) && n.go == "Open"
+        d.tick(1.6)
+        did(mut d, [.Go])
+        assert d.wishes[0] is .Open(dir) && dir == "/m/Lost.vial"
+        d.offer("/m/Lost.vial")
+        did(mut d, [.Back])
+        assert d.stage == .Ready(.Bare) && d.wishes.len() == 1
+    }
+}
+
 test "restart and discard ask once, and a no goes on recording" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs {})

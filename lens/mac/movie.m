@@ -126,9 +126,13 @@ static CMTime at(double t) { return CMTimeMakeWithSeconds(t, 60000); }
     return true;
 }
 
+- (void)silenceTo:(double)t {
+    for (Sound *s in sounds) [s silenceTo:llround(t * RATE)];
+}
+
 - (void)finishAt:(double)end then:(void (^)(void))done {
     if (held && end - _last > 1.5 * frame) [self put:held at:end - frame];
-    for (Sound *s in sounds) [s silenceTo:llround(end * RATE)];
+    [self silenceTo:end];
     if (writer.status != AVAssetWriterStatusWriting) return done();
     [writer endSessionAtSourceTime:at(end)];
     [writer finishWritingWithCompletionHandler:done];

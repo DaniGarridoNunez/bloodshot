@@ -13,7 +13,8 @@ priv const LITTLE: u64 = 2_000_000_000
 /// From a window to the edge of the screen's free part, and from the bar to what grows out of it.
 priv const EDGE: f32 = 14.0
 priv const GAP: f32 = 8.0
-/// Laid over the glass, so white words read over a white page. The glass alone turns pale without the keys.
+/// Laid over the glass of a window without the keys, which is pale: white words must read over a white
+/// page. With the keys the glass alone is dark enough.
 pub const DARK: f32 = 0.42
 /// Around the camera picture, for its shadow.
 pub const HALO: f32 = 20.0
@@ -211,6 +212,7 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
                     else { vial.deck.Notice { text: "Allow the $name in the window that opened.", back: "Not Now" } }
             }
         })
+        .Ready(.Found) => .Some(vial.deck.Notice { text: "Vial closed while recording. The recording is safe.", go: "Open", back: "Later" })
         .Screens(_) => .Some(vial.deck.Notice { text: "Choose a display", back: "Cancel" })
         .Windows(_) => .Some(vial.deck.Notice { text: if d.targets.any({ t => t.kind == lens.WINDOW }) { "Choose a window" } else { "No window is open" }, back: "Cancel" })
         .Area(a) => .Some(vial.deck.Notice { text: if a.at is .Some(_) { "Adjust the area" } else { "Drag to choose an area" }, back: "Cancel" })
@@ -366,7 +368,7 @@ fn Deck.hinted(d: vial.deck.Deck) -> bool { d.hint is .Some(h) && h.due is .Some
 /// Everything is where it should be.
 fn Deck.settled(d: vial.deck.Deck) -> bool {
     d.bar.rests(d.bar_rect(), d.now) && (!d.shows_bubble() || d.bubble.rests(d.bubble_rect(), d.now))
-        && d.grow.rests(if d.stage is .Ready(.Menu { .. }) { 1.0 } else { 0.0 }, d.now)
+        && d.grow.rests(if d.stage is .Ready(.Menu { .. }) { 1.0 } else { 0.0 }, d.now) && d.dark.rests(if d.keys { 0.0 } else { DARK }, d.now)
 }
 
 /// Sends every window to where it should be, except one that is being held.
@@ -377,6 +379,7 @@ fn Deck.settle(mut d: vial.deck.Deck) {
     if !d.shows_bubble() { d.bubble = vial.deck.Slab.still(d.bubble_rect()) }
         else if held != .Some(.Bubble) { d.bubble.go(d.bubble_rect(), d.now) }
     if d.stage is .Ready(.Menu { .. }) { d.grow.go(1.0, d.now) } else { d.grow = vial.deck.Glide.still(0.0) }
+    d.dark.go(if d.keys { 0.0 } else { DARK }, d.now)
 }
 
 // Dragging the bar and the bubble

@@ -113,7 +113,7 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
         let cue = p.cues[p.next].clone()
         p.next += 1
         match cue.act {
-            .Quit => r.request_quit()
+            .Quit => tell(mut r, mut s, .Quit)
             .Open(dir) => vial.open(mut s, dir)
             .Target(path) => vial.tell(mut r, mut s, .Desk(.Target(path)))
             .Image(path) => vial.tell(mut r, mut s, .Desk(.Image(path)))

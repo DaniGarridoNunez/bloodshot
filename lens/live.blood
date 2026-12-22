@@ -26,6 +26,7 @@ pub extern service Mac {
     fn rec_cancel() = "lens_rec_cancel"
     fn rec(mut out: lens.Rec) = "lens_rec"
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64 = "lens_rec_events"
+    fn film_seconds(path: [u8]) -> f64 = "lens_film_seconds"
     fn open(dir: [u8], scale: f32, cam_start: f64) = "lens_open"
     fn close() = "lens_close"
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) = "lens_cut"
@@ -71,6 +72,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn rec_cancel() { Mac.rec_cancel() }
     fn rec(mut out: lens.Rec) { Mac.rec(mut out) }
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64 { Mac.rec_events(from, mut out) }
+    fn film_seconds(path: str) -> f64 { Mac.film_seconds(path) }
     fn open(dir: str, scale: f32, cam_start: f64) { Mac.open(dir, scale, cam_start) }
     fn close() { Mac.close() }
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) { Mac.cut(cuts, system, mic) }

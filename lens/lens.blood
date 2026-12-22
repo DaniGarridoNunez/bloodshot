@@ -238,17 +238,20 @@ pub service Host {
     /// 0..1.
     fn mic_level() -> f32
 
-    /// Records into the folder `dir`, which exists: `screen.mov`, `camera.mov`, `cursor-<n>.png`
-    /// and `cursors.txt`.
+    /// Records into the folder `dir`, which exists and is empty: `screen.mov`, `camera.mov`,
+    /// `cursor-<n>.png`, `cursors.txt` and `events.part`, the rows of `rec_events` so far. What is
+    /// there can be used even if Vial dies.
     fn rec_start(c: lens.Capture, dir: str)
     fn rec_pause(on: bool)
     fn rec_stop()
-    /// Stops and leaves no files.
+    /// Stops and removes the folder.
     fn rec_cancel()
     fn rec(mut out: lens.Rec)
     /// Events from index `from` on, oldest first. Returns how many were written.
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64
 
+    /// How long a movie file plays, 0 when it does not.
+    fn film_seconds(path: str) -> f64
     /// Loads a take's files from `dir`. `scale` is pixels per point, `cam_start` as in `Rec`.
     fn open(dir: str, scale: f32, cam_start: f64)
     fn close()

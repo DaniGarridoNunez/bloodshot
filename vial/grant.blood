@@ -9,15 +9,13 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     for w in move asked {
         match move w {
             .Folder => tell(mut r, mut s, .Deck(.Folder(try { .Some(vial.new_folder()?) } catch { _ => .None })))
+            .Draft(done) => {
+                done.take.created_ms = now_ms()
+                try { vial.draft(done.dir, vial.Draft { take: done.take, camera: done.look })? } catch { _ => {} }
+            }
             .Edit(done) => {
-                done.take.created_ms = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
-                let e = reel.Edit.fresh(done.take, done.events)
-                e.look = kept.look.clone()
-                // Its place is a share of what was recorded, and the video may have another shape.
-                e.camera = vial.desk.keep_place(done.look, done.take.w.to_f32() / done.take.h.to_f32(), done.look, reel.aspect(done.take, e.look))
-                e.pointer = kept.pointer
-                e.motion = kept.motion
-                let p = vial.Project { dir: done.dir, take: done.take, events: done.events, edit: e }
+                done.take.created_ms = now_ms()
+                let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
                 try { vial.save(p)? } catch { _ => {} }
                 edit(mut s, move p)
             }
@@ -55,6 +53,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Close => {
                     lens.Host.close()
                     s.desk.clear()
+                    if s.leaving { r.request_quit(); break }
                     s.deck.recent = vial.recent()
                     tell(mut r, mut s, .Deck(.Show))
                     break
@@ -65,6 +64,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
 }
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
 /// Opens a recording from disk in the editor.
 pub fn open(mut s: vial.App, dir: str) needs { lens.Host, std.sys.Fs } {

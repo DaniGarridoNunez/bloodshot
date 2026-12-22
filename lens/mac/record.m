@@ -38,6 +38,7 @@ typedef struct { double a, b; } Gap;
     CGRect target;  // global points
     CGRect content; // where the target lies in the picture, 0..1
     NSMutableData *pending;
+    FILE *log; // the events once more, for when Vial dies
 
     os_unfair_lock lock;
     Rec state;
@@ -66,7 +67,10 @@ typedef struct { double a, b; } Gap;
     return self;
 }
 
-- (void)dealloc { CVPixelBufferRelease(newest); }
+- (void)dealloc {
+    CVPixelBufferRelease(newest);
+    if (log) fclose(log);
+}
 
 // Setting up
 
@@ -155,12 +159,15 @@ static NSString *explain(NSError *e) {
     return part;
 }
 
+- (NSURL *)file:(NSString *)name { return [folder URLByAppendingPathComponent:name]; }
+
 - (bool)openFile {
     NSMutableArray *sound = NSMutableArray.new;
     if (what.system) [sound addObject:system = [[Sound alloc] initWithChannels:2]];
     if (with_mic) [sound addObject:mic = [[Sound alloc] initWithChannels:1]];
-    screen = [[Movie alloc] initWithFile:[folder URLByAppendingPathComponent:@"screen.mov"]
+    screen = [[Movie alloc] initWithFile:[self file:@"screen.mov"]
                                    width:state.w height:state.h fps:what.fps screen:true sound:sound];
+    log = fopen([self file:@"events.part"].fileSystemRepresentation, "w");
     if (screen.error) [self endAt:0 because:explain(screen.error)];
     else [movies addObject:screen];
     return !screen.error;
@@ -299,7 +306,7 @@ static NSString *explain(NSError *e) {
     if (ending && !face) return;
     uint32_t w = (uint32_t)CVPixelBufferGetWidth(p), h = (uint32_t)CVPixelBufferGetHeight(p);
     if (!face) {
-        face = [[Movie alloc] initWithFile:[folder URLByAppendingPathComponent:@"camera.mov"] width:w height:h fps:30 screen:false sound:@[]];
+        face = [[Movie alloc] initWithFile:[self file:@"camera.mov"] width:w height:h fps:30 screen:false sound:@[]];
         if (!face.error) [movies addObject:face];
     }
     double t;
@@ -325,6 +332,8 @@ static NSString *explain(NSError *e) {
     // A repeat keeps the file on disk current while the screen rests. It lies a little in the past,
     // so that a fresh picture still on its way comes after it.
     if (behind || t - screen.last > 1) [self show:newest at:now - 0.1];
+    // Nothing reaches the disk while one track has nothing to say, as with a microphone that was unplugged.
+    if (ticks % 30 == 0) [screen silenceTo:t - 1];
     if (++ticks % 60 == 0 && what.kind != WINDOW && !CGDisplayIsOnline((CGDirectDisplayID)what.id))
         [self endAt:now because:@"The display was disconnected, so the recording ended there."];
 
@@ -383,6 +392,7 @@ static NSString *explain(NSError *e) {
     for (size_t i = 0; i < n; i++) all[i].t = MAX(all[i].t, last);
     [events appendBytes:all length:n * sizeof *all];
     os_unfair_lock_unlock(&lock);
+    if (log) fwrite(all, sizeof *all, n, log), fflush(log);
     [pending replaceBytesInRange:NSMakeRange(0, n * sizeof *all) withBytes:NULL length:0];
 }
 
@@ -435,9 +445,13 @@ static NSString *explain(NSError *e) {
     }
     if (start == INFINITY || !(length > 0)) phase = FAILED;
     if (discard) phase = IDLE;
-    if (phase != DONE)
-        for (NSURL *f in [pointer.files arrayByAddingObjectsFromArray:[movies valueForKey:@"file"]])
+    if (phase != DONE) {
+        // The app writes the draft. A folder that holds anything else stays.
+        NSArray *more = @[[self file:@"events.part"], [self file:@"draft.json"]];
+        for (NSURL *f in [[pointer.files arrayByAddingObjectsFromArray:[movies valueForKey:@"file"]] arrayByAddingObjectsFromArray:more])
             [NSFileManager.defaultManager removeItemAtURL:f error:nil];
+        rmdir(folder.fileSystemRepresentation);
+    }
     if (phase == FAILED && !trouble) trouble = @"The recording was stopped before the first picture arrived.";
     if (trouble && !discard) lens_fail(trouble.UTF8String);
     os_unfair_lock_lock(&lock);
@@ -511,3 +525,8 @@ void lens_rec_cancel(void) { [recorder stop:true]; }
 
 void lens_rec(Rec *out) { *out = recorder ? recorder.state : (Rec){.phase = IDLE}; }
 size_t lens_rec_events(uint64_t from, Event *out, size_t cap) { return [recorder eventsFrom:from to:out cap:cap]; }
+
+double lens_film_seconds(Bytes path, size_t n) {
+    double s = CMTimeGetSeconds([AVURLAsset assetWithURL:[NSURL fileURLWithPath:text(path, n)]].duration);
+    return s > 0 ? s : 0;
+}

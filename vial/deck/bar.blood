@@ -18,7 +18,7 @@ pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) 
 
 priv fn bar(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     keys(d, mut v)
-    v.stack("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(vial.kit.shade(DARK)) }) }) { mut v =>
+    v.stack("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(vial.kit.shade(d.dark.at(d.now))) }) }) { mut v =>
         v.rect("grip", ui.Box { w: .Fill, h: .Fill })
         grip(d, .Bar, mut v)
         // Laid out for the size it is heading for, so the bar opens and closes over it from the middle.
@@ -37,10 +37,10 @@ priv fn bar(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
 priv fn keys(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     v.key(.Enter, ui.Mods {}, .Go)
     v.key(.Escape, ui.Mods {}, .Back)
+    v.key(letter('q'), ui.Mods { cmd: true }, .Quit)
     if d.stage is .Ready(o) {
         v.key(letter('o'), ui.Mods { cmd: true }, .Browse)
-        v.key(letter('q'), ui.Mods { cmd: true }, .Quit)
-        if o is .Need(_) { return }
+        if o is .Need(_) || o is .Found { return }
         v.key(letter('1'), ui.Mods {}, .Source(.Display))
         v.key(letter('2'), ui.Mods {}, .Source(.Window))
         v.key(letter('3'), ui.Mods {}, .Source(.Area))

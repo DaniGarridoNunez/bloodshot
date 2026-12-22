@@ -317,7 +317,7 @@ static void test_everything(void) {
     check(fabs(r.elapsed - still - 3) < 0.05 && fabs(still - 2.6) < 0.05, @"the clock stands during the pause (%.3f, then %.3f)", still, r.elapsed);
     check(r.w == 2 * W && r.h == 2 * H && r.scale == 2 && r.dropped == 0 && r.system && r.mic, @"%ux%u at %gx, %u dropped", r.w, r.h, r.scale, r.dropped);
     NSArray *files = listing(dir);
-    check([files isEqual:(@[@"camera.mov", @"cursor-0.png", @"cursors.txt", @"screen.mov"])], @"files: %@", [files componentsJoinedByString:@" "]);
+    check([files isEqual:(@[@"camera.mov", @"cursor-0.png", @"cursors.txt", @"events.part", @"screen.mov"])], @"files: %@", [files componentsJoinedByString:@" "]);
 
     Tape *tape = [[Tape alloc] initWith:[dir stringByAppendingPathComponent:@"screen.mov"]];
     FourCharCode codec = CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)tape->video.formatDescriptions[0]);

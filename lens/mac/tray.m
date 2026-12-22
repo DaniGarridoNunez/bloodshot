@@ -1,5 +1,6 @@
-// The menu bar item.
+// The menu bar item, and what the Mac says when Vial should quit.
 #import "capture.h"
+#import <objc/runtime.h>
 
 enum { TRAY_IDLE, TRAY_REC, TRAY_PAUSED };
 enum { PICK_NONE, PICK_ICON, PICK_NEW, PICK_OPEN, PICK_QUIT };
@@ -108,9 +109,34 @@ static NSImage *dot(bool paused) {
 
 @end
 
+// Blood's window layer answers Command Q, the Dock and a logout by closing every window, which would
+// lose a recording. Vial hears of it as if Quit was picked, and finishes what it is doing first.
+static void quit_picked(id self, SEL _cmd, id sender) { picked = PICK_QUIT; }
+
+static NSApplicationTerminateReply may_quit(id self, SEL _cmd, NSApplication *app) {
+    NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+    Rec rec;
+    lens_rec(&rec);
+    bool busy = rec.phase >= STARTING && rec.phase <= FINISHING;
+    // Nothing should hold up a logout for no reason.
+    if (!busy && [event attributeDescriptorForKeyword:kAEQuitReason]) return NSTerminateNow;
+    picked = PICK_QUIT;
+    return NSTerminateCancel;
+}
+
+static void take_quit(void) {
+    Class c = object_getClass(NSApp.delegate);
+    Method asked = class_getInstanceMethod(c, @selector(applicationShouldTerminate:)), key = class_getInstanceMethod(c, NSSelectorFromString(@"cmdQuit:"));
+    if (asked) method_setImplementation(asked, (IMP)may_quit);
+    if (key) method_setImplementation(key, (IMP)quit_picked);
+}
+
 void lens_tray(uint32_t state, uint32_t seconds) {
     static Tray *tray;
-    if (!tray) tray = Tray.new;
+    if (!tray) {
+        tray = Tray.new;
+        take_quit();
+    }
     [tray show:state seconds:seconds];
 }
 

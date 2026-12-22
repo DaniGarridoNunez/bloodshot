@@ -34,6 +34,12 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `events.bin` | Vial | Packed `reel.Event` |
 | `take.json` | Vial | `reel.Take` |
 | `edit.json` | Vial | `reel.Edit` |
+| `events.part` | `lens` | The rows of `events.bin` so far, while recording |
+| `draft.json` | Vial | `vial.Draft`, while recording |
+
+A recording is whole once it has a `take.json`, and the last two files are gone then. If Vial dies
+before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
+picture, which is on disk to the last whole second.
 
 A take is never changed after recording stops. All editing lives in `edit.json`.
 
@@ -95,6 +101,8 @@ they take the path a real click takes and never move the real pointer.
 | `size <window> <w> <h>` | Resizes the window |
 | `target <file>` | Starts the export into that file, as the save panel's answer does |
 | `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
-| `quit` | Quits |
+| `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
+What leaves Vial is still real: Copy writes to the clipboard, Show in Finder opens the Finder, and
+Export without `target` waits in the save panel.

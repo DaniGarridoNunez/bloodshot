@@ -34,5 +34,5 @@ pub fn rgb(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 pub fn body() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
 pub fn strong() -> ui.Font { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
 pub fn small() -> ui.Font { ui.Font.sized(11.0, ui.FACE_MEDIUM) }
-/// Numbers that change in place.
-pub fn digits(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
+/// Numbers that change in place. `vial.dress` gives this weight figures of one width.
+pub fn digits(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MEDIUM) }
