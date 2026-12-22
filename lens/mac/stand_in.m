@@ -6,8 +6,11 @@
     CGRect part; // pixels
     void (^show)(CVPixelBufferRef, double);
     dispatch_source_t timer;
-    AVAssetReader *reader;
-    CMSampleBufferRef next;
+    // Reads ahead away from the recording's queue. A slow read would look like a recorder that drops frames.
+    dispatch_queue_t reading;
+    AVAssetReader *reader; // on `reading`
+    NSMutableArray *ready; // the next pictures, guarded by itself. NSNull is the end of the movie
+    bool stopped; // guarded by `ready`
     CVPixelBufferPoolRef pool;
     double began;
 }
@@ -49,11 +52,22 @@
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
     }]];
     [reader startReading];
-    next = [reader.outputs[0] copyNextSampleBuffer];
+}
+
+- (void)readAhead {
+    enum { AHEAD = 12 };
+    for (;;) {
+        @synchronized (ready) { if (stopped || ready.count >= AHEAD) return; }
+        id next = CFBridgingRelease([reader.outputs[0] copyNextSampleBuffer]);
+        @synchronized (ready) { [ready addObject:next ?: NSNull.null]; }
+        if (!next) [self rewind];
+    }
 }
 
 - (void)startOn:(dispatch_queue_t)queue {
-    [self rewind];
+    ready = NSMutableArray.new;
+    reading = dispatch_queue_create("vial.stand-in", DISPATCH_QUEUE_SERIAL);
+    dispatch_sync(reading, ^{ [self rewind], [self readAhead]; });
     began = host_now();
     timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, queue);
     dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 240, 0);
@@ -63,22 +77,20 @@
 
 - (void)tick {
     double now = host_now();
-    CMSampleBufferRef newest = NULL;
-    while (next && began + CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(next)) <= now) {
-        if (newest) CFRelease(newest);
-        newest = next;
-        next = [reader.outputs[0] copyNextSampleBuffer];
+    id newest = nil;
+    @synchronized (ready) {
+        for (id next; (next = ready.firstObject); [ready removeObjectAtIndex:0]) {
+            if (next == NSNull.null) began = now;
+            else if (began + CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp((__bridge CMSampleBufferRef)next)) <= now) newest = next;
+            else break;
+        }
     }
-    if (newest) {
-        CVPixelBufferRef p = [self cut:CMSampleBufferGetImageBuffer(newest)];
-        show(p, began + CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(newest)));
-        CVPixelBufferRelease(p);
-        CFRelease(newest);
-    }
-    if (!next) {
-        began = now;
-        [self rewind];
-    }
+    if (!newest) return;
+    CMSampleBufferRef b = (__bridge CMSampleBufferRef)newest;
+    CVPixelBufferRef p = [self cut:CMSampleBufferGetImageBuffer(b)];
+    show(p, began + CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)));
+    CVPixelBufferRelease(p);
+    dispatch_async(reading, ^{ [self readAhead]; });
 }
 
 - (CVPixelBufferRef)cut:(CVPixelBufferRef)whole CF_RETURNS_RETAINED {
@@ -110,9 +122,7 @@
 - (void)stop {
     if (timer) dispatch_source_cancel(timer);
     timer = nil;
-    [reader cancelReading];
-    if (next) CFRelease(next);
-    next = NULL;
+    if (ready) @synchronized (ready) { stopped = true; [ready removeAllObjects]; }
     CVPixelBufferPoolRelease(pool);
     pool = NULL;
 }
