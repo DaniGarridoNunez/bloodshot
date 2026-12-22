@@ -179,6 +179,27 @@ static void stills(NSString *out) {
     lens_close();
 }
 
+// What is drawn over the picture: things hidden and lit.
+static void over(NSString *out) {
+    NSString *(^to)(NSString *) = ^(NSString *n) { return [out stringByAppendingPathComponent:n]; };
+    Cut all = { 0, 2, 1 };
+    for (int light = 0; light < 2; light++) {
+        show_take(in_folder(light ? @"light" : @"dark"), light);
+        Style s = show_style(&melts[light ? 3 : 0]);
+        lens_style(&s);
+        for (int near = 0; near < 2; near++) {
+            lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->zoom = near ? 2 : 1, f->cx = near ? 0.4f : 0.5f, f->cy = near ? 0.38f : 0.5f, f->cur_x = 0.46f, f->cur_y = 0.42f, f->cur_alpha = 1, f->shape = 9; show_cam(f, 0.24f, 0.55f); });
+            Veil hide[] = { { 0, 2, 0.21f, 0.13f, 0.17f, 0.024f, 0 }, { 0, 2, 0.205f, 0.378f, 0.32f, 0.1f, 0 }, { 0, 2, 0.02f, 0.18f, 0.08f, 0.02f, 0 } };
+            lens_veils(hide, 3);
+            shot(to([NSString stringWithFormat:@"hide-%s-%d.png", light ? "light" : "dark", near]), 0.5);
+            Veil lamp[] = { { 0, 2, 0.205f, 0.3f, 0.45f, 0.2f, 1 } };
+            lens_veils(lamp, 1);
+            shot(to([NSString stringWithFormat:@"lamp-%s-%d.png", light ? "light" : "dark", near]), 0.5);
+        }
+        lens_close();
+    }
+}
+
 static void sort(double *v, int n) {
     qsort_b(v, n, sizeof *v, ^int(const void *a, const void *b) { return (*(double *)a > *(double *)b) - (*(double *)a < *(double *)b); });
 }

@@ -27,6 +27,10 @@ pub struct World {
     pub calls: Vec<str> = []
     pub frames: Vec<reel.Frame> = []
     pub cuts: Vec<lens.Cut> = []
+    pub veils: Vec<lens.Veil> = []
+    pub labels: Vec<lens.Text> = []
+    /// What `labels` points into.
+    pub words: Vec<u8> = []
 }
 
 pub service Fake {
@@ -106,6 +110,9 @@ pub layer Host.Memory: Host, Fake {
     fn rec_cancel() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_cancel"); w.rec.phase = IDLE })
     }
+    fn rec_mark() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_mark") })
+    }
     fn rec(mut out: lens.Rec) {
         out = std.sync.Shared.with_mutex<World, lens.Rec>(mac, { mut w => w.rec })
     }
@@ -131,6 +138,12 @@ pub layer Host.Memory: Host, Fake {
     }
     fn backdrop(path: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("backdrop $path") })
+    }
+    fn veils(list: [lens.Veil]) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.veils = std.slice.to_vec(list) })
+    }
+    fn labels(list: [lens.Text], bytes: [u8]) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.labels = std.slice.to_vec(list); w.words = std.slice.to_vec(bytes) })
     }
     fn play(on: bool) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $on"); w.play.playing = if on { 1 } else { 0 } })

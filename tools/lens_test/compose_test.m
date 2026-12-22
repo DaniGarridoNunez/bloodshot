@@ -3,12 +3,14 @@
 //
 //   compose_test make TAKE       writes the take the checks read
 //   compose_test look TAKE       colours, geometry, pointer, camera, cuts, motion blur
+//   compose_test ink TAKE        covers and text
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
+//   compose_test over FOLDER     the same for covers and text
 #define Style MacStyle
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
@@ -644,6 +646,95 @@ static void blur(void) {
     free(b.at);
 }
 
+// The number is what has to stay secret: it is all that differs between two moments of the take.
+static void covers(void) {
+    const int W = 1920, H = 1200;
+    const double S = W / (double)SCREEN_W;
+    Cut early = { 0, 2, 1 }, late = { 7.3, 9.3, 1 };
+    Style s = bare();
+    lens_style(&s);
+    Veil hide = { 0.5, 1.5, (NUMBER_X - 10) / 2560.0f, (NUMBER_Y - 10) / 1600.0f, (SIDE * BITS + 20) / 2560.0f, (SIDE + 20) / 1600.0f, 0 };
+    double left = hide.x * W, top = hide.y * H, right = left + hide.w * W, bottom = top + hide.h * H;
+    lens_veils(&hide, 1);
+    lay(&early, 1, 60, 1, NULL);
+    double when[] = { 0.5, 1.0, 1.5 };
+    int step = 0, corner = 255;
+    for (int i = 0; i < 3; i++) {
+        Pixels p = still(when[i], W, H);
+        for (int y = ceil(top); y < bottom - 1; y++) for (int x = ceil(left); x < right - 1; x++) step = MAX(step, MAX(apart(px(p, x, y), px(p, x + 1, y)), apart(px(p, x, y), px(p, x, y + 1))));
+        for (int k = 0; k < 4; k++) corner = MIN(corner, apart(px(p, k & 1 ? right - 1 : left + 1, k & 2 ? bottom - 1 : top + 1), (RGB) { 244, 244, 246 }));
+        free(p.at);
+    }
+    check(step <= 2, @"a cover is one calm colour from its first moment to its last (neighbours differ by %d)", step);
+    check(corner >= 8, @"it covers the corners too");
+
+    // With a wild zoom and full motion blur, where the picture is smeared over many pixels.
+    s.motion_blur = 1;
+    lens_style(&s);
+    Veil always[] = { hide, hide };
+    always[0].a = 0, always[0].b = 12;
+    lens_veils(always, 1);
+    __block float zoom = 0;
+    void (^dive)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) { float a = i * zoom; f->zoom = 1 + a, f->cx = 0.5f - a * 0.1f, f->cy = 0.5f + a * 0.12f; };
+    for (int moving = 0; moving < 2; moving++) {
+        zoom = moving ? 0.03f : 0;
+        lay(&early, 1, 60, 1, dive);
+        Pixels a = still(0.4, W, H);
+        lay(&late, 1, 60, 1, dive);
+        Pixels b = still(0.4, W, H);
+        // The text higher up is stored a little differently in every picture of the film.
+        int most = 0, from = moving ? H * 0.83 : H * 0.77;
+        for (int y = from; y < H; y++) for (int x = 0; x < W; x++) most = MAX(most, apart(px(a, x, y), px(b, x, y)));
+        check(most <= 2, @"%s, nothing in or around it tells what is under it (differs by %d)", moving ? "in full motion" : "at rest", most);
+        free(a.at);
+        free(b.at);
+    }
+
+    // It fades outside of its span, over a fifth of a second of the video at any speed.
+    s.motion_blur = 0;
+    lens_style(&s);
+    lens_veils(&hide, 1);
+    for (int fast = 0; fast < 2; fast++) {
+        Cut c = { 0, 2, fast ? 2 : 1 };
+        lay(&c, 1, 60, 1, NULL);
+        double from = 0.5 / c.speed, to = 1.5 / c.speed;
+        int shows[4];
+        double t[] = { from - 0.22, from - 0.1, to + 0.1, to + 0.22 };
+        for (int i = 0; i < 4; i++) {
+            Pixels p = still(t[i], W, H);
+            // The first square is black in every frame of this span.
+            shows[i] = px(p, (NUMBER_X + SIDE / 2) * S, (NUMBER_Y + SIDE / 2) * S).g;
+            free(p.at);
+        }
+        check(shows[0] < 6 && shows[1] > 40 && shows[1] < 215 && abs(shows[1] - shows[2]) < 25 && shows[3] < 6, @"at speed %.0f it comes and goes within 0.2 s (%d, %d, %d, %d)", c.speed, shows[0], shows[1], shows[2], shows[3]);
+    }
+
+    // A light around the green patch.
+    const Patch green = patches[2], red = patches[1];
+    Veil lamps[] = { { 0, 2, green.x / 2560.0f, PATCH_Y / 1600.0f, PATCH / 2560.0f, PATCH / 1600.0f, 1 }, { 1, 2, red.x / 2560.0f, PATCH_Y / 1600.0f, PATCH / 2560.0f, PATCH / 1600.0f, 1 } };
+    lens_veils(lamps, 2);
+    lay(&early, 1, 60, 1, NULL);
+    Pixels p = still(0.5, W, H);
+    int in = 0;
+    for (int k = 0; k < 4; k++) in = MAX(in, apart(px(p, (green.x + (k & 1 ? PATCH - 8 : 8)) * S, (PATCH_Y + (k & 2 ? PATCH - 8 : 8)) * S), (RGB) { 0x20, 0xA0, 0x60 }));
+    RGB paper = px(p, W - 20, H - 20);
+    check(in <= 2 && paper.g > 115 && paper.g < 175, @"a light keeps its box as it is (off by %d) and dims the rest from 244 to %d", in, paper.g);
+    int last = 0, jump = 0, back = 0;
+    for (int y = PATCH_Y * S - 60; y < PATCH_Y * S - 2; y++) {
+        int g = px(p, (green.x + PATCH / 2) * S, y).g;
+        if (last) jump = MAX(jump, g - last), back = MAX(back, last - g);
+        last = g;
+    }
+    check(jump <= 9 && back <= 1 && last > 235, @"its edge is soft (steps of %d at most)", jump);
+    free(p.at);
+    p = still(0.9, W, H);
+    in = apart(px(p, (green.x + PATCH / 2) * S, (PATCH_Y + PATCH / 2) * S), (RGB) { 0x20, 0xA0, 0x60 });
+    int second = px(p, (red.x + PATCH / 2) * S, (PATCH_Y + PATCH / 2) * S).r;
+    check(in <= 2 && second > 140 && second < 0xE0 - 5, @"a second one lights up beside it and takes nothing from it");
+    free(p.at);
+    lens_veils(NULL, 0);
+}
+
 static Style full_style(void) {
     Style s = bare();
     s.card = (blood_f32x4) { 0.07f, 0.0889f, 0.86f, 0.8222f };
@@ -1126,6 +1217,7 @@ typedef struct {
 
 static const Group groups[] = {
     { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
+    { @"ink", { covers } },
     { @"play", { preview, playing, strip_and_wave } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
@@ -1145,6 +1237,7 @@ int main(int argc, char **argv) {
         if ([mode isEqual:@"make"]) write_take(12);
         if ([mode isEqual:@"bench"]) bench(where);
         if ([mode isEqual:@"stills"]) stills(where);
+        if ([mode isEqual:@"over"]) over(where);
         for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
             if (![mode isEqual:groups[i].name]) continue;
             open_take();

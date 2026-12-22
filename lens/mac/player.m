@@ -118,6 +118,14 @@ void lens_frames(const Frame *frames, size_t n, uint32_t fps) {
 
 void lens_style(const Style *s) { changed()->style = *s; }
 
+void lens_veils(const Veil *list, size_t n) { changed()->veils = [NSData dataWithBytes:list length:n * sizeof *list]; }
+
+void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes) {
+    Plan *p = changed();
+    p->labels = [NSData dataWithBytes:list length:n * sizeof *list];
+    p->words = [NSData dataWithBytes:words length:bytes];
+}
+
 void lens_backdrop(Bytes path, size_t n) {
     Image *image = n ? [Image new] : nil;
     changed()->image = image;

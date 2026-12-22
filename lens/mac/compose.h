@@ -101,11 +101,16 @@ typedef struct {
     float volume[2];
     Style style;
     Image *image;
+    NSData *veils;
+    NSData *labels;          // Of `Text`, pointing into `words`.
+    NSData *words;
 }
 - (uint32_t)count;
 - (double)duration;
 // The frame shown at output second `t`, held at both ends.
 - (uint32_t)at:(double)t;
+// Seconds of the take that pass in one second of the video at output second `t`.
+- (double)speedAt:(double)t;
 // Whether the video runs on from output second `a` to `b` with nothing cut out between them.
 - (bool)runsOn:(double)a to:(double)b;
 @end
@@ -137,6 +142,12 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
 - (void)draw:(double)t every:(double)dt plan:(Plan *)plan take:(Take *)take screen:(Still *)screen
       camera:(Still *)camera into:(id<MTLTexture>)out on:(id<MTLCommandBuffer>)work;
 @end
+
+// ink.m: what is drawn over the picture.
+
+// Fills in what `shot` says about the covers around source second `src` and returns their `Box`es, or
+// nil without any. `weave` gets the colours of the hidden ones.
+id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave);
 
 // Both pictures of any output second, decoded ahead in the order they will be asked for.
 @interface Feed : NSObject {

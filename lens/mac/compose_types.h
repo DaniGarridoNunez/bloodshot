@@ -45,7 +45,27 @@ typedef struct {
     float cam_shadow;
     float cam_squircle;
     float levels;          // Steps to dither to. 0 for none.
+    float dark;            // How much is dimmed outside of the lit boxes.
+    unsigned hidden;       // How many boxes hide what is under them. They come first,
+    unsigned lit;          // and then as many that are lit up.
 } Shot;
+
+// A part of the picture that is hidden or lit, on the unzoomed canvas, from the middle of the card.
+typedef struct {
+    simd_float4 at;        // Middle and half size.
+    float radius;
+    float alpha;
+} Box;
+
+// Control points along each side of the smooth patch of colour that lies over a hidden box.
+enum { WEAVE = 4 };
+
+// What `weave` needs to know about the picture.
+typedef struct {
+    Source screen;
+    simd_float2 card;      // Half its size.
+    unsigned hidden;
+} Loom;
 
 typedef struct {
     simd_float4 rgb[5];

@@ -21,6 +21,7 @@ Package {
                 "mac/film.m"
                 "mac/take.m"
                 "mac/compose.m"
+                "mac/ink.m"
                 "mac/player.m"
                 "mac/strip.m"
                 "mac/export.m"
