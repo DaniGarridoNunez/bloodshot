@@ -94,6 +94,8 @@ priv fn leaves(list: Vec<Piece>, from: u64, to: u64) -> f64 {
 /// that costs least. The numbers are prices, and only their order means something.
 priv fn best(list: Vec<Piece>) -> Vec<(u64, u64, u64)> {
     let n = list.len()
+    let joints = std.text.split(JOINTS, " ")
+    let seams = [if i == 0 { 0.0 } else { seam(list, i, joints) } for i in 0..n]
     let paid: Vec<f64> = Vec.filled(n + 1, std.f64.INFINITY)
     let step: Vec<(u64, u64)> = Vec.filled(n + 1, (0, 0))
     paid[0] = 0.0
@@ -107,13 +109,13 @@ priv fn best(list: Vec<Piece>) -> Vec<(u64, u64, u64)> {
             }
             let w = width(list, from, to)
             if back > 1 && w > 2 * LINE + 1 { break }
-            let (turn, fold) = folded(list, from, to)
+            let (turn, fold) = folded(list, seams, from, to)
             let empty = 1.0 - std.f64.min(w.to_f64() / (2 * LINE).to_f64(), 1.0)
             let cost = paid[from] + 10.0 + fold + 20.0 * stops + 10.0 * empty * empty
             // A caption that is gone before it is read is worse than two sentences in one.
             let shown = leaves(list, from, to) - list[from].a
             if shown < AT_LEAST { cost += 15.0 + 40.0 * (AT_LEAST - shown) }
-            if to < n { cost += seam(list, to) }
+            if to < n { cost += seams[to] }
             // One word of a sentence, alone.
             if back == 1 && list[from].space > 0 && (list[from].mark != .Stop || (from > 0 && list[from - 1].mark != .Stop)) { cost += 20.0 }
             if cost < paid[to] {
@@ -135,7 +137,7 @@ priv fn best(list: Vec<Piece>) -> Vec<(u64, u64, u64)> {
 
 /// Where the second line of `from..to` starts, and what that costs. It starts at `to` when one line is
 /// enough. The cost is infinite when two are not.
-priv fn folded(list: Vec<Piece>, from: u64, to: u64) -> (u64, f64) {
+priv fn folded(list: Vec<Piece>, seams: Vec<f64>, from: u64, to: u64) -> (u64, f64) {
     if to - from == 1 || width(list, from, to) <= LINE { return (to, 0.0) }
     let (turn, least) = (to, std.f64.INFINITY)
     for i in from + 1..to {
@@ -143,7 +145,7 @@ priv fn folded(list: Vec<Piece>, from: u64, to: u64) -> (u64, f64) {
         if (up > LINE && i - from > 1) || (down > LINE && to - i > 1) { continue }
         let cost = 6.0 * (up.to_f64() - down.to_f64()).abs() / LINE.to_f64()
         if up > down { cost += 1.0 }
-        cost += seam(list, i) / 4.0
+        cost += seams[i] / 4.0
         // The last word on a line of its own, or the first.
         if to - i == 1 && list[i].space > 0 { cost += 20.0 }
         if i - from == 1 { cost += 5.0 }
@@ -156,12 +158,12 @@ priv fn folded(list: Vec<Piece>, from: u64, to: u64) -> (u64, f64) {
 }
 
 /// What a break before piece `i` costs.
-priv fn seam(list: Vec<Piece>, i: u64) -> f64 {
+priv fn seam(list: Vec<Piece>, i: u64, joints: Vec<str>) -> f64 {
     let p = list[i - 1]
     let pause = list[i].a - p.b
     if p.mark == .Stop || pause >= HUSH { return 0.0 }
     if p.mark == .Comma || pause >= COMMA { return 4.0 }
-    if std.text.split(JOINTS, " ").contains(std.text.lower(list[i].text)) { return 7.0 }
+    if joints.contains(std.text.lower(list[i].text)) { return 7.0 }
     // In all languages with spaces the articles, prepositions and pronouns are the short words, and they
     // belong to what follows.
     15.0 + (if p.letters < 5 { (5 - p.letters).to_f64() * 3.0 } else { 0.0 })
