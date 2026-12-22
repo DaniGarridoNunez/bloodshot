@@ -126,6 +126,18 @@ static dispatch_queue_t pump(AVAssetWriterInput *input, dispatch_group_t group, 
     return queue;
 }
 
+// Two tracks at up to twice their volume can pass full scale. Bends the peaks instead of cutting them.
+static void soften(CMSampleBufferRef s) {
+    float *v;
+    size_t size;
+    if (CMBlockBufferGetDataPointer(CMSampleBufferGetDataBuffer(s), 0, NULL, &size, (char **)&v) != noErr) return;
+    const float knee = 0.8f;
+    for (size_t i = 0; i < size / sizeof *v; i++) {
+        float over = fabsf(v[i]) - knee;
+        if (over > 0) v[i] = copysignf(knee + (1 - knee) * tanhf(over / (1 - knee)), v[i]);
+    }
+}
+
 // Returns why it failed, or nil when it was done or stopped.
 static NSString *write_movie(Work *j, Take *take) {
     const Export *e = &j->e;
@@ -186,7 +198,8 @@ static NSString *write_movie(Work *j, Take *take) {
                 return false;
             }
             CVPixelBufferRef buffer = NULL;
-            CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer);
+            // A writer that has failed, on a full disk for one, has no pool any more.
+            if (!adaptor.pixelBufferPool || CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) != kCVReturnSuccess) return false;
             CVBufferSetAttachments(buffer, (__bridge CFDictionaryRef)tags, kCVAttachmentMode_ShouldPropagate);
             id<MTLCommandBuffer> work = [renderer->queue commandBuffer];
             [renderer draw:begun * dt every:dt plan:j->plan take:take screen:screen camera:camera into:canvas on:work];
@@ -214,6 +227,7 @@ static NSString *write_movie(Work *j, Take *take) {
     if (audio) pump(audio, group, j, ^bool {
         CMSampleBufferRef s = [mixed copyNextSampleBuffer];
         if (!s) return false;
+        soften(s);
         bool ok = [audio appendSampleBuffer:s];
         CFRelease(s);
         return ok;

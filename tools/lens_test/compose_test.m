@@ -6,6 +6,7 @@
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
+//   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 #define Style MacStyle
@@ -197,6 +198,13 @@ static AVAssetWriterInput *aac(void) {
     return a;
 }
 
+// Screens only hand over pictures that changed, wide screens tag them P3, and a file that is safe
+// against a crash is written in fragments. Films are written like that while this is set.
+static bool as_recorded;
+
+// True when picture `i` of such a film is there.
+static bool kept(int i) { return i % 90 < 40 ? i % 3 != 1 : i % 90 == 60; }
+
 // Writes a film of `frames`, and two tracks of beeps when `sound` is set: 1000 Hz on each second, then
 // 440 Hz on each half.
 static void write_film(NSString *name, Pixels base, int frames, int fps, bool sound, double megabits, void (^draw)(Pixels, int)) {
@@ -205,13 +213,14 @@ static void write_film(NSString *name, Pixels base, int frames, int fps, bool so
     AVAssetWriter *w = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:NULL];
     AVAssetWriterInput *v = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeHEVC, AVVideoWidthKey: @(base.w), AVVideoHeightKey: @(base.h),
-        AVVideoColorPropertiesKey: @{ AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2 },
+        AVVideoColorPropertiesKey: @{ AVVideoColorPrimariesKey: as_recorded ? AVVideoColorPrimaries_P3_D65 : AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2 },
         AVVideoCompressionPropertiesKey: @{ AVVideoAverageBitRateKey: @(megabits * 1e6), AVVideoMaxKeyFrameIntervalKey: @(fps), AVVideoAllowFrameReorderingKey: @(sound), AVVideoExpectedSourceFrameRateKey: @(fps) },
     }];
     AVAssetWriterInputPixelBufferAdaptor *a = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(base.w), (id)kCVPixelBufferHeightKey: @(base.h), (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }];
     [w addInput:v];
     AVAssetWriterInput *tracks[2] = { aac(), aac() };
     if (sound) for (int i = 0; i < 2; i++) [w addInput:tracks[i]];
+    if (as_recorded) w.movieFragmentInterval = CMTimeMake(1, 1);
     [w startWriting];
     [w startSessionAtSourceTime:kCMTimeZero];
     Pixels p = pixels_new(base.w, base.h);
@@ -227,6 +236,7 @@ static void write_film(NSString *name, Pixels base, int frames, int fps, bool so
             second++;
             if (i + fps >= frames) for (int t = 0; t < 2; t++) [tracks[t] markAsFinished];
         }
+        if (as_recorded && !kept(i)) continue;
         while (!v.readyForMoreMediaData) usleep(500);
         memcpy(p.at, base.at, (size_t)p.w * p.h * 4);
         draw(p, i);
@@ -382,12 +392,12 @@ static void read_film(NSString *path, void (^each)(CVPixelBufferRef, double)) {
     }
 }
 
-// Output seconds at which sound at `hz` starts.
-static NSArray<NSNumber *> *beeps_in(NSString *path, double hz) {
+// All the sound of a film, one channel at 48 kHz, or nil.
+static NSData *sound_of(NSString *path) {
     AVURLAsset *asset = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:path]];
     AVAssetReader *r = [AVAssetReader assetReaderWithAsset:asset error:NULL];
     AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
-    if (!track) return @[];
+    if (!track) return nil;
     AVAssetReaderTrackOutput *o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{ AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1, AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO }];
     [r addOutput:o];
     [r startReading];
@@ -400,6 +410,26 @@ static NSArray<NSNumber *> *beeps_in(NSString *path, double hz) {
         CMBlockBufferCopyDataBytes(CMSampleBufferGetDataBuffer(s), 0, size, (uint8_t *)all.mutableBytes + at);
         CFRelease(s);
     }
+    return all;
+}
+
+// The amplitude of the loudest tone that lasts 40 ms.
+static double level_of(NSString *path) {
+    NSData *all = sound_of(path);
+    const float *v = all.bytes;
+    enum { WINDOW = 1920 };
+    double top = 0;
+    for (size_t i = 0; i + WINDOW <= all.length / 4; i += 240) {
+        double sum = 0;
+        for (int k = 0; k < WINDOW; k++) sum += v[i + k] * v[i + k];
+        top = fmax(top, sqrt(2 * sum / WINDOW));
+    }
+    return top;
+}
+
+// Output seconds at which sound at `hz` starts.
+static NSArray<NSNumber *> *beeps_in(NSString *path, double hz) {
+    NSData *all = sound_of(path);
     const float *v = all.bytes;
     enum { WINDOW = 240 };
     NSMutableArray *found = [NSMutableArray array];
@@ -848,7 +878,6 @@ static void gif(void) {
         uint32_t c = patches[i].rgb;
         worst = MAX(worst, apart((RGB) { r / 1024, g / 1024, b / 1024 }, (RGB) { c >> 16, c >> 8 & 255, c & 255 }));
     }
-    if (getenv("KEEP")) pixels_save(p, @(getenv("KEEP")));
     check(worst <= 6, @"GIF: colours are close (worst channel off by %d)", worst);
     free(p.at);
 }
@@ -918,6 +947,118 @@ static void strip_and_wave(void) {
     check(bad == 0, @"the waves are loud on their beeps and quiet between them (%d off)", bad);
 }
 
+// Eight times as fast, louder than recorded, and closed or cancelled at bad moments.
+static void edges(void) {
+    Style s = bare();
+    lens_style(&s);
+    Cut fast = { 0.5, 10.5, 8 };
+    lay(&fast, 1, 60, 1, NULL);
+    NSString *path = in_folder(@"fast.mp4");
+    Export small = { 1280, 800, 60, HEVC, 0.6f };
+    Job j;
+    export_to(path, small, &j);
+    __block int n = 0, wrong = 0;
+    read_film(path, ^(CVPixelBufferRef b, double t) {
+        Pixels p = pixels_copy(b);
+        wrong += number_in(p) != (int)floor((0.5 + n / 60.0 * 8) * FPS + 1e-3);
+        n++;
+        free(p.at);
+    });
+    check(n == 75 && wrong == 0, @"8 times as fast: %d frames, %d wrong", n, wrong);
+
+    Cut some = { 1, 5, 1 };
+    lay(&some, 1, 60, 1, NULL);
+    export_to(path, small, &j);
+    double level[3] = { level_of(path) };
+    for (int i = 1; i < 3; i++) {
+        lay(&some, 1, 60, 2 * i, NULL);
+        export_to(path, small, &j);
+        level[i] = level_of(path);
+    }
+    check(fabs(level[1] / level[0] - 2) < 0.1, @"volume 2 is twice as loud (%.2f, then %.2f)", level[0], level[1]);
+    // The beeps are at 0.4, so four times that is past full scale.
+    check(level[2] / level[0] < 3.2, @"sound past full scale is bent, not let through (4 times as loud comes out %.1f times)", level[2] / level[0]);
+
+    // An export goes on when its take is closed and another one opened.
+    [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
+    lay(edited, 3, 60, 1, NULL);
+    lens_export(&small, bytes(path), strlen(path.UTF8String));
+    spin(10, ^bool { Job k; lens_job(&k); return k.progress > 0.1; });
+    lens_close();
+    open_take();
+    lens_style(&s);
+    lay(&some, 1, 60, 1, NULL);
+    spin(60, ^bool { Job k; lens_job(&k); return k.phase == DONE || k.phase == FAILED; });
+    n = 0;
+    read_film(path, ^(CVPixelBufferRef b, double t) { n++; });
+    check(n == 360, @"closing the take leaves its export whole (%d frames)", n);
+    check(wait_ready(), @"and the next take opens meanwhile");
+
+    // The last moment to change one's mind is while the file is being closed.
+    [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
+    lens_export(&(Export) { 1280, 800, 60, H264, 1 }, bytes(path), strlen(path.UTF8String));
+    while (lens_job(&j), j.phase == WORKING) usleep(200);
+    bool caught = j.phase == FINISHING;
+    lens_export_cancel();
+    spin(10, ^bool { Job k; lens_job(&k); return k.phase == IDLE || k.phase == DONE; });
+    lens_job(&j);
+    check(caught && j.phase == IDLE && ![NSFileManager.defaultManager fileExistsAtPath:path], @"cancelled while finishing, no file is left");
+}
+
+// A take the way a real recording leaves it, without camera, sound or cursors.
+static void recorded(void) {
+    lens_close();
+    NSString *before = take_folder;
+    take_folder = in_folder(@"recorded");
+    [NSFileManager.defaultManager createDirectoryAtPath:take_folder withIntermediateDirectories:YES attributes:nil error:NULL];
+    Pixels screen = test_screen();
+    as_recorded = true;
+    write_film(@"screen.mov", screen, 5 * FPS, FPS, false, 40, ^(Pixels p, int i) { write_number(p, i, NUMBER_X, NUMBER_Y, SIDE); });
+    as_recorded = false;
+    free(screen.at);
+    lens_open(bytes(take_folder), strlen(take_folder.UTF8String), 2, 0, false, false);
+    check(wait_ready(), @"a bare take in fragments opens");
+    Style s = bare();
+    lens_style(&s);
+    Cut all = { 0, 5, 1 };
+    lay(&all, 1, 60, 1, NULL);
+    NSString *path = in_folder(@"recorded.mp4");
+    Job j;
+    export_to(path, (Export) { 1280, 800, 60, HEVC, 0.8f }, &j);
+    __block int n = 0, wrong = 0, worst = 0;
+    CGColorSpaceRef p3 = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3), srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    read_film(path, ^(CVPixelBufferRef b, double t) {
+        Pixels p = pixels_copy(b);
+        int want = n;
+        while (!kept(want)) want--;
+        wrong += number_in(p) != want;
+        if (n++ == 100) for (size_t i = 0; i < sizeof patches / sizeof *patches; i++) {
+            uint32_t c = patches[i].rgb;
+            CGColorRef wide = CGColorCreate(p3, (CGFloat[]) { (c >> 16) / 255.0, (c >> 8 & 255) / 255.0, (c & 255) / 255.0, 1 });
+            CGColorRef narrow = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentRelativeColorimetric, wide, NULL);
+            const CGFloat *v = CGColorGetComponents(narrow);
+            RGB want_rgb = { lround(fmin(fmax(v[0], 0), 1) * 255), lround(fmin(fmax(v[1], 0), 1) * 255), lround(fmin(fmax(v[2], 0), 1) * 255) };
+            worst = MAX(worst, apart(px(p, (patches[i].x + 100) / 2, 200), want_rgb));
+            CGColorRelease(wide);
+            CGColorRelease(narrow);
+        }
+        free(p.at);
+    });
+    CGColorSpaceRelease(p3);
+    CGColorSpaceRelease(srgb);
+    check(n == 300 && wrong == 0, @"pictures of uneven length: %d frames, %d show the wrong one", n, wrong);
+    check(worst <= 3, @"P3 colours arrive as the same colours in sRGB (worst channel off by %d)", worst);
+    check([[AVURLAsset assetWithURL:[NSURL fileURLWithPath:path]] tracksWithMediaType:AVMediaTypeAudio].count == 0, @"no sound in, no sound track out");
+    static float wave[100];
+    check(spin(3, ^bool { return lens_wave(0, wave, 100); }) && wave[50] == 0, @"its wave is flat");
+    lens_play(true);
+    double t0 = clock_now();
+    spin(5, ^bool { Play p; lens_player(&p); return p.at >= 1; });
+    check(fabs(clock_now() - t0 - 1) < 0.1, @"it plays without sound at the right pace (1 s in %.2f s)", clock_now() - t0);
+    lens_play(false);
+    take_folder = before;
+}
+
 typedef struct {
     NSString *name;
     void (*checks[8])(void);
@@ -928,6 +1069,7 @@ static const Group groups[] = {
     { @"play", { preview, playing, strip_and_wave } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
+    { @"odd", { edges, recorded } },
 };
 
 #include "compose_show.h"
