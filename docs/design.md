@@ -69,7 +69,8 @@ at 4x does not make the zoom four times as fast. Pointer smoothing is done in so
 
 - Zoom level eases in log space, so 1x to 2x feels like 2x to 4x.
 - While following, the view holds still until the pointer leaves the middle 40 percent of it.
-- The view never shows anything outside the canvas.
+- The view never shows anything outside the canvas. Magnified and at rest it shows only the picture, or
+  has it in the middle when the picture is smaller than the view.
 - When a cut skips content the view snaps to where it was going. The cut hides it.
 - The smoothed pointer passes exactly through every click.
 - With `Pointer.loop` the pointer glides back to where it began in the last 0.6 s. Zooms and camera do
@@ -155,6 +156,7 @@ they take the path a real click takes and never move the real pointer.
 | `size <window> <w> <h>` | Resizes the window |
 | `target <file>` | Starts the export into that file, as the save panel's answer does |
 | `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
+| `toggle` | Does what the hotkey does: starts, or stops a recording |
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.

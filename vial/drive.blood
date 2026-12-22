@@ -22,6 +22,7 @@ pub enum Act {
     /// What a file panel would have answered.
     Target(str)
     Image(str)
+    Toggle
     Quit
 }
 
@@ -50,6 +51,7 @@ pub fn cues(script: str) -> Vec<vial.Cue> fails { std.Malformed } {
 priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
     let at = std.num.parse_f64(word(w, 0)?)?
     match word(w, 1)? {
+        "toggle" => out.push(vial.Cue { at, win: "", act: .Toggle })
         "quit" => out.push(vial.Cue { at, win: "", act: .Quit })
         "open" => out.push(vial.Cue { at, win: "", act: .Open(word(w, 2)?) })
         "target" => out.push(vial.Cue { at, win: "", act: .Target(word(w, 2)?) })
@@ -113,7 +115,8 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
         let cue = p.cues[p.next].clone()
         p.next += 1
         match cue.act {
-            .Quit => tell(mut r, mut s, .Quit)
+            .Toggle => vial.tell(mut r, mut s, .Toggle)
+            .Quit => vial.tell(mut r, mut s, .Quit)
             .Open(dir) => vial.tell(mut r, mut s, .Open(dir))
             .Target(path) => vial.tell(mut r, mut s, .Desk(.Target(path)))
             .Image(path) => vial.tell(mut r, mut s, .Desk(.Image(path)))
