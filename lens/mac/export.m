@@ -8,7 +8,7 @@
 @public
     Export e;
     NSString *path;
-    NSString *folder;          // Hidden and beside the target. Everything is made in here.
+    NSString *folder;          // Everything is made in here. On the target's volume, and the system empties it after a crash.
     NSString *file;
     Plan *plan;
     _Atomic uint32_t phase;
@@ -274,18 +274,19 @@ void lens_export(const Export *e, Bytes path, size_t n) {
     j->path = text(path, n);
     j->plan = open_plan;
     j->phase = WORKING;
-    j->folder = [j->path.stringByDeletingLastPathComponent stringByAppendingPathComponent:[@".vial-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSError *error;
+    j->folder = [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:j->path] create:YES error:&error].path;
     j->file = [j->folder stringByAppendingPathComponent:j->path.lastPathComponent];
     Opening *o = opening;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         dispatch_sync(loading(), ^{});
         NSString *why = !o.take || j->plan.count == 0 ? @"There is nothing to export." : refusal(j, j->plan.duration);
-        if (!why && mkdir(j->folder.fileSystemRepresentation, 0755)) why = trouble(errno, j->path);
+        if (!why && !j->folder) why = reason(error, j->path);
         if (!why) why = j->e.codec == GIF ? write_animation(j, o.take) : write_movie(j, o.take);
         bool cancelled = j->stop && !why;
         if (!why && !cancelled && rename(j->file.fileSystemRepresentation, j->path.fileSystemRepresentation)) why = trouble(errno, j->path);
         // The writer keeps files of its own beside the one it was given, and drops them late.
-        [NSFileManager.defaultManager removeItemAtPath:j->folder error:NULL];
+        if (j->folder) [NSFileManager.defaultManager removeItemAtPath:j->folder error:NULL];
         if (why) lens_fail(why.UTF8String);
         j->phase = why ? FAILED : cancelled ? IDLE : DONE;
     });
