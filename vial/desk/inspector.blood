@@ -131,7 +131,10 @@ priv fn well(mut v: ui.View<vial.desk.Msg>, i: u64, w: f32, h: f32, on: bool, la
         let id = v.scope_id()
         v.stack("clip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 8.0, squircle: true, clip_children: true, bg: .Some(vial.kit.white(0.08)) }) }) { mut v => body(mut v) }
         let rim = if on { vial.kit.white(1.0) } else if v.hover_within(id) { vial.kit.white(0.5) } else { vial.kit.white(0.14) }
-        v.rect("rim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 8.0, squircle: true, border_w: if on { 2.0 } else { 1.0 }, border: .Some(rim) }) })
+        v.stack("rim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 8.0, squircle: true, border_w: if on { 2.0 } else { 1.0 }, border: .Some(rim), pad: ui.Insets.all(2.0) }) }) { mut v =>
+            // Parts the ring from what is in it, which may be white too.
+            if on { v.rect("part", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 6.0, squircle: true, border_w: 2.0, border: .Some(vial.kit.panel()) }) }) }
+        }
     }
     vial.kit.ringed(mut v)
 }
