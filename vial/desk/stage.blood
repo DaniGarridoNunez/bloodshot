@@ -51,6 +51,8 @@ priv fn aim(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect, x: f32
 
 /// The camera answers the pointer with an outline and a corner to pull.
 priv fn hold(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect, b: vial.desk.Bubble) {
+    // The picture comes a frame after the hand, so an outline would run ahead of the camera.
+    if d.grip is .Some(g) { if g.moved { return } }
     let near = if d.grip is .Some(g) { g.held is .Camera | .Corner { .. } } else { d.near is .Some(.Camera) || d.near is .Some(.Corner { .. }) }
     let show = v.spring("near", if near { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     if show < 0.01 { return }
