@@ -259,6 +259,13 @@ pub fn sweep(dir: str) needs { std.sys.Fs } {
     } catch { _ => {} }
 }
 
+/// The highest number of the voices that lie in the folder, whether an edit has them or not.
+pub fn last_voice(dir: str) -> u32 needs { std.sys.Fs } {
+    let last: u32 = 0
+    for f in try { std.sys.Fs.list(dir)? } catch { _ => [] } { last = std.num.max<u32>(last, vial.desk.voice_number(f.name)) }
+    last
+}
+
 /// An edit that is missing or cannot be read starts over: the recording itself is what must not be lost. The
 /// unreadable one stays beside it.
 pub fn load(dir: str) -> vial.Project needs { std.sys.Fs } fails { NotARecording } {

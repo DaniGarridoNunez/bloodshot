@@ -45,8 +45,6 @@ struct Voice {
     kept: f64 = 0.0
     /// What to say when it is over.
     sorry: str = ""
-    /// The microphone has given nothing but silence.
-    mum: bool = false
     /// The editor closes then.
     leaves: bool = false
     /// The playhead and the selection before, for whoever thinks better of it.
@@ -68,6 +66,8 @@ fn Voice.start(e: reel.Edit) -> vial.desk.Voice { vial.desk.Voice { count: e.nex
 priv const VOICE: str = "over-"
 /// Where voice `n` is in the folder of its recording.
 pub fn voice_file(n: u32) -> str { "$VOICE$n.m4a" }
+/// The number in such a name, 0 when it is not the name of a voice.
+pub fn voice_number(file: str) -> u32 { try { std.num.parse_u64(std.text.replace(std.text.replace(file, VOICE, ""), ".m4a", ""))?.to_u32() } catch { _ => 0 } }
 /// Whether the editor put a file of this name beside the recording: a song or a voice.
 pub fn is_ours(name: str) -> bool { name.starts_with(VOICE) || name.starts_with(SONG) }
 
@@ -118,7 +118,6 @@ fn Desk.speak_from(mut d: vial.desk.Desk, t: f64, again: Option<u64>) needs { le
     d.voice.back = d.at
     d.voice.was = d.pick
     d.voice.sorry = ""
-    d.voice.mum = false
     d.pick = .None
     d.hover = vial.desk.Hover {}
     d.voice.now = .Asks
@@ -184,16 +183,28 @@ priv fn Desk.take_down(mut d: vial.desk.Desk) needs { lens.Host } {
         if d.voice.i is .Some(i) { d.edit.overs[i] = o } else { d.voice.i = .Some(d.edit.add_over(o)) }
     }
     if s.phase == lens.ROLLING {
-        if s.seconds >= d.voice.kept + 1.0 { d.voice.kept = s.seconds; d.wishes.push(.Keep(d.edit.clone())) }
+        if d.voice.i is .Some(i) && s.seconds >= d.voice.kept + 1.0 {
+            d.voice.kept = s.seconds
+            // With the one that is said again, whose file is only let go of once the new one is whole.
+            let e = d.old.clone()
+            let _ = e.add_over(d.edit.overs[i])
+            d.wishes.push(.Keep(e))
+        }
         let health = lens.Host.state(lens.MIC)
-        if d.voice.now is .Speaks && (health == lens.DEAD || health == lens.MUTE) { d.voice.mum = health == lens.MUTE; d.voice.sorry = d.voice.no_sound(); d.fall_silent() }
+        if d.voice.now is .Speaks && (health == lens.DEAD || health == lens.MUTE) { d.voice.sorry = d.voice.no_sound(); d.fall_silent() }
         return
     }
     if s.phase == lens.FINISHING { return }
     lens.Host.mic_close()
-    if s.phase == lens.FAILED { d.voice.sorry = reason() }
+    // Not the health of the microphone, which counts as live until it was silent for three seconds.
+    let wave: Vec<f32> = [0.0 for _ in 0..(s.seconds * RATE).ceil().to_u64()]
+    let _ = lens.Host.over_wave(d.voice.count, mut wave)
+    let heard = wave.any({ v => v > 0.0 })
+    let failed = s.phase == lens.FAILED
+    if failed { d.voice.sorry = reason() } else if s.seconds >= SLIP && !heard { d.voice.sorry = d.voice.no_sound() }
     d.voice.now = .Silent
-    let said = d.voice.i.filter({ _ => s.seconds >= SLIP && !d.voice.mum })
+    // What is left of one that failed is better than nothing, but not better than the one it was to replace.
+    let said = d.voice.i.filter({ _ => s.seconds >= SLIP && heard && !(failed && d.voice.again is .Some(_)) })
     if said is .Some(i) {
         d.pick = .Some(vial.desk.Pick { lane: .Overs, i })
         d.keep()
@@ -205,7 +216,8 @@ priv fn Desk.take_down(mut d: vial.desk.Desk) needs { lens.Host } {
         if d.voice.kept > 0.0 { d.wishes.push(.Keep(d.edit.clone())) }
     }
     if d.voice.sorry != "" { d.say(d.voice.sorry.clone(), .None) }
-    if d.voice.leaves { d.voice.leaves = false; d.leave() }
+    // Whoever loses words has to read it, and can close after that.
+    if std.mem.replace(mut d.voice.leaves, false) && !failed { d.leave() }
 }
 
 /// Tells the host which voices there are and when, unless one is being spoken: nothing else is heard then.
