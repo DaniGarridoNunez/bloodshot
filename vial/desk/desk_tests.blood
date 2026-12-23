@@ -1778,6 +1778,39 @@ test "the end of a zoom stops where the video goes on with another part" {
     }
 }
 
+test "zooms to clicks go and come back together, and one made by hand stays" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.ZoomClicks(true)))
+        let on = d.edit.clone()
+        assert on.zooms.len() == 2 && !on.zooms[0].auto && on.zooms[1].auto
+        send(mut d, .Choose(.ZoomClicks(false)))
+        assert d.edit.zooms.len() == 1 && d.edit.zooms[0] == on.zooms[0]
+        send(mut d, .Undo)
+        assert d.edit == on
+        // A look that somebody kept says it too.
+        d.looks.kept.push(reel.Preset { name: "Still", motion: reel.Motion { clicks: false } })
+        send(mut d, .Look(.Wear(1)))
+        assert d.edit.zooms.len() == 1
+        send(mut d, .Look(.Wear(0)))
+        assert d.edit.zooms == on.zooms
+    }
+}
+
+test "all zooms go from the menu of one, as one step" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 40.0)
+        let before = d.edit.clone()
+        assert before.zooms.len() == 2
+        send(mut d, .Menu(.Some((d.axis.x(12.0), d.lane_y(.Zooms) + 5.0))))
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Choose(.NoZooms))))
+        assert d.edit.zooms.is_empty() && d.pick is .None && d.menu is .None
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
+
 test "all zooms take the level of the one in hand, as one step" {
     provide { lens.Host.Memory } {
         let d = desk()

@@ -505,7 +505,9 @@ bottom, and make way for a caption that is there too.
 - Return, Done or going on to something else accepts the crop, Escape leaves it as it was. The document hears of it
   only then, so a visit is one step of undo however often the frame changed. Playing and looking around stay
   in the visit. A camera in its corner, or beside a phone, stays there.
-- The last look is where the next recording starts, unless a saved look was chosen for that.
+- The last look is where the next recording starts, unless a saved look was chosen for that. "Zoom to clicks" is a
+  part of it, `Motion.clicks`. Off takes away the zooms that Vial chose and on chooses them anew. What somebody
+  marked while recording and what they made by hand stays.
 - The film has a handle at its start and its end, beside the picture strip, where the playhead never
   covers them. X removes what the clip under the playhead has before it, ⇧X what it has after.
 - Clips play in the order in which they stand in `Edit.clips`, whatever that is in the recording. One is

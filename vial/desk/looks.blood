@@ -41,7 +41,14 @@ fn Desk.wearing(d: vial.desk.Desk) -> Option<u64> {
 
 fn Desk.dress(mut d: vial.desk.Desk, m: vial.desk.LookMsg) {
     match m {
-        .Wear(i) => { d.begin(); d.edit.apply(d.looks.get(i)); d.hug(); d.keep(); return }
+        .Wear(i) => {
+            d.begin()
+            d.edit.apply(d.looks.get(i))
+            if d.edit.motion.clicks != d.old.motion.clicks { d.edit.rezoom(d.take, d.events); d.pick = .None }
+            d.hug()
+            d.keep()
+            return
+        }
         .Keep(_) => {
             let n: u64 = 1
             while d.looks.kept.any({ p => p.name == "Look $n" }) { n += 1 }

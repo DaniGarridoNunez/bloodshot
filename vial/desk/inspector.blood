@@ -188,11 +188,9 @@ priv fn pointer(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         vial.kit.switch(mut v, "short", "Show shortcuts", FULL_W, d.edit.keys.show, .Choose(.ShowKeys(!d.edit.keys.show)))
     }
     vial.kit.heading(mut v, "zoom", "Zoom")
+    if d.events.any({ ev => ev.kind == reel.DOWN }) { vial.kit.switch(mut v, "clicks", "Zoom to clicks", FULL_W, d.edit.motion.clicks, .Choose(.ZoomClicks(!d.edit.motion.clicks))) }
     choose(mut v, "p", [seg("", "Calm"), seg("", "Smooth"), seg("", "Quick")], match d.edit.motion.pace { .Calm => 0, .Smooth => 1, .Quick => 2 }, [.Pace(.Calm), .Pace(.Smooth), .Pace(.Quick)])
     knob(d, mut v, .MotionBlur)
-    if d.moments.len() > 0 {
-        deed(mut v, "auto", "wand.and.stars", "Choose zooms again", .Choose(.Rezoom))
-    }
 }
 
 priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {

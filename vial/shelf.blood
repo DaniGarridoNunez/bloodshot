@@ -107,6 +107,7 @@ pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Ca
     e.motion = s.motion
     e.lettering = s.lettering
     if s.looks.start is .Some(i) && i < s.looks.count() { e.apply(s.looks.get(i)) }
+    if !e.motion.clicks { e.rezoom(take, events) }
     if phone {
         e.step_beside(take)
     } else {
