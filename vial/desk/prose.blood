@@ -330,9 +330,10 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
         .Cut => if d.prose.pick is .Some((a, b)) { d.snip(a, b, true) }
         .Back => if d.prose.pick is .Some((a, b)) { d.snip(a, b, false) }
         .Ums => {
-            let (before, n) = (d.edit.duration(), d.prose.ums.len())
+            let (before, n) = (d.edit.duration(), 0u64)
             d.begin()
-            for i in d.prose.ums { let _ = reel.cut_words(mut d.edit, d.take, d.prose.text.words, i, i) }
+            for i in d.prose.ums { if reel.cut_words(mut d.edit, d.take, d.prose.text.words, i, i) { n += 1 } }
+            if n == 0 { d.keep(); d.say("The words beside them are too close to cut these.", .None); return }
             d.slide_from(d.old.clone())
             d.prose.pick = .None
             d.keep()

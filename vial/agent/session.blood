@@ -48,7 +48,7 @@ fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Cl
     // The app may have given it another name since it was found, or put another one behind it.
     let take = try { reel.Take.decode(std.sys.Fs.read_text("${k.dir}/take.json")?)? } catch { _ => fail Refused { why: "“${k.name}” was just moved or renamed. Look at the recordings again." } }
     let events = try { reel.unpack_events(std.sys.Fs.read("${k.dir}/events.bin")?)? } catch { _ => [] }
-    let edit = try { vial.kept(k.dir)? } catch { vial.Lost {} => fail Refused { why: "Vial cannot read how “${k.name}” was edited. What was hidden in it would show, so you can neither see nor change it. The person can open it in the Vial that edited it, or in this one, where the edit starts over." } }
+    let edit = try { vial.kept(k.dir)? } catch { _ => fail Refused { why: "Vial cannot read how “${k.name}” was edited. What was hidden in it would show, so you can neither see nor change it. The person can open it in the Vial that edited it, or in this one, where the edit starts over." } }
     let text = edit.encode()
     let same = s.desk.len() > 0 && s.desk[0].dir == k.dir && s.desk[0].take == take
     if !same {
@@ -99,7 +99,7 @@ priv fn folded(dir: str) needs { std.sys.Fs } fails { Refused } {
     try { let _ = vial.fold(dir)? } catch {
         // `open` says more.
         vial.Lost {} => {}
-        std.sys.IoError { .. } => fail Refused { why: UNSAVED }
+        std.sys.IoError { .. } => if try { let _ = vial.kept(dir)?; true } catch { _ => false } { fail Refused { why: UNSAVED } }
     }
 }
 

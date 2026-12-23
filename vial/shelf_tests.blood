@@ -48,6 +48,21 @@ test "a tall video that nobody chose the fit of shows all of a phone and follows
     assert vial.begin("/r", phone, [], reel.Camera {}, s).edit.look.fit == .Fill
 }
 
+test "a look put on once more changes nothing in a movie that it started with" {
+    provide { lens.Host.Memory } {
+        let take = reel.Take { source: .Movie, ..sample().take }
+        let mine = reel.Edit { look: reel.Look { aspect: .Tall, fit: .Fill } }
+        let s = vial.Settings { looks: vial.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) } }
+        let e = vial.begin("/r", take, [], reel.Camera {}, s).edit
+        assert e.look.fit == .Whole
+        let d = vial.desk.Desk.open("/r", take, [], e.clone())
+        d.looks = s.looks.clone()
+        assert d.wearing() == .Some(1)
+        d.update(.Look(.Wear(1)), mut ui.Cmds.new<vial.desk.Msg>())
+        assert d.edit == e
+    }
+}
+
 test "a recording that could not be saved at first is whole after the next change or a new name" {
     provide { std.sys.MemFs() } {
         let p = sample()

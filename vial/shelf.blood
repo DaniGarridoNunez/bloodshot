@@ -212,8 +212,9 @@ fn unpicture(dir: str) needs { std.sys.Fs } {
     for name in ["Preview", "Thumbnail"] { try { std.sys.Fs.remove("$dir/QuickLook/$name.jpg")? } catch { std.sys.IoError { .. } => {} } }
 }
 
-/// How the recording in `dir` is edited. The one way to know it, for the app and for agents.
-pub fn kept(dir: str) -> reel.Edit needs { std.sys.Fs } fails { Lost } { whole(dir, mut Vec.new<str>())?.0 }
+/// How the recording in `dir` is edited. The one way to know it, for the app and for agents. `Lost` is one that is not
+/// there or makes no sense. When the disk does not answer, it may be there all the same.
+pub fn kept(dir: str) -> reel.Edit needs { std.sys.Fs } fails { Lost, std.sys.IoError } { whole(dir, mut Vec.new<str>())?.0 }
 
 /// Puts what waits beside `edit.json` into it. Only for whoever has the lock, before it reads the edit, and nobody
 /// writes `edit.json` when this fails: what still waits is done once more to whatever is in there. Answers what the
@@ -260,13 +261,19 @@ fn with_late(dir: str, e: reel.Edit) -> reel.Edit needs { std.sys.Fs } fails { L
 priv struct Late { n: u64, file: str, was: reel.Edit, now: reel.Edit }
 
 /// `kept`, and what waited of it.
-priv fn whole(dir: str, mut clash: Vec<str>) -> (reel.Edit, Vec<Late>) needs { std.sys.Fs } fails { Lost } {
+priv fn whole(dir: str, mut clash: Vec<str>) -> (reel.Edit, Vec<Late>) needs { std.sys.Fs } fails { Lost, std.sys.IoError } {
     try {
         // Before the edit, because one that goes is in the edit already. Then it cannot be read, but is not listed either.
         let late = try { waiting(dir)? } catch { _ => waiting(dir)? }
         let e = reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)?
         (after(late, e, mut clash), late)
-    } catch { _ => fail Lost {} }
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail Lost {}
+        std.Malformed { .. } => fail Lost {}
+        std.json.Bad { .. } => fail Lost {}
+        reel.Unreadable { .. } => fail Lost {}
+        _ => ?
+    }
 }
 /// What is in `e` already stays the same.
 priv fn after(late: [Late], e: reel.Edit, mut clash: Vec<str>) -> reel.Edit {
@@ -312,7 +319,7 @@ pub fn load(dir: str) -> vial.Project needs { std.sys.Fs } fails { NotARecording
     try {
         let take = reel.Take.decode(std.sys.Fs.read_text("$dir/take.json")?)?
         let events = try { reel.unpack_events(std.sys.Fs.read("$dir/events.bin")?)? } catch { _ => [] }
-        let (edit, lost) = try { (vial.kept(dir)?, false) } catch { Lost {} => { forget(dir); (reel.Edit.fresh(take, events), true) } }
+        let (edit, lost) = try { (vial.kept(dir)?, false) } catch { _ => { forget(dir); (reel.Edit.fresh(take, events), true) } }
         vial.Project { dir: dir.clone(), take, events, edit, lost }
     } catch { _ => fail vial.NotARecording {} }
 }

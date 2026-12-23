@@ -215,7 +215,8 @@ priv fn Desk.take_down(mut d: vial.desk.Desk) needs { lens.Host } {
         d.seek(d.voice.back)
         if d.voice.kept > 0.0 { d.wishes.push(.Keep(d.edit.clone())) }
     }
-    if d.voice.sorry != "" { d.say(d.voice.sorry.clone(), .None) }
+    // One that ended too soon stays, and the one that it replaced is a press away.
+    if d.voice.sorry != "" { d.say(d.voice.sorry.clone(), if said is .Some(_) && d.voice.again is .Some(_) { .Undo } else { .None }) }
     // Whoever loses words has to read it, and can close after that.
     if std.mem.replace(mut d.voice.leaves, false) && !failed { d.leave() }
 }

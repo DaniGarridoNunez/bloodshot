@@ -35,15 +35,21 @@ priv fn wears(e: reel.Edit, p: reel.Preset, cam: bool) -> bool {
 /// The look this video has on, if it is one of them.
 fn Desk.wearing(d: vial.desk.Desk) -> Option<u64> {
     let cam = d.take.cam_w > 0
-    for i in 0..d.looks.kept.len() { if wears(d.edit, d.looks.kept[i], cam) { return .Some(i + 1) } }
+    for i in 0..d.looks.kept.len() { if wears(d.edit, fit_for(d.looks.kept[i].clone(), d.take), cam) { return .Some(i + 1) } }
     if wears(d.edit, reel.Preset { name: "" }, cam) { .Some(0) } else { .None }
+}
+
+/// The look as `take` wears it. Nobody chose its fit, so that goes by what was recorded.
+pub fn fit_for(move p: reel.Preset, take: reel.Take) -> reel.Preset {
+    if !p.look.fit_chosen { p.look.fit = reel.first_fit(take, p.look.aspect) }
+    p
 }
 
 fn Desk.dress(mut d: vial.desk.Desk, m: vial.desk.LookMsg) {
     match m {
         .Wear(i) => {
             d.begin()
-            d.edit.apply(d.looks.get(i))
+            d.edit.apply(fit_for(d.looks.get(i), d.take))
             if d.edit.motion.clicks != d.old.motion.clicks { d.edit.rezoom(d.take, d.events); d.pick = .None }
             d.hug()
             d.keep()

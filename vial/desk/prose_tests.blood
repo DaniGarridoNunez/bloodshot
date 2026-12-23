@@ -120,6 +120,20 @@ test "all ums go in one step" {
     }
 }
 
+test "an um that can't be cut takes nothing with it, and offers no way back" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.learn("{\"language\":\"en-US\",\"words\":[{\"a\":21.12,\"b\":21.22,\"text\":\"a\"},{\"a\":21.22,\"b\":21.66,\"text\":\"um\"},{\"a\":21.66,\"b\":21.71,\"text\":\"I\"}]}")
+        send(mut d, .Page(.Words))
+        d.edit.clips = [reel.Clip { at: reel.Span { a: 21.12, b: 21.44 }, speed: 1.0 }, reel.Clip { at: reel.Span { a: 21.44, b: 21.71 }, speed: 1.0 }]
+        d.tick(2.0)
+        assert d.prose.ums == [1]
+        let was = d.edit.clone()
+        send(mut d, .Prose(.Ums))
+        assert d.edit == was && !d.past.can_undo() && d.note is .Some(n) && n.text == "The words beside them are too close to cut these." && n.offer is .None
+    }
+}
+
 test "a word is corrected by typing over it, and typing nothing changes nothing" {
     provide { lens.Host.Memory } {
         let d = spoken_desk()

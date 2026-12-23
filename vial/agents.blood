@@ -87,8 +87,8 @@ priv fn store_alone(mut s: vial.App, e: reel.Edit) -> bool needs { std.sys.Fs } 
     }
     let all = reel.merge(s.file.edit, e, there, mut clash)
     try {
-        if there != s.file.edit {
-            let t = vial.agent.Trail.load(dir)
+        let t = vial.agent.Trail.load(dir)
+        if !t.news.is_empty() || !clash.is_empty() {
             // What Undo comes back to has what the person just did, and before the edit has it.
             if !t.news.is_empty() { t.was = e.encode() }
             t.lose(clash)
@@ -148,7 +148,7 @@ fn take_in(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs } {
     s.file.behind = true
     // On a full disk it goes on waiting, and is in what is read here all the same.
     try { stays(mut s, vial.fold(dir)?) } catch { _ => {} }
-    let there = try { vial.kept(dir)? } catch { vial.Lost {} => return false }
+    let there = try { vial.kept(dir)? } catch { _ => return false }
     s.file.stamp = stamp("$dir/edit.json")
     s.file.behind = false
     let stayed: Vec<str> = std.mem.take(mut s.file.stayed)
@@ -161,7 +161,7 @@ fn take_in(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs } {
     if !stayed.is_empty() { line = "$line Your own ${std.text.join(stayed, " and ")} stayed." }
     let was: Option<reel.Edit> = try { .Some(vial.with_late(dir, reel.Edit.decode(t.was)?)?) } catch { _ => .None }
     // It was done before the recording was opened.
-    if opened && was is .Some(e) { s.desk[0].past.push(e) }
+    if opened && was is .Some(e) && e != mine { s.desk[0].past.push(e) }
     if all != mine {
         let words: Option<str> = if all.language == s.desk[0].prose.text.language { .None } else { try { .Some(std.sys.Fs.read_text("$dir/words.json")?) } catch { _ => .None } }
         s.desk[0].adopt(all, words)

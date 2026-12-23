@@ -192,6 +192,23 @@ test "a microphone that goes away ends it, and what was said until then stays" {
     }
 }
 
+test "a microphone that goes away while a voice is said again leaves the way back to the old one" {
+    provide { lens.Host.Memory } {
+        let d = stage()
+        say_it(mut d, 20.0, 23.0)
+        let first = d.edit.clone()
+        send(mut d, .Speak(.Again))
+        d.tick(d.now + COUNT + 0.01)
+        heard_to(mut d, 21.5)
+        lens.Fake.world({ mut w => w.mic_state = lens.DEAD })
+        d.tick(d.now + 0.1)
+        d.tick(d.now + 0.1)
+        assert d.edit.overs[0].n == 2 && d.note is .Some(n) && n.text == "No sound from own microphone." && n.offer is .Undo
+        send(mut d, .Undo)
+        assert d.edit == first
+    }
+}
+
 test "a microphone that is switched off leaves no empty voice" {
     provide { lens.Host.Memory } {
         let d = stage()

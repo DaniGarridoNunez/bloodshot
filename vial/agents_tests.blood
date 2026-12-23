@@ -114,6 +114,39 @@ test "what either of them hides stays hidden" {
     }
 }
 
+test "Undo of an agent's change that did not last leaves what the person hid after it" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        let _ = vial.agent.asks("style", "{\"padding\":60}")
+        pads(mut s.desk[0], 0.2)
+        turn(mut s)
+        covers(mut s.desk[0])
+        turn(mut s)
+        let now = s.desk[0].edit.clone()
+        let s = open_again()?
+        assert s.desk[0].edit == now && now.covers.len() == 1
+        s.desk[0].travel(true)
+        assert s.desk[0].edit.covers.len() == 1
+    }
+}
+
+test "a disk that does not answer once costs nothing that an agent saved" {
+    // Whichever read it is, counted from the beginning.
+    for k in 1u64..80 {
+        provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+            let s = with_demo_open()?
+            assert vial.agent.asks("hide", "{\"x\":0.3,\"y\":0.3,\"w\":0.2,\"h\":0.1,\"seen_at\":1}").starts_with("Hid a part")
+            pads(mut s.desk[0], 0.2)
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0, read_eio_at: k })
+            let _ = store(mut s, s.desk[0].edit.clone())
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+            assert store(mut s, s.desk[0].edit.clone())
+            let e = vial.load(DEMO)?.edit
+            assert e.covers.len() == 1 && e.look.pad == 0.2
+        }
+    }
+}
+
 test "what an agent did while the recording was closed is said when it opens, and can be undone" {
     provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
         let before = with_demo_open()?.desk[0].edit.clone()
