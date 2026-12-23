@@ -359,6 +359,11 @@ Dark, quiet, almost no chrome. White ink at three strengths, one crimson accent,
 its menus are real Liquid Glass (`NSGlassEffectView` through `Window.set_glass`). Controls answer on
 press, not release. Nothing explains itself in a sentence where a symbol and a tooltip will do.
 
+The editor is lit by the video. The chosen backdrop shines dimly into the window and through the
+panels, which are panes of glass (`vial.kit.pane`). What opens above them is frosted
+(`vial.kit.floating`). A bright backdrop shines less, so that the ink on a panel has the same
+contrast over white as over the darkest one. A picture shines without its shapes.
+
 ## Test switches
 
 The host reads these once in `lens_boot`. None of them does anything when unset.
@@ -395,5 +400,5 @@ they take the path a real click takes and never move the real pointer.
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
-What leaves Vial is still real: Copy writes to the clipboard, Show in Finder opens the Finder, and
-Export without `target` waits in the save panel.
+With a script, Export, Copy, Share, Show in Finder and the panels that open a file do nothing outside of
+Vial. `target` and `image` stand for the answer of a panel. Only the clipboard of a text field is real.

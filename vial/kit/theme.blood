@@ -1,10 +1,11 @@
 /// Ink, type and motion. Everything is drawn for dark glass or a near-black window.
 namespace vial.kit
 
-/// White ink at full, half and low strength. On a panel they read at 16, 7 and 4.6 to 1.
+/// White ink at full, half and low strength. On a `pane` they read at 16, 6.5 and 4.5 to 1
+/// or better, whatever glows behind it.
 pub const FULL: f32 = 0.95
 pub const HALF: f32 = 0.62
-pub const LOW: f32 = 0.46
+pub const LOW: f32 = 0.51
 
 /// Behind the pointer, and while held.
 pub const HOVER: f32 = 0.09
@@ -28,8 +29,25 @@ pub fn blood(alpha: f32) -> ui.Color { ui.Color.srgb(255, 48, 79, alpha) }
 pub fn amber() -> ui.Color { ui.Color.srgb(255, 176, 32, 1.0) }
 /// The editor window behind everything.
 pub fn room() -> ui.Color { ui.Color.srgb(14, 14, 16, 1.0) }
-/// A panel standing on `room`.
-pub fn panel() -> ui.Color { ui.Color.srgb(24, 24, 27, 1.0) }
+/// A panel without the light behind it.
+pub fn panel() -> ui.Color { ui.Color.srgb(18, 18, 21, 1.0) }
+/// A pane of glass on `room`. What glows behind it comes through at the top. The lower edge is as good
+/// as `panel`, so that what scrolls there can sink into it.
+pub fn pane() -> ui.Style {
+    let foot = vial.kit.panel()
+    ui.Style {
+        gradient: .Some(ui.Gradient { from: ui.Color { a: 0.62, ..foot }, to: ui.Color { a: 0.94, ..foot }, vertical: true })
+        radius: 16.0, squircle: true, clip_children: true, glass: .Surface, border_w: 0.5, border: .Some(vial.kit.white(0.15)), glass_rim: .Some(vial.kit.rim())
+    }
+}
+/// Frosted glass that floats over everything else. The toolkit frosts nothing but overlays.
+pub fn floating() -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.srgb(32, 32, 37, 0.92)), overlay: true, blocks_input: false, frost: 1.0, squircle: true, glass: .Surface, border_w: 0.5, border: .Some(vial.kit.white(0.18)), glass_rim: .Some(vial.kit.rim())
+        shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.55
+    }
+}
+pub fn rim() -> ui.GlassRim { ui.GlassRim { width: 0.75, glow_spread: 8.0, glow: 0.03, sheen: 0.45, corner: 0.35, wash: 0.02 } }
 /// `rgb` is `0xRRGGBB`.
 pub fn rgb(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 
