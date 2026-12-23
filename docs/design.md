@@ -87,6 +87,14 @@ The camera bubble is drawn after that, straight on the output, so zooming never 
 box is in shares of the recorded picture, so it stays on what it hides or lights while zoomed.
 Text is drawn last, at the size of the output, and keeps clear of the camera, see Captions.
 
+`Look.fit` says how the picture lies in a video that is narrower than what shows of it (`reel.narrow`). `Whole`
+shows all of it. `Fill` makes it as high as the padding lets it be, so `Style.card` begins left of 0 and ends right
+of 1, and `cx` goes past the canvas on both sides. What shows is a frame that stands still between the padding, with
+the corners, the bezel and the shadow, and the picture slides under it. `Frame.cut_l` and `Frame.cut_r` say how much
+of the picture's width that frame leaves out. The view still rests at 1x, so the camera and the backdrop take no
+notice, and a zoom of 2x shows everything twice as large as filled. In a video that is not narrower `fit` says nothing.
+An edit without the word is `Whole`, as it always was.
+
 A cover fades outside of its span, never inside, so what it hides is hidden from the first frame. Its
 colour comes from the picture around it. What is under any cover is never read, so it cannot be
 worked out from the colour.
@@ -144,10 +152,15 @@ at 4x does not make the zoom four times as fast. Pointer smoothing is done in so
 
 - Zoom level eases in log space, so 1x to 2x feels like 2x to 4x.
 - While following, the view holds still until the pointer leaves the middle 40 percent of it.
-- The view never shows anything outside the canvas. Magnified and at rest it shows only the picture and
+- A picture that fills the video is not tracked. `reel/bake_pan.blood` plans over the whole video where the view
+  rests, as the camera's way out of the pointer's is planned: missing a click costs much, missing the pointer
+  something, and so does every move. So it stands still for small movements, for a short trip and while somebody
+  types, goes in one glide that is slower than a zoom, is there before a click, and moves on a cut if it can. In a
+  zoom the zoom decides. Where nobody pointed, as on a phone, the middle shows. A zoom that holds a spot goes there.
+- The view never shows anything outside the canvas, or outside the picture that fills it. Magnified and at rest it shows only the picture and
   its bezel, or has them in the middle when they are smaller than the view.
 - Side by side the view is less than 1x, which makes the picture smaller and moves it over. The
-  backdrop stays as it is.
+  backdrop stays as it is. In a tall video that is filled, screen and camera take half of the height each.
 - When a cut skips content the view snaps to where it was going. The cut hides it.
 - The smoothed pointer passes exactly through every click.
 - With `Pointer.loop` the pointer glides back to where it began in the last 0.6 s. Zooms and camera do
@@ -465,13 +478,19 @@ the camera if there is another way. `room_for` takes the first of these that has
 3. beside the camera, on the side with more room,
 4. above or below the camera, whichever is nearer.
 
-A camera that takes 60% of the width or more is read over, because there is no beside. Pressed keys stay at the
-bottom, and make way for a caption that is there too.
+A camera that takes 60% of the width or more is read over, because there is no beside. Its own width counts, not the
+way it goes while the caption shows. Pressed keys stay at the bottom, and make way for a caption that is there too.
 
 ## The editor
 
 - Every change is one step of undo, and is in `edit.json` when the hand lets go. When the disk refuses,
   the editor says so once, tries again with the next change, and asks before it closes.
+- Whole and Fill stand under the shapes, where the video is narrower than what shows. 9:16 begins with Fill, because
+  a display is too small to read across a phone, and other shapes with Whole. So does a recording of a phone, which
+  has no pointer that tells which part of it matters. Once somebody chose
+  (`Look.fit_chosen`), every shape keeps it, and so do the next recording and a look.
+- A zoom that holds a spot is aimed on all of the picture, also when that fills the video. The frame has the size and
+  the shape of what the video will show.
 - A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
 - A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The pencil

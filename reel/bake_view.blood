@@ -7,6 +7,9 @@
 /// The view's centre is kept as an offset from the middle, as a share of the furthest it may go at
 /// the current magnification. Any share in -1..1 is inside the canvas, and holding one still while
 /// the magnification changes zooms straight at one point of the picture.
+///
+/// A picture that fills a narrower video is wider than the canvas. Then the view goes sideways without any
+/// magnification too, `resting` says where to, and what shows of the picture goes along with it.
 namespace reel
 
 /// Half of the part of the view the pointer can roam without moving it, as a share of the view.
@@ -49,12 +52,36 @@ priv struct Axis {
     /// The offset, -1..1, and where it is going.
     share: reel.Spring = reel.Spring { at: 0.0 }
     to: f64 = 0.0
+    /// Half of what there is to look at, and half of what shows of it without magnification. That is the canvas, or
+    /// the picture that fills it and the part of it between the padding.
+    room: f64 = 0.5
+    view: f64 = 0.5
+}
+
+/// How far from the middle the view may go.
+priv fn travel(a: Axis, zoom: f64) -> f64 { a.room - a.view / zoom }
+
+priv fn axes(take: reel.Take, look: reel.Look) -> (Axis, Axis) {
+    if !fills(take, look) { return (Axis {}, Axis {}) }
+    (Axis { room: body_of(take, look).w / 2.0, view: pane_of(take, look) / 2.0 }, Axis {})
+}
+
+/// How far from the middle of the canvas, across and down, the middle of what shows at this zoom can be.
+pub fn roam(take: reel.Take, e: reel.Edit, zoom: f64) -> (f64, f64) {
+    let (x, y) = axes(take.through(e.crop), e.look)
+    (travel(x, zoom), travel(y, zoom))
+}
+
+/// How much of the picture's width shows at once without a zoom, 1 for all of it.
+pub fn shows(take: reel.Take, e: reel.Edit) -> f64 {
+    let part = take.through(e.crop)
+    if fills(part, e.look) { pane_of(part, e.look) / card_of(part, e.look).w } else { 1.0 }
 }
 
 /// The picture and its bezel lie between `lo` and `hi`.
 priv fn aim_axis(mut a: Axis, look: f64, roam: f64, level: f64, lo: f64, hi: f64) {
-    let reach = 0.5 - 0.5 / level
-    let slack = std.f64.max((hi - lo) / 2.0 - 0.5 / level, 0.0)
+    let reach = travel(a, level)
+    let slack = std.f64.max((hi - lo) / 2.0 - std.f64.min(0.5 / level, a.view), 0.0)
     let aim = std.f64.clamp(std.f64.clamp(a.aim, look - roam, look + roam), (lo + hi) / 2.0 - slack, (lo + hi) / 2.0 + slack)
     a.aim = std.f64.clamp(aim, 0.5 - reach, 0.5 + reach)
     a.to = (a.aim - 0.5) / reach
@@ -67,24 +94,30 @@ priv fn step_axis(mut a: Axis, jump: bool, pull: reel.Pull) {
 /// Keeps the canvas point `look` in view when the spring is too slow for it. At the edge of the picture,
 /// from `lo` to `hi`, it may come up to the edge of the view.
 priv fn push_axis(mut a: Axis, look: f64, zoom: f64, most: f64, lo: f64, hi: f64) {
-    let reach = 0.5 - 0.5 / zoom
+    let reach = travel(a, zoom)
     let centre = 0.5 + a.share.at * reach
     let edge = std.f64.min((0.5 - PUSH) / zoom, (hi - lo) / 2.0)
     let at = std.f64.clamp(look, lo + edge, hi - edge)
-    let push = std.f64.clamp(centre, at - PUSH / zoom, at + PUSH / zoom) - centre
+    let far = std.f64.min(PUSH / zoom, 2.0 * a.view * PUSH)
+    let push = std.f64.clamp(centre, at - far, at + far) - centre
     a.share.at += std.f64.clamp(push, -most, most) / reach
 }
 
 priv fn centre(a: Axis, zoom: f64) -> f32 {
-    (0.5 + std.f64.clamp(a.share.at, -1.0, 1.0) * (0.5 - 0.5 / zoom)).to_f32()
+    (0.5 + std.f64.clamp(a.share.at, -1.0, 1.0) * travel(a, zoom)).to_f32()
 }
 
-priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
+/// `start` is the output second of the first frame of `r`, on the clock of `rests`.
+priv fn fill_view(take: reel.Take, e: reel.Edit, rests: Vec<Rest>, start: f64, mut r: Reel) {
     let side = side_of(take, e)
-    if e.zooms.is_empty() && side.is_none() { return }
-    let (card, body) = (card_of(take, e.look), body_of(take, e.look))
+    let full = fills(take, e.look)
+    if e.zooms.is_empty() && side.is_none() && !full { return }
+    let (card, body, pane) = (card_of(take, e.look), body_of(take, e.look), pane_of(take, e.look))
     let pull = reel.Pull.new(response(e.motion.pace), r.fps)
     let lag = (AHEAD * pull.lag() * r.fps).to_u64()
+    let pan = reel.Pull.new(PAN * response(e.motion.pace), r.fps)
+    let pan_lag = (AHEAD * pan.lag() * r.fps).to_u64()
+    let rest: u64 = 0
     let spans = [z.at for z in e.zooms]
     let k = Seek {}
     let scenes = [c.at for c in e.scenes]
@@ -95,10 +128,13 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
         let to_aside: f64 = 0.0
         // In log space, so 1 to 2 feels like 2 to 4.
         let level = reel.Spring { at: 0.0 }
-        let (x, y) = (Axis {}, Axis {})
+        let (x, y) = axes(take, e.look)
         let current: Option<u64> = .None
         let arrives: u64 = 0
         for i in from..to {
+            // Not past a cut, which is not to be seen coming.
+            let ahead = start + std.num.min(i + pan_lag, to - 1).to_f64() / r.fps
+            while rest + 1 < rests.len() && rests[rest + 1].from <= ahead + 1e-6 { rest += 1 }
             let shot: reel.Shot = if seek(mut scene_seek, scenes, r.frames[i].src) is .Some(n) { e.scenes[n].shot } else { .Bubble }
             // Under a full camera nobody sees the screen, so it stays where it was.
             if shot != .Full { to_aside = if shot == .Side { 1.0 } else { 0.0 } }
@@ -120,12 +156,14 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
                 let roam: f64 = if fresh || !follows { 0.0 } else { ROAM / magnify }
                 aim_axis(mut x, look_x, roam, magnify, body.x, body.x + body.w)
                 aim_axis(mut y, look_y, roam, magnify, body.y, body.y + body.h)
+            } else if full {
+                aim_axis(mut x, rests[rest].x, 0.0, 1.0, body.x, body.x + body.w)
             }
-            current = now
             // While nothing is magnified the offset can't be seen, so it needs no easing.
-            let hidden = i == from || level.at < 1e-3
-            step_axis(mut x, hidden, pull)
-            step_axis(mut y, hidden, pull)
+            let still = level.at < 1e-3
+            step_axis(mut x, i == from || still && !full, if still && now.is_none() { pan } else { pull })
+            step_axis(mut y, i == from || still, pull)
+            current = now
             if i == from { level.at = goal } else { level.step(goal, pull) }
             let zoom = std.f64.exp(level.at)
             if follows && i >= arrives {
@@ -136,7 +174,22 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
             r.frames[i].zoom = zoom.to_f32()
             r.frames[i].cx = centre(x, zoom)
             r.frames[i].cy = centre(y, zoom)
-            if side is .Some(s) { step_aside(mut r.frames[i], card, s, aside.at) }
+            // The middle of what shows of the picture, and its width.
+            let (mid, open) = (card.x + card.w / 2.0, pane)
+            if full { mid = r.frames[i].cx.to_f64() }
+            if side is .Some(s) {
+                if full {
+                    let slack = std.f64.max((body.w - s.pane) / 2.0, 0.0)
+                    mid = std.f64.lerp(mid, std.f64.clamp(mid, 0.5 - slack, 0.5 + slack), aside.at)
+                    open = std.f64.lerp(pane, s.pane, aside.at)
+                }
+                step_aside(mut r.frames[i], card, mid, s, aside.at)
+            }
+            if full {
+                let half = (open - body.w + card.w) / 2.0
+                r.frames[i].cut_l = (std.f64.max(mid - half - card.x, 0.0) / card.w).to_f32()
+                r.frames[i].cut_r = (std.f64.max(card.x + card.w - mid - half, 0.0) / card.w).to_f32()
+            }
         }
     }
 }

@@ -269,13 +269,18 @@ struct Painter {
         return saturate(0.5 - (from_middle - band) * zoom) * float4(c, 1);
     }
 
+    // How far `q` from the middle of the card is outside of what shows of it.
+    float card_edge(float2 q, float2 pane) const {
+        return round_box(float2(q.x - pane.x, q.y), float2(pane.y, s.card.w), s.radius);
+    }
+
     // The recorded picture in its bezel, premultiplied.
-    float4 picture(Film f, float2 per, float2 mid, float mid_zoom, float d) const {
+    float4 picture(Film f, float2 per, float2 mid, float mid_zoom, float2 mid_pane, float d) const {
         float4 out = 0;
         float blurred = smoothstep(1.0, 3.0, d);
         if (blurred < 1) {
             float2 q = onto(p, s.size / 2, mid, mid_zoom) - s.card.xy;
-            float edge = round_box(q, s.card.zw, s.radius);
+            float edge = card_edge(q, mid_pane);
             float a = saturate(0.5 - edge * mid_zoom);
             if (a > 0) out = (1 - blurred) * a * float4(covered(sharp_at(f, s.screen, s.screen.part.xy + (q + s.card.zw) * per, per.y / mid_zoom), q, mid_zoom), 1);
             if (with_bezel && a < 1) out += (1 - blurred) * (1 - a) * bezel(edge, mid_zoom);
@@ -287,7 +292,7 @@ struct Painter {
                 float a = instant(k, n, d);
                 float zoom = mix(was.zoom, now.zoom, a);
                 float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(was.center, now.center, a), zoom) - s.card.xy;
-                float edge = round_box(q, s.card.zw, s.radius);
+                float edge = card_edge(q, mix(was.pane, now.pane, a));
                 float in = saturate(0.5 - edge * zoom);
                 if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, s.screen.part.xy + (q + s.card.zw) * per), q, zoom), 1);
                 if (with_bezel && in < 1) sum += (1 - in) * bezel(edge, zoom);
@@ -367,28 +372,34 @@ struct Painter {
         return mix(under, over, s.cam_alpha);
     }
 
+    // How much of what lies on the picture shows here. Where the picture is cut off, so is everything on it.
+    float inside() const {
+        if (now.pane.y >= s.card.z) return 1;
+        return saturate(0.5 - card_edge(onto(p, s.size / 2, now.center, now.zoom) - s.card.xy, now.pane) * now.zoom);
+    }
+
     // The canvas without the camera. The alpha is how much of it is the recorded picture.
     float4 canvas(Film screen, texture2d<float> back, texture2d<float> cursor, bool dimmed) const {
         // How far the canvas point under this pixel moved while the shutter was open.
         float2 middle = s.size / 2, here = onto(p, middle, now.center, now.zoom);
         float d = distance((here - was.center) * was.zoom + middle, p);
-        float2 mid = (was.center + now.center) / 2;
+        float2 mid = (was.center + now.center) / 2, pane = (was.pane + now.pane) / 2;
         float zoom = (was.zoom + now.zoom) / 2;
 
-        float4 card = picture(screen, (s.screen.part.zw - s.screen.part.xy) / (2 * s.card.zw), mid, zoom, d);
+        float4 card = picture(screen, (s.screen.part.zw - s.screen.part.xy) / (2 * s.card.zw), mid, zoom, pane, d);
         float3 color = card.rgb;
         if (card.a < 1) {
             float edge = with_bezel ? s.bezel : 0;
-            float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw + edge, s.radius + edge, s.size.y, s.shadow) : 1;
+            float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy - float2(pane.x, 0), float2(pane.y, s.card.w) + edge, s.radius + edge, s.size.y, s.shadow) : 1;
             color += (1 - card.a) * lit * backdrop(back);
         }
         if (dimmed) color *= light(onto(p, middle, mid, zoom) - s.card.xy);
         if (s.ring_rgba.a > 0) {
-            float4 r = ring(mid, zoom);
+            float4 r = ring(mid, zoom) * inside();
             color = color * (1 - r.a) + r.rgb;
         }
         if (s.cur_alpha > 0) {
-            float4 c = pointer(cursor);
+            float4 c = pointer(cursor) * inside();
             color = color * (1 - c.a) + c.rgb;
         }
         return float4(color, card.a);
@@ -432,7 +443,7 @@ fragment float4 compose(Corner in [[stage_in]], constant Shot &s [[buffer(0)]],
     float4 color = paint.canvas(screen, back, cursor, with_covers && s.lit > 0);
     if (with_covers) for (uint i = 0; i < s.loupes; i++) color = paint.loupe(loupes[i], screen, back, cursor, color);
     if (with_callouts) {
-        float4 over = callouts.read(uint2(p));
+        float4 over = callouts.read(uint2(p)) * paint.inside();
         if (over.a > 0) color = float4(decode(encode(color.rgb) * (1 - over.a) + over.rgb), mix(color.a, 1, over.a));
     }
     if (s.cam_alpha > 0) color.rgb = paint.bubble({ cam_luma, cam_chroma }, color.rgb);

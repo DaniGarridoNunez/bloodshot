@@ -457,22 +457,29 @@ static Sign *keys(NSString *text, double h) {
     });
 }
 
-// Where the camera is while text `k` shows, as left, top, right and bottom in pixels. As long as it stays where the
-// bubble of the edit is, it counts as that, however small a zoom makes it.
-static simd_float4 camera_during(Plan *plan, unsigned kind, long k, long i, simd_float2 size) {
+typedef struct {
+    simd_float4 at;  // Left, top, right and bottom of all the places it is in, in pixels.
+    double wide;     // The camera itself. It may go from one side to the other.
+} Seen;
+
+// Where the camera is while text `k` shows. As long as it stays where the bubble of the edit is, it counts as that,
+// however small a zoom makes it.
+static Seen camera_during(Plan *plan, unsigned kind, long k, long i, simd_float2 size) {
     const Frame *f = plan->frames.bytes;
     const CaptionStyle *c = &plan->lettering;
     simd_float2 home = simd_make_float2(c->cam_x, c->cam_y) * size, far = simd_make_float2(c->cam_w, c->cam_h) * size / 2;
     simd_float2 slack = 0.01f * fminf(size.x, size.y);
     simd_float4 all = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+    float wide = 0;
     for (int way = -1; way <= 1; way += 2) for (long j = i; j >= 0 && j < plan.count && text_held(plan, kind, j) == k; j += way) {
         if (f[j].cam_alpha <= 0) continue;
         simd_float2 mid = simd_make_float2(f[j].cam_x, f[j].cam_y) * size, reach = simd_make_float2(f[j].cam_w, f[j].cam_h) * size / 2;
         if (c->cam_w > 0 && simd_all(simd_abs(mid - home) + reach <= far + slack)) mid = home, reach = far;
         all.xy = simd_min(all.xy, mid - reach);
         all.zw = simd_max(all.zw, mid + reach);
+        wide = fmaxf(wide, 2 * reach.x);
     }
-    return all;
+    return (Seen) { all, wide };
 }
 
 typedef struct {
@@ -485,7 +492,8 @@ static double top_in(Room r, double h) { return r.top + r.at * (r.bottom - r.top
 // Room for text of the style `c` in a video of `size` with the camera at `cam`. In this order: where it belongs,
 // narrower, beside the camera, and above or below it. It follows from where the camera is and not from the text,
 // so that texts that follow each other do not jump about.
-static Room room_for(const CaptionStyle *c, simd_float4 cam, simd_float2 size) {
+static Room room_for(const CaptionStyle *c, Seen camera, simd_float2 size) {
+    simd_float4 cam = camera.at;
     double unit = fmin(size.x, size.y), em = c->em * unit, apart = 0.02 * unit, edge = c->side * 2 / 3 * size.x;
     Look look = look_of(c->letters);
     double want = fmin(c->wide * em, (1 - 2 * c->side) * size.x), need = fmin(want, look.need * em), tall = 2 * (look.step + look.above) * em;
@@ -497,7 +505,7 @@ static Room room_for(const CaptionStyle *c, simd_float4 cam, simd_float2 size) {
     double from = left - edge > size.x - edge - right ? edge : right, to = from == edge ? left : size.x - edge;
     if (to - from >= need) return r.middle = (from + to) / 2, r.wide = fmin(want, to - from), r;
     // A camera as wide as the screen next to it is read over, like any picture.
-    if (cam.z - cam.x >= 0.6 * size.x) return r;
+    if (camera.wide >= 0.6 * size.x) return r;
     double over = cam.y - apart - tall, under = cam.w + apart;
     bool up = over >= r.top, down = under + tall <= r.bottom;
     if (up && (!down || high - over <= under - high)) r.bottom = cam.y - apart, r.at = 1;

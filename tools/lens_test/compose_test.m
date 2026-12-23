@@ -572,6 +572,27 @@ static void geometry(void) {
     check(over <= 3, @"no fringe on the corner (%d)", over);
     free(p.at);
 
+    // Wider than the video, a picture slides under a frame that stands still.
+    s.card = (blood_f32x4) { -0.4f, 0.12f, 1.8f, 0.76f };
+    lens_style(&s);
+    Pixels slid[3];
+    int stands = 0, turns = 0;
+    for (int k = 0; k < 3; k++) {
+        cx = (float[]) { 0.1, 0.5, 0.9 }[k];
+        double from = s.card.x - cx + 0.5;
+        lay(&all, 1, 60, 1, ^(Frame *f, uint32_t i) { f->zoom = 1, f->cx = cx, f->cy = 0.5f, f->cut_l = (0.1 - from) / 1.8, f->cut_r = (from + 1.8 - 0.9) / 1.8; });
+        Pixels q = slid[k] = still(0.5, W, H);
+        double l = 0.1 * W, t = 0.12 * H;
+        stands += px(q, l - 2, H * 0.6).g < 30 && px(q, l + 2, H * 0.6).g > 60 && px(q, W - l - 3, H * 0.6).g > 60 && px(q, W - l + 1, H * 0.6).g < 30;
+        turns += px(q, l + cut - 3, t + cut - 3).g < 30 && px(q, l + cut + 3, t + cut + 3).g > 60 && px(q, W - l - cut + 2, t + cut - 3).g < 30 && px(q, W - l - cut - 4, t + cut + 3).g > 60;
+    }
+    check(stands == 3 && turns == 3, @"a picture wider than the video keeps its sides and its corners in place wherever it is (%d and %d of 3)", stands, turns);
+    check(psnr(slid[0], slid[2]) < 30, @"and slides under them (%.0f dB)", psnr(slid[0], slid[2]));
+    for (int k = 0; k < 3; k++) free(slid[k].at);
+    s.card = (blood_f32x4) { 0.1f, 0.12f, 0.8f, 0.76f };
+    cx = 0.5;
+    lay(&all, 1, 60, 1, shape);
+
     // Side by side makes the picture smaller. What is behind it stays, up to the edge.
     s.bg_kind = BG_MESH, s.bg0 = rgb(0x12060A), s.bg1 = rgb(0x7A0F1E), s.bg2 = rgb(0xE5304A), s.bg3 = rgb(0xFF7A59), s.bg4 = rgb(0x2B0B2E);
     lens_style(&s);

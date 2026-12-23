@@ -39,7 +39,11 @@ pub struct Frame {
     /// picture's width and height. Not mirrored.
     pub cam_dx: f32 = 0.0
     pub cam_dy: f32 = 0.0
-    /// Keeps the struct 88 bytes with no hidden padding.
+    /// What does not show of the picture at its left and at its right, as shares of its width. The rest has the
+    /// corners, the bezel and the shadow.
+    pub cut_l: f32 = 0.0
+    pub cut_r: f32 = 0.0
+    /// Keeps the struct 96 bytes with no hidden padding.
     pub zero: u32 = 0
 }
 
@@ -58,7 +62,7 @@ pub const CAM_REMOVE: u32 = 2u32
 /// Everything that holds for the whole export. Colours are sRGB, not premultiplied.
 @repr(C) @derive(abi.C, Copy)
 pub struct Style {
-    /// The picture's x, y, w, h in canvas units.
+    /// The picture's x, y, w, h in canvas units. It may be wider than the canvas.
     pub card: simd<f32, 4>
     /// `BG_COLOR` reads the first. `BG_MESH` blends all five.
     pub bg0: simd<f32, 4>

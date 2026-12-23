@@ -25,7 +25,7 @@ pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, 
     part.clips = between(e, first.to_f64() / rate, end.to_f64() / rate)
     // The way back at the end of a loop is not here.
     part.pointer.loop = false
-    let new = bake(take, events_after(events, recorded(part)[0].at.a - PAST), part, fps, faces)
+    let new = bake_part(take, events_after(events, recorded(part)[0].at.a - PAST), part, fps, faces, rests_of(take, events, e), first.to_f64() / rate)
     frames.truncate(n)
     while frames.len() < n { frames.push(frames[frames.len() - 1]) }
     for i in 0..std.num.min(new.len(), n - first) { frames[first + i] = new[i] }
@@ -59,11 +59,14 @@ priv fn between(e: reel.Edit, a: f64, b: f64) -> Vec<reel.Clip> {
 }
 
 /// The events from source second `s` on, and the one before, which says where the pointer was.
-priv fn events_after(events: [reel.Event], s: f64) -> [reel.Event] {
+priv fn events_after(events: [reel.Event], s: f64) -> [reel.Event] { events[std.num.max<u64>(first_at(events, s), 1) - 1..events.len] }
+
+/// The first event that is not before source second `s`.
+priv fn first_at(events: [reel.Event], s: f64) -> u64 {
     let (lo, hi): (u64, u64) = (0, events.len)
     while lo < hi {
         let mid = (lo + hi) / 2
         if events[mid].t < s { lo = mid + 1 } else { hi = mid }
     }
-    events[std.num.max<u64>(lo, 1) - 1..events.len]
+    lo
 }
