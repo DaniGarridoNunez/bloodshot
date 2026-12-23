@@ -16,6 +16,7 @@
     if ([NSFileManager.defaultManager fileExistsAtPath:cam])
         camera = [[Film alloc] initWithAsset:[AVURLAsset assetWithURL:[NSURL fileURLWithPath:cam]]];
     if (camera) matte = [[Matte alloc] initWithCamera:camera folder:folder];
+    if (camera) faces = [[Faces alloc] initWithCamera:camera start:start folder:folder];
 
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block NSArray<AVAssetTrack *> *tracks = nil;

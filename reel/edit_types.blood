@@ -155,6 +155,8 @@ pub struct Camera {
     pub round: f32 = 0.5
     /// Magnifies the face inside the shape, 1..3.
     pub crop: f32 = 1.0
+    /// Keep the face in the middle of the shape, as far as the camera picture goes. A new edit has it on.
+    pub follow: bool = false
     /// Border width in points at a 1080-point-high canvas, 0..12.
     pub border: f32 = 0.0
     pub border_rgb: u32 = 0xFFFFFF

@@ -294,11 +294,14 @@ static Pose between(Pose a, Pose b, float t) {
     };
 }
 
-// The part of the camera picture that fills a bubble of `aspect`, mirrored when the style says so.
-static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
+// The part of the camera picture that fills a bubble of `aspect`, mirrored when the style says so. Its
+// middle lies `off` from the one of `uv`, as far as there is picture.
+static simd_float4 crop(simd_float4 uv, simd_float2 off, simd_float2 texels, float aspect) {
     simd_float2 mid = (uv.xy + uv.zw) / 2, reach = (uv.zw - uv.xy) / 2;
     float have = fabsf(reach.x * texels.x / (reach.y * texels.y));
     if (aspect > have) reach.y *= have / aspect; else reach.x *= aspect / have;
+    simd_float2 room = 0.5f - simd_abs(reach);
+    mid = simd_clamp(mid + off, 0.5f - room, 0.5f + room);
     return simd_make_float4(mid - reach, mid + reach);
 }
 
@@ -427,7 +430,7 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         // A camera that fills the canvas has no rim and nothing to cast a shadow on.
         float rim = 1 - smooth(0.8f, 1, fminf(f->cam_w, f->cam_h));
         shot.camera = camera->source;
-        shot.cam_uv = crop(s->cam_uv, camera->source.size, shot.now.cam.z / shot.now.cam.w);
+        shot.cam_uv = crop(s->cam_uv, simd_make_float2(f->cam_dx, f->cam_dy) + slip, camera->source.size, shot.now.cam.z / shot.now.cam.w);
         shot.cam_alpha = f->cam_alpha;
         shot.cam_border = s->cam_border * size.y * rim;
         shot.cam_border_rgba = linear(s->cam_border_rgba);

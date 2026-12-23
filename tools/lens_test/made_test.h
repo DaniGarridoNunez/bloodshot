@@ -129,8 +129,8 @@ static CVPixelBufferRef person_at(int64_t frame) {
     return b;
 }
 
-// `seconds` of the person, as the recorder writes its camera.
-static void write_person(int seconds) {
+// `seconds` of the person from picture `first` on, as the recorder writes its camera.
+static void write_person(int64_t first, int seconds) {
     AVAssetWriter *w = [AVAssetWriter assetWriterWithURL:[NSURL fileURLWithPath:in_take(@"camera.mov")] fileType:AVFileTypeQuickTimeMovie error:NULL];
     AVAssetWriterInput *v = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeHEVC, AVVideoWidthKey: @(PERSON_W), AVVideoHeightKey: @(PERSON_H),
@@ -142,7 +142,7 @@ static void write_person(int seconds) {
     [w startSessionAtSourceTime:kCMTimeZero];
     for (int i = 0; i < seconds * PERSON_FPS; i++) @autoreleasepool {
         while (!v.readyForMoreMediaData) usleep(500);
-        CVPixelBufferRef b = person_at(FIRST + i);
+        CVPixelBufferRef b = person_at(first + i);
         [a appendPixelBuffer:b withPresentationTime:CMTimeMake(i, PERSON_FPS)];
         CVPixelBufferRelease(b);
     }
@@ -195,7 +195,7 @@ static void cut_out(void) {
     Pixels grey = pixels_new(640, 360);
     write_film(@"screen.mov", grey, SECONDS * 30, 30, false, 1, ^(Pixels p, int i) {});
     free(grey.at);
-    write_person(SECONDS);
+    write_person(FIRST, SECONDS);
     void (^open)(void) = ^{
         lens_open(bytes(with), strlen(with.UTF8String), 2, 0, false, false);
         wait_ready();
@@ -370,6 +370,127 @@ static void nobody(void) {
     check(psnr(p, bare_screen) > 50, @"it saw nobody, so nothing of the camera is left (%.0f dB from the screen alone)", psnr(p, bare_screen));
     free(p.at), free(bare_screen.at);
     [NSFileManager.defaultManager removeItemAtPath:in_take(@"mask.mov") error:NULL];
+}
+
+// How many pixels further left `b` shows what `a` shows, from the middle rows of the square in both.
+static int slid(Pixels a, Pixels b) {
+    double least = INFINITY;
+    int best = 0;
+    for (int d = -10; d <= 80; d++) {
+        double sum = 0;
+        for (int y = 100; y < 260; y += 8) for (int x = 160; x < 410; x += 2) sum += apart(px(a, x, y), px(b, x + d, y));
+        if (sum < least) least = sum, best = d;
+    }
+    return best;
+}
+
+// The face in the camera, found by Vision in the drawn person. They sit still for two seconds, lean over
+// to the left for one and a half and stay there.
+static void faces(void) {
+    lens_close();
+    NSString *before = take_folder, *with = in_folder(@"faces");
+    [NSFileManager.defaultManager createDirectoryAtPath:with withIntermediateDirectories:YES attributes:nil error:NULL];
+    take_folder = with;
+    enum { SECONDS = 7, LEANS = 18 * PERSON_FPS, ROWS = SECONDS * 5 };
+    Pixels grey = pixels_new(640, 360);
+    write_film(@"screen.mov", grey, SECONDS * 30, 30, false, 1, ^(Pixels p, int i) {});
+    free(grey.at);
+    write_person(LEANS, SECONDS);
+    void (^open)(void) = ^{
+        lens_open(bytes(with), strlen(with.UTF8String), 2, 0.25, false, false);
+        wait_ready();
+    };
+    open();
+    Job j;
+    lens_faced(&j);
+    check(j.phase == IDLE, @"nobody looks for a face before it is asked for");
+    static Face row[ROWS + 1];
+    double t0 = clock_now();
+    size_t early = lens_faces(0, row, ROWS + 1);
+    __block size_t some = 0;
+    spin(20, ^bool {
+        Job now;
+        lens_faced(&now);
+        size_t n = lens_faces(0, row, ROWS + 1);
+        if (n && !some && now.phase == WORKING) some = n;
+        return now.phase == DONE || now.phase == FAILED;
+    });
+    lens_faced(&j);
+    size_t n = lens_faces(0, row, ROWS + 1);
+    check(j.phase == DONE && n == ROWS && early == 0 && some < ROWS, @"%zu faces of %d s are there after %.2f s, the first %zu before", n, SECONDS, clock_now() - t0, some);
+
+    // Upright the face is half a head's turn from the middle of the picture. The lean is 210 pixels.
+    double worst = 0;
+    int missing = 0;
+    for (size_t i = 0; i < n; i++) {
+        double t = i / 5.0, want = 960 - (t < 2 ? 0 : t < 3.4 ? NAN : 210);
+        missing += row[i].h <= 0;
+        if (!isnan(want)) worst = fmax(worst, fabs((row[i].x + row[i].w / 2) * PERSON_W - want));
+    }
+    check(!missing && worst < 45 && fabs(row[0].t - 0.25) < 1e-9 && fabs(row[34].t - 7.05) < 1e-9, @"it is in every picture and at most %.0f pixels of the camera off, as far as a head turns", worst);
+    Face again[2];
+    check(lens_faces(33, again, 2) == 2 && !memcmp(again, row + 33, sizeof again) && lens_faces(ROWS, again, 2) == 0, @"they can be read in parts");
+
+    // The square in the middle of the canvas shows the part of the camera picture that the frame says.
+    Cut whole = { 0, SECONDS, 1 };
+    float mid = row[30].x + row[30].w / 2 - 0.5f;
+    void (^show)(float, bool, float) = ^(float width, bool mirror, float dx) {
+        Style s = bare();
+        s.aspect = 16 / 9.0f;
+        if (mirror) s.cam_uv = (blood_f32x4) { 1, 0, 0, 1 };
+        lens_style(&s);
+        lay(&whole, 1, 30, 0, ^(Frame *f, uint32_t i) { f->cam_x = f->cam_y = 0.5f, f->cam_h = 1, f->cam_w = width, f->cam_alpha = 1, f->cam_dx = dx; });
+    };
+    show(1, false, 0);
+    Pixels all = still(6, 1280, 720);
+    for (int mirror = 0; mirror < 2; mirror++) {
+        show(0.5625f, mirror, mid);
+        Pixels square = still(6, 1280, 720);
+        double off = 0;
+        for (int y = 40; y < 680; y += 8) for (int x = 320; x < 960; x += 8) off += apart(px(square, x, y), px(all, 640 + (mirror ? 640 - x - 1 : x - 640) + mid * 1280, y));
+        check(off / 6400 < 3, @"the face is in the middle of a square%s (%.1f levels off on average)", mirror ? " that is mirrored" : "", off / 6400);
+        if (getenv("SHOW")) pixels_save(square, [NSString stringWithFormat:@"%s/face-%d.png", getenv("SHOW"), mirror]);
+        free(square.at);
+    }
+    show(0.5625f, false, -0.4f);
+    Pixels square = still(6, 1280, 720);
+    check(apart(px(square, 282, 360), px(all, 2, 360)) < 12, @"nothing outside of the camera picture shows, whatever the frame says");
+    free(square.at), free(all.at);
+
+    // New frames that look elsewhere: the preview glides there, a still is exact.
+    show(0.5625f, false, mid);
+    Pixels last = still(6, 640, 360);
+    show(0.5625f, false, 0);
+    lens_seek(6);
+    free(keep_newest(640, 360).at);
+    show(0.5625f, false, mid);
+    __block double fastest = 0, moved = 0, first = 0, before_that = 0;
+    __block int seen = 0;
+    __block Pixels then = {};
+    spin(1.6, ^bool {
+        uint64_t b = lens_preview(640, 360);
+        if (!b) return false;
+        Pixels p = pixels_copy((CVPixelBufferRef)b);
+        double clock = clock_now();
+        // It can only tell whole pixels, so it looks now and then.
+        if (!seen++ || clock - before_that > 0.05) {
+            int at = slid(p, last);
+            if (seen == 1) first = at; else fastest = fmax(fastest, fabs(at - moved) / (clock - before_that));
+            moved = at, before_that = clock;
+        }
+        free(then.at);
+        then = p;
+        return false;
+    });
+    double way = -mid * 640;
+    check(seen > 20 && first > 0.7 * way && first < way + 3 && fastest < 4 * way && psnr(then, last) > 45, @"when more is known the preview glides there from %.0f of %.0f pixels away, at most %.0f a second, and ends where a still is (%.0f dB)", first, way, fastest, psnr(then, last));
+    free(then.at), free(last.at);
+
+    open();
+    lens_faced(&j);
+    check(j.phase == DONE && lens_faces(0, row, ROWS + 1) == ROWS && j.bytes == ROWS * sizeof *row, @"it is there at once the next time, %llu bytes", j.bytes);
+    lens_close();
+    take_folder = before;
 }
 
 static void share_sheet(void) {

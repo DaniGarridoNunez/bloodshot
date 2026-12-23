@@ -22,6 +22,6 @@ pub fn Edit.apply(mut e: reel.Edit, p: reel.Preset) {
     let c = e.camera
     e.look = p.look.clone()
     e.pointer = p.pointer
-    e.camera = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, ..p.camera }
+    e.camera = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, follow: c.follow, ..p.camera }
     e.motion = p.motion
 }

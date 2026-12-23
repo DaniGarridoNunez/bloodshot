@@ -38,9 +38,11 @@ typedef struct Frame {
     float cam_h;
     float cam_r;
     float cam_alpha;
+    float cam_dx;
+    float cam_dy;
     uint32_t zero;
 } Frame;
-_Static_assert(sizeof(Frame) == 80, "Frame: size");
+_Static_assert(sizeof(Frame) == 88, "Frame: size");
 _Static_assert(_Alignof(Frame) == 8, "Frame: align");
 _Static_assert(offsetof(Frame, src) == 0, "Frame.src: offset");
 _Static_assert(offsetof(Frame, zoom) == 8, "Frame.zoom: offset");
@@ -60,7 +62,9 @@ _Static_assert(offsetof(Frame, cam_w) == 60, "Frame.cam_w: offset");
 _Static_assert(offsetof(Frame, cam_h) == 64, "Frame.cam_h: offset");
 _Static_assert(offsetof(Frame, cam_r) == 68, "Frame.cam_r: offset");
 _Static_assert(offsetof(Frame, cam_alpha) == 72, "Frame.cam_alpha: offset");
-_Static_assert(offsetof(Frame, zero) == 76, "Frame.zero: offset");
+_Static_assert(offsetof(Frame, cam_dx) == 76, "Frame.cam_dx: offset");
+_Static_assert(offsetof(Frame, cam_dy) == 80, "Frame.cam_dy: offset");
+_Static_assert(offsetof(Frame, zero) == 84, "Frame.zero: offset");
 
 #ifndef blood_f32x4_defined
 #define blood_f32x4_defined
@@ -123,6 +127,21 @@ _Static_assert(offsetof(Style, cam_squircle) == 180, "Style.cam_squircle: offset
 _Static_assert(offsetof(Style, ring) == 184, "Style.ring: offset");
 _Static_assert(offsetof(Style, aspect) == 188, "Style.aspect: offset");
 _Static_assert(offsetof(Style, cam_back) == 192, "Style.cam_back: offset");
+
+typedef struct Face {
+    double t;
+    float x;
+    float y;
+    float w;
+    float h;
+} Face;
+_Static_assert(sizeof(Face) == 24, "Face: size");
+_Static_assert(_Alignof(Face) == 8, "Face: align");
+_Static_assert(offsetof(Face, t) == 0, "Face.t: offset");
+_Static_assert(offsetof(Face, x) == 8, "Face.x: offset");
+_Static_assert(offsetof(Face, y) == 12, "Face.y: offset");
+_Static_assert(offsetof(Face, w) == 16, "Face.w: offset");
+_Static_assert(offsetof(Face, h) == 20, "Face.h: offset");
 
 typedef struct Target {
     uint64_t id;

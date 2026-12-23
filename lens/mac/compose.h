@@ -123,6 +123,19 @@ typedef struct {
 - (Still *)cut:(Still *)camera how:(uint32_t)back on:(id<MTLCommandBuffer>)work;
 @end
 
+// face.m
+
+// Where the face is, a few times a second all through a camera film.
+@interface Faces : NSObject
+@property (atomic, readonly) Job job;
+// `start` is the take's `cam_start`. Blocks for a moment when somebody looked before.
+- (instancetype)initWithCamera:(Film *)camera start:(double)start folder:(NSString *)folder;
+// Starts looking, the first time. It ends early when this is let go.
+- (void)look;
+// Copies what is found so far from row `from` on, oldest first. Returns how many rows that were.
+- (size_t)rows:(uint64_t)from into:(Face *)out cap:(size_t)cap;
+@end
+
 // A pointer picture.
 typedef struct {
     simd_float4 rect;        // From tip to top left, then size, in points.
@@ -139,6 +152,7 @@ typedef struct {
     AVAssetTrack *sound[2];  // By `TRACK_SYSTEM`, `TRACK_MIC`, as recorded. Nil without one.
     Voice *voice;            // Nil without a microphone.
     Matte *matte;            // Nil without a camera.
+    Faces *faces;            // The same.
     NSArray<id<MTLTexture>> *cursors;
     NSData *cursor_shapes;   // A `Cursor` for each.
 }
@@ -201,6 +215,7 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
 @interface Renderer : NSObject {
 @public
     id<MTLCommandQueue> queue;
+    simd_float2 slip;        // Added to every frame's `cam_dx` and `cam_dy`.
 }
 // Draws output second `t` into `out`: BGRA8 or RGBA8 dithered, or RGBA16Float with the share of
 // backdrop in its alpha. `dt` is the time between the pictures of this output, which is how long the

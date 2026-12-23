@@ -343,6 +343,13 @@ pub service Host {
     /// frame that shows it is previewed, and kept as `mask.mov` in the take's folder. Until then the preview
     /// makes the ones it needs itself, and an export waits. `IDLE` when nothing is to be cut out.
     fn matte(mut out: lens.Job)
+    /// Where the face is in the camera picture, for `reel.bake`: rows from index `from` on, oldest first. Returns
+    /// how many were written. The first call starts looking all through the camera film, in the background. What
+    /// it finds is kept as `faces.bin` in the take's folder.
+    fn faces(from: u64, mut out: [reel.Face]) -> u64
+    /// How far that is: `IDLE` before the first call and without a camera, then `WORKING`, `DONE` or `FAILED`. An
+    /// export does not wait for it, because the frames it draws are baked before.
+    fn faced(mut out: lens.Job)
     /// The picture for `reel.BG_IMAGE`. Empty for none.
     fn backdrop(path: str)
     /// What is hidden or lit up. May overlap.

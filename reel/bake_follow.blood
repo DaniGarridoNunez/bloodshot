@@ -1,0 +1,120 @@
+/// Which part of the camera picture shows inside its shape: the face in the middle, the eyes a third of
+/// the way down.
+///
+/// This is a calm camera operator, not a tracker. The video is sorted into stretches in which one framing
+/// fits the face throughout. The framing stands still for as long as such a stretch lasts and glides on to
+/// the next.
+namespace reel
+
+/// Where somebody's face is in the camera picture at one moment.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Face {
+    /// Source second.
+    pub t: f64
+    /// The box from the eyebrows to the chin, 0..1 from the top left of the picture as it was recorded.
+    /// `h` is 0 when nobody is there.
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+/// Seconds of the video between two looks at the face.
+priv const BEAT: f64 = 0.2
+/// The looks to each side that decide together with one where the head is. What is over in half a second
+/// is not worth moving for.
+priv const LOOKS: u64 = 3
+/// How far the head may be from its place before the framing changes, as a share of what shows.
+priv const STILL: f64 = 0.08
+/// How far down the eyes are in a face, and in what shows.
+priv const EYES: f64 = 0.33
+priv const EYE_LINE: f64 = 1.0 / 3.0
+/// A new framing takes this many times as long as a zoom.
+priv const REFRAME: f64 = 1.6
+
+/// Where one look says the head belongs along one axis, and how far from there will do.
+@derive(Copy)
+priv struct Aim {
+    at: f64
+    give: f64
+}
+
+/// For a head at `head`, when a part `size` of the picture shows and the head belongs at `line` in it.
+priv fn aim_at(head: f64, size: f64, line: f64) -> Aim {
+    // With nothing to spare every place looks the same.
+    if size > 0.98 { return Aim { at: head, give: 1.0 } }
+    Aim { at: std.f64.clamp(head, line * size, 1.0 - (1.0 - line) * size), give: STILL * size }
+}
+
+/// The part of the camera picture that frame `f` shows, as shares of its width and height. The renderer
+/// trims it the same way.
+priv fn window_of(take: reel.Take, e: reel.Edit, f: reel.Frame) -> (f64, f64) {
+    let have = take.cam_w.to_f64() / take.cam_h.to_f64()
+    let want = (f.cam_w * reel.aspect(take, e.look) / f.cam_h).to_f64()
+    let most = 1.0 / std.f64.max(e.camera.crop.to_f64(), 1.0)
+    if want > have { (most, most * have / want) } else { (most * want / have, most) }
+}
+
+/// The median of `xs` around beat `b`.
+priv fn settled(xs: Vec<f64>, b: u64) -> f64 {
+    let near = [xs[k] for k in std.num.max(b, LOOKS) - LOOKS..std.num.min(b + LOOKS + 1, xs.len())]
+    near.sort()
+    near[near.len() / 2]
+}
+
+/// Where the head is framed at each beat of the frames from `from` to `to`.
+priv fn head_places(take: reel.Take, e: reel.Edit, seen: Vec<reel.Face>, r: Reel, from: u64, to: u64, step: f64) -> Vec<(f64, f64)> {
+    let n = ((to - from).to_f64() / step).to_u64() + 1
+    let frames = [r.frames[std.num.min(from + (b.to_f64() * step).to_u64(), to - 1)] for b in 0..n]
+    let looks: Vec<reel.Face> = []
+    let k: u64 = 0
+    for f in frames {
+        // Holds the last one while nobody is there.
+        while k + 1 < seen.len() && seen[k + 1].t <= f.src { k += 1 }
+        looks.push(seen[k])
+    }
+    let mids = [(f.x + f.w / 2.0).to_f64() for f in looks]
+    let eyes = [f.y.to_f64() + f.h.to_f64() * EYES for f in looks]
+    let out: Vec<(f64, f64)> = []
+    // The sum over the beats that share a place so far.
+    let (sum_x, sum_y) = (0.0f64, 0.0f64)
+    for b in 0..n {
+        let (w, h) = window_of(take, e, frames[b])
+        let (x, y) = (aim_at(settled(mids, b), w, 0.5), aim_at(settled(eyes, b), h, EYE_LINE))
+        let shared = (b - out.len()).to_f64()
+        if shared > 0.0 && ((sum_x / shared - x.at).abs() > x.give || (sum_y / shared - y.at).abs() > y.give) {
+            while out.len() < b { out.push((sum_x / shared, sum_y / shared)) }
+            sum_x = 0.0
+            sum_y = 0.0
+        }
+        sum_x += x.at
+        sum_y += y.at
+    }
+    let shared = (n - out.len()).to_f64()
+    while out.len() < n { out.push((sum_x / shared, sum_y / shared)) }
+    out
+}
+
+priv fn fill_follow(take: reel.Take, e: reel.Edit, faces: Vec<reel.Face>, mut r: Reel) {
+    let seen: Vec<reel.Face> = [f for f in faces if f.h > 0.0]
+    if seen.is_empty() { return }
+    let pull = reel.Pull.new(REFRAME * response(e.motion.pace), r.fps)
+    let lag = (pull.lag() * r.fps).to_u64()
+    let step = BEAT * r.fps
+    for part in 1..r.breaks.len() {
+        let (from, to) = (r.breaks[part - 1], r.breaks[part])
+        if from == to { continue }
+        let places = head_places(take, e, seen, r, from, to, step)
+        let (x, y) = (reel.Spring { at: places[0].0 }, reel.Spring { at: places[0].1 })
+        for i in from..to {
+            if i > from {
+                let place = places[((std.num.min(i + lag, to - 1) - from).to_f64() / step).to_u64()]
+                x.step(place.0, pull)
+                y.step(place.1, pull)
+            }
+            let (w, h) = window_of(take, e, r.frames[i])
+            r.frames[i].cam_dx = (std.f64.clamp(x.at, w / 2.0, 1.0 - w / 2.0) - 0.5).to_f32()
+            r.frames[i].cam_dy = (std.f64.clamp(y.at + (0.5 - EYE_LINE) * h, h / 2.0, 1.0 - h / 2.0) - 0.5).to_f32()
+        }
+    }
+}

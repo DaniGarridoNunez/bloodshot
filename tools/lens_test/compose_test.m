@@ -10,6 +10,7 @@
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
 //   compose_test voice TAKE      the microphone cleaned up. Speech is read from build/speech.wav
 //   compose_test person TAKE     the camera's background blurred and removed. SHOW=<folder> keeps the pictures
+//   compose_test face TAKE       the face found in the camera, and kept in the middle. SHOW as well
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 //   compose_test over FOLDER     the same for covers and text
@@ -1422,6 +1423,7 @@ static const Group groups[] = {
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
     { @"person", { cut_out, nobody } },
+    { @"face", { faces } },
     { @"share", { share_sheet } },
 };
 

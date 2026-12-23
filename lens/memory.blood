@@ -28,6 +28,9 @@ pub struct World {
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `matte` answers.
     pub matte: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// What `faces` hands out, and what `faced` answers.
+    pub faces: Vec<reel.Face> = []
+    pub faced: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
@@ -157,6 +160,13 @@ pub layer Host.Memory: Host, Fake {
     }
     fn matte(mut out: lens.Job) {
         out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.matte })
+    }
+    fn faces(from: u64, mut out: [reel.Face]) -> u64 {
+        let all = std.sync.Shared.with_mutex<World, Vec<reel.Face>>(mac, { mut w => w.faces.clone() })
+        if from >= all.len() { 0 } else { fill(all[from..], mut out) }
+    }
+    fn faced(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.faced })
     }
     fn backdrop(path: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("backdrop $path") })

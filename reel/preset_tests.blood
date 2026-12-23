@@ -19,7 +19,7 @@ test "a preset brings its look and leaves the recording alone" (seed: u64) {
     for _ in 0..40 { poke(mut e, take, events, mut r) }
     e.sound.mic = 0.4
     e.keys.show = true
-    e.camera = reel.Camera { x: 0.3, y: 0.4, crop: 1.5 }
+    e.camera = reel.Camera { x: 0.3, y: 0.4, crop: 1.5, follow: true }
     let before = e.clone()
     let p = midnight()
     e.apply(p)
@@ -27,7 +27,7 @@ test "a preset brings its look and leaves the recording alone" (seed: u64) {
     assert e.camera.shape == .Circle && e.camera.size == 0.4 && e.camera.border == 4.0 && e.camera.back == .Blur && !e.camera.dodge
     // Somebody who tries one preset after the other never has to place the camera again.
     let c = e.camera
-    assert c.show && c.x == 0.3 && c.y == 0.4 && c.crop == 1.5 && c.mirror
+    assert c.show && c.x == 0.3 && c.y == 0.4 && c.crop == 1.5 && c.follow && c.mirror
     assert e.clips == before.clips && e.zooms == before.zooms && e.scenes == before.scenes && e.covers == before.covers
     assert e.sound == before.sound && e.keys == before.keys
 }

@@ -35,7 +35,11 @@ pub struct Frame {
     /// Corner radius, a share of canvas height.
     pub cam_r: f32
     pub cam_alpha: f32
-    /// Keeps the struct 80 bytes with no hidden padding.
+    /// How far the middle of what the camera shows is from the middle of its picture, as shares of that
+    /// picture's width and height. Not mirrored.
+    pub cam_dx: f32 = 0.0
+    pub cam_dy: f32 = 0.0
+    /// Keeps the struct 88 bytes with no hidden padding.
     pub zero: u32 = 0
 }
 
