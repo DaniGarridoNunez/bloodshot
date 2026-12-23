@@ -67,7 +67,7 @@ pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
         if n > 0 && a - zooms[n - 1].at.b < REST {
             zooms[n - 1].at.b = b
             zooms[n - 1].level = std.f32.min(zooms[n - 1].level, level)
-            zooms[n - 1].focus = first_focus(take)
+            zooms[n - 1].focus = first_focus(take.part_at(a))
         } else {
             // Nothing but the mark: hold what was pointed at, even when the pointer goes on.
             let spot = marked && s.x0 == s.x1 && s.y0 == s.y1
@@ -78,7 +78,7 @@ pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
 }
 
 /// What a zoom looks at until somebody chooses. A phone has no pointer to follow.
-priv fn first_focus(take: reel.Take) -> reel.Focus { if take.source == .Phone { .At { x: 0.5, y: 0.5 } } else { .Follow } }
+priv fn first_focus(part: reel.Recorded) -> reel.Focus { if part.source == .Phone { .At { x: 0.5, y: 0.5 } } else { .Follow } }
 
 /// The magnification that shows the whole box with its margin.
 priv fn framing_level(s: Framing) -> f32 {

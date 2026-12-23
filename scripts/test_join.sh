@@ -1,7 +1,7 @@
 #!/bin/sh
 # Records a clock with the real app, records more of it from the plus on the timeline, drags the new part before
-# the old one, exports, and reads the finished file back: every frame has to show the picture of its time. The
-# folder has to hold one recording, and what was recorded for it has to be gone.
+# the old one, splits it, exports, and reads the finished file back: every frame has to show the picture of its
+# time. The folder has to hold one recording, and what was recorded for it has to be gone.
 # Works on a locked Mac, with a movie in place of the screen.
 #   scripts/test_join.sh [<program>]
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
@@ -33,11 +33,14 @@ cat > "$work/drive" <<D
 17.2 drag Desk 1000 770 300 770 1.2
 17.7 shot Desk $work/5-carried.png
 19.4 shot Desk $work/6-moved.png
-19.6 target $work/out.mp4
+19.5 key Desk 63235 2
+19.6 key Desk 97
+19.8 key Desk 115
+20.0 target $work/out.mp4
 D
 HOME=$work VIAL_TRASH=$work/trash VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$work/pointer VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
-sleep 20
+sleep 20.5
 for i in $(seq 40); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
 kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
 python3 - "$work" <<'P'
@@ -58,6 +61,8 @@ def clock(name):
 take, edit = load("take"), load("edit")
 clips = [(c["at"]["a"], c["at"]["b"]) for c in edit["clips"]]
 parts = [(p["at"]["a"], p["at"]["b"]) for p in take["parts"]]
+check(len(clips) == 3, f"a key does its work with the menu of the plus open: the new part is split at {clips[0][1] - clips[0][0]:.2f} s")
+if len(clips) == 3 and clips[0][1] == clips[1][0]: clips[:2] = [(clips[0][0], clips[1][1])]
 check(len(parts) == 2 and clips == parts[::-1], f"the new part is whole and stands first: {[(round(a, 2), round(b, 2)) for a, b in clips]}")
 def source(t):
     for a, b in clips:

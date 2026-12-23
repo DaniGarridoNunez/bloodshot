@@ -21,6 +21,7 @@ fn draw_menu(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let .Some((x, y)) = d.menu else { return }
     let .Some(p) = d.pick else { return }
     v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        keys(d, mut v)
         // A press anywhere else closes it, and does nothing more.
         v.stack("out", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
         v.on_input { move ev => if ev.kind is .Down { .. } { .Send(.Menu(.None)) } else { .Pass } }

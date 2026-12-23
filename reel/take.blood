@@ -72,7 +72,7 @@ priv fn made_of(t: reel.Take) -> Vec<reel.Recorded> {
 }
 
 /// The recording that source second `s` belongs to.
-pub fn Take.part_at(t: reel.Take, s: f64) -> reel.Span {
-    for p in t.parts { if s >= p.at.a && s < p.at.b { return p.at } }
-    reel.Span { a: 0.0, b: t.duration }
+pub fn Take.part_at(t: reel.Take, s: f64) -> reel.Recorded {
+    for p in t.parts { if s >= p.at.a && s < p.at.b { return p } }
+    reel.Recorded { at: reel.Span { a: 0.0, b: t.duration }, source: t.source }
 }

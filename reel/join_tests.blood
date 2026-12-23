@@ -123,7 +123,7 @@ test "no clip shows what lies between two recordings, and what a phone shows is 
     // A third keeps the two apart as well.
     let more = reel.join(all.take, all.events, all.edit, mac, events, reel.Edit.fresh(mac, events))
     assert [p.source for p in more.take.parts] == [reel.Source.Display, .Phone, .Display]
-    assert more.take.part_at(at + 5.0) == span(at, at + 30.0) && reel.Take.decode(more.take.encode())? == more.take
+    assert more.take.part_at(at + 5.0) == reel.Recorded { at: span(at, at + 30.0), source: .Phone } && reel.Take.decode(more.take.encode())? == more.take
 }
 
 test "the pointer shows at the beginning of each recording, also where it rested before" {
@@ -134,4 +134,23 @@ test "the pointer shows at the beginning of each recording, also where it rested
     let one = reel.bake(take, rests, reel.Edit.fresh(take, rests), 60)
     assert [f.cur_alpha for f in one][0..299] == [f.cur_alpha for f in frames][300..599]
     assert frames[300].cur_alpha == 1.0 && frames[299].cur_alpha == 0.0
+}
+
+test "a pointer shows only in what was recorded on the Mac, whichever came first" {
+    let mac = take_of(5.0)
+    let phone = reel.Take { source: .Phone, w: 1206, h: 2622, ..take_of(5.0) }
+    let rests = [event(0.0, reel.MOVE, 0.5, 0.5)]
+    let (a, b) = (reel.Edit.fresh(mac, rests), reel.Edit.fresh(phone, []))
+    let before = reel.join(mac, rests, a, phone, [], b)
+    let behind = reel.join(phone, [], b, mac, rests, a)
+    for (all, own) in [(before, 0u64), (behind, 300u64)] {
+        let frames = reel.bake(all.take, all.events, all.edit, 60)
+        assert [i for i in 0..600u64 if frames[i].cur_alpha == 1.0].all({ i => i >= own && i < own + 300 }) && frames[own].cur_alpha == 1.0
+        // A zoom on the phone stays where it is put, and one on the Mac follows.
+        let e = all.edit.clone()
+        for at in [2.0f64, 8.25] {
+            let i = e.add_zoom(all.take, at) ?? 99
+            assert (e.zooms[i].focus is .Follow) == (all.take.part_at(at).source == .Display)
+        }
+    }
 }

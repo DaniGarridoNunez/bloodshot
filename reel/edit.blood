@@ -48,12 +48,12 @@ pub fn Edit.trim(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: 
     let at = e.clips[i].at
     match edge {
         .Start => {
-            let lo = take.part_at(at.a).a
+            let lo = take.part_at(at.a).at.a
             for c in e.clips { if c.at.b <= at.a { lo = std.f64.max(lo, c.at.b) } }
             e.clips[i].at.a = std.f64.max(std.f64.min(s, at.b - LEAST), lo)
         }
         .End => {
-            let hi = take.part_at(at.a).b
+            let hi = take.part_at(at.a).at.b
             for c in e.clips { if c.at.a >= at.b { hi = std.f64.min(hi, c.at.a) } }
             e.clips[i].at.b = std.f64.min(std.f64.max(s, at.a + LEAST), hi)
         }
@@ -70,7 +70,7 @@ pub fn Edit.set_speed(mut e: reel.Edit, i: u64, speed: f64) {
 /// there is no room. Returns its index.
 pub fn Edit.add_zoom(mut e: reel.Edit, take: reel.Take, s: f64) -> Option<u64> {
     let .Some(at) = fresh_block(e, take, [z.at for z in e.zooms], s) else { return .None }
-    .Some(put(mut e.zooms, reel.Zoom { at, focus: first_focus(take) }) { z => z.at })
+    .Some(put(mut e.zooms, reel.Zoom { at, focus: first_focus(take.part_at(at.a)) }) { z => z.at })
 }
 
 /// Slides zoom `i` so it starts at `s`, stopping at its neighbours. Clears `auto`. Returns its index,

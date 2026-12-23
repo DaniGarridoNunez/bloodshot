@@ -99,7 +99,8 @@ priv fn fill_pointer(take: reel.Take, events: [reel.Event], look: reel.Pointer, 
             seen += 1
         }
         // Whoever starts a recording sees the pointer first, wherever it rested in the one before.
-        moved = std.f64.max(moved, take.part_at(s).a)
+        let part = take.part_at(s)
+        moved = std.f64.max(moved, part.at.a)
         if next_press < seen { next_press = seen }
         while next_press < path.len() && path[next_press].kind == reel.MOVE { next_press += 1 }
         if next_move < seen { next_move = seen }
@@ -122,8 +123,8 @@ priv fn fill_pointer(take: reel.Take, events: [reel.Event], look: reel.Pointer, 
 
         // The smoothed path starts moving this much before the recorded one does.
         let back = time_of(path, next_move) - 3.0 * width
-        let shows: f64 = if look.show { 1.0 } else { 0.0 }
-        if look.show && look.hide_idle && back - moved > IDLE + HIDE_FOR {
+        let shows: f64 = if look.show && part.source != .Phone { 1.0 } else { 0.0 }
+        if shows > 0.0 && look.hide_idle && back - moved > IDLE + HIDE_FOR {
             shows = std.f64.max(1.0 - (s - moved - IDLE) / FADE, 1.0 - (back - s) / FADE)
         }
         let outside = std.f64.max(std.f64.max(-x, x - 1.0), std.f64.max(-y, y - 1.0))
