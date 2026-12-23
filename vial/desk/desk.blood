@@ -178,6 +178,8 @@ pub struct Desk {
     strip: vial.desk.Strip
     /// Pauses are to be cut as soon as the sound has been listened to.
     eager: bool = false
+    /// How far the clean voice is, 0 to 1, while it is made.
+    cleaning: Option<f32> = .None
     /// The built-in backdrops in small, `none` until uploaded.
     swatches: Vec<ui.ImageId>
     painted: u64 = 0
@@ -498,6 +500,10 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             lens.Host.veils(veils)
         }
         if all || e.keys != d.sent.keys { d.lines(e) }
+        if all || e.sound.clean != d.sent.sound.clean {
+            lens.Host.clean(e.sound.clean)
+            if !all || e.sound.clean && d.take.mic { d.cleaning = .Some(0.0) }
+        }
         if all || e.clips != d.sent.clips || e.sound != d.sent.sound {
             let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in e.clips]
             lens.Host.cut(cuts, e.sound.system, e.sound.mic)
@@ -518,7 +524,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.shown(d.
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -541,8 +547,27 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     d.drift(dt)
     if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }
     d.strip.listen(now)
+    d.wash()
     if d.eager && !d.strip.want_mic && !d.strip.want_system { d.tighten() }
     d.watch()
+}
+
+/// Looks how far the clean voice is.
+priv fn Desk.wash(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.cleaning is .None { return }
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.cleaned(mut j)
+    // It is idle until the movies are open.
+    if d.edit.sound.clean && j.phase != lens.DONE && j.phase != lens.FAILED { d.cleaning = .Some(j.progress); return }
+    d.cleaning = .None
+    // The voice to be drawn, and to look for pauses in, is another one now.
+    d.strip.again(d.now)
+    if d.edit.sound.clean && j.phase == lens.FAILED {
+        d.begin()
+        d.edit.sound.clean = false
+        d.keep()
+        d.say("The voice could not be cleaned. It sounds as it was recorded.", .None)
+    }
 }
 
 /// New pictures to bind this turn.

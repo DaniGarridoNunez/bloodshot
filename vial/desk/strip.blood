@@ -46,6 +46,12 @@ fn Strip.listen(mut s: vial.desk.Strip, now: f64) needs { lens.Host } {
     if s.want_mic { s.want_mic = !hear(lens.TRACK_MIC, s.length, mut s.mic) }
 }
 
+/// Listens to the microphone once more. Until then the old loudness stands.
+fn Strip.again(mut s: vial.desk.Strip, now: f64) {
+    s.want_mic = true
+    s.until = now + 60.0
+}
+
 priv fn hear(track: u32, length: f64, mut into: vial.desk.Loud) -> bool needs { lens.Host } {
     let fine: Vec<f32> = [0.0 for _ in 0..(length * RATE).ceil().to_u64()]
     if !lens.Host.wave(track, mut fine) { return false }

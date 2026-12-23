@@ -729,3 +729,25 @@ test "a look that was removed comes back with one press, also as the one to star
         assert d.looks.start is .None
     }
 }
+
+test "the waveform follows the clean voice, and a voice that cannot be cleaned is said once" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => w.loud = [[0.1], [0.5]] })
+        d.tick(2.0)
+        assert d.strip.mic.fine[0] == 0.5
+        send(mut d, .Choose(.Clean(true)))
+        lens.Fake.world({ mut w => w.loud = [[0.1], [0.8]] })
+        d.tick(2.1)
+        d.tick(2.2)
+        assert d.strip.mic.fine[0] == 0.8 && d.cleaning is .None
+
+        send(mut d, .Undo)
+        d.tick(2.3)
+        send(mut d, .Choose(.Clean(true)))
+        d.send(false)
+        lens.Fake.world({ mut w => w.cleaned.phase = lens.FAILED })
+        d.tick(2.4)
+        assert !d.edit.sound.clean && d.note is .Some(_)
+    }
+}

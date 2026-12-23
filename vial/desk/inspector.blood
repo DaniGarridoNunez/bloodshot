@@ -247,7 +247,8 @@ priv fn motion(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if d.take.system { knob(d, mut v, .System) }
     if d.take.mic {
         knob(d, mut v, .Mic)
-        vial.kit.switch(mut v, "clean", "Clean voice", FULL_W, d.edit.sound.clean, .Choose(.Clean(!d.edit.sound.clean)))
+        let label = if d.cleaning is .Some(p) && d.edit.sound.clean { "Cleaning, ${(p * 100.0).to_u32()}%" } else { "Clean voice" }
+        vial.kit.switch(mut v, "clean", label, FULL_W, d.edit.sound.clean, .Choose(.Clean(!d.edit.sound.clean)))
     }
 }
 
