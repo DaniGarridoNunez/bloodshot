@@ -154,7 +154,7 @@ test "what was hidden in the second recording while the films were made is hidde
 
 test "a second recording that is not what was joined any more does not come in" {
     provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
-        for how in 0..3u32 {
+        for how in 0..4u32 {
             let s = with_one_open()?
             add(mut s, vial.load("/r/Two.vial")?, true)
             films_made()?
@@ -162,6 +162,8 @@ test "a second recording that is not what was joined any more does not come in" 
             match how {
                 0 => std.sys.Fs.write_atomic("/r/Two.vial/edit.json", "{ not json")?
                 1 => std.sys.Fs.rename("/r/Two.vial", "/r/Gone.vial")?
+                // Its clicks and keys would be missing without a word.
+                2 => std.sys.Fs.write_atomic("/r/Two.vial/events.bin", "torn")?
                 // Something came in behind it.
                 _ => { let p = vial.load("/r/Two.vial")?; p.take.duration = 9.0; vial.save(p)? }
             }

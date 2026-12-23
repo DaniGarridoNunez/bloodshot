@@ -37,7 +37,11 @@ fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.C
 
 /// The recording that was joined, as it is now. None when it is not the one any more that the films were made of.
 priv fn again(was: vial.Project) -> Option<vial.Project> needs { std.sys.Fs } {
-    let now = try { vial.load(was.dir)? } catch { vial.NotARecording {} => return .None }
+    let now = try {
+        // Alone it opens without them.
+        let _ = reel.unpack_events(std.sys.Fs.read("${was.dir}/events.bin")?)?
+        vial.load(was.dir)?
+    } catch { _ => return .None }
     // Only its name may be another one.
     let take = now.take.clone()
     take.name = was.take.name.clone()
@@ -59,7 +63,7 @@ priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
         // What was hidden in it since has to be hidden here too.
         let .Some(next) = again(was) else {
             lens.Host.join_stop()
-            s.desk[i].refuse("The other recording was moved or changed while it came in. Add it again.")
+            s.desk[i].refuse("The other recording was moved or changed while it came in, or a part of it can't be read. Look at it on its own first.")
             return
         }
         let old = vial.Project { dir: s.desk[i].dir.clone(), take: s.desk[i].take.clone(), events: s.desk[i].events.clone(), edit: s.desk[i].edit.clone() }
