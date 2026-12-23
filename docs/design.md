@@ -197,6 +197,22 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   and in Portuguese. "like", "pues" or "alors" are often meant, so they stay.
 - `reel.captions` is in source seconds for the host, `reel.srt` in output seconds for the file.
 
+## The editor
+
+- Every change is one step of undo, and is in `edit.json` when the hand lets go. When the disk refuses,
+  the editor says so once, tries again with the next change, and asks before it closes.
+- A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
+  two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
+- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. H starts
+  one, and doing anything else ends the wait for it.
+- The page of the text is the transcript itself. A click on a word goes to its time, a selection and
+  Delete cut it out of the video, and a cut word stays readable, so a click brings it back. When no
+  "ums" are found the page says that Macs often leave them out, because the speech engine does.
+- A recording is called by its day until somebody names it. The folder takes the name when the editor
+  closes, and not earlier, because the host reads the movies from it.
+- The last look is where the next recording starts, unless a saved look was chosen for that.
+- "?" shows all shortcuts. No button leads there, because each tooltip names its own shortcut.
+
 ## Presets
 
 A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
