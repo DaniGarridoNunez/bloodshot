@@ -28,8 +28,9 @@ split() {
 
 # The real helper as far as it gets without the engine, and that it never outlives who runs it.
 real() {
-    mkdir -p "$work/real/noise.vial"
-    helper "$work/real/vial-words"
+    # Laid out like the app, where the helper has a folder of its own.
+    mkdir -p "$work/real/noise.vial" "$work/real/Vial.app/Contents/MacOS" "$work/real/Vial.app/Contents/Helpers"
+    helper "$work/real/Vial.app/Contents/Helpers/vial-words"
     [ -x build/stage ] || swiftc -O tools/stage/main.swift -o build/stage
     build/stage "$work/real/mute.mov" 1 >/dev/null
     python3 - "$work/real" <<'P'
@@ -39,7 +40,7 @@ w.setparams((1, 2, 16000, 0, "NONE", ""))
 w.writeframes(random.Random(1).randbytes(2 * 16000 * 10) * 60)
 P
     afconvert -f m4af -d aac "$work/real/noise.wav" "$work/real/noise.vial/screen.mov"
-    cp "$work/hear_test" "$work/real/"
+    cp "$work/hear_test" "$work/real/Vial.app/Contents/MacOS/"
     python3 - "$work/real" <<'P'
 import subprocess, sys, time
 dir = sys.argv[1]
@@ -51,12 +52,12 @@ for movie, language, want in [
     ("/nowhere.mov", "en-US", "The recording cannot be read."),
     (noise, "tlh", "macOS cannot write down Klingon yet."),
 ]:
-    p = start(dir + "/vial-words", movie, language)
+    p = start(dir + "/Vial.app/Contents/Helpers/vial-words", movie, language)
     said = p.stdout.read()
     assert said == f"fail {want}\n" and p.wait(1) == 0, said
     print("ok  the real helper:", want)
 # Ten minutes of noise keep any engine busy for a while.
-host = start(dir + "/hear_test", "run", dir + "/noise.vial")
+host = start(dir + "/Vial.app/Contents/MacOS/hear_test", "run", dir + "/noise.vial")
 time.sleep(1)
 helper = subprocess.run(["pgrep", "-P", str(host.pid)], stdout=subprocess.PIPE, text=True).stdout.strip()
 host.kill()
