@@ -118,30 +118,54 @@ fn Desk.sides(d: vial.desk.Desk, p: vial.desk.Pick) -> (f32, f32) {
     (d.x(s.a), d.x(s.b, true))
 }
 
-/// Covers may overlap in their lane. This is the one that is `depth` below the topmost: the selected one
-/// comes first, then the later before the earlier. `None` where the selected one would stand otherwise,
-/// and for a secret in the bar.
-fn Desk.layer(d: vial.desk.Desk, depth: u64) -> Option<u64> {
-    let first: Option<u64> = if d.pick is .Some(p) && p.lane is .Covers { .Some(p.i) } else { .None }
-    if depth == 0 { return first }
-    let i = d.edit.covers.len() - depth
-    if first == .Some(i) || d.edit.covers[i].found && d.folded() { .None } else { .Some(i) }
-}
-
-/// From where to where nothing lies on cover `i`, up to the next one that does.
-fn Desk.bare(d: vial.desk.Desk, i: u64) -> (f32, f32) {
-    let (a, b) = d.sides(vial.desk.Pick { lane: .Covers, i })
-    if d.layer(0) is .Some(top) {
-        if top == i { return (a, b) }
-        if top < i { a = std.num.max<f32>(a, d.sides(vial.desk.Pick { lane: .Covers, i: top }).1) }
+/// What lies in a lane, from the lowest to the topmost. `None` is the bar of secrets.
+///
+/// Covers may overlap. One that begins later or ends sooner lies higher, so that something of each can be taken.
+/// The selected one comes up for its ends to be free, but not over what lies all inside it.
+fn Desk.layers(d: vial.desk.Desk, lane: vial.desk.Lane) -> Vec<Option<u64>> {
+    if !(lane is .Covers) {
+        // The clip in the hand lies on the others.
+        let held: Option<u64> = if lane is .Clips { d.slide.held.map({ move h => h.0 }) } else { .None }
+        let all: Vec<Option<u64>> = [.Some(i) for i in 0..count(d.edit, lane) if held != .Some(i)]
+        if held is .Some(_) { all.push(held) }
+        return all
     }
     let folded = d.folded()
-    for next in i + 1..d.edit.covers.len() {
-        if folded && d.edit.covers[next].found { continue }
-        b = std.num.min<f32>(b, d.sides(vial.desk.Pick { lane: .Covers, i: next }).0)
-        break
+    let all = [i for i in 0..d.edit.covers.len() if !(folded && d.edit.covers[i].found)]
+    all.sort_by { p, q =>
+        let (x, y) = (d.edit.covers[p].at, d.edit.covers[q].at)
+        if x.a != y.a { x.a.cmp(y.a) } else if x.b != y.b { y.b.cmp(x.b) } else { p.cmp(q) }
     }
-    (a, b)
+    if d.pick is .Some(p) && p.lane is .Covers {
+        let own = d.edit.covers[p.i].at
+        let inside = [i for i in all if d.edit.covers[i].at.a > own.a && d.edit.covers[i].at.b < own.b]
+        let rest = [i for i in all if i != p.i && !inside.contains(i)]
+        rest.push(p.i)
+        for i in inside { rest.push(i) }
+        all = move rest
+    }
+    if !folded { return [.Some(i) for i in all] }
+    // The bar lies over whatever is longer.
+    let (bar, under): (reel.Span, u64) = (d.secret_span(), 0)
+    for k in 0..all.len() { if d.edit.covers[all[k]].at.a <= bar.a && d.edit.covers[all[k]].at.b >= bar.b { under = k + 1 } }
+    let out: Vec<Option<u64>> = [.Some(i) for i in all[0..under]]
+    out.push(.None)
+    for i in all[under..] { out.push(.Some(i)) }
+    out
+}
+
+/// The widest part of `a` to `b` on which nothing of `over` lies.
+fn Desk.bare(d: vial.desk.Desk, over: [Option<u64>], a: f32, b: f32) -> (f32, f32) {
+    let ends: Vec<(f32, f32)> = [if o is .Some(i) { d.sides(vial.desk.Pick { lane: .Covers, i }) } else { d.bar() } for o in over]
+    ends.push((b, b))
+    ends.sort_by { p, q => p.0.cmp(q.0) }
+    let (from, to, edge) = (a, a, a)
+    for (x0, x1) in ends {
+        let free = std.num.min<f32>(x0, b)
+        if free - edge > to - from { from = edge; to = free }
+        edge = std.num.max<f32>(edge, x1)
+    }
+    (from, to)
 }
 
 fn Desk.hit(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Over {
@@ -150,9 +174,13 @@ fn Desk.hit(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Over {
         let top = d.lane_y(lane) - LANE_GAP / 2.0
         if y < top || y >= top + lane_h(lane) + LANE_GAP { continue }
         let near: vial.desk.Over = .Lane(lane)
-        let n = count(d.edit, lane)
-        for back in 0..n + 1 {
-            let i = if lane is .Covers { d.layer(back) ?? continue } else if back < n { n - 1 - back } else { break }
+        let (n, all) = (count(d.edit, lane), d.layers(lane))
+        for back in 0..all.len() {
+            let .Some(i) = all[all.len() - 1 - back] else {
+                let (a, b) = d.bar()
+                if near is .Lane(_) && x >= a && x < b { return .Secrets(d.secret_at(d.axis.t(x))) }
+                continue
+            }
             let pick = vial.desk.Pick { lane, i }
             let .Some((a, b)) = d.ends(pick) else { continue }
             // Half of a narrow block stays free to be moved.
@@ -162,10 +190,6 @@ fn Desk.hit(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Over {
             }
             if x < a && x >= a - if lane is .Clips && i == 0 { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .Start } }
             if x >= b && x < b + if lane is .Clips && i + 1 == n { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .End } }
-        }
-        if lane is .Covers && near is .Lane(_) && d.folded() {
-            let (a, b) = d.bar()
-            if x >= a && x < b { return .Secrets(d.secret_at(d.axis.t(x))) }
         }
         return near
     }
@@ -351,11 +375,11 @@ fn Desk.release(mut d: vial.desk.Desk) needs { lens.Host } {
         }
         .Camera => if !g.moved { d.page = .Camera; d.pick = .None }
         .Picture => if !g.moved { d.play(!g.resume) }
-        .Box { i, .. } => if d.marking && !g.moved { d.plump(i) }
+        .Box { i, .. } => if d.marking is .Some(_) && !g.moved { d.plump(i) }
         .Caption => if !g.moved { d.page = .Words; d.pick = .None }
         .CaptionCorner | .Aim | .Corner { .. } => {}
     }
-    d.marking = false
+    d.marking = .None
     if d.changing { d.keep() }
     if g.resume && !(g.held is .Picture) { d.play(true) }
 }

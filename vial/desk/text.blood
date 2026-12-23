@@ -6,7 +6,12 @@ priv const ROW: f32 = 34.0
 priv const FOOT: f32 = 28.0
 
 /// Points the text gets between the controls above and below it.
-fn Desk.text_h(d: vial.desk.Desk) -> f32 { std.num.max<f32>(d.room().side.h - TABS - 4.0 - ROW * 2.0 - FOOT - GAP * 3.0 - PAD - if d.edit.captions { LETTERING_H } else { 0.0 }, LINE_H) }
+fn Desk.text_h(d: vial.desk.Desk) -> f32 {
+    let rows: f32 = if d.prose.ums.is_empty() { 1.0 } else { 2.0 }
+    let hint: f32 = if d.prose.touched { 0.0 } else { 20.0 + GAP }
+    let letters: f32 = if d.edit.captions { LETTERING_H } else { 0.0 }
+    std.num.max<f32>(d.room().side.h - TABS - 4.0 - (ROW + GAP) * rows - hint - FOOT - letters - GAP - PAD, LINE_H)
+}
 
 /// The text is what the page shows.
 fn Prose.reads(p: vial.desk.Prose) -> bool { p.has() && p.writing is .Idle && !p.choosing }
@@ -92,10 +97,10 @@ priv fn busy(mut v: ui.View<vial.desk.Msg>, label: str, at: f32) {
     }
 }
 
-/// The words, with what can be done with them below.
+/// The words, and beside the selected ones what can be done with them.
 fn transcript(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let p = d.prose
-    v.col("text", ui.Box { w: .Fill, h: .Fill, gap: GAP, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: PAD }, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
+    v.col("text", ui.Box { w: .Fill, h: .Fill, gap: GAP, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: PAD } }) }) { mut v =>
         vial.kit.switch(mut v, "captions", "Captions on the video", FULL_W, d.edit.captions, .Prose(.Captions(!d.edit.captions)))
         if d.edit.captions { lettering(d, mut v) }
         let field = ui.Id.none()
@@ -122,9 +127,11 @@ fn transcript(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                 let w = std.num.clamp<f32>(v.measure_text(f.value, vial.kit.body()).ceil() + 26.0, 72.0, FULL_W)
                 let x = std.num.clamp<f32>(s.x - 8.0, 0.0, FULL_W - w)
                 vial.kit.at(mut v, "fix", 0, ui.Rect.new(x, s.y - p.top.x.to_f32() - 3.0, w, 28.0)) { mut v => type_field(d, mut v, "Correct the word", w, 28.0, vial.kit.body()) }
-            }
+            } else if p.pick is .Some((a, b)) && p.from is .None { word_pill(d, mut v, a, b, field) }
         }
-        hands(d, mut v, field)
+        if !p.touched { hint(mut v, "Select words to cut them from the video.") }
+        let n = p.ums.len()
+        if n > 0 { deed(mut v, "ums", "scissors", if n == 1 { "Take out 1 “um”" } else { "Take out $n “ums”" }, .Prose(.Ums)) }
         v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: FOOT }, align: .Center }) { mut v =>
             link(mut v, "language", spoken(p.text.language), "Write it down in another language", .Prose(.Languages(true)))
             v.space()
@@ -163,25 +170,23 @@ priv fn lines_of(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
 }
 
-/// What the selected words can go through, or else the ums of the whole text. One row in one place, so
-/// nothing moves when a word is touched.
-priv fn hands(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, field: ui.Id) {
+/// What can be done with the selected words, right under them, or over them where the page ends.
+priv fn word_pill(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, a: u64, b: u64, field: ui.Id) {
     let p = d.prose
-    v.row("hands", ui.Box { w: .Fill, h: .Fixed { pt: ROW }, gap: GAP, align: .Center }) { mut v =>
-        if p.pick is .Some((a, b)) {
-            if p.has_some(false) { deed(mut v, "cut", "scissors", if a == b { "Cut" } else { "Cut ${b - a + 1} words" }, .Prose(.Cut)) }
-            if p.has_some(true) { deed(mut v, "back", "arrow.uturn.backward", "Bring back", .Prose(.Back)) }
-            if a == b && p.left[a] { deed(mut v, "fix", "character.cursor.ibeam", "Correct", .Prose(.Correct(field))) }
-            return
-        }
-        let n = p.ums.len()
-        if n > 0 { deed(mut v, "ums", "scissors", if n == 1 { "Take out 1 “um”" } else { "Take out $n “ums”" }, .Prose(.Ums)) }
-        else {
-            // The Mac's own ear drops most of them, so finding none is not a promise.
-            v.col("none", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                hint(mut v, "Click a word to go there. Drag to cut.")
-                hint(mut v, "No “ums” here. Macs often leave them out.")
-            }
+    let (top, last) = (p.top.x.to_f32(), p.spots[b])
+    let does: Vec<(str, str, str, vial.desk.ProseMsg)> = []
+    if p.has_some(false) { does.push(("cut", "scissors", if a == b { "Cut" } else { "Cut ${b - a + 1} words" }, .Cut)) }
+    if p.has_some(true) { does.push(("back", "arrow.uturn.backward", "Bring back", .Back)) }
+    if a == b && p.left[a] { does.push(("fix", "character.cursor.ibeam", "Correct", .Correct(field))) }
+    let w: f32 = 6.0
+    for x in does { w += v.measure_text(x.2, vial.kit.strong()).ceil() + 44.0 }
+    let from = if p.spots[a].y == last.y { p.spots[a].x } else { 0.0 }
+    let under = last.y - top + LINE_H + 4.0
+    let y = if under + 34.0 <= p.room { under } else { std.num.max<f32>(p.spots[a].y - top - 38.0, 0.0) }
+    if under < 0.0 || p.spots[a].y - top > p.room { return }
+    vial.kit.at(mut v, "beside", 0, ui.Rect.new(std.num.clamp<f32>((from + last.x + last.w - w) / 2.0, 0.0, FULL_W - w), y, w, 34.0)) { mut v =>
+        v.row("pill", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: true, ..floats(3.0, 3.0) }) }) { mut v =>
+            for x in move does { answer(mut v, x.0, x.1, x.2, .Prose(x.3)) }
         }
     }
 }

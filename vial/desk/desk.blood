@@ -47,6 +47,8 @@ pub enum Msg {
     Sized { w: f32, h: f32, scale: f32 }
 
     Play
+    /// Plays what the message is about: the next place where something was cut, or the selected zoom.
+    See
     /// Moves the playhead by seconds.
     Step(f64)
     Go(f64)
@@ -55,8 +57,10 @@ pub enum Msg {
     Split
     AddZoom
     AddScene
-    /// Waits for a box on the picture, or no longer.
-    Mark
+    /// Waits for a box on the picture that becomes a cover of this kind, or no longer.
+    Mark(reel.CoverKind)
+    /// Shows or hides the menu of all that can be done with a part of the picture.
+    Marks(bool)
     /// Looks for secrets on the screen, to hide them all. While it looks, it stops.
     Find
     /// The same for faces.
@@ -192,11 +196,15 @@ pub struct Desk {
     pick: Option<vial.desk.Pick> = .None
     /// Where in the window the menu of the selected block stands.
     menu: Option<(f32, f32)> = .None
+    /// The menu of what can be done with a part of the picture is open.
+    marks: bool = false
     ship: vial.desk.Ship
 
     /// The playhead in output seconds.
     at: f64 = 0.0
     playing: bool = false
+    /// A part of the video plays to be judged: until this output second, and then the playhead goes to the other.
+    trial: Option<(f64, f64)> = .None
     /// The host still has to be told about `at`.
     sought: bool = false
     /// The camera was just put somewhere. It is shown there until the playhead moves, also when it
@@ -218,8 +226,8 @@ pub struct Desk {
     said: Option<ui.Rect> = .None
     /// The panel with all shortcuts is open.
     keys: bool = false
-    /// The next press on the picture begins a cover.
-    marking: bool = false
+    /// The next press on the picture begins a cover of this kind.
+    marking: Option<reel.CoverKind> = .None
     /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
     finding: Option<f32> = .None
     /// It is faces that were asked for.
@@ -268,6 +276,10 @@ pub struct Desk {
     awake: f64 = 0.0
     /// A picture has been handed out, so the slot may be drawn.
     live: bool = false
+    /// Width by height of the picture on the stage, and of the one the host is drawing. For a frame or two after
+    /// the shape of the video changed they are not `aspect`.
+    shape: f32 = 0.0
+    drawing: f32 = 0.0
 
     others: Vec<vial.desk.Other> = []
     /// The menu of the plus is open.
@@ -389,6 +401,7 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
 
 fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
     if on && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
+    d.trial = .None
     d.playing = on
     d.follow = on
     d.prose.follow = d.prose.follow || on
@@ -397,12 +410,37 @@ fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
     lens.Host.play(on)
 }
 
+/// Plays from output second `a` to `b`, and leaves the playhead at `then`.
+priv fn Desk.try_out(mut d: vial.desk.Desk, a: f64, b: f64, then: f64) needs { lens.Host } {
+    if d.playing { d.play(false) }
+    d.seek(a)
+    d.play(true)
+    d.trial = .Some((std.num.min<f64>(b, d.edit.duration()), then))
+}
+
+/// Plays what the message on the picture is about.
+fn Desk.see(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.note is .Some(n) && !n.cuts.is_empty() {
+        // Each press goes on to the next one.
+        let t = n.cuts.find({ t => t > d.at + 0.05 }) ?? n.cuts[0]
+        d.try_out(t - 1.5, t + 1.5, t + 0.1)
+        d.note = .Some(vial.desk.Note { until: d.now + 12.0, ..n.clone() })
+    } else if d.aiming() {
+        let .Some(p) = d.pick else { return }
+        let s = vial.desk.span(d.edit, p)
+        d.try_out(s.a - 0.3, s.b + 0.6, vial.desk.settled(s))
+    }
+}
+
 fn Desk.droppable(d: vial.desk.Desk) -> bool {
     if d.pick is .Some(p) { !(p.lane is .Clips) || d.edit.clips.len() > 1 } else { false }
 }
 
+const ALL_GONE: str = "Something has to stay in the video."
+
 fn Desk.delete(mut d: vial.desk.Desk) {
     let .Some(p) = d.pick else { return }
+    if !d.droppable() { d.say(ALL_GONE.clone(), .None); return }
     d.begin()
     match p.lane {
         .Clips => { let _ = d.edit.remove_clip(p.i) }
@@ -442,7 +480,21 @@ fn Desk.tighten(mut d: vial.desk.Desk) {
     d.slide_from(d.old.clone())
     if cuts + runs > 0 { d.pick = .None }
     d.keep()
-    if cuts + runs == 0 { d.say("No pauses to cut.", .None) } else { d.say("${told(cuts, runs)} ${shorter(before - d.edit.duration())}", .Undo) }
+    if cuts + runs == 0 { d.say("No pauses to cut.", .None); return }
+    d.say("${told(cuts, runs)} ${shorter(before - d.edit.duration())}", .Undo)
+    if d.note is .Some(n) { d.note = .Some(vial.desk.Note { cuts: cut_out(d.old, d.edit), ..n.clone() }) }
+}
+/// Where in `now` something is gone that `was` had, in output seconds. It may be the start or the end.
+priv fn cut_out(was: reel.Edit, now: reel.Edit) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let (t, before): (f64, f64) = (0.0, 0.0)
+    for c in now.clips {
+        if was.to_out(c.at.a) - before > 0.05 { out.push(t) }
+        t += c.length()
+        before = was.to_out(c.at.b)
+    }
+    if was.duration() - before > 0.05 { out.push(t) }
+    out
 }
 priv fn told(cuts: u32, runs: u32) -> str {
     let pauses = if cuts == 1 { "Cut 1 pause" } else { "Cut $cuts pauses" }
@@ -455,7 +507,7 @@ priv fn shorter(seconds: f64) -> str {
 
 fn Desk.escape(mut d: vial.desk.Desk) {
     if d.grip is .Some(_) { d.cancel() }
-    else if d.marking { d.marking = false }
+    else if d.marking is .Some(_) { d.marking = .None }
     else if d.ship.open { d.ship.open = false }
     else if d.reading() { d.prose.pick = .None }
     else { d.pick = .None }
@@ -471,7 +523,7 @@ priv fn Desk.finish(mut d: vial.desk.Desk) needs { lens.Host } {
 
 /// Closes once everything is saved. It asks before it stops an export.
 priv fn Desk.leave(mut d: vial.desk.Desk) needs { lens.Host } {
-    if d.ship.phase is .Working && !d.ship.open { d.ship.open = true; return }
+    if d.ship.phase is .Working && !d.ship.open { d.ship.open = true; d.ship.leaving = true; return }
     d.finish()
     // The disk may have room by now.
     if d.unsaved && !d.wishes.any({ w => w.saves() }) { d.wishes.push(.Keep(d.edit.clone())) }
@@ -525,7 +577,7 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
-    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
+    if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = .None }
     match move m {
         .Stroke(b) => {
             let m = b.get()
@@ -533,9 +585,12 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if d.busy() && m.stays() && !(m is .Escape) { return }
             c.focus(ui.Id.none())
             // A menu closes on any key, and Escape does no more than that.
-            let menu = std.mem.replace(mut d.menu, .None) is .Some(_)
-            let plus = std.mem.replace(mut d.plus, false)
-            if (menu || plus) && m is .Escape || plus && m is .Add(.Menu(_)) { return }
+            let menu = d.menu is .Some(_) || d.marks || d.plus
+            let plus = d.plus
+            d.menu = .None
+            d.marks = false
+            d.plus = false
+            if menu && m is .Escape || plus && m is .Add(.Menu(_)) { return }
             d.update(move m, mut c)
         }
         .Kept(ok) => d.kept(ok)
@@ -545,22 +600,26 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .CloseAnyway => if d.adding is .Some(_) { d.forgo(); d.leave() } else { d.go() }
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
         .Play => { let on = !d.playing; d.play(on) }
+        .See => d.see()
         .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
         .Go(t) => { d.seek(t); d.reveal() }
         .Tighten => d.tighten()
         .Split => {
             d.begin()
-            if d.edit.split(d.at) { d.pick = .None }
+            let done = d.edit.split(d.at)
+            if done { d.pick = .None }
             d.keep()
+            if !done { d.say("There is a cut here already. Go where you want one.", .None) }
         }
         .AddZoom => d.add(.Zooms, d.at)
         .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
-        .Mark => {
+        .Marks(on) => d.marks = on
+        .Mark(kind) => {
             if d.playing { d.play(false) }
             d.pick = .None
             d.note = .None
             if !d.on_screen() { d.say("The camera covers the screen here. Go where the screen shows.", .None) }
-            else { d.marking = !d.marking && d.grip is .None }
+            else { d.marking = if d.marking == .Some(kind) || d.grip is .Some(_) { .None } else { .Some(kind) } }
         }
         .Find => d.find(false)
         .FindFaces => d.find(true)
@@ -582,12 +641,13 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .More => d.more = !d.more
         .Turn { knob, to, hold } => {
             let held = d.changing
+            if !held { d.look_at_camera(knob.of_camera()) }
             d.begin()
             // An `Up` on its own is a key press: a whole change. After a drag it only ends it.
             if !(hold is .Up) || !held { knob.set(mut d.edit, d.pick, to); d.hug(); d.reseat() }
             if hold is .Up { d.keep(); if held { c.focus(ui.Id.none()) } }
         }
-        .Choose(x) => { d.begin(); d.choose(x); d.hug(); d.keep() }
+        .Choose(x) => { if x is .Follow(false) && d.playing { d.play(false) }; d.look_at_camera(x.of_camera()); d.begin(); d.choose(x); d.hug(); d.keep() }
         .Look(m) => { if m is .Keep(field) { c.after(std.time.millis(1), .Caret(field)) }; d.dress(m) }
         .PickImage => d.wishes.push(.Image)
         .PickMusic => d.wishes.push(.Music)
@@ -744,6 +804,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
         d.at = p.at
         d.playing = p.playing == 1
         if d.follow { d.reveal() }
+        if d.trial is .Some((end, then)) && (d.at >= end || !d.playing) { d.play(false); d.seek(then); d.reveal() }
     }
     d.said = if d.near is .Some(_) || d.grip is .Some(_) { d.caption_now() } else { .None }
     d.drift(dt)
@@ -795,10 +856,15 @@ priv fn Desk.cut_out(mut d: vial.desk.Desk) needs { lens.Host } {
 /// New pictures to bind this turn.
 pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs { lens.Host } {
     // While the lane for covers comes in, the picture is stretched rather than made anew in every size.
-    let r = vial.desk.fit(d.room_with(d.depth().to_f32()).stage, d.aspect())
+    // The host is asked for the shape of the edit that it has, not of the one that it gets this turn.
+    let shape = reel.aspect(d.take, d.sent.look)
+    let r = vial.desk.fit(d.room_with(d.depth().to_f32()).stage, shape)
     let px: f32 = d.scale
     let buffer = lens.Host.preview((r.w * px).to_u32() & ~1u32, (r.h * px).to_u32() & ~1u32)
+    let was = std.mem.replace(mut d.drawing, shape)
     if buffer == 0 { return [] }
+    // A picture is drawn in one call and handed over in a later one.
+    d.shape = if was > 0.0 { was } else { shape }
     d.awake = if d.live { std.num.max<f64>(d.awake, d.now + 0.25) } else { d.now + 0.5 }
     d.live = true
     [vial.kit.Texture { win: (), slot: PREVIEW, buffer }]
@@ -808,9 +874,15 @@ pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs {
 /// The app answers each with `uploaded`.
 pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens.Host } {
     if d.painted < d.swatches.len() {
-        let i = d.painted
-        d.painted += 1
-        return [vial.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H }]
+        // The one in use lights the window, so it comes first.
+        let mine = if d.edit.look.backdrop is .Mesh { index } { index.to_u64() % d.swatches.len() } else { 0 }
+        let out: Vec<vial.desk.Upload> = []
+        while out.len() < 4 && d.painted < d.swatches.len() {
+            let i = if d.painted == 0 { mine } else if d.painted == mine { 0 } else { d.painted }
+            d.painted += 1
+            out.push(vial.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H })
+        }
+        return out
     }
     if d.unread() is .Some(path) {
         d.pictures.push(vial.desk.Picture { path: path.clone() })
