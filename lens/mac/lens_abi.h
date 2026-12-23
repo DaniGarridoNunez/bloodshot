@@ -488,9 +488,11 @@ typedef struct Join {
     uint32_t mic_a;
     uint32_t system_b;
     uint32_t mic_b;
+    uint32_t filmed_a;
+    uint32_t filmed_b;
     uint32_t zero;
 } Join;
-_Static_assert(sizeof(Join) == 64, "Join: size");
+_Static_assert(sizeof(Join) == 72, "Join: size");
 _Static_assert(_Alignof(Join) == 8, "Join: align");
 _Static_assert(offsetof(Join, end) == 0, "Join.end: offset");
 _Static_assert(offsetof(Join, at) == 8, "Join.at: offset");
@@ -502,7 +504,9 @@ _Static_assert(offsetof(Join, system_a) == 44, "Join.system_a: offset");
 _Static_assert(offsetof(Join, mic_a) == 48, "Join.mic_a: offset");
 _Static_assert(offsetof(Join, system_b) == 52, "Join.system_b: offset");
 _Static_assert(offsetof(Join, mic_b) == 56, "Join.mic_b: offset");
-_Static_assert(offsetof(Join, zero) == 60, "Join.zero: offset");
+_Static_assert(offsetof(Join, filmed_a) == 60, "Join.filmed_a: offset");
+_Static_assert(offsetof(Join, filmed_b) == 64, "Join.filmed_b: offset");
+_Static_assert(offsetof(Join, zero) == 68, "Join.zero: offset");
 
 typedef struct Heard {
     uint32_t phase;

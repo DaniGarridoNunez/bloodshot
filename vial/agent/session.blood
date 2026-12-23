@@ -113,7 +113,10 @@ fn Server.take_back(mut s: Server, k: Kept) -> str needs { lens.Host, std.sys.Fs
     vial.fold(k.dir)
     s.open(k)?
     let t = Trail.load(k.dir)
-    let .Some(step) = t.steps.try_pop() else { fail Refused { why: "No agent has changed anything in “${k.name}” that is not taken back already." } }
+    let .Some(step) = t.steps.try_pop() else {
+        s.leave(k.dir, move t)
+        fail Refused { why: "No agent has changed anything in “${k.name}” that is not taken back already." }
+    }
     let (before, after) = try { (reel.Edit.decode(step.before)?, reel.Edit.decode(step.after)?) } catch { reel.Unreadable {} => fail Refused { why: "That change cannot be taken back." } }
     let clash: Vec<str> = []
     let now = s.desk[0].edit.clone()

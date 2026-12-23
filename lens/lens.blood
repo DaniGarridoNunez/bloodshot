@@ -332,6 +332,9 @@ pub struct Join {
     pub mic_a: u32
     pub system_b: u32
     pub mic_b: u32
+    /// 1 when it has a camera.
+    pub filmed_a: u32
+    pub filmed_b: u32
     pub zero: u32 = 0
 }
 

@@ -9,12 +9,14 @@
 
 enum { RATE = 48000, SCALE = 60000 };
 
-// The files that are made anew here, by whoever calls, or once somebody wants them. The rest belongs to the
-// first recording's edit and goes along.
-static NSString *const anew[] = { @"screen.mov", @"camera.mov", @"cursors.txt", @"events.bin", @"events.part", @"take.json", @"edit.json", @"draft.json", @"words.json", @"voice.m4a", @"mask.mov", @"faces.bin" };
+// The files that are made anew here, by whoever calls, or once somebody wants them, or that are only about the first
+// alone. The rest belongs to the first recording's edit and goes along.
+static NSString *const anew[] = { @"screen.mov", @"camera.mov", @"cursors.txt", @"events.bin", @"events.part", @"take.json", @"edit.json", @"draft.json", @"words.json", @"voice.m4a", @"mask.mov", @"faces.bin", @"agent.json", @"QuickLook" };
 
 static NSError *because(NSString *why) { return [NSError errorWithDomain:@"vial" code:1 userInfo:@{ NSLocalizedDescriptionKey: why }]; }
-static NSError *torn(NSString *folder) { return because([NSString stringWithFormat:@"“%@” can't be read to its end.", folder.lastPathComponent.stringByDeletingPathExtension]); }
+static NSString *called(NSString *folder) { return folder.lastPathComponent.stringByDeletingPathExtension; }
+static NSError *torn(NSString *folder) { return because([NSString stringWithFormat:@"“%@” can't be read to its end.", called(folder)]); }
+static NSError *missing(NSString *what, NSString *folder) { return because([NSString stringWithFormat:@"%@ is missing from “%@”, so the two can't become one.", what, called(folder)]); }
 
 // The pictures of one film, one after the other.
 @interface Pictures : NSObject {
@@ -233,12 +235,19 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     NSString *(^of)(NSString *, NSString *) = ^(NSString *folder, NSString *name) { return [folder stringByAppendingPathComponent:name]; };
     AVAssetTrack *screen[2], *camera[2];
     NSString *folders[2] = { first, second };
+    // Which sound track is which goes by what each recording says it has.
+    bool says_filmed[2] = { where.filmed_a, where.filmed_b }, has[2][2] = { { where.system_a, where.mic_a }, { where.system_b, where.mic_b } };
+    NSArray<AVAssetTrack *> *heard[2];
     double bytes = 0;
     for (int i = 0; i < 2; i++) {
         NSArray<AVAssetTrack *> *filmed = tracks_of(of(folders[i], @"camera.mov"), AVMediaTypeVideo);
         screen[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeVideo).firstObject;
         camera[i] = filmed.firstObject;
-        if (!screen[i] || !filmed) return torn(folders[i]);
+        heard[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeAudio);
+        if (!screen[i] || !filmed || !heard[i]) return torn(folders[i]);
+        if (says_filmed[i] && !camera[i]) return missing(@"The film of the camera", folders[i]);
+        if (has[i][TRACK_SYSTEM] && heard[i].count < 1) return missing(@"The sound of the Mac", folders[i]);
+        if (has[i][TRACK_MIC] && heard[i].count < 1 + has[i][TRACK_SYSTEM]) return missing(@"The sound of the microphone", folders[i]);
         for (AVAssetTrack *t in @[ screen[i], camera[i] ?: NSNull.null ]) {
             if (t == (id)NSNull.null) continue;
             AVAssetTrack *like = t == camera[i] ? camera[0] ?: t : screen[0];
@@ -261,14 +270,11 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
 
     NSSet *left = [NSSet setWithObjects:anew count:sizeof anew / sizeof *anew];
     for (NSString *name in [files contentsOfDirectoryAtPath:first error:&error])
-        if (![left containsObject:name] && ![files copyItemAtPath:of(first, name) toPath:of(into, name) error:&error]) return error;
+        // What waits for the edit of the first is in the edit of both already.
+        if (![left containsObject:name] && ![name hasPrefix:@"waiting-"] && ![files copyItemAtPath:of(first, name) toPath:of(into, name) error:&error]) return error;
     if (![self pointers:&error]) return error;
 
-    // Which sound track is which goes by what each recording says it has.
     NSMutableArray<Voices *> *sound = [NSMutableArray array];
-    bool has[2][2] = { { where.system_a, where.mic_a }, { where.system_b, where.mic_b } };
-    NSArray<AVAssetTrack *> *heard[2];
-    for (int i = 0; i < 2; i++) if (!(heard[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeAudio))) return torn(folders[i]);
     for (int kind = TRACK_SYSTEM; kind <= TRACK_MIC; kind++) {
         if (!has[0][kind] && !has[1][kind]) continue;
         Voices *v = [Voices new];
@@ -276,7 +282,7 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
         v->end = llround(where.to * RATE);
         for (int i = 0; i < 2; i++) {
             NSUInteger n = kind == TRACK_MIC && has[i][TRACK_SYSTEM];
-            if (has[i][kind] && n < heard[i].count) v->tap[i] = [[Tap alloc] initWithTrack:heard[i][n] channels:v->channels];
+            if (has[i][kind]) v->tap[i] = [[Tap alloc] initWithTrack:heard[i][n] channels:v->channels];
             v->at[i] = i ? llround(where.at * RATE) : 0;
             v->to[i] = i ? v->end : llround(where.end * RATE);
         }

@@ -112,7 +112,7 @@ static double lag_of(NSData *was, double a, NSData *is, double b, double seconds
 static const double SEAM = 1.25; // As `reel.SEAM`.
 
 static Join join_of(Half a, Half b) {
-    Join j = { .end = a.seconds, .at = a.seconds + SEAM, .to = a.seconds + SEAM + b.seconds, .cam_b = fmax(b.cam_start, 0), .cursors = 1, .system_a = a.sound, .mic_a = a.sound, .system_b = b.sound, .mic_b = b.sound };
+    Join j = { .end = a.seconds, .at = a.seconds + SEAM, .to = a.seconds + SEAM + b.seconds, .cam_b = fmax(b.cam_start, 0), .cursors = 1, .system_a = a.sound, .mic_a = a.sound, .system_b = b.sound, .mic_b = b.sound, .filmed_a = a.cam_start >= 0, .filmed_b = b.cam_start >= 0 };
     j.cam = a.cam_start >= 0 ? a.cam_start : j.at + j.cam_b;
     return j;
 }
@@ -160,7 +160,8 @@ static void join_alike(void) {
     Half a = { @"alike a", 4, 0.2, JOIN_W, JOIN_H, 30, 0, true }, b = { @"alike b", 3, 0.3, JOIN_W, JOIN_H, 60, 500, true };
     NSString *first = make_half(a), *second = make_half(b);
     [@"own" writeToFile:file_in(first, @"song.m4a") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    [@"old" writeToFile:file_in(first, @"faces.bin") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    // What agents did to the first alone, how it looked in the Finder and what still waits for its edit stay with it.
+    for (NSString *name in @[ @"faces.bin", @"agent.json", @"waiting-5.json", @"QuickLook" ]) [@"old" writeToFile:file_in(first, name) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     double t0 = clock_now();
     NSString *dir = join_two(a, b, first, second);
     Join j = join_of(a, b);
@@ -381,6 +382,30 @@ static void join_trouble(void) {
     truncate(face.fileSystemRepresentation, [NSFileManager.defaultManager attributesOfItemAtPath:face error:NULL].fileSize / 2);
     dir = join_two(a, c, first, blind);
     check(!dir.length && [last_error() containsString:@"“blind” can't be read"] && left() == 0, @"one without a readable camera is not joined: “%@”", last_error());
+
+    // Nor a camera or a sound that the recording says it has, when its film is gone or has less in it. Of either one.
+    Half whole = { @"whole", 2, 0, JOIN_W, JOIN_H, 30, 200, true }, less = { @"less", 2, -1, JOIN_W, JOIN_H, 30, 0, false };
+    NSString *all = make_half(whole), *part = make_half(less);
+    struct { NSString *says; bool filmed, system, mic; } missing[] = {
+        { @"The film of the camera is missing from “less”", true, false, false },
+        { @"The sound of the Mac is missing from “less”", false, true, false },
+        { @"The sound of the microphone is missing from “less”", false, false, true },
+    };
+    was = print_of(all), broken = print_of(part);
+    for (int i = 0; i < 6; i++) {
+        bool before = i % 2;
+        where = before ? join_of(less, whole) : join_of(whole, less);
+        *(before ? &where.filmed_a : &where.filmed_b) = missing[i / 2].filmed;
+        *(before ? &where.system_a : &where.system_b) = missing[i / 2].system;
+        *(before ? &where.mic_a : &where.mic_b) = missing[i / 2].mic;
+        NSString *front = before ? part : all, *behind = before ? all : part;
+        lens_join(&where, bytes(front), strlen(front.UTF8String), bytes(behind), strlen(behind.UTF8String));
+        j = join_wait();
+        bool refused = j.phase == FAILED && [last_error() hasPrefix:missing[i / 2].says];
+        check(refused && [print_of(all) isEqual:was] && [print_of(part) isEqual:broken] && !rooms_with(@"whole.vial").count && !rooms_with(@"less.vial").count, @"what is missing in the %s stops it: “%@”", before ? "first" : "second", refused ? last_error() : @"");
+        lens_join_stop();
+    }
+    was = print_of(first);
 
     // Once it was swapped, the first alone lies where the new one was made. Stop must not delete that.
     Half d = { @"small", 1, -1, JOIN_W, JOIN_H, 30, 0, false };

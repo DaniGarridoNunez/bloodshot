@@ -17,6 +17,7 @@ fn add(mut s: vial.App, move next: vial.Project, own: bool) needs { lens.Host } 
         lens.Host.join(lens.Join {
             end: a.duration, at: a.next_at(), to: both.duration, cam_b: b.cam_start, cam: both.cam_start, cursors: reel.shapes(s.desk[i].events)
             system_a: flag(a.system), mic_a: flag(a.mic), system_b: flag(b.system), mic_b: flag(b.mic)
+            filmed_a: flag(a.cam_w > 0), filmed_b: flag(b.cam_w > 0)
         }, s.desk[i].dir, next.dir)
         s.desk[i].expect(own)
     }
@@ -66,6 +67,10 @@ priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
         let words = both_told(old, next)
         let whole = try {
             if (if words is .None { heard_so_far(old) } else { words.clone() }) is .Some(json) { std.sys.Fs.write_atomic("$made/words.json", json)? }
+            // An undo of what an agent did before the join would write a part of the first alone into both.
+            let t = vial.agent.Trail.load(old.dir)
+            if !t.steps.is_empty() { t.lost.push("Another recording was put behind this one. What you changed before that cannot be taken back any more.") }
+            vial.agent.Trail { lost: t.lost.clone() }.keep(made)?
             // Undo may come back to one that was tried before.
             for f in std.sys.Fs.list(old.dir)? { if f.name.starts_with(vial.desk.SONG) { let _ = std.sys.Fs.copy_file("${old.dir}/${f.name}", "$made/${f.name}")? } }
             vial.save(vial.Project { dir: made.clone(), take: all.take.clone(), events: all.events.clone(), edit: all.edit.clone() })?

@@ -185,3 +185,22 @@ test "a join waits for an agent that is changing one of the two" {
         assert s.desk[0].edit.clips.len() == 2
     }
 }
+
+test "an agent takes nothing back from before a join" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        let before = s.desk[0].edit.encode()
+        let e = s.desk[0].edit.clone()
+        e.hide_over(reel.Span { a: 0.0, b: 4.0 }, 0.3, 0.3, 0.2, 0.2)
+        vial.keep("/r/One.vial", e)?
+        vial.agent.Trail { steps: [vial.agent.Step { did: "hid a part", before: before.clone(), after: e.encode() }], news: [vial.agent.News { who: "Claude", did: "hid a part" }], was: move before }.keep("/r/One.vial")?
+        add(mut s, vial.load("/r/Two.vial")?, false)
+        films_made()?
+        // The first folder's own went along.
+        std.sys.Fs.write_atomic("/tmp/x/One.vial/agent.json", std.sys.Fs.read_text("/r/One.vial/agent.json")?)?
+        settle(mut s)
+        assert s.desk[0].edit.covers.len() == 1
+        let t = vial.agent.Trail.load("/tmp/x/One.vial")
+        assert t.steps.is_empty() && t.news.is_empty() && t.was == "" && t.lost.len() == 1 && std.text.contains(t.lost[0], "put behind")
+    }
+}

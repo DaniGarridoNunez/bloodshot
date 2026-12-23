@@ -384,6 +384,9 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
 - The second recording is read again before the folders change places, because somebody may have hidden something in
   it while the films were made. When it was moved or is another one by then, both stay as they were. The join waits as
   long as an agent has the lock.
+- What a recording says it has and its films have not, a camera or a sound, stops it too, and is named.
+- What agents did before a join they cannot take back after it: an undo would write a part of the first alone into
+  both. The joined recording begins without `agent.json`'s steps, and the agent hears why.
 - A film, a camera or an edit that cannot be read stops it, because a part that is missing or no longer hidden would
   not be noticed. Once the folders have changed places nothing in Vial deletes the old one but the Trash.
 - The editor can be used meanwhile. It takes the new recording when no hand is on it and nothing plays, and undo

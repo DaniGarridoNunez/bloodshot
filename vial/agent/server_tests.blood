@@ -278,3 +278,13 @@ test "only what the edit says is shown, whatever keeps it from being read" {
         }
     }
 }
+
+test "an agent hears why there is nothing left to take back" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        Trail { lost: ["Another recording was put behind it."] }.keep("/u/Movies/Vial/Demo.vial")?
+        let all = said(["{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"undo\",\"arguments\":{}}}"])
+        assert std.text.contains(all[0], "Another recording was put behind it.\\n\\nNo agent has changed anything")
+        assert Trail.load("/u/Movies/Vial/Demo.vial").lost.is_empty()
+    }
+}
