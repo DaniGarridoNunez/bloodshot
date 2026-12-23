@@ -317,7 +317,7 @@ static void join_fitted(void) {
 
 // As join.h has it, which brings names that this file has too.
 @interface Pictures : NSObject
-- (instancetype)initWithTrack:(AVAssetTrack *)track shift:(double)shift from:(double)from like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
+- (instancetype)initWithTrack:(AVAssetTrack *)track camera:(bool)camera shift:(double)shift from:(double)from like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
 - (CMSampleBufferRef)next;
 @property(readonly) bool failed;
 @end
@@ -331,11 +331,19 @@ static void join_late(void) {
     CMVideoFormatDescriptionCreate(NULL, kCMVideoCodecType_HEVC, 640, 480, NULL, &other);
     CMVideoFormatDescriptionRef like[] = { (__bridge CMVideoFormatDescriptionRef)track.formatDescriptions.firstObject, other };
     for (int i = 0; i < 2; i++) {
-        Pictures *p = [[Pictures alloc] initWithTrack:track shift:5 from:3 like:like[i] quality:0.5];
+        Pictures *p = [[Pictures alloc] initWithTrack:track camera:false shift:5 from:3 like:like[i] quality:0.5];
         double at[2] = {};
         int n = 0;
         for (CMSampleBufferRef s; (s = [p next]); CFRelease(s), n++) if (n < 2) at[n] = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s));
         check(!p.failed && n == 30 && fabs(at[0] - 3) < 0.001 && fabs(at[1] - 5 - 1 / 30.0) < 0.001, @"a first picture that is 2 s late shows from the seam on, %s, and the next is in its place (%.3f and %.3f)", i ? "in another size" : "copied", at[0], at[1]);
+    }
+    for (int i = 0; i < 2; i++) {
+        double late = i ? 2 : 0.3;
+        Pictures *p = [[Pictures alloc] initWithTrack:track camera:true shift:5 from:5 - late like:like[0] quality:0.5];
+        CMSampleBufferRef s = [p next];
+        double at = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s)), due = i ? 5 : 5 - late;
+        check(fabs(at - due) < 0.001, @"a camera that begins %.1f s after the seam is there from %.3f on, due at %.3f", late, at, due);
+        CFRelease(s);
     }
     CFRelease(other);
 }

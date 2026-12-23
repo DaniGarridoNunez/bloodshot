@@ -3,14 +3,22 @@
 #pragma once
 #include "capture.h"
 
+// Seconds of sound that wait at most for an encoder or a disk that is busy.
+enum { HOLDS = 10 };
+
 // One AAC track. The writer puts sound end to end and ignores its timestamps, so this places every
 // sample itself: gaps become silence, and sound that is out of step is stretched back into it.
+// What the writer has no room for yet waits, and `put` and `drain` go on with it.
 @interface Sound : NSObject
 - (instancetype)initWithChannels:(int)n;
 - (void)put:(const float *const *)planes count:(size_t)n at:(double)t;
 // Fills what is missing up to sample `end` with silence.
 - (void)silenceTo:(int64_t)end;
+// Whether nothing waits any more.
+- (bool)drain;
 @property(readonly) AVAssetWriterInput *input;
+@property(readonly) double waits; // Seconds that do.
+@property(readonly) double taken; // Those before, which the writer has.
 @end
 
 @interface Movie : NSObject

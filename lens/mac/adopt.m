@@ -173,7 +173,7 @@ static bool fits(AVAssetTrack *track, Film *film) {
     Pictures *pictures;
     if (copied) {
         made.w = film->size.x, made.h = film->size.y;
-        pictures = [[Pictures alloc] initWithTrack:track shift:0 from:0 like:(__bridge CMVideoFormatDescriptionRef)track.formatDescriptions.firstObject quality:1];
+        pictures = [[Pictures alloc] initWithTrack:track camera:false shift:0 from:0 like:(__bridge CMVideoFormatDescriptionRef)track.formatDescriptions.firstObject quality:1];
     } else pictures = [self redrawn:track until:end];
     if (!pictures) return [self no:damaged];
     NSArray<AVAssetTrack *> *audible = [all filteredArrayUsingPredicate:on];

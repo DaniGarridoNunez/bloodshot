@@ -30,8 +30,10 @@ static const float CEILING = 0.875f;
 - (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count {
     AVMutableComposition *all = [AVMutableComposition composition];
     AVMutableCompositionTrack *t = [all addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
-    [t insertTimeRange:track.timeRange ofTrack:track atTime:track.timeRange.start error:NULL];
-    return [self initWithSound:all channels:count];
+    bool laid = [t insertTimeRange:track.timeRange ofTrack:track atTime:track.timeRange.start error:NULL];
+    self = [self initWithSound:all channels:count];
+    torn |= !laid;
+    return self;
 }
 
 - (instancetype)initWithSound:(AVAsset *)all channels:(int)count {

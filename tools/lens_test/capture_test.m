@@ -1035,6 +1035,37 @@ static void test_sound(void) {
     check(fabs(CMTimeGetSeconds(tape->audio[0].timeRange.duration) - 60) < 0.01, @"%.3f s long", CMTimeGetSeconds(tape->audio[0].timeRange.duration));
 }
 
+// Four seconds with a beep in each, while the disk takes nothing.
+static void test_busy(void) {
+    printf("sound while the disk is busy\n");
+    NSString *dir = folder(@"busy");
+    Sound *sounds[] = { [[Sound alloc] initWithChannels:1], [[Sound alloc] initWithChannels:1] };
+    Movie *m = [[Movie alloc] initWithFile:[NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"a.mov"]] width:640 height:480 fps:60 screen:true sound:@[sounds[0], sounds[1]]];
+    CVPixelBufferRef p;
+    CVPixelBufferCreate(NULL, 640, 480, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, (__bridge CFDictionaryRef)@{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}}, &p);
+    set_fakes(@"1 busy=0-99");
+    enum { N = RATE / 10 };
+    for (int k = 0; k < 40; k++) {
+        float s[N];
+        for (int i = 0; i < N; i++) s[i] = k % 10 ? 0 : 0.5 * sin(2 * M_PI * 440 * i / RATE);
+        for (int i = 0; i < 2; i++) [sounds[i] put:(const float *[]){s} count:N at:k / 10.0];
+        [m put:p at:k / 10.0];
+    }
+    check(sounds[0].taken == 0 && fabs(sounds[0].waits - 4) < 0.001, @"%.1f s wait", sounds[0].waits);
+    set_fakes(@"1");
+    __block bool done = false;
+    [m finishAt:4 then:^{ done = true; }];
+    for (double end = host_now() + 5; !done && host_now() < end;) spin(0.01);
+    Tape *tape = [[Tape alloc] initWith:m.file.path];
+    for (int i = 0; i < 2; i++) {
+        NSArray<NSNumber *> *on = beeps([tape sound:i], 0.1);
+        double off = 0;
+        for (NSUInteger k = 0; k < on.count; k++) off = MAX(off, fabs(on[k].doubleValue - k));
+        check(on.count == 4 && off < 0.003, @"track %d has %lu beeps, at most %.1f ms off", i, on.count, off * 1000);
+    }
+    CVPixelBufferRelease(p);
+}
+
 // What a big recording costs. Nothing here passes or fails. The stage hangs over the right edge of the
 // display with 60 points showing.
 static void load(double w, double h, double seconds) {
@@ -1105,7 +1136,7 @@ int main(int argc, char **argv) {
         static const struct { const char *name; void (*run)(void); } tests[] = {
             {"killed", test_killed}, {"everything", test_everything}, {"move", test_move}, {"area", test_area}, {"still", test_still},
             {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"locked", test_locked}, {"phone", test_phone}, {"tray", test_tray},
-            {"lists", test_lists}, {"states", test_states}, {"bubble", test_bubble}, {"sound", test_sound}};
+            {"lists", test_lists}, {"states", test_states}, {"bubble", test_bubble}, {"sound", test_sound}, {"busy", test_busy}};
         const char *only = getenv("ONLY");
         for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
             if (!only || strstr(only, tests[i].name)) tests[i].run();

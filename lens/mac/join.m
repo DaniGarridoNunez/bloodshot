@@ -20,7 +20,7 @@ static NSError *missing(NSString *what, NSString *folder) { return because([NSSt
     AVAssetReader *reader;
     AVAssetReaderOutput *output;
     double shift, from;
-    bool begun, over;
+    bool camera, begun, over;
     _Atomic bool broken;       // The encoder says so on a thread of its own.
     // For pictures of another size.
     VTCompressionSessionRef encoder;
@@ -28,9 +28,9 @@ static NSError *missing(NSString *what, NSString *folder) { return because([NSSt
     NSMutableArray *encoded;   // `CMSampleBufferRef`
 }
 
-- (instancetype)initWithTrack:(AVAssetTrack *)track shift:(double)by from:(double)start like:(CMVideoFormatDescriptionRef)like quality:(float)quality {
+- (instancetype)initWithTrack:(AVAssetTrack *)track camera:(bool)face shift:(double)by from:(double)start like:(CMVideoFormatDescriptionRef)like quality:(float)quality {
     self = [super init];
-    shift = by, from = start, weight = 1;
+    camera = face, shift = by, from = start, weight = 1;
     CMVideoFormatDescriptionRef own = (__bridge CMVideoFormatDescriptionRef)track.formatDescriptions.firstObject;
     CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(like), was = CMVideoFormatDescriptionGetDimensions(own);
     bool same = size.width == was.width && size.height == was.height && CMFormatDescriptionGetMediaSubType(own) == CMFormatDescriptionGetMediaSubType(like);
@@ -95,7 +95,7 @@ static NSError *missing(NSString *what, NSString *folder) { return because([NSSt
 
 - (CMTime)place:(CMTime)t {
     double at = CMTimeGetSeconds(t) + shift;
-    if (!begun) at = MAX(from, 0);
+    if (!begun && (!camera || at - from < 0.5)) at = MAX(from, 0);
     begun = true;
     return CMTimeMakeWithSeconds(at, SCALE);
 }
@@ -301,13 +301,13 @@ int channels_of(AVAssetTrack *sound) {
     NSMutableArray<Pictures *> *shown = [NSMutableArray array], *faces = [NSMutableArray array];
     for (int i = 0; i < 2; i++) {
         CMVideoFormatDescriptionRef like = (__bridge CMVideoFormatDescriptionRef)screen[0].formatDescriptions.firstObject;
-        [shown addObject:[[Pictures alloc] initWithTrack:screen[i] shift:i ? where.at : 0 from:i ? where.at : 0 like:like quality:0.85]];
+        [shown addObject:[[Pictures alloc] initWithTrack:screen[i] camera:false shift:i ? where.at : 0 from:i ? where.at : 0 like:like quality:0.85]];
         whole += shown.lastObject->weight * (i ? where.to - where.at : where.end);
         if (!camera[i]) continue;
         like = (__bridge CMVideoFormatDescriptionRef)(camera[0] ?: camera[1]).formatDescriptions.firstObject;
         // Without one in the first, the film begins with that of the second.
         double shift = i ? where.at + where.cam_b - where.cam : 0;
-        [faces addObject:[[Pictures alloc] initWithTrack:camera[i] shift:shift from:i ? where.at - where.cam : 0 like:like quality:0.75]];
+        [faces addObject:[[Pictures alloc] initWithTrack:camera[i] camera:true shift:shift from:i ? where.at - where.cam : 0 like:like quality:0.75]];
         whole += faces.lastObject->weight * CMTimeGetSeconds(camera[i].timeRange.duration);
     }
     double end = camera[1] ? CMTimeGetSeconds(CMTimeRangeGetEnd(camera[1].timeRange)) + where.at + where.cam_b - where.cam : CMTimeGetSeconds(CMTimeRangeGetEnd(camera[0].timeRange));

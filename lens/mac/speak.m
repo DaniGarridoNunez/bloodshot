@@ -5,8 +5,6 @@
 
 // Loudness is kept for this many parts of a second.
 enum { PEAKS = 50 };
-// Seconds that wait at most for an encoder or a disk that is busy.
-enum { HOLDS = 10 };
 
 @interface Speech : NSObject
 @end
@@ -16,7 +14,7 @@ enum { HOLDS = 10 };
 @public
     uint32_t number;
     _Atomic uint32_t phase;
-    _Atomic double seconds;    // Of sound so far, and once it is over, of what can be read.
+    _Atomic double seconds;    // Of sound that the writer has, and once it is over, of what can be read.
     double from;               // The output second it began at,
     double zero;               // and the host second at which that was seen.
     NSMutableData *peaks;      // Guarded by the object.
@@ -26,14 +24,13 @@ enum { HOLDS = 10 };
     Sound *sound;
     double end;                // Seconds at which it is over.
     double closed;             // The host second at which it was,
-    double heard;              // and how much had come from the microphone by then.
-    NSMutableArray<NSArray *> *waiting; // Samples that are not written yet, each with its second.
-    bool stuck;                // They waited for too long.
+    double heard;              // and how much has come from the microphone.
+    bool stuck;                // The writer took nothing for too long.
 }
 
 - (instancetype)initWithFile:(NSString *)path number:(uint32_t)n from:(double)at to:(double)last zero:(double)host {
     self = [super init];
-    number = n, from = at, zero = host, end = last - at, phase = ROLLING, peaks = [NSMutableData data], waiting = [NSMutableArray array];
+    number = n, from = at, zero = host, end = last - at, phase = ROLLING, peaks = [NSMutableData data];
     queue = dispatch_queue_create("lens.speak", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL, QOS_CLASS_USER_INITIATED, 0));
     dispatch_async(queue, ^{
         NSURL *file = [NSURL fileURLWithPath:path];
@@ -57,7 +54,11 @@ enum { HOLDS = 10 };
 
 // The last of what is said by then is still on its way from the microphone, if it gives anything at all.
 - (void)closeIn:(double)wait {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wait + 0.4) * NSEC_PER_SEC)), queue, ^{ if (self->phase == ROLLING) [self close]; });
+    __weak Speech *weak = self; // The end may be an hour away, and it can be over before.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wait + 0.4) * NSEC_PER_SEC)), queue, ^{
+        Speech *one = weak;
+        if (one && one->phase == ROLLING) [one close];
+    });
 }
 
 - (void)hear:(NSData *)samples at:(double)at {
@@ -71,24 +72,15 @@ enum { HOLDS = 10 };
         v += early, n -= early, t += (double)early / RATE;
         size_t most = (size_t)fmax(fmin((self->end - t) * RATE, n), 0);
         if (most) {
-            [self->waiting addObject:@[ [NSData dataWithBytes:v length:most * sizeof *v], @(t) ]];
+            [self->sound put:&v count:most at:t];
             [self tell:v count:most at:t];
-            self->seconds = t + (double)most / RATE;
+            self->heard = t + (double)most / RATE;
         }
-        [self write];
-        self->stuck = self->waiting.count && t - [self->waiting[0][1] doubleValue] > HOLDS;
-        if (self->stuck) self->end = self->seconds;
+        self->seconds = fmin(self->heard, self->sound.taken);
+        self->stuck = self->sound.waits >= HOLDS;
+        if (self->stuck) self->end = self->heard;
         if (self->stuck || self->writer.status == AVAssetWriterStatusFailed || t + (double)n / RATE >= self->end) [self close];
     });
-}
-
-- (void)write {
-    while (waiting.count && sound.input.readyForMoreMediaData && !fake_during(@"busy")) {
-        NSData *samples = waiting[0][0];
-        const float *v = samples.bytes;
-        [sound put:&v count:samples.length / sizeof *v at:[waiting[0][1] doubleValue]];
-        [waiting removeObjectAtIndex:0];
-    }
 }
 
 - (void)tell:(const float *)v count:(size_t)n at:(double)t {
@@ -107,24 +99,24 @@ enum { HOLDS = 10 };
     dispatch_async(queue, ^{
         if (self->phase != ROLLING) return;
         self->end = at - self->from;
-        if (self->seconds >= self->end) [self close];
+        if (self->heard >= self->end) [self close];
     });
     [self closeIn:0];
 }
 
 - (void)close {
-    phase = FINISHING, closed = host_now(), heard = seconds;
+    phase = FINISHING, closed = host_now();
+    [sound silenceTo:llround(end * RATE)];
     [self finish];
 }
 
 - (void)finish {
-    [self write];
+    bool done = [sound drain];
     stuck |= host_now() - closed > HOLDS;
-    if (waiting.count && writer.status == AVAssetWriterStatusWriting && !stuck)
+    if (!done && writer.status == AVAssetWriterStatusWriting && !stuck)
         return dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), queue, ^{ [self finish]; });
-    if (waiting.count) end = [waiting[0][1] doubleValue];
+    if (!done) end = sound.taken;
     if (writer.status != AVAssetWriterStatusWriting) return [self judge];
-    [sound silenceTo:llround(end * RATE)];
     [writer endSessionAtSourceTime:CMTimeMakeWithSeconds(end, RATE)];
     [sound.input markAsFinished];
     [writer finishWritingWithCompletionHandler:^{ dispatch_async(self->queue, ^{ [self judge]; }); }];

@@ -5,13 +5,15 @@
 @implementation Sound {
     CMAudioFormatDescriptionRef format;
     int channels;
-    int64_t next; // samples written so far
+    int64_t next; // samples placed so far
+    int64_t gone; // and how many of them the writer has
+    NSMutableArray *queued; // The buffers of the rest.
 }
 @synthesize input;
 
 - (instancetype)initWithChannels:(int)n {
     self = [super init];
-    channels = n;
+    channels = n, queued = [NSMutableArray array];
     input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{
         AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @RATE, AVNumberOfChannelsKey: @(n), AVEncoderBitRateKey: @(128000 * n)}];
     input.expectsMediaDataInRealTime = YES;
@@ -22,17 +24,33 @@
 
 - (void)dealloc { CFRelease(format); }
 
+- (double)waits { return (double)(next - gone) / RATE; }
+- (double)taken { return (double)gone / RATE; }
+
+- (bool)drain {
+    while (queued.count && input.readyForMoreMediaData && !fake_during(@"busy")) {
+        CMSampleBufferRef buffer = (__bridge CMSampleBufferRef)queued[0];
+        if (![input appendSampleBuffer:buffer]) break;
+        gone += CMSampleBufferGetNumSamples(buffer);
+        [queued removeObjectAtIndex:0];
+    }
+    return !queued.count;
+}
+
 // Takes over `samples`, `n` interleaved frames.
 - (void)write:(float *)samples count:(size_t)n {
+    [self drain];
+    // The next `put` makes up for it with silence.
+    if (self.waits >= HOLDS) return free(samples);
     CMBlockBufferRef block;
     CMSampleBufferRef buffer;
     size_t size = n * channels * sizeof(float);
     CMBlockBufferCreateWithMemoryBlock(NULL, samples, size, kCFAllocatorMalloc, NULL, 0, size, 0, &block);
     CMAudioSampleBufferCreateReadyWithPacketDescriptions(NULL, block, format, n, CMTimeMake(next, RATE), NULL, &buffer);
-    // What is refused is made up for as silence by the next `put`.
-    if (input.readyForMoreMediaData && [input appendSampleBuffer:buffer]) next += n;
-    CFRelease(buffer);
+    [queued addObject:CFBridgingRelease(buffer)];
     CFRelease(block);
+    next += n;
+    [self drain];
 }
 
 - (void)silenceTo:(int64_t)end {
@@ -47,6 +65,7 @@
     enum { GAP = RATE / 20 };
     int64_t start = llround(t * RATE);
     if (next == 0 || start - next > GAP) [self silenceTo:start];
+    if (start - next > GAP) return;
     int64_t ahead = next - start; // of where this sound belongs
     size_t skip = ahead > GAP ? MIN((size_t)ahead, n) : 0;
     n -= skip;
@@ -137,6 +156,12 @@ static CMTime at(double t) { return CMTimeMakeWithSeconds(t, 60000); }
 - (void)finishAt:(double)end then:(void (^)(void))done {
     if (held && end - _last > 1.5 * frame) [self put:held at:end - frame];
     [self silenceTo:end];
+    [video markAsFinished];
+    for (double until = host_now() + HOLDS; writer.status == AVAssetWriterStatusWriting && host_now() < until; usleep(2000)) {
+        bool waits = false;
+        for (Sound *s in sounds) waits |= ![s drain];
+        if (!waits) break;
+    }
     if (writer.status != AVAssetWriterStatusWriting) return done();
     [writer endSessionAtSourceTime:at(end)];
     [writer finishWritingWithCompletionHandler:done];

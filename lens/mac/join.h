@@ -16,10 +16,10 @@ int channels_of(AVAssetTrack *sound);
     double weight;             // What a second of it costs, next to a second that is copied.
     CIContext *screen;         // Set for a film in HDR, to press it into what a screen shows.
 }
-// They get `shift` seconds later. The first one is on screen from `from` on, however late it is,
-// because until then the last one of the film before would show, which nobody hides any more.
-// `like` is the film that they have to fit into.
-- (instancetype)initWithTrack:(AVAssetTrack *)track shift:(double)shift from:(double)from like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
+// They get `shift` seconds later. A screen shows its first one from `from` on, however late it is, because until
+// then the last one of the film before would show, which nobody hides any more. A camera that begins later than
+// that stays away until then: nobody was asked to hide it there. `like` is the film that they have to fit into.
+- (instancetype)initWithTrack:(AVAssetTrack *)track camera:(bool)camera shift:(double)shift from:(double)from like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
 // What `output`, which gives pictures and not samples, makes of a film. They are encoded as `like` says.
 - (instancetype)initWithReader:(AVAssetReader *)reader output:(AVAssetReaderOutput *)output like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
 // NULL after the last, and when `failed` says why there is no other.
