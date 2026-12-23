@@ -63,6 +63,17 @@ pub fn assist(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs {
     }
 }
 
+/// Passes on the clicks of the right button, which `ui` has a name for but does not hear of.
+pub fn right_clicks(mut r: ui.app.Runner<vial.Win, vial.Msg>) needs { ui.WindowHost, lens.Host } {
+    let at: [f32; 2] = [0.0, 0.0]
+    while lens.Host.right_click(mut at) {
+        let (x, y) = ((at[0] * 16.0).to_i32(), (at[1] * 16.0).to_i32())
+        let _ = r.with_window(vial.Win.Desk) { mut w =>
+            for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { let _ = w.post_event(kind, 1u32 << ui.engine.BUTTON_SHIFT, x, y) }
+        }
+    }
+}
+
 /// Hands the host's newest pictures to the windows that show them.
 pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host, std.sys.Fs } {
     for t in s.deck.textures() { show(mut r, vial.Win.Deck(t.win), t.slot, t.buffer) }
@@ -75,6 +86,7 @@ pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { u
     if !r.is_open(vial.Win.Desk) { return }
     for i in 0..s.desk.len() {
         for t in s.desk[i].textures() { show(mut r, vial.Win.Desk, t.slot, t.buffer) }
+        for id in std.mem.take(mut s.desk[i].spent) { let _ = r.with_window(vial.Win.Desk) { mut w => w.release_image(id) } }
         for up in s.desk[i].uploads() {
             if s.desk[i].is_face(up) { vial.keep_face(s.desk[i].dir, up.rgba) }
             let image: Vec<ui.ImageId> = []

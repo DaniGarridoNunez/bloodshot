@@ -6,7 +6,7 @@ pub enum Knob {
     Pad, Corners, Shadow, Blur
     PointerSize, Smooth
     CamSize, Crop, Round, Border, CamShadow, Shrink, Light, Warmth, Contrast
-    MotionBlur, System, Mic
+    MotionBlur, System, Mic, Music
     Level, Speed
 }
 
@@ -36,6 +36,7 @@ pub fn Knob.spec(k: vial.desk.Knob) -> vial.desk.KnobSpec {
         .MotionBlur => vial.desk.KnobSpec { label: "Motion blur", lo: 0.0, hi: 1.0 }
         .System => vial.desk.KnobSpec { label: "System sound", lo: 0.0, hi: 2.0 }
         .Mic => vial.desk.KnobSpec { label: "Microphone", lo: 0.0, hi: 2.0 }
+        .Music => vial.desk.KnobSpec { label: "Music", lo: 0.0, hi: 2.0 }
         .Level => vial.desk.KnobSpec { label: "Level", lo: reel.MIN_LEVEL, hi: reel.MAX_LEVEL }
         // Doublings, so 0.5x to 1x is as long a drag as 4x to 8x.
         .Speed => vial.desk.KnobSpec { label: "Speed", lo: -2.0, hi: 4.0 }
@@ -99,6 +100,7 @@ pub fn Knob.get(k: vial.desk.Knob, e: reel.Edit, pick: Option<vial.desk.Pick>) -
         .MotionBlur => e.motion.blur
         .System => e.sound.system
         .Mic => e.sound.mic
+        .Music => if e.music is .Some(m) { m.level } else { 0.0 }
         .Level => if pick is .Some(p) { e.zooms[p.i].level } else { 0.0 }
         .Speed => if pick is .Some(p) { std.f32.log2(e.clips[p.i].speed.to_f32()) } else { 0.0 }
     }
@@ -124,6 +126,7 @@ pub fn Knob.set(k: vial.desk.Knob, mut e: reel.Edit, pick: Option<vial.desk.Pick
         .MotionBlur => e.motion.blur = x
         .System => e.sound.system = catch_one(x)
         .Mic => e.sound.mic = catch_one(x)
+        .Music => if e.music is .Some(m) { e.music = .Some(reel.Music { level: catch_one(x), ..m.clone() }) }
         .Level => if pick is .Some(p) {
             let focus = e.zooms[p.i].focus
             e.set_zoom(p.i, x, focus)
@@ -167,6 +170,8 @@ pub enum Choice {
     Back(reel.CamBack)
     /// The voice without the noise around it.
     Clean(bool)
+    /// No music.
+    Silence
     Pace(reel.Pace)
     /// Pick zooms again from what the pointer did.
     Rezoom
@@ -205,6 +210,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
         .Grade(i) => d.edit.camera.tone = reel.grades()[i].tone
         .Back(b) => d.edit.camera.back = b
         .Clean(on) => { d.edit.sound.clean = on; d.unclean = false }
+        .Silence => d.hush()
         .ShowCamera(on) => d.edit.camera.show = on
         .Shape(s) => d.edit.camera.shape = s
         .Spot { x, y } => { d.edit.camera.x = x; d.edit.camera.y = y; d.placed = true }

@@ -70,7 +70,7 @@ pub struct Seg {
     pub more: f32 = 0.0
 }
 
-/// One of a few, side by side, with a thumb that slides to the choice.
+/// One of a few, side by side, with a thumb that slides to the choice. There is no thumb while `at` is none of them.
 pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u64, item_w: f32, h: f32, pick: |u64| -> Msg) {
     // Where each choice starts, and where the last one ends.
     let from: Vec<f32> = [0.0]
@@ -79,11 +79,13 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
     v.stack(key, ui.Box { w: .Fixed { pt: all + 4.0 }, h: .Fixed { pt: h }, style: v.style(ui.Style {
         corners: .Capsule, bg: .Some(vial.kit.white(0.07)), pad: ui.Insets.all(2.0)
     }) }) { mut v =>
-        let x = v.spring("x", from[at], ui.motion.SETTLE)
-        let end = v.spring("end", from[at + 1], ui.motion.SETTLE)
-        v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: 0.0, right: all - end, bottom: 0.0 } }) }) { mut v =>
-            v.decorative()
-            v.rect("thumb", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(vial.kit.white(0.16)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.25 }) })
+        if at < items.len {
+            let x = v.spring("x", from[at], ui.motion.SETTLE)
+            let end = v.spring("end", from[at + 1], ui.motion.SETTLE)
+            v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: 0.0, right: all - end, bottom: 0.0 } }) }) { mut v =>
+                v.decorative()
+                v.rect("thumb", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(vial.kit.white(0.16)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.25 }) })
+            }
         }
         let ids: Vec<ui.Id> = []
         v.row("items", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -117,6 +119,11 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
 /// A labelled bar to drag. The whole bar is the handle and follows the pointer one to one.
 /// `shown` is the value as text.
 pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, vial.kit.Hold| -> Msg) {
+    vial.kit.slider_with(mut v, key, label, shown, w, value, lo, hi, send, { move _ => .Pass })
+}
+
+/// `input` sees every press and key before the slider does.
+pub fn slider_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, vial.kit.Hold| -> Msg, input: |move ui.InputEvent| -> ui.Reply<Msg>) {
     let share = ui.clamp01((value - lo) / (hi - lo))
     // One that goes both ways fills from its zero.
     let zero = std.num.max<f32>(0.0 - lo, 0.0) / (hi - lo)
@@ -147,7 +154,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32
             v.text("n", shown, v.style(ui.Style { font: vial.kit.digits(12.0), color: .Some(vial.kit.white(vial.kit.HALF)) }))
         }
     }
-    vial.kit.ringed(mut v)
+    v.on_input(input)
 }
 
 /// A row that turns something on or off. The whole row is the target.

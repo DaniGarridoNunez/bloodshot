@@ -88,8 +88,10 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
     if (!c) return nil;
     fd = open(asset.URL.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return nil;
-    format = [c copyCurrentSampleFormatDescription];
+    CMVideoFormatDescriptionRef format = [c copyCurrentSampleFormatDescription];
     CMVideoDimensions dim = CMVideoFormatDescriptionGetDimensions(format);
+    NSMutableArray *found = [NSMutableArray arrayWithObject:CFBridgingRelease(format)];
+    formats = found;
     size = simd_make_float2(dim.width, dim.height);
     duration = CMTimeGetSeconds(CMTimeRangeGetEnd(track.timeRange));
 
@@ -111,8 +113,12 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
         if (count == room) samples = realloc(samples, (room *= 2) * sizeof *samples);
         AVSampleCursorSyncInfo sync = c.currentSampleSyncInfo;
         if (sync.sampleIsFullSync || sync.sampleIsPartialSync) key = count;
+        if (key == count && track.formatDescriptions.count > 1) {
+            id own = CFBridgingRelease([c copyCurrentSampleFormatDescription]);
+            if (!CFEqual((__bridge CFTypeRef)own, (__bridge CFTypeRef)found.lastObject)) [found addObject:own];
+        }
         double pts = CMTimeGetSeconds(c.presentationTimeStamp) + shift;
-        samples[count] = (Sample) { .pts = pts, .offset = at.offset, .size = (uint32_t)at.length, .key = key };
+        samples[count] = (Sample) { .pts = pts, .offset = at.offset, .size = (uint32_t)at.length, .key = key, .format = (uint32_t)found.count - 1 };
         // A picture shown before its own key frame leans on the group before that as well.
         if (key > 0 && pts < samples[key].pts) samples[count].key = samples[key - 1].key;
         count++;
@@ -145,7 +151,6 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
 
 - (void)dealloc {
     if (fd >= 0) close(fd);
-    if (format) CFRelease(format);
     free(samples);
     free(order);
 }
@@ -153,6 +158,12 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
 @end
 
 enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
+
+static void end(VTDecompressionSessionRef vt) {
+    VTDecompressionSessionWaitForAsynchronousFrames(vt);
+    VTDecompressionSessionInvalidate(vt);
+    CFRelease(vt);
+}
 
 @implementation Lane {
     Film *film;
@@ -288,7 +299,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
     };
     VTDecompressionSessionRef vt = NULL;
-    uint32_t next = UINT32_MAX, began = 0;
+    uint32_t next = UINT32_MAX, began = 0, format = 0;
     int64_t target = -1;
     pthread_mutex_lock(&lock);
     while (!stopped) {
@@ -303,7 +314,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
         }
         if (!vt) {
             next = UINT32_MAX;
-            if (VTDecompressionSessionCreate(NULL, film->format, NULL, (__bridge CFDictionaryRef)out, NULL, &vt) != noErr) {
+            if (VTDecompressionSessionCreate(NULL, (__bridge CMFormatDescriptionRef)film->formats[format], NULL, (__bridge CFDictionaryRef)out, NULL, &vt) != noErr) {
                 memset(broken, 1, film->count);
                 pthread_cond_broadcast(&changed);
                 break;
@@ -320,6 +331,15 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
         if (next > target || next < key) next = began = key;
         uint32_t now = next++;
         Sample s = film->samples[now];
+        if (s.format != format) {
+            // Another recording begins here, and its pictures need a decoder of their own.
+            pthread_mutex_unlock(&lock);
+            end(vt);
+            vt = NULL;
+            format = s.format;
+            pthread_mutex_lock(&lock);
+            continue;
+        }
         // Shown before the key frame this began at, so it leans on pictures from before that.
         if (s.key < began) continue;
         // The key frame is there long before the last of up to a second of pictures, and stands in for it.
@@ -338,7 +358,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
             CMBlockBufferCreateWithMemoryBlock(NULL, NULL, size, NULL, NULL, 0, size, kCMBlockBufferAssureMemoryNowFlag, &bytes);
             CMBlockBufferGetDataPointer(bytes, 0, NULL, NULL, &into);
             OSStatus ok = pread(film->fd, into, size, s.offset) == (ssize_t)size ? noErr : kVTVideoDecoderBadDataErr;
-            if (ok == noErr) ok = CMSampleBufferCreateReady(NULL, bytes, film->format, 1, 0, NULL, 1, &size, &sample);
+            if (ok == noErr) ok = CMSampleBufferCreateReady(NULL, bytes, (__bridge CMFormatDescriptionRef)film->formats[format], 1, 0, NULL, 1, &size, &sample);
             if (ok == noErr) {
                 VTDecodeFrameFlags how = kVTDecodeFrame_EnableAsynchronousDecompression | (asked ? 0 : kVTDecodeFrame_DoNotOutputFrame);
                 ok = VTDecompressionSessionDecodeFrameWithOutputHandler(vt, sample, how, NULL, ^(OSStatus status, VTDecodeInfoFlags flags, CVImageBufferRef image, CMTime pts, CMTime dur) {
@@ -353,11 +373,7 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
         pthread_mutex_lock(&lock);
     }
     pthread_mutex_unlock(&lock);
-    if (vt) {
-        VTDecompressionSessionWaitForAsynchronousFrames(vt);
-        VTDecompressionSessionInvalidate(vt);
-        CFRelease(vt);
-    }
+    if (vt) end(vt);
 }
 
 @end

@@ -243,6 +243,26 @@ pub struct Job {
     pub progress: f32
 }
 
+/// How two recordings become one, as `reel.join` says. In seconds of the new screen film.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Join {
+    /// Where the first ends, and where the second begins and ends.
+    pub end: f64
+    pub at: f64
+    pub to: f64
+    /// `cam_start` of the second by itself, and of both together.
+    pub cam_b: f64
+    pub cam: f64
+    /// Added to the numbers of the second's pointer pictures.
+    pub cursors: u32
+    /// 1 when the first (`a`) or the second (`b`) has this sound.
+    pub system_a: u32
+    pub mic_a: u32
+    pub system_b: u32
+    pub mic_b: u32
+    pub zero: u32 = 0
+}
+
 /// `Heard.phase`. `IDLE`, `DONE` and `FAILED` mean the same as for a recording.
 /// The language is being fetched from Apple.
 pub const FETCHING: u32 = 8u32
@@ -276,6 +296,10 @@ pub const TRACK_MIC: u32 = 1u32
 pub const TRAY_IDLE: u32 = 0u32
 pub const TRAY_REC: u32 = 1u32
 pub const TRAY_PAUSED: u32 = 2u32
+
+/// What `strip_take` and `portrait_take` answer when none is ready, and when no more will come.
+pub const NOT_YET: i32 = -1
+pub const NO_MORE: i32 = -2
 
 /// What `tray_took` answers.
 pub const PICK_NONE: u32 = 0u32
@@ -359,6 +383,16 @@ pub service Host {
     fn clean(on: bool)
     /// How far that is: `IDLE` when it is off or there is no microphone, then `WORKING`, `DONE` or `FAILED`.
     fn cleaned(mut out: lens.Job)
+    /// Copies the sound file `from` to the path `to` and listens to it, in the background.
+    fn bring(from: str, to: str)
+    /// How far that is. When it `FAILED`, `error` says why and there is nothing at `to`.
+    fn brought(mut out: lens.Job)
+    /// Lays the song at `path` under the video, an empty path for none. `level` is `reel.Music.level`. It plays
+    /// once it was listened to, and an export with sound waits for that.
+    fn music(path: str, level: f32)
+    /// How far that is: `IDLE` without a song. When it `FAILED` there is none in the preview, and an export with
+    /// sound fails.
+    fn song(mut out: lens.Job)
     /// The baked frames. Frame `i` is shown at output second `i / fps`.
     fn frames(frames: [reel.Frame], fps: u32)
     fn style(s: reel.Style)
@@ -370,8 +404,9 @@ pub service Host {
     /// how many were written. The first call starts looking all through the camera film, in the background. What
     /// it finds is kept as `faces.bin` in the take's folder.
     fn faces(from: u64, mut out: [reel.Face]) -> u64
-    /// How far that is: `IDLE` before the first call and without a camera, then `WORKING`, `DONE` or `FAILED`. An
-    /// export does not wait for it, because the frames it draws are baked before.
+    /// How far that is, and starts it too: `WORKING` also while the take opens, then `DONE` or `FAILED`, or `IDLE`
+    /// when there is no camera film to look at. All rows are there once it is not `WORKING`. An export does not
+    /// wait for it, because the frames it draws are baked before.
     fn faced(mut out: lens.Job)
     /// The picture for `reel.BG_IMAGE`. Empty for none.
     fn backdrop(path: str)
@@ -389,9 +424,10 @@ pub service Host {
     /// last call. Valid until the second call after this one.
     fn preview(w: u32, h: u32) -> u64
 
-    /// Starts making `n` pictures spread evenly over the whole take, each `w` by `h` pixels.
+    /// Starts making `n` pictures spread evenly over the whole take, each `w` by `h` pixels. Most come twice, the
+    /// first time from a moment nearby.
     fn strip(n: u32, w: u32, h: u32)
-    /// Writes the next finished one as RGBA8 and returns its index, or -1 when none is ready.
+    /// Writes the next finished one as RGBA8 and returns its index, or `NOT_YET` or `NO_MORE`.
     fn strip_take(mut rgba: [u8]) -> i32
     /// Starts making the camera picture of output second `at` once with each of `styles`, `w` by `h` pixels:
     /// framed, mirrored and toned as they say, without a shape, and with what is behind the person. None
@@ -420,13 +456,26 @@ pub service Host {
     fn hear_stop()
     fn heard(mut out: lens.Heard)
 
-    /// Reads all text on the screen of the take in `dir`, in the background. Takes the place of a run that is
-    /// still going. At `DONE`, `lens.secrets` answers what to cover.
+    /// Reads all text on the screen of the take in `dir` and finds the faces there, in the background. Takes the
+    /// place of a run that is still going. At `DONE`, `lens.secrets` answers what to cover.
     fn search(dir: str)
     fn search_stop()
     fn searched(mut out: lens.Found)
     /// Fills what a `reel.Reading` is made of, as long as `Found` says.
     fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32])
+
+    /// Makes one recording of those in the folders `first` and `second`, in the background and in a folder of its
+    /// own: the films, the pointer pictures, and what else `first` has that belongs to its edit. The rest is for
+    /// the caller to write. Neither of the two is touched. Takes the place of a run that is still going.
+    fn join(j: lens.Join, first: str, second: str)
+    /// Also removes what was made.
+    fn join_stop()
+    fn joined(mut out: lens.Job)
+    /// The path of the new folder once that is `DONE`. It has the name of `first` and is on the same disk.
+    fn join_dir(mut out: [u8]) -> u64
+    /// Puts the folder `made` in the place of the folder `dir`, and that one where `made` was, in one step.
+    /// False when nothing changed.
+    fn swap(made: str, dir: str) -> bool
 
     /// Opens the share sheet of the system for the file at `path`: in the front window of the app, at
     /// the pointer.
@@ -437,6 +486,8 @@ pub service Host {
     fn tray_took() -> u32
     /// The path of the last file the Finder asked to open.
     fn tray_file(mut out: [u8]) -> u64
+    /// The next click of the right button on the editor, as points from its top left. False when there is none.
+    fn right_click(mut at: [f32]) -> bool
 }
 
 /// Zero-filled bytes as text.
@@ -446,8 +497,8 @@ pub fn text(bytes: [u8]) -> str {
     std.text.from_utf8_lossy(bytes[0..n])
 }
 
-/// Covers for all secrets that `search` found, once it is `DONE`. Empty before that. `duration` is that of the
-/// take. `reel.Edit.add_covers` puts them into the edit.
+/// Covers for all secrets and faces that `search` found, once it is `DONE`. Empty before that. Those for a face have
+/// `reel.Cover.face`. `duration` is that of the take. `reel.Edit.add_covers` puts them into the edit.
 pub fn secrets(duration: f64) -> Vec<reel.Cover> needs { lens.Host } {
     let f = lens.Found { phase: IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
     lens.Host.searched(mut f)

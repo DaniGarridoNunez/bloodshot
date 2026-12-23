@@ -1,5 +1,5 @@
-// Reads the text on the screen of a recording, for `reel.hide_secrets` to judge. It goes through the film
-// once, compares each picture with what was read last, and reads the rows that changed.
+// Reads the text on the screen of a recording and finds the faces, for `reel.hide_secrets` to judge. It goes through
+// the film once, compares each picture with what was read last, and reads the rows that changed.
 #import "compose.h"
 #import <Accelerate/Accelerate.h>
 #import <Vision/Vision.h>
@@ -7,11 +7,6 @@
 
 // Seconds between two looks while something changes. Text that is gone sooner is not found.
 static const double EVERY = 0.1;
-// Rows are compared in bands this high, about half a line of text on a Retina screen.
-enum { BAND = 16 };
-// Pictures narrower than this come from a display with one pixel to a point. Its letters are too small to
-// read, twice the size they are not.
-enum { FINE = 2560 };
 
 @interface Search : NSObject {
 @public
@@ -27,6 +22,7 @@ enum { FINE = 2560 };
     vImage_Buffer known; // The luma that was read last.
     NSMutableDictionary<NSString *, NSNumber *> *places;
     VNRecognizeTextRequest *read;
+    Crowd *crowd;
 }
 
 - (instancetype)initIn:(NSString *)f {
@@ -41,6 +37,7 @@ enum { FINE = 2560 };
     read.recognitionLevel = VNRequestTextRecognitionLevelFast;
     // It would turn a key into words.
     read.usesLanguageCorrection = NO;
+    crowd = Crowd.new;
     return self;
 }
 
@@ -92,6 +89,7 @@ static unsigned char plain(unichar c) {
     // With room for the lines that are cut by its edges.
     size_t top = from > 3 ? (from - 3) * BAND : 0, bottom = MIN(h, (to + 3) * BAND);
     vImage_Buffer part = { (uint8_t *)known.data + top * known.rowBytes, bottom - top, w, known.rowBytes }, large = {};
+    // Its letters are too small to read. Twice the size they are not.
     if (w < FINE) {
         vImageBuffer_Init(&large, part.height * 2, w * 2, 8, kvImageNoFlags);
         vImageScale_Planar8(&part, &large, NULL, kvImageNoFlags);
@@ -116,6 +114,22 @@ static unsigned char plain(unichar c) {
     }
     [glances appendBytes:&g length:sizeof g];
     return true;
+}
+
+// Puts each of the `faces` in a picture to the lines that were read in the same rows, which are those of the glances
+// from `g` on.
+- (void)add:(NSData *)faces from:(size_t)g {
+    const Row *f = faces.bytes;
+    for (uint32_t more = 0; g < glances.length / sizeof(Glance); g++) {
+        Glance *look = (Glance *)glances.mutableBytes + g;
+        look->first += more;
+        for (size_t i = 0; i < faces.length / sizeof *f; i++) {
+            float middle = f[i].y + f[i].h / 2;
+            if (middle < look->top || middle > look->bottom) continue;
+            [rows replaceBytesInRange:NSMakeRange((look->first + look->n) * sizeof *f, 0) withBytes:&f[i] length:sizeof *f];
+            look->n++, more++;
+        }
+    }
 }
 
 // Which bands of `now` are not what was read last.
@@ -176,6 +190,19 @@ static unsigned char plain(unichar c) {
             if (![self compare:now into:changed]) since = -1;
             else if (since < 0) since = t;
             if (since >= 0 && until - last >= EVERY) {
+                // Letters are read on the CPU, faces are found on the GPU.
+                dispatch_group_t both = dispatch_group_create();
+                __block NSData *faces;
+                __block NSError *wrong;
+                double began = since;
+                dispatch_group_async(both, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                    @autoreleasepool {
+                        NSError *e;
+                        faces = [crowd look:now in:changed since:began error:&e];
+                        wrong = e;
+                    }
+                });
+                size_t looked = glances.length / sizeof(Glance);
                 for (size_t from = 0, to; ok && from < bands; from = to) {
                     for (to = from; to < bands && !changed[to]; to++) {}
                     from = to;
@@ -188,6 +215,9 @@ static unsigned char plain(unichar c) {
                         memcpy((uint8_t *)known.data + j * known.rowBytes, y + j * CVPixelBufferGetBytesPerRowOfPlane(now, 0), known.width);
                     ok = [self look:from to:to since:since at:t error:&error];
                 }
+                dispatch_group_wait(both, DISPATCH_TIME_FOREVER);
+                if (faces) [self add:faces from:looked];
+                else if (ok) ok = false, error = wrong;
                 last = t;
                 since = -1;
             }

@@ -13,13 +13,14 @@ priv fn column(d: vial.desk.Desk, right: bool) -> Vec<(str, Vec<(str, str)>)> {
     let file: Vec<(str, str)> = [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), ("Export", "⌘E"), ("Copy video", "⇧⌘C"), ("Close", "⌘W")]
     if right { return [("Move", play), ("Timeline", see), ("Video", file)] }
     let cut: Vec<(str, str)> = []
-    if !d.phone() { cut.push(("Cut the pauses", "T")) }
+    if d.pointed() { cut.push(("Cut the pauses", "T")) }
     cut.push(("Split", "S"))
     cut.push(("Remove before, after", "X  ⇧X"))
     cut.push(("Add zoom", "Z"))
     if d.take.cam_w > 0 { cut.push(("Add camera scene", "C")) }
     cut.push(("Hide, light up, magnify", "H  L  M"))
     cut.push(("Find secrets", "⌘F"))
+    cut.push(("Add a recording", "A"))
     let block: Vec<(str, str)> = [("Move", "⌥←  ⌥→"), ("Longer, shorter", "⌥⇧→  ⌥⇧←"), ("Delete", "⌫"), ("Deselect", "esc")]
     [("Edit", cut), ("Selected block", block)]
 }

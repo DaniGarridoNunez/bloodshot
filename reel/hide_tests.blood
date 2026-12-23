@@ -2,11 +2,14 @@
 /// the rows that changed. Then every picture is checked for a secret that shows.
 namespace reel
 
-/// A line of text at a place, 0..1 of the screen. A character is `WIDE` by `HIGH`.
+/// A line of text at a place, 0..1 of the screen. A character is `WIDE` by `HIGH`. One that begins with `FACE` is a
+/// face, `SKULL` wide and high. It moves its lips when the rest of its text changes.
 priv struct Shown { text: str, x: f32, y: f32 }
 
 priv const WIDE: f32 = 0.006
 priv const HIGH: f32 = 0.02
+priv const SKULL: f32 = 0.04
+priv const FACE: str = "face "
 priv const FPS: f64 = 60.0
 
 priv const MAIL: str = "jane.doe@example.com"
@@ -30,7 +33,10 @@ priv fn news(a: [Shown], b: [Shown]) -> Vec<Shown> {
     out
 }
 
-/// `misread` is what the reader makes of a line in the look with that number.
+priv fn is_face(s: Shown) -> bool { s.text.starts_with(FACE) }
+priv fn high(s: Shown) -> f32 { if is_face(s) { SKULL } else { HIGH } }
+
+/// `misread` is what the reader makes of a line in the look with that number. It overlooks a face by reading nothing.
 priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading {
     let r = reel.Reading {}
     let texts: std.Map<str, u32> = std.Map.new()
@@ -47,13 +53,20 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
         let (top, bottom): (f32, f32) = (2.0, -1.0)
         for s in changed {
             top = std.f32.min(top, s.y)
-            bottom = std.f32.max(bottom, s.y + HIGH)
+            bottom = std.f32.max(bottom, s.y + high(s))
         }
         let first = r.rows.len().to_u32()
         for s in film[f] {
             // Nobody can read half a line.
-            if s.y < 0.0 || s.y + HIGH > 1.0 || s.y + HIGH < top || s.y > bottom { continue }
+            if s.y < 0.0 || s.y + high(s) > 1.0 || s.y + high(s) < top || s.y > bottom { continue }
             let text = misread(r.glances.len(), s.text)
+            if text == "" { continue }
+            if is_face(s) {
+                let then = f
+                while then > 0 && film[then - 1].any({ o => o.text == s.text && o.x == s.x && o.y == s.y }) { then -= 1 }
+                r.rows.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: (then.to_f64() / FPS * 1000.0).to_u32(), len: 0 })
+                continue
+            }
             let from = texts.get_cloned(text).unwrap_or(r.text.len().to_u32())
             if from.to_u64() == r.text.len() {
                 texts.insert(text.clone(), from)
@@ -91,6 +104,19 @@ priv fn leak(covers: [reel.Cover], secret: str, film: [Vec<Shown>]) -> f64 {
                 if y1 > y0 && !hidden { return t }
                 break
             }
+        }
+    }
+    -1.0
+}
+
+/// The first time at which some of a face shows whose text begins with `who`, or -1.
+priv fn seen(covers: [reel.Cover], who: str, film: [Vec<Shown>]) -> f64 {
+    for f in 0..film.len {
+        let t = f.to_f64() / FPS
+        for s in film[f] {
+            if !is_face(s) || !s.text.starts_with(who) { continue }
+            let (y0, y1) = (std.f32.max(s.y, 0.0), std.f32.min(s.y + SKULL, 1.0))
+            if !(covers.any { c => t >= c.at.a && t <= c.at.b && s.x >= c.x && s.x + SKULL <= c.x + c.w && y0 >= c.y && y1 <= c.y + c.h }) { return t }
         }
     }
     -1.0
@@ -192,6 +218,23 @@ test "a page scrolls beside a list that stands still" {
     assert leak(covers_for(f), TOKEN, f) == -1.0
 }
 
+test "two pages with a name in common do not move" {
+    let f = film(4.0, { t =>
+        let first = t < 2.0
+        let page = [written("line ${i} of the ${if first { "chat" } else { "call" }}", 0.1, 0.3 + 0.05 * i.to_f32()) for i in 0..8]
+        page.push(if first { written("Ana Ruiz", 0.1, 0.1) } else { written("Ana Ruiz", 0.6, 0.6) })
+        if first {
+            page.push(written(MAIL, 0.2, 0.2))
+            page.push(written("${FACE}ana", 0.05, 0.1))
+        }
+        page
+    })
+    let c = covers_for(f)
+    assert leak(c, MAIL, f) == -1.0 && seen(c, FACE, f) == -1.0
+    // Nothing went from one place to the other, so no cover holds the way between them.
+    assert c.len() == 2 && !(c.any { c => c.w > 0.2 || c.h > 0.1 })
+}
+
 test "a window that is dragged takes its cover along" {
     let f = film(4.0, { t =>
         let d = 0.3 * moved_by(t, 1.0, 2.0)
@@ -251,4 +294,102 @@ test "covers are long enough to edit and lie inside the take" {
     let c = covers_for(film(3.0, { t => if t < 2.95 { [] } else { [written(MAIL, 0.95, 0.98)] } }))
     assert c.len() == 1 && c[0].at.b <= 3.0 && c[0].at.b - c[0].at.a >= reel.MIN_SPAN
     assert c[0].x + c[0].w <= 1.0 && c[0].y + c[0].h <= 1.0 && c[0].h >= reel.MIN_COVER
+}
+
+/// Who talks looks different in each picture.
+priv fn talking(who: str, x: f32, y: f32, t: f64) -> Shown { written("$FACE$who ${(t * FPS).round().to_u32()}", x, y) }
+
+/// A talk of 40 lines, moved up by `up`, with a face beside each and faces in a list that stands still.
+priv fn chat(up: f32) -> Vec<Shown> {
+    let out: Vec<Shown> = []
+    for i in 0..40 {
+        let y = 0.09 * i.to_f32() - up
+        if y <= -SKULL || y >= 1.0 { continue }
+        out.push(written("${FACE}talk $i", 0.3, y))
+        out.push(written("what number $i said", 0.4, y))
+    }
+    for i in 0..12 { out.push(written("${FACE}list $i", 0.05, 0.05 + 0.075 * i.to_f32())) }
+    out
+}
+
+test "a face that stays is under one cover with its hair for as long as it is there" {
+    let f = film(6.0, { t =>
+        let out = [written("hello there", 0.1, 0.9)]
+        if t >= 1.0 && t < 4.0 { out.push(written("${FACE}ana", 0.5, 0.4)) }
+        out
+    })
+    let c = covers_for(f)
+    assert c.len() == 1 && seen(c, FACE, f) == -1.0 && c[0].face == 1
+    assert (c[0].at.a - 1.0).abs() < 0.02 && (c[0].at.b - 4.0).abs() < 0.12
+    assert c[0].y < 0.4 - SKULL * 0.4 && c[0].h < SKULL * 2.0 && c[0].w < SKULL * 2.0
+}
+
+test "a face that is overlooked for a while keeps its cover" {
+    let f = film(6.0, { t => [talking("ana", 0.5, 0.4, t), talking("ben", 0.2, 0.4, t)] })
+    // Ana turns her head: at the start, in the middle, and now and then.
+    let r = read_all(f, { look, s => if s.starts_with("${FACE}ana") && (look < 3 || look >= 20 && look < 45 || look % 7 == 0) { "" } else { s.clone() } })
+    let c = reel.hide_secrets(r, 6.0)
+    assert seen(c, FACE, f) == -1.0
+    assert c.len() == 2 && c[0].face != c[1].face
+}
+
+test "a face that is found late was there since its picture was" {
+    let f = film(6.0, { t => [written("${FACE}ana", 0.5, 0.4), written("line ${t.to_u32()}", 0.6, 0.4)] })
+    let c = reel.hide_secrets(read_all(f, { look, s => if look < 3 && s.starts_with(FACE) { "" } else { s.clone() } }), 6.0)
+    assert seen(c, FACE, f) == -1.0 && c.len() == 1
+}
+
+test "faces scroll beside a list of faces that stands still" {
+    for speed in [0.4f64, 1.5, 6.0] {
+        let f = film(4.5, { t => chat(1.15 * moved_by(t, 1.0, 1.0 + 1.15 / speed)) })
+        // One in nine that moves is overlooked. The host never loses a face whose picture stays the same.
+        let c = reel.hide_secrets(read_all(f, { look, s => if s.starts_with("${FACE}talk") && (look * 5 + s.len) % 9 == 0 { "" } else { s.clone() } }), 4.5)
+        assert seen(c, "${FACE}list", f) == -1.0
+        assert seen(covers_for(f), FACE, f) == -1.0
+        // Each stays the same face on its way: 40 in the talk and 12 in the list.
+        assert !(covers_for(f).any { c => c.face > 52 })
+        // The list stands still, and so do its covers.
+        for i in 0..12 { assert [c for c in covers_for(f) if c.x < 0.1 && (c.y + c.h * 0.44 - 0.07 - 0.075 * i.to_f32()).abs() < 0.02].len() == 1 }
+    }
+}
+
+test "faces in a photo that is dragged without a word on it stay hidden" {
+    let f = film(3.0, { t =>
+        let d = moved_by(t, 1.0, 1.3)
+        [written("${FACE}$i", 0.1 + 0.1 * i.to_f32() + 0.5 * d, 0.2 + 0.4 * d) for i in 0..3]
+    })
+    let c = covers_for(f)
+    assert seen(c, FACE, f) == -1.0
+    assert !(c.any { c => c.face > 3 })
+}
+
+test "one face can be let free, wherever it goes" {
+    let f = film(5.0, { t => [talking("ana", 0.2 + 0.4 * moved_by(t, 1.0, 3.0), 0.4, t), talking("ben", 0.2, 0.6, t), written("mail $MAIL", 0.5, 0.9)] })
+    let c = covers_for(f)
+    let ana = (c.find { c => c.at.a == 0.0 && c.y < 0.45 }).unwrap_or(c[0]).face
+    c.retain { c => c.face != ana }
+    assert seen(c, "${FACE}ben", f) == -1.0 && leak(c, MAIL, f) == -1.0
+    assert !(c.any { c => c.y < 0.5 })
+}
+
+test "somebody who leans over moves their cover in steps" {
+    let f = film(6.0, { t => [talking("ana", 0.4 + 0.1 * moved_by(t, 1.0, 2.0) + 0.002 * (t * 7.0).sin().to_f32(), 0.4, t)] })
+    let c = covers_for(f)
+    assert seen(c, FACE, f) == -1.0
+    assert c.len() < 9 && !(c.any { c => c.face != 1 })
+}
+
+test "a heading that leaves while its like comes in does not lead the cover astray" {
+    // Twelve kinds of rows, again and again, between two headings that read the same.
+    let shots = film(1.5) { t =>
+        let up = 0.1 * moved_by(t, 0.5, 0.6)
+        let out: Vec<Shown> = []
+        for i in 0..40 {
+            let y = 0.012 + 0.03 * i.to_f32() - up
+            let text = if i == 1 || i == 34 { "Overview" } else if i == 33 { "key $TOKEN" } else { "row of kind ${i % 12}" }
+            if y > -HIGH && y < 1.0 { out.push(written(text, 0.1, y)) }
+        }
+        out
+    }
+    assert leak(covers_for(shots), TOKEN, shots) == -1.0
 }

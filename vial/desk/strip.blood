@@ -19,7 +19,8 @@ pub struct Strip {
     w: u32
     /// One for each picture, `none` until it arrived.
     images: Vec<ui.ImageId>
-    got: u32 = 0
+    /// All of them came, the exact ones too.
+    full: bool = false
     length: f64
     system: vial.desk.Loud = vial.desk.Loud {}
     mic: vial.desk.Loud = vial.desk.Loud {}
@@ -37,7 +38,7 @@ pub fn Strip.start(take: reel.Take) -> vial.desk.Strip needs { lens.Host } {
 }
 
 fn Strip.waiting(s: vial.desk.Strip, now: f64) -> bool {
-    (s.got.to_u64() < s.images.len() || s.want_system || s.want_mic) && now < s.until
+    (!s.full || s.want_system || s.want_mic) && now < s.until
 }
 
 fn Strip.listen(mut s: vial.desk.Strip, now: f64) needs { lens.Host } {
@@ -74,11 +75,11 @@ fn Strip.heard(s: vial.desk.Strip, sound: reel.Sound) -> Vec<f32> {
 /// At most four pictures a turn, so that a turn stays short.
 fn Strip.take(mut s: vial.desk.Strip) -> Vec<vial.desk.Upload> needs { lens.Host } {
     let out: Vec<vial.desk.Upload> = []
-    while out.len() < 4 && s.got.to_u64() < s.images.len() {
+    while out.len() < 4 && !s.full {
         let rgba: Vec<u8> = [0u8 for _ in 0..(s.w * TALL * 4u32)]
         let i = lens.Host.strip_take(mut rgba)
+        s.full = i == lens.NO_MORE
         if i < 0 { break }
-        s.got += 1
         out.push(vial.desk.Upload { index: i.to_u32(), rgba: move rgba, w: s.w, h: TALL })
     }
     out

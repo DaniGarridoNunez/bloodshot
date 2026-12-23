@@ -111,12 +111,12 @@ priv fn carve(at: reel.Span, spans: Vec<reel.Span>, least: f64) -> Vec<(reel.Spa
 /// itself must be what matters. None on a phone either: a finger on it is not in the events, so a
 /// silence there may be the very thing to see.
 priv fn pauses(take: reel.Take, events: [reel.Event], loud: [f32], rate: f64) -> Vec<reel.Span> {
-    if take.source == .Phone { return [] }
     let busy = handled(take, events)
     // The viewer looks at the whole picture first.
     if busy.len() > 0 { busy[0].a -= INTRO }
     for v in speech(loud, rate) { busy.push(reel.Span { a: v.a - BEFORE_VOICE, b: v.b + AFTER_VOICE }) }
     if busy.is_empty() { return [] }
+    for p in made_of(take) { if p.source == .Phone { busy.push(p.at) } }
     busy.sort_by { p, q => p.a.cmp(q.a) }
     let out: Vec<reel.Span> = []
     let end: f64 = 0.0
