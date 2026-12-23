@@ -375,8 +375,7 @@ static int differ(const Probe *p, const uint8_t *grid, int w, int h, int dx, int
             }
             return;
         }
-        // `Search` passes on only what lies in rows that changed.
-        if (changed[(int)CGRectGetMidY(at) / BAND] && [self turned:all since:seen + 1 in:screen] && [self bare:all in:screen]) put(at, BARE);
+        if ([self turned:all since:seen + 1 in:screen] && [self bare:all in:screen]) put(at, BARE);
         else [still appendBytes:&(Missed){ at, seen, astray || turned } length:sizeof(Missed)];
     };
     for (size_t i = 0; i < known.length / sizeof *old; i++) ask(old[i], looked, false);

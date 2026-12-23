@@ -363,7 +363,10 @@ A face goes through the same rules as a line of text. It is a `Row` without lett
   goes in a call has several. `Edit.add_covers` gives numbers that no other face in the edit has: each search counts
   from 1 on, and the recording may be made of two.
 - The cover of a profile picture hides all of the picture. In a larger one it hides the head with its hair.
-- Nothing is followed from one recording into another that was added to it.
+- Nothing is followed from one recording into another that was added to it. The first picture after the cut mostly has a
+  time some microseconds before it, because a film rounds down. It counts as after the cut.
+- The host tells of one picture in a glance for each stretch of rows that changed, all with the same time. They are
+  judged together, as one look.
 - One pass finds both. Whoever asks for faces after secrets has the answer at once.
 - `test_secrets.sh` draws its people, from a profile picture of 24 points to a video call. On a display
   with one pixel to a point a look misses half of those of 24 points, which the next looks make up for. It misses
