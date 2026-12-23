@@ -467,6 +467,8 @@ bottom, and make way for a caption that is there too.
   two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
   are covers like any other, added in one step. The answer says what was looked for and that something can be missed,
   also when nothing was found.
+- Nothing is said on the picture below an open menu or the list of shortcuts, and what floats lets nothing through: the
+  toolkit blurs only what does not float itself.
 - "Hide a word…" in the same menu hides a name wherever it stands, such as that of a client. Its row turns into the
   field. `reel/named.blood` compares letters and digits only, and forgives one misread letter in a long word. The
   reader knows Latin letters. Whoever types a second word has the answer at once.

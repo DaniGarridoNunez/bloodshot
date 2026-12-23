@@ -1893,6 +1893,21 @@ test "all zooms go from the menu of one, as one step" {
     }
 }
 
+test "a zoom gets closer in steps of a tenth, by hand and by key" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        send(mut d, .Turn { knob: .Level, to: 3.08, hold: .Up })
+        assert close(d.edit.zooms[0].level.to_f64(), 3.1) && Knob.Level.show(d.edit.zooms[0].level) == "3.1×"
+        // One key press of the slider is a fortieth of its way.
+        let step = (reel.MAX_LEVEL - reel.MIN_LEVEL) / 40.0
+        send(mut d, .Turn { knob: .Level, to: d.edit.zooms[0].level + step, hold: .Up })
+        assert Knob.Level.show(d.edit.zooms[0].level) == "3.2×"
+        send(mut d, .Turn { knob: .Level, to: d.edit.zooms[0].level - step, hold: .Up })
+        assert Knob.Level.show(d.edit.zooms[0].level) == "3.1×"
+    }
+}
+
 test "all zooms take the level of the one in hand, as one step" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -2078,6 +2093,19 @@ test "moving the camera, or pulling at its corner, opens its page as a click doe
             swipe(mut d, (x, y), (x - 0.1, y - 0.1))
             assert d.page is .Camera && d.pick is .None && d.edit.camera != d.old.camera
         }
+    }
+}
+
+test "nothing is said below an open menu, and it is said again after it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.say("Saved.", .None)
+        for open in [vial.desk.Msg.Marks(true), .Add(.Menu(true)), .Keys(true), .AboutSong(100.0, 100.0)] {
+            send(mut d, open.clone())
+            assert d.spoken() is .None
+        }
+        send(mut d, .Menu(.None))
+        assert d.spoken() is .Some(n) && n.text == "Saved."
     }
 }
 
