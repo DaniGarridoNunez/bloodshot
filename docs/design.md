@@ -699,11 +699,11 @@ icon, asks for no permission and ends when the agent's program does. Nothing of 
 - The list of recordings gives their names, dates and lengths, and nothing of what is in them. A covered
   part is covered in every picture it gives, and `look` does not say where on the screen covers are. What the search
   finds under a cover, beside the crop or in a part that is cut out counts as not found, in the same words, or an
-  agent could ask for one word after the other. What counts is the box of the letters alone, `reel.bare_secrets`: a
-  gap between covers shows something when a square of an eighth of a line fits into it. Then nothing changes at all, so it has to search again once more of
-  the screen shows. When some of it can be seen, the rest beside the crop is hidden along with it. A recording
-  whose edit cannot be read is refused altogether, because what was hidden in it would show, until the person has
-  opened it in the app.
+  agent could ask for one word after the other. What counts is the box of the letters alone, where and when they were
+  read and not where they may have come from: `reel.find_secrets`. A gap between covers shows something when a square
+  of an eighth of a line fits into it. Then nothing changes at all, so it has to search again once more of the screen
+  shows. When some of it can be seen, the rest beside the crop is hidden along with it. A recording whose edit cannot
+  be read is refused altogether, because what was hidden in it would show, until the person has opened it in the app.
 - `server/discover` and the version from 2026-07-28 are answered as well as `initialize` and the four versions
   before it.
 - It is told where the person speaks over the video, and cannot change that.

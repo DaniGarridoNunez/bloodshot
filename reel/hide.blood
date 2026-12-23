@@ -62,9 +62,9 @@ pub struct Reading {
 priv struct Area { x0: f32, y0: f32, x1: f32, y1: f32 }
 
 /// A box that must be covered from `a` to `b`, and in it `bare`, the box of the text or the face alone. `high` is the
-/// height of its text, `face` the number of a face.
+/// height of its text, `face` the number of a face. All the time it was `read` there: nothing of it is a guess.
 @derive(Copy)
-priv struct Patch { a: f64, b: f64, at: Area, bare: Area, high: f32, face: u32 }
+priv struct Patch { a: f64, b: f64, at: Area, bare: Area, high: f32, face: u32, read: bool = false }
 
 /// What was read of one picture. The host tells it in a glance for each stretch of rows that changed, but it is one
 /// moment: what leaves one of them can be in another, and a cut lies before all of them.
@@ -117,8 +117,10 @@ priv fn after_cut(looks: [Sight], n: u64) -> bool { n > 0 && looks[n].began > lo
 priv struct Seen {
     /// The `from` of a face is its number.
     row: reel.Row
-    /// Its secrets, by where they begin and end across the picture.
+    /// Its secrets, by where they begin and end across the picture. The first `own` are in what was read, the rest it
+    /// has from the lines before it.
     parts: Vec<(f32, f32)>
+    own: u64 = 0
     a: f64
     b: f64
     /// The looks that found it first and that found it gone.
@@ -150,9 +152,12 @@ priv struct Meaning { read: Vec<u8>, parts: Vec<reel.Part>, label: bool, field: 
 /// `word` they hide that and every face.
 pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.Cover> { covers_of(patches(r, duration, word), duration) }
 
-/// What `hide_secrets` hides, without the air around it: the text and the faces alone, on their way as well.
-pub fn bare_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.Cover> {
-    [reel.Cover { at: reel.Span { a: p.a, b: p.b }, kind: .Blur, x: p.bare.x0, y: p.bare.y0, w: p.bare.x1 - p.bare.x0, h: p.bare.y1 - p.bare.y0, face: p.face } for p in patches(r, duration, word)]
+/// The same, and with them what was read: the boxes of the text and of the faces alone, where and when it is certain
+/// that they were there.
+pub fn find_secrets(r: reel.Reading, duration: f64, word: str = "") -> (Vec<reel.Cover>, Vec<reel.Cover>) {
+    let all = patches(r, duration, word)
+    let read = [reel.Cover { at: reel.Span { a: p.a, b: p.b }, kind: .Blur, x: p.bare.x0, y: p.bare.y0, w: p.bare.x1 - p.bare.x0, h: p.bare.y1 - p.bare.y0, face: p.face } for p in all if p.read]
+    (covers_of(move all, duration), read)
 }
 
 priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
@@ -213,6 +218,7 @@ priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
         looks[n].ways = move ways
         looks[n].fled = [g for g in gone if all[g].row.len == 0]
         for k in 0..VOICES { misread(known, mut all, looks[n], k, gone, fresh) }
+        for i in fresh { all[i].own = all[i].parts.len() }
         for i in fresh { settle(mut all, i, mut out) }
         if !cut { for i in fresh { slide(all, looks[n], i, gone, mut out) } }
         for i in follow(duration, looks, n, first, faces, gone, mut all, mut lost, mut held, mut out) { fresh.push(i) }
@@ -221,6 +227,9 @@ priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
     }
     for h in held { out.push(stayed_at(all, h, duration)) }
     for s in all {
+        // It came and went at some moment of a change, and each picture that was read is there for a moment.
+        let (a, b) = (std.f64.max(looks[s.came].t, s.a), if s.left is .Some(n) { looks[n].a } else { s.b })
+        for i in 0..s.own { out.push(Patch { read: true, ..patch(s.row, s.parts[i], a, std.f64.max(b, a + MOMENT), (0.0, 0.0), (0.0, 0.0)) }) }
         for p in s.parts {
             out.push(patch(s.row, p, s.a, s.b, (0.0, 0.0), (0.0, 0.0)))
             for k in 0..VOICES {
@@ -236,7 +245,7 @@ priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
 priv fn again(mut all: Vec<Seen>, i: u64, n: u64, a: f64, b: f64) -> u64 {
     all[i].b = std.f64.min(all[i].b, a)
     let s = all[i]
-    all.push(Seen { row: if s.row.len > 0 { s.row } else { reel.Row { from: unused(all), ..s.row } }, parts: s.parts.clone(), a, b, came: n, moved: (0.0, 0.0), stayed: true })
+    all.push(Seen { row: if s.row.len > 0 { s.row } else { reel.Row { from: unused(all), ..s.row } }, parts: s.parts.clone(), own: s.own, a, b, came: n, moved: (0.0, 0.0), stayed: true })
     all.len() - 1
 }
 
@@ -249,7 +258,7 @@ priv fn unused(all: [Seen]) -> u32 {
 
 priv fn stayed_at(all: [Seen], h: Held, b: f64) -> Patch {
     let row = all[h.i].row
-    patch(row, (row.x, row.x + row.w), h.a, b, (0.0, 0.0), (0.0, 0.0))
+    Patch { read: true, ..patch(row, (row.x, row.x + row.w), h.a, b, (0.0, 0.0), (0.0, 0.0)) }
 }
 
 /// Whether the host says `what` about the place of this face in a look.
@@ -387,7 +396,7 @@ priv fn follow(duration: f64, looks: [Sight], n: u64, first: u64, faces: [reel.R
         }
         let stayed = from[f] is .Some(_) || (if was[f] is .Some(g) { all[g].stays } else { false })
         fresh.push(all.len())
-        all.push(Seen { row: reel.Row { from: number, ..row }, parts: [(row.x, row.x + row.w)], a, b: duration, came: n, moved: (0.0, 0.0), stayed })
+        all.push(Seen { row: reel.Row { from: number, ..row }, parts: [(row.x, row.x + row.w)], own: 1, a, b: duration, came: n, moved: (0.0, 0.0), stayed })
     }
     for h in held.clone() {
         if faces.any({ f => same_face(all[h.i].row, f) }) {
@@ -629,8 +638,8 @@ priv fn alike(a: [u8], b: [u8]) -> bool {
     (front + back) * 10 >= std.num.max(a.len, b.len) * 6
 }
 
-/// `whole` begins with `a`. Its last letters can be the cursor or half a letter.
-priv fn begins(a: [u8], whole: [u8]) -> bool { a.len <= whole.len && common(a, whole) + 2 >= a.len }
+/// `whole` begins with `a`. Its last letters can be the cursor or half a letter, but not all of them.
+priv fn begins(a: [u8], whole: [u8]) -> bool { a.len <= whole.len && common(a, whole) > 0 && common(a, whole) + 2 >= a.len }
 
 priv fn same_place(a: reel.Row, b: reel.Row) -> bool {
     let high = std.f32.min(a.h, b.h)
@@ -719,6 +728,8 @@ priv fn patch(row: reel.Row, part: (f32, f32), a: f64, b: f64, from: (f32, f32),
     Patch { a, b, high: row.h, face: if face { row.from } else { 0 }, at, bare }
 }
 
+/// A little longer than the film shows a picture.
+priv const MOMENT: f64 = 0.025
 /// The time in which a cover may hold all the places its text went to. It follows what scrolls in steps
 /// this long.
 priv const STEP: f64 = 0.35

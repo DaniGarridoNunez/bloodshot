@@ -731,3 +731,8 @@ test "somebody whom a cut leaves in the picture has another number in the next r
         assert seen(c, FACE, second) == -1.0 && c.all({ c => c.at.a > 3.2 })
     }
 }
+
+test "a short word that stood where a secret comes is not covered" {
+    let c = covers_for(film(4.0, { t => [written(if t < 2.0 { "OK" } else { MAIL }, 0.2, 0.3)] }))
+    assert c.len() == 1 && c[0].at.a > 1.9
+}
