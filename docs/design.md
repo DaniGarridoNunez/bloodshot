@@ -274,7 +274,7 @@ never written down.
 - Lines that are on the screen only once say how far the page went. Rows of a list look alike, and after
   a flick each of them seems to have gone a few rows.
 - A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
-- What was found has `Cover.found`. In the timeline all of it is one bar, "12 secrets and 3 faces hidden", with
+- What was found has `Cover.found`. In the timeline all of it is one bar, "12 places and 3 faces hidden", with
   dashes where something is hidden. A click takes the one at that moment, shows each in the lane, and the panel goes
   from one to the next. Deleting one goes on to the next as well.
 - Text that is there for less than a tenth of a second can be missed.
@@ -456,14 +456,14 @@ bottom, and make way for a caption that is there too.
   the editor says so once, tries again with the next change, and asks before it closes.
 - A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
-- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The dashed
-  rectangle opens a menu with Hide, Light up, Magnify, "Find secrets" and "Find faces". H, L, M and ⌘F do the
+- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The pencil
+  opens a menu with Hide, Light up, Magnify, "Hide secrets", "Hide faces" and "Hide a word…". H, L, M and ⌘F do the
   first four. Doing anything else ends the wait for the drag.
-- "Find secrets" and "Find faces" also stand beside the hint that H shows, and in the inspector of a cover. They are
+- "Hide secrets" and "Hide faces" also stand beside the hint that H shows, and in the inspector of a cover. They are
   two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
   are covers like any other, added in one step. The answer says what was looked for and that something can be missed,
   also when nothing was found.
-- "Find a word…" in the same menu hides a name wherever it stands, such as that of a client. Its row turns into the
+- "Hide a word…" in the same menu hides a name wherever it stands, such as that of a client. Its row turns into the
   field. `reel/named.blood` compares letters and digits only, and forgives one misread letter in a long word. The
   reader knows Latin letters. Whoever types a second word has the answer at once.
 - Hide lasts the whole video, because what nobody should see is rarely there only once. Light up and

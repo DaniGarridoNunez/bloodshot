@@ -418,7 +418,7 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
             vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S", rested }, .Split)
             vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z", rested }, .AddZoom)
             if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C", rested }, .AddScene) }
-            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "rectangle.dashed", label: "Write, point, hide or magnify", on: d.marks is .Some(_) || d.marking is .Some(_), rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(d.marks is .None) })
+            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "pencil.and.outline", label: "Write, point, hide or magnify", on: d.marks is .Some(_) || d.marking is .Some(_), rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(d.marks is .None) })
             vial.kit.tool(mut v, "drop", vial.kit.Tool { symbol: "trash", label: "Delete", keys: "⌫", off: !d.droppable(), rested }, .Delete)
         }
         v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center }) { mut v =>

@@ -205,11 +205,11 @@ priv fn counted(n: u32, what: str) -> str { if n == 1 { "1 $what" } else { "$n $
 
 /// What the covers that the search made hide, in words.
 fn Desk.hidden(d: vial.desk.Desk) -> str {
-    let (secrets, faces): (u32, u32) = (0, 0)
-    for i in d.secrets() { if d.edit.covers[i].face > 0 { faces += 1 } else { secrets += 1 } }
-    if faces == 0 { "${counted(secrets, "secret")} hidden" }
-    else if secrets == 0 { "${counted(faces, "face")} hidden" }
-    else { "${counted(secrets, "secret")} and ${counted(faces, "face")} hidden" }
+    let (places, faces): (u32, u32) = (0, 0)
+    for i in d.secrets() { if d.edit.covers[i].face > 0 { faces += 1 } else { places += 1 } }
+    if faces == 0 { "${counted(places, "place")} hidden" }
+    else if places == 0 { "${counted(faces, "face")} hidden" }
+    else { "${counted(places, "place")} and ${counted(faces, "face")} hidden" }
 }
 
 /// Whether what the search found stands in its lane as one bar. Whoever takes one of them sees each.

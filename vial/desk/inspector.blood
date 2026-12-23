@@ -391,8 +391,8 @@ priv fn about_cover(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     hint(mut v, if always { "$when, the whole video." } else if at == 0 { "$when. Before and after it can be read." } else { "$when." }, "when")
     if always { deed(mut v, "here", "arrow.right.and.line.vertical.and.arrow.left", "Only for a moment from here", .Choose(.Lasting(false))) }
         else { deed(mut v, "all", "arrow.left.and.right", "For the whole video", .Choose(.Lasting(true))) }
-    if at == 0 { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking" }, .Find) }
-    if at == 0 && d.finding is .None { deed(mut v, "faces", "person.crop.circle", "Find faces", .FindFaces) }
+    if at == 0 { deed(mut v, "find", "key", if d.finding is .None { "Hide secrets" } else { "Stop looking" }, .Find) }
+    if at == 0 && d.finding is .None { deed(mut v, "faces", "person.crop.circle", "Hide faces", .FindFaces) }
 }
 
 /// Goes from one block to the next where the timeline cannot show each.

@@ -59,8 +59,8 @@ fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                     .Undo => answer(mut v, "do", "", "Undo", .Undo)
                     .Look => answer(mut v, "do", "", "Undo", .Look(.Undrop))
                     .Find => {
-                        answer(mut v, "do", "", "Find secrets", .Find)
-                        answer(mut v, "faces", "", "Find faces", .FindFaces)
+                        answer(mut v, "do", "", "Hide secrets", .Find)
+                        answer(mut v, "faces", "", "Hide faces", .FindFaces)
                     }
                     .Stop => answer(mut v, "do", "", "Stop", .Find)
                     .Alone => answer(mut v, "do", "", "Stop", .Add(.Stop))
