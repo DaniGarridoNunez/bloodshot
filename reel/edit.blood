@@ -15,9 +15,9 @@ priv const LEAST: f64 = reel.MIN_SPAN + 1e-9
 /// Output seconds of a new zoom or scene: time to arrive, be read and leave.
 priv const FRESH: f64 = 3.0
 
-/// A new edit that keeps the whole take, with zooms chosen from `events`.
+/// A new edit that keeps the whole take, with zooms chosen from `events` and a phone in its bezel.
 pub fn Edit.fresh(take: reel.Take, events: [reel.Event]) -> reel.Edit {
-    reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: take.duration } }], zooms: reel.auto_zooms(take, events) }
+    reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: take.duration } }], zooms: reel.auto_zooms(take, events), look: first_look(take) }
 }
 
 /// Cuts the clip showing at output second `t` in two. False when a piece would be too short.

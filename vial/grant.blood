@@ -43,7 +43,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             match move w {
                 .Keep(e) => {
                     try { vial.keep(dir, e)? } catch { _ => {} }
-                    kept.look = e.look.clone()
+                    kept.look = if s.desk[i].take.source == .Phone { kept.look.on(e.look) } else { e.look.clone() }
                     kept.pointer = e.pointer
                     kept.motion = e.motion
                     changed = true

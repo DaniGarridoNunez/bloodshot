@@ -36,6 +36,7 @@ typedef struct {
     Source screen;
     Source camera;
     float radius;
+    float bezel;           // Width of the dark edge around the card. 0 for none.
     float shadow;
     float ring_radius;
     float ring_width;

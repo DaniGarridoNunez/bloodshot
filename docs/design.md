@@ -157,6 +157,15 @@ captured by that, and the device shows nothing. Reading its screen needs the cam
   Mac counts.
 - It lies on no display. The countdown and the camera bubble are where the bar is.
 
+The edit opens with the phone lying on a wide canvas in `Look.bezel`, a dark edge with a line of metal
+around it, which the shader draws outside of the picture and inside of the padding and the shadow.
+
+- The corners start as a share of the picture's shorter side: a seventh for a phone without a home button, a
+  fiftieth for everything else. The edge follows them. The resolution does not say which model it was.
+- The camera stands beside it, their lower edges level, if the canvas has room. A phone on its side leaves none.
+- It takes the backdrop and the shadow of the last edit, and hands on only those. Presets leave the bezel alone.
+- No zoom is made by itself and no pause is cut, because nobody can tell when it was touched.
+
 ## Speaker notes
 
 A glass panel under the camera holds the words somebody wants to say. It is out while the bar is

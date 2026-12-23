@@ -41,6 +41,17 @@ test "a preset made from an edit changes nothing there" {
     assert same == e
 }
 
+test "a preset for the Mac leaves a phone in its bezel, and one for a phone puts none around a window" {
+    let phone = reel.Edit.fresh(reel.Take { source: .Phone, ..take_of(10.0) }, [])
+    let corners = phone.look.radius
+    let kept = phone.preset("phone")
+    phone.apply(midnight())
+    assert phone.look == reel.Look { bezel: .Device, radius: corners, ..midnight().look }
+    let e = reel.Edit.fresh(take_of(10.0), [])
+    e.apply(kept)
+    assert e.look == reel.Look { bezel: .None, radius: 12.0, ..kept.look }
+}
+
 test "a preset survives a round trip, and an old one still opens" {
     let p = midnight()
     assert std.json.decode<reel.Preset>(std.json.encode(p))? == p

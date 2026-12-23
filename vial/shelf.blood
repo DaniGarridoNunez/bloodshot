@@ -44,12 +44,19 @@ pub fn new_folder() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fail
     dir
 }
 
-/// The first edit of a recording: its own zooms and camera, and the look of the last edit.
+/// The first edit of a recording: its own zooms and camera, and the look of the last edit. A phone keeps
+/// its own shape, and has the camera beside it.
 pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Camera, s: vial.Settings) -> vial.Project {
     let e = reel.Edit.fresh(take, events)
-    e.look = s.look.clone()
-    // Its place is a share of what was recorded, and the video may have another shape.
-    e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), camera, reel.aspect(take, e.look))
+    if take.source == .Phone {
+        e.look = e.look.on(s.look)
+        e.camera = camera
+        e.step_beside(take)
+    } else {
+        e.look = s.look.clone()
+        // Its place is a share of what was recorded, and the video may have another shape.
+        e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), camera, reel.aspect(take, e.look))
+    }
     e.pointer = s.pointer
     e.motion = s.motion
     vial.Project { dir: dir.clone(), take: take.clone(), events: events.clone(), edit: e }

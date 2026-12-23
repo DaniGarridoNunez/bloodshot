@@ -88,4 +88,6 @@ pub struct Style {
     /// Canvas width divided by its height.
     pub aspect: f32
     pub cam_back: u32
+    /// Width of the dark edge around the picture, a share of canvas height. 0 for none.
+    pub bezel: f32
 }

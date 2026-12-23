@@ -461,6 +461,28 @@ test "the camera steps back into its corner while zoomed in" {
     assert frames[700].cam_h == wide.cam_h
 }
 
+test "the camera steps beside a phone, on the side it was on, and stays put where there is no room" {
+    let take = reel.Take { w: 1206, h: 2622, scale: 3.0, source: .Phone, ..filmed(4.0) }
+    for (x, back) in [(0.9f32, reel.CamBack.Keep), (0.1f32, .Keep), (0.9f32, .Remove)] {
+        let e = reel.Edit.fresh(take, [])
+        e.camera.x = x
+        e.camera.back = back
+        e.step_beside(take)
+        let f = reel.bake(take, [], e, 60)[100]
+        let s = reel.style(take, e)
+        let (card, edge) = (s.card.to_array(), s.bezel / s.aspect)
+        // The room between the phone and the edge of the canvas, with the camera in its middle.
+        let (from, to) = if x < 0.5 { (0.0f32, card[0] - edge) } else { (card[0] + card[2] + edge, 1.0f32) }
+        assert (f.cam_x - (from + to) / 2.0).abs() < 1e-5 && f.cam_w < to - from
+        assert back == .Remove || (f.cam_y + f.cam_h / 2.0 - card[1] - card[3] - s.bezel).abs() < 1e-5
+    }
+    let turned = reel.Take { w: 2622, h: 1206, ..take }
+    let e = reel.Edit.fresh(turned, [])
+    let before = e.camera
+    e.step_beside(turned)
+    assert e.camera == before
+}
+
 test "a scene fills the canvas with the camera, or hides it, without a jump" {
     let take = filmed(20.0)
     let e = reel.Edit.fresh(take, [])
@@ -499,10 +521,11 @@ test "side by side the two are equally high, or equally wide, with the padding a
     e.scenes = [reel.Scene { at: span(2.0, 10.0), shot: .Side }]
     e.zooms = [zoom(4.0, 6.0)]
     for aspect in [reel.Aspect.Auto, .Wide, .Classic, .Square, .Tall] {
-        for (w, h) in [(3456u32, 2234u32), (1600u32, 2000u32), (3440u32, 1200u32)] {
+        for (w, h, bezel) in [(3456u32, 2234u32, reel.Bezel.None), (1600u32, 2000u32, .None), (3440u32, 1200u32, .None), (1206u32, 2622u32, .Device)] {
             for pad in [0.0f32, 0.07, 0.2] {
                 take.w = w
                 take.h = h
+                e.look.bezel = bezel
                 e.look.aspect = aspect
                 e.look.pad = pad
                 let wide = reel.aspect(take, e.look).to_f64()
@@ -510,6 +533,10 @@ test "side by side the two are equally high, or equally wide, with the padding a
                 // In the middle of what would be a zoom.
                 let f = reel.bake(take, [], e, 60)[300]
                 let s = screen_in(take, e, f)
+                // A device counts with its edge.
+                let edge = reel.style(take, e).bezel.to_f64() * f.zoom.to_f64()
+                s.w += 2.0 * edge
+                s.h += 2.0 * edge
                 let c = Rect { x: f.cam_x.to_f64() * wide, y: f.cam_y.to_f64(), w: f.cam_w.to_f64() * wide, h: f.cam_h.to_f64() }
                 if close(s.y, c.y) {
                     assert close(s.y, 0.5) && close(s.h, c.h) && close(c.x - c.w / 2.0 - s.x - s.w / 2.0, gap)
@@ -519,7 +546,7 @@ test "side by side the two are equally high, or equally wide, with the padding a
                     assert close(s.y - s.h / 2.0, 1.0 - c.y - c.h / 2.0)
                 }
                 assert s.x - s.w / 2.0 > gap - 1e-5 && s.y - s.h / 2.0 > gap - 1e-5
-                assert close(f.cam_r.to_f64(), reel.style(take, e).radius.to_f64() * f.zoom.to_f64())
+                assert close(f.cam_r.to_f64(), reel.style(take, e).radius.to_f64() * f.zoom.to_f64() + edge)
             }
         }
     }

@@ -534,6 +534,72 @@ static void geometry(void) {
     free(away.at);
 }
 
+// The dark edge of a device around the picture.
+static void bezel(void) {
+    Cut all = { 0, 2, 1 };
+    __block float zoom = 1, slide = 0;
+    void (^shape)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) { f->zoom = zoom, f->cx = 0.4f + i * slide, f->cy = 0.4f; };
+    Style s = bare();
+    s.card = (blood_f32x4) { 0.3f, 0.2f, 0.3f, 0.6f };
+    s.radius = 0.08f;
+    s.bg0 = rgb(0xFF00FF);
+    s.aspect = 16 / 9.0f;
+    const int W = 1920, H = 1080;
+    RGB paper = { 244, 244, 246 }, glass = { 10, 10, 11 };
+
+    lens_style(&s);
+    lay(&all, 1, 60, 1, shape);
+    Pixels plain = still(0.5, W, H);
+    s.bezel = 0.03f;
+    lens_style(&s);
+    Pixels p = still(0.5, W, H);
+    int inside = 0, outside = 0, light = 0, dark = 255;
+    double left = (0.3 - 0.4 + 0.5) * W, top = (0.2 - 0.4 + 0.5) * H, wide = 0.3 * W, high = 0.6 * H, edge_px = s.bezel * H, r = s.radius * H;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        // How far this is from the picture, as the corners have it.
+        double qx = fabs(x + 0.5 - left - wide / 2) - wide / 2 + r, qy = fabs(y + 0.5 - top - high / 2) - high / 2 + r;
+        double d = hypot(fmax(qx, 0), fmax(qy, 0)) + fmin(fmax(qx, qy), 0) - r;
+        RGB c = px(p, x, y);
+        if (d < -1) inside = MAX(inside, apart(c, px(plain, x, y)));
+        else if (d > edge_px + 1) outside = MAX(outside, apart(c, px(plain, x, y)));
+        else if (d > 1 && d < edge_px - 1) light = MAX(light, MAX(c.r, c.b)), dark = MIN(dark, c.g);
+    }
+    check(inside == 0 && outside == 0, @"a bezel changes neither the picture nor what is around it (%d, %d)", inside, outside);
+    check(light < 100 && dark < 20, @"it is dark all the way round, corners too (%d to %d)", dark, light);
+    free(plain.at);
+    free(p.at);
+
+    s.bg0 = rgb(0xFFFFFF);
+    s.shadow = 0.6f;
+    lens_style(&s);
+    for (int k = 0; k < 3; k++) {
+        zoom = (float[]) { 0.4, 1, 2.6 }[k];
+        lay(&all, 1, 60, 1, shape);
+        p = still(0.5, W, H);
+        left = ((0.3 - 0.4) * zoom + 0.5) * W;
+        double line = s.bezel * H * zoom, x = edge(p, true, H / 2.0, left - 3, left + 5, glass, paper);
+        RGB out = px(p, left - line - 2, H / 2.0), far = px(p, 4, 4), in = px(p, left - line / 2, H / 2.0);
+        check(fabs(x - left) < 0.6 && in.g < 20 && out.g < 235 && out.g > 120 && far.g > out.g + 15,
+              @"at zoom %.1f it ends at the picture (%.1f, is %.1f) and has the shadow outside (%d, %d far away, %d in it)", zoom, left, x, out.g, far.g, in.g);
+        check(apart(px(p, left - line + line * 0.14, H / 2.0), glass) > 40, @"with a line of metal on its rim");
+        free(p.at);
+    }
+
+    // Nothing of a bright backdrop comes through between the picture and its bezel while both fly past.
+    s.bg0 = rgb(0xFF00FF);
+    s.shadow = 0;
+    s.motion_blur = 1;
+    lens_style(&s);
+    zoom = 1, slide = 0.01f;
+    lay(&all, 1, 60, 1, shape);
+    p = still(5 / 60.0, W, H);
+    left = (0.3 - 0.45 + 0.5) * W;
+    int leak = 0;
+    for (int x = left - 6; x < left + 60; x++) { RGB c = px(p, x, H / 2.0); leak = MAX(leak, c.r - c.g); }
+    check(leak < 12, @"in motion the two stay one (%d comes through)", leak);
+    free(p.at);
+}
+
 static void pointer(void) {
     Cut all = { 0, 2, 1 };
     Style s = bare();
@@ -1402,7 +1468,7 @@ typedef struct {
 } Group;
 
 static const Group groups[] = {
-    { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
+    { @"look", { colours, geometry, bezel, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
     { @"text", { texts } },
     { @"play", { preview, playing, strip_and_wave } },
