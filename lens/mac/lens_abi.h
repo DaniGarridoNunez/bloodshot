@@ -40,9 +40,11 @@ typedef struct Frame {
     float cam_alpha;
     float cam_dx;
     float cam_dy;
+    float cut_l;
+    float cut_r;
     uint32_t zero;
 } Frame;
-_Static_assert(sizeof(Frame) == 88, "Frame: size");
+_Static_assert(sizeof(Frame) == 96, "Frame: size");
 _Static_assert(_Alignof(Frame) == 8, "Frame: align");
 _Static_assert(offsetof(Frame, src) == 0, "Frame.src: offset");
 _Static_assert(offsetof(Frame, zoom) == 8, "Frame.zoom: offset");
@@ -64,7 +66,9 @@ _Static_assert(offsetof(Frame, cam_r) == 68, "Frame.cam_r: offset");
 _Static_assert(offsetof(Frame, cam_alpha) == 72, "Frame.cam_alpha: offset");
 _Static_assert(offsetof(Frame, cam_dx) == 76, "Frame.cam_dx: offset");
 _Static_assert(offsetof(Frame, cam_dy) == 80, "Frame.cam_dy: offset");
-_Static_assert(offsetof(Frame, zero) == 84, "Frame.zero: offset");
+_Static_assert(offsetof(Frame, cut_l) == 84, "Frame.cut_l: offset");
+_Static_assert(offsetof(Frame, cut_r) == 88, "Frame.cut_r: offset");
+_Static_assert(offsetof(Frame, zero) == 92, "Frame.zero: offset");
 
 #ifndef blood_f32x4_defined
 #define blood_f32x4_defined

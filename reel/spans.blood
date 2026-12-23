@@ -82,6 +82,8 @@ pub fn merge(base: reel.Edit, mine: reel.Edit, theirs: reel.Edit, mut clash: Vec
             backdrop: either(b.backdrop, m.backdrop, t.backdrop, "backdrop", mut clash)
             blur: either(b.blur, m.blur, t.blur, "blur of the backdrop", mut clash)
             aspect: either(b.aspect, m.aspect, t.aspect, "shape", mut clash)
+            fit: either(b.fit, m.fit, t.fit, "fit of the picture", mut clash)
+            fit_chosen: either(b.fit_chosen, m.fit_chosen, t.fit_chosen, "fit of the picture", mut clash)
             pad: either(b.pad, m.pad, t.pad, "padding", mut clash)
             radius: either(b.radius, m.radius, t.radius, "corners", mut clash)
             shadow: either(b.shadow, m.shadow, t.shadow, "shadow", mut clash)

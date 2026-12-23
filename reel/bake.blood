@@ -6,14 +6,19 @@ namespace reel
 /// One `Frame` for each output frame at `fps`. Same input, same bytes. `faces` are where the face is in the
 /// camera picture, oldest first, as far as that is known.
 pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, faces: Vec<reel.Face> = []) -> Vec<reel.Frame> {
-    if !e.crop.whole() { return reel.bake(take.through(e.crop), events_through(events, e.crop), e.through(take), fps, faces) }
+    bake_part(take, events, e, fps, faces, resting(take, events, e), 0.0)
+}
+
+/// `rests` are those of the whole video, of which `e` begins at output second `start`.
+priv fn bake_part(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, faces: Vec<reel.Face>, rests: Vec<Rest>, start: f64) -> Vec<reel.Frame> {
+    if !e.crop.whole() { return bake_part(take.through(e.crop), events_through(events, e.crop), e.through(take), fps, faces, rests, start) }
     let runs = lay_out(e, fps)
     for r in mut runs { fill_pointer(take, events, e.pointer, mut r) }
     if e.pointer.loop { fill_return(mut runs) }
     let frames: Vec<reel.Frame> = Vec.with_capacity(count(e, fps.to_f64()))
     for r in mut runs {
         fill_clicks(events, e.pointer.click, mut r)
-        fill_view(take, e, mut r)
+        fill_view(take, e, rests, start + frames.len().to_f64() / fps.to_f64(), mut r)
         if e.camera.show && take.cam_w > 0 {
             fill_camera(take, events, e, mut r)
             if e.camera.follow { fill_follow(take, e, faces, mut r) }

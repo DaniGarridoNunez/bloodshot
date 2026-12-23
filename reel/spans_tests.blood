@@ -110,7 +110,7 @@ test "whatever one of two changes is there for both" {
     all.scenes = [reel.Scene { at: s(1.0, 2.0), shot: .Full }]
     all.hide_over(s(1.0, 5.0), 0.1, 0.1, 0.2, 0.2)
     let _ = all.add_callout(reel.Callout { at: s(5.0, 8.0), rgb: 0xFFFFFF, says: .Text(reel.Phrase { x: 0.5, y: 0.5, size: 0.05, words: "Here" }) })
-    all.look = reel.Look { backdrop: .Color { rgb: 0 }, blur: 0.5, aspect: .Tall, pad: 0.1, radius: 3.0, shadow: 0.1, bezel: .Device }
+    all.look = reel.Look { backdrop: .Color { rgb: 0 }, blur: 0.5, aspect: .Tall, fit: .Fill, fit_chosen: true, pad: 0.1, radius: 3.0, shadow: 0.1, bezel: .Device }
     all.pointer.size = 3.0
     all.camera.size = 0.3
     all.motion.blur = 0.1

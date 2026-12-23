@@ -317,6 +317,7 @@ static Pose pose(const Frame *f, const Style *s, simd_float2 size) {
     float room = 0.5f * (1 - 1 / back);
     off = f->zoom > 1.0001f ? off * (1 - 1 / back) / (1 - 1 / f->zoom) : 0;
     simd_float2 card = s->card.xy, extent = s->card.zw;
+    float half = extent.x * size.x / 2;
     return (Pose) {
         .center = simd_make_float2(f->cx, f->cy) * size,
         .zoom = f->zoom,
@@ -326,6 +327,7 @@ static Pose pose(const Frame *f, const Style *s, simd_float2 size) {
         .cam = simd_make_float4(simd_make_float2(f->cam_x, f->cam_y) * size, simd_make_float2(f->cam_w, f->cam_h) * size / 2),
         .cur_scale = f->cur_scale,
         .cam_radius = f->cam_r * size.y,
+        .pane = simd_make_float2(f->cut_l - f->cut_r, 1 - f->cut_l - f->cut_r) * half,
     };
 }
 
@@ -335,6 +337,7 @@ static Pose between(Pose a, Pose b, float t) {
         .back_center = simd_mix(a.back_center, b.back_center, (simd_float2)t), .back_zoom = simd_mix(a.back_zoom, b.back_zoom, t),
         .tip = simd_mix(a.tip, b.tip, (simd_float2)t), .cam = simd_mix(a.cam, b.cam, (simd_float4)t),
         .cur_scale = simd_mix(a.cur_scale, b.cur_scale, t), .cam_radius = simd_mix(a.cam_radius, b.cam_radius, t),
+        .pane = simd_mix(a.pane, b.pane, (simd_float2)t),
     };
 }
 
