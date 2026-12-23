@@ -68,7 +68,7 @@ pub fn Edit.set_speed(mut e: reel.Edit, i: u64, speed: f64) {
 /// there is no room. Returns its index.
 pub fn Edit.add_zoom(mut e: reel.Edit, take: reel.Take, s: f64) -> Option<u64> {
     let .Some(at) = fresh_block(e, take, [z.at for z in e.zooms], s) else { return .None }
-    .Some(put(mut e.zooms, reel.Zoom { at }) { z => z.at })
+    .Some(put(mut e.zooms, reel.Zoom { at, focus: first_focus(take) }) { z => z.at })
 }
 
 /// Slides zoom `i` so it starts at `s`, stopping at its neighbours. Clears `auto`. Returns its index,

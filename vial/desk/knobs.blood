@@ -126,6 +126,7 @@ pub enum Choice {
     Mesh(u32)
     Color(u32)
     Aspect(reel.Aspect)
+    Bezel(reel.Bezel)
     ShowPointer(bool)
     Click(reel.ClickFx)
     HideIdle(bool)
@@ -171,6 +172,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
     match c {
         .Mesh(n) => d.edit.look.backdrop = .Mesh { index: n }
         .Color(rgb) => d.edit.look.backdrop = .Color { rgb }
+        .Bezel(b) => d.edit.look.bezel = b
         .Aspect(a) => d.edit.look.aspect = a
         .ShowPointer(on) => d.edit.pointer.show = on
         .Click(fx) => d.edit.pointer.click = fx

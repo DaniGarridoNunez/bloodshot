@@ -1406,3 +1406,18 @@ test "all zooms take the level of the one in hand, as one step" {
         assert d.edit == before
     }
 }
+
+test "a phone loses its frame, and its zooms know" {
+    provide { lens.Host.Memory } {
+        let take = reel.Take { source: .Phone, w: 1206, h: 2622, scale: 3.0, ..take_of() }
+        let d = vial.desk.Desk.open("/t.vial", take, [], reel.Edit { zooms: [reel.Zoom { at: reel.Span { a: 10.0, b: 14.0 }, level: 4.0, focus: .At { x: 0.5, y: 0.3 } }], ..reel.Edit.fresh(take, []) })
+        d.tick(1.0)
+        let framed = d.frames[720].cy
+        send(mut d, .Choose(.Bezel(.None)))
+        d.tick(1.1)
+        assert d.edit.look.bezel == .None && d.frames[720].cy < framed - 0.001
+        send(mut d, .Undo)
+        d.tick(1.2)
+        assert d.edit.look.bezel == .Device && d.frames[720].cy == framed
+    }
+}

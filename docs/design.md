@@ -252,6 +252,9 @@ around it, which the shader draws outside of the picture and inside of the paddi
 - It takes the backdrop and the shadow of the last edit, and hands on only those. So does a preset, unless it
   was made from a phone.
 - Nobody can tell when it was touched. So only a mark makes a zoom, on the middle, and no pause is cut.
+- A zoom on a phone always stays at a point, because there is no pointer to follow. The editor leaves out what
+  goes by one: its page is called Zoom, and Cut the pauses, Follow and Avoid the pointer are not there.
+- The Backdrop page has a switch for the frame, and Corners goes up to 80 instead of 40.
 
 ## Speaker notes
 

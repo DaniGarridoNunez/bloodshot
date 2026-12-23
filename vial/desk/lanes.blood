@@ -316,7 +316,7 @@ priv fn Desk.magnet(d: vial.desk.Desk, pick: vial.desk.Pick, part: vial.desk.Par
 
 /// Every output second a dragged edge may meet.
 priv fn Desk.marks(d: vial.desk.Desk, but: vial.desk.Pick) -> Vec<f64> {
-    let out = [d.old.to_out(s) for s in d.clicks]
+    let out = [d.old.to_out(s) for s in d.moments]
     out.push(d.old_at)
     for lane in d.lanes() {
         for i in 0..count(d.old, lane) {
