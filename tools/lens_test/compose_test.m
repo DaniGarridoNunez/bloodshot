@@ -343,9 +343,16 @@ static uint32_t lay(const Cut *cuts, size_t n, uint32_t fps, float volume, void 
 
 static const uint8_t *bytes(NSString *s) { return (const uint8_t *)s.UTF8String; }
 
+static bool write_still(double t, uint32_t w, uint32_t h, NSString *file) {
+    lens_still(t, w, h, bytes(file), strlen(file.UTF8String));
+    __block Job j;
+    spin(20, ^bool { lens_stilled(&j); return j.phase != WORKING; });
+    return j.phase == DONE;
+}
+
 static Pixels still(double t, uint32_t w, uint32_t h) {
     NSString *file = in_folder(@"still.png");
-    if (!lens_still(t, w, h, bytes(file), strlen(file.UTF8String))) { printf("no still at %.3f: %s\n", t, last_error().UTF8String); exit(2); }
+    if (!write_still(t, w, h, file)) { printf("no still at %.3f: %s\n", t, last_error().UTF8String); exit(2); }
     return pixels_load(file, 0);
 }
 
@@ -1617,6 +1624,7 @@ static void unplugged(void) {
 #include "join_test.h"
 #include "song_test.h"
 #include "late_test.h"
+#include "still_test.h"
 
 typedef struct {
     NSString *name;
@@ -1632,6 +1640,7 @@ static const Group groups[] = {
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
     { @"late", { late, other_disk } },
+    { @"still", { posters, one_moment } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
     { @"song", { under_a_voice, over_and_over, no_song } },

@@ -636,11 +636,26 @@ test "a video that plays its own sound is not a pause, unless it is muted" {
     }
 }
 
+test "the Finder gets a picture from the middle, where nothing is magnified" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.sit()
+        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "poster 1920x1200 at 30.0 /t.vial"; w.calls.clear() } })
+        send(mut d, .Choose(.Aspect(.Wide)))
+        d.edit.zooms = [reel.Zoom { at: reel.Span { a: 10.0, b: 40.0 } }]
+        d.sit()
+        lens.Fake.world({ mut w => {
+            let at = std.num.parse_f64(std.text.split_whitespace(w.calls[w.calls.len() - 1])[3]) ?? 0.0
+            assert at > 40.0 && at < 43.0
+        } })
+    }
+}
+
 test "a tall video is measured on its narrow side" {
     provide { lens.Host.Memory } {
         let d = desk()
         send(mut d, .Choose(.Aspect(.Tall)))
-        assert d.pixels() == (1080, 1920)
+        assert d.pixels(1080) == (1080, 1920)
     }
 }
 

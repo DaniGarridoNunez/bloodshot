@@ -109,6 +109,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Joined => { settle(mut s); r.invalidate_all() }
                 .More => { s.after = .More; tell(mut r, mut s, .Desk(.Close)) }
                 .Close => {
+                    s.desk[i].sit()
                     lens.Host.close()
                     vial.sweep(dir)
                     let source = s.desk[i].take.source

@@ -73,7 +73,9 @@ bool lens_export(const Export *e, Bytes bench, size_t n);
 void lens_export_to(Bytes path, size_t n);
 void lens_export_cancel(void);
 void lens_job(Job *out);
-bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n);
+void lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n);
+void lens_stilled(Job *out);
+void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n);
 
 void lens_hear(Bytes dir, size_t n, Bytes language, size_t m);
 void lens_hear_stop(void);

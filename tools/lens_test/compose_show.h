@@ -132,7 +132,7 @@ static void show_cam(Frame *f, float h, float round) {
 // With ONLY set, just the pictures with that in their name.
 static void shot_of(NSString *path, double t, uint32_t w, uint32_t h) {
     if (getenv("ONLY") && !strstr(path.lastPathComponent.UTF8String, getenv("ONLY"))) return;
-    if (!lens_still(t, w, h, bytes(path), strlen(path.UTF8String))) printf("%s\n", last_error().UTF8String);
+    if (!write_still(t, w, h, path)) printf("%s\n", last_error().UTF8String);
     else printf("%s\n", path.UTF8String);
 }
 

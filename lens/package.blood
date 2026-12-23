@@ -32,6 +32,7 @@ Package {
                 "mac/ink.m"
                 "mac/player.m"
                 "mac/strip.m"
+                "mac/still.m"
                 "mac/export.m"
                 "mac/join.m"
                 "mac/gif.m"

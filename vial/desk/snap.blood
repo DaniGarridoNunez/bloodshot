@@ -1,0 +1,24 @@
+/// The picture that the Finder shows for a recording.
+namespace vial.desk
+
+/// The host shows the edit, not what may be on screen to aim a zoom or to place the camera.
+fn Desk.unposed(mut d: vial.desk.Desk) needs { lens.Host } {
+    d.placed = false
+    d.send(false)
+}
+
+/// Has the picture made that the Finder shows for the recording.
+pub fn Desk.sit(mut d: vial.desk.Desk) needs { lens.Host } {
+    d.unposed()
+    let (w, h) = d.pixels(1200)
+    lens.Host.poster(calm(d.frames).to_f64() / FPS.to_f64(), w, h, d.dir)
+}
+
+/// The frame nearest the middle in which nothing is magnified, so that the backdrop shows.
+fn calm(frames: [reel.Frame]) -> u64 {
+    let mid = frames.len / 2
+    for k in 0..mid + 1 {
+        for i in [mid - k, mid + k] { if i < frames.len && frames[i].zoom < 1.001 { return i } }
+    }
+    mid
+}

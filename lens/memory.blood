@@ -29,6 +29,8 @@ pub struct World {
     /// host is still listening.
     pub loud: [Vec<f32>; 2] = [[], []]
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// What `stilled` answers. `still` sets it to `WORKING`.
+    pub stilled: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `matte` answers.
     pub matte: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `faces` hands out, and what `faced` answers.
@@ -251,7 +253,15 @@ pub layer Host.Memory: Host, Fake {
     fn job(mut out: lens.Job) {
         out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.job })
     }
-    fn still(at: f64, w: u32, h: u32, path: str) -> bool { false }
+    fn still(at: f64, w: u32, h: u32, path: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("still ${w}x$h at $at $path"); world.stilled.phase = WORKING })
+    }
+    fn stilled(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.stilled })
+    }
+    fn poster(at: f64, w: u32, h: u32, dir: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("poster ${w}x$h at $at $dir") })
+    }
     fn hear(dir: str, language: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("hear $dir $language"); w.heard = lens.Heard { phase: LISTENING, progress: 0.0 } })
     }
