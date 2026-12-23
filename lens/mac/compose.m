@@ -266,8 +266,9 @@ static simd_float4 linear(simd_float4 c) {
 
 static Pose pose(const Frame *f, const Style *s, simd_float2 size) {
     // The backdrop is further away: it grows less than the picture, and slides exactly as much as
-    // keeps its edge out of sight whenever the picture's canvas fills the view.
-    float back = 1 + (f->zoom - 1) * 0.6f;
+    // keeps its edge out of sight whenever the picture's canvas fills the view. It never gets smaller
+    // than the view.
+    float back = 1 + fmaxf(f->zoom - 1, 0) * 0.6f;
     simd_float2 off = simd_make_float2(f->cx, f->cy) - 0.5f;
     float room = 0.5f * (1 - 1 / back);
     off = f->zoom > 1.0001f ? off * (1 - 1 / back) / (1 - 1 / f->zoom) : 0;

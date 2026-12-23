@@ -30,7 +30,7 @@ id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still
             // Large enough that the corners of what was asked for are under the round ones, and that no
             // filter reaches from beside it to what is under it.
             float texel = 2 * card.y / screen->source.size.y;
-            reach += 0.3f * radius + 2 * fmaxf(1, texel);
+            reach += 0.3f * radius + 2 * fmaxf(1, texel) / fminf(1, shot->now.zoom);
         }
         Box b = { .at = simd_make_float4(middle, reach), .radius = radius, .alpha = alpha };
         [kinds[v->kind] appendBytes:&b length:sizeof b];
@@ -281,7 +281,8 @@ static Room room_for(simd_float4 cam, simd_float2 size, double want, double need
     if (2 * half >= need) return (Room) { r.middle, fmin(want, 2 * half), r.floor };
     double from = left - edge > size.x - edge - right ? edge : right, to = from == edge ? left : size.x - edge;
     if (to - from >= need) return (Room) { (from + to) / 2, fmin(want, to - from), r.floor };
-    if (cam.y > size.y / 2) r.floor = cam.y - apart;
+    // A camera as wide as the screen next to it is read over, like any picture.
+    if (cam.y > size.y / 2 && cam.z - cam.x < 0.6 * size.x) r.floor = cam.y - apart;
     return r;
 }
 

@@ -63,6 +63,8 @@ pub enum Msg {
     Nudge { part: vial.desk.Part, by: f64 }
 
     Page(vial.desk.Page)
+    /// Shows or hides the camera settings few people change.
+    More
     Turn { knob: vial.desk.Knob, to: f32, hold: vial.kit.Hold }
     Choose(vial.desk.Choice)
     PickImage
@@ -116,6 +118,7 @@ pub struct Desk {
     h: f32 = 860.0
     scale: f32 = 2.0
     page: vial.desk.Page = .Backdrop
+    more: bool = false
     pick: Option<vial.desk.Pick> = .None
     /// The clip whose speeds are on offer.
     menu: Option<u64> = .None
@@ -148,6 +151,8 @@ pub struct Desk {
     /// Where a block would snap, in output seconds.
     snap: Option<f64> = .None
     clicks: Vec<f64>
+    /// What `Edit.keys` can show.
+    shortcuts: Vec<reel.Label>
 
     strip: vial.desk.Strip
     /// Pauses are to be cut as soon as the sound has been listened to.
@@ -177,6 +182,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
         deep: vial.desk.Spring { x: if e.covers.is_empty() { 0.0 } else { 1.0 } }
         axis: vial.desk.Axis.whole(e.duration(), 1360.0 - EDGE * 2.0)
         clicks: [ev.t for ev in events if ev.kind == reel.DOWN]
+        shortcuts: reel.labels(events)
         strip: vial.desk.Strip.start(take)
         swatches: [ui.ImageId.none() for _ in reel.meshes()]
     }
@@ -229,6 +235,19 @@ fn Desk.seek(mut d: vial.desk.Desk, t: f64) {
     d.at = std.num.clamp<f64>(t, 0.0, d.edit.duration())
     d.sought = true
     d.placed = false
+}
+
+/// Brings the playhead to the first of `list` that the video still has, unless it is on one already.
+fn Desk.look_at(mut d: vial.desk.Desk, list: Vec<reel.Label>) {
+    let now = d.edit.to_src(d.at)
+    let first: Option<f64> = .None
+    for l in list {
+        if now >= l.a && now < l.b { return }
+        // In the middle of it, where it has faded in.
+        let t = d.edit.to_out((l.a + l.b) / 2.0)
+        if first is .None && (d.edit.to_src(t) - (l.a + l.b) / 2.0).abs() < 0.01 { first = .Some(t) }
+    }
+    if first is .Some(t) { d.seek(t); d.reveal() }
 }
 
 /// Goes one step through the history.
@@ -369,6 +388,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Pace { clip, speed } => { d.begin(); d.edit.set_speed(clip, speed); d.slide_from(d.old.clone()); d.keep(); d.menu = .None }
         .Nudge { part, by } => d.nudge(part, by)
         .Page(p) => { d.page = p; d.pick = .None }
+        .More => d.more = !d.more
         .Turn { knob, to, hold } => {
             let held = d.changing
             d.begin()
@@ -408,7 +428,26 @@ priv fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
 
 /// All of `e` that `reel.bake` looks at.
 priv fn moves(e: reel.Edit) -> reel.Edit {
-    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: e.camera, motion: e.motion, look: reel.Look { aspect: e.look.aspect, pad: e.look.pad } }
+    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: e.camera, motion: e.motion, look: reel.Look {
+        aspect: e.look.aspect, pad: e.look.pad
+        // Side by side the camera has the corners of the screen.
+        radius: if e.scenes.any({ s => s.shot == .Side }) { e.look.radius } else { 0.0 }
+    } }
+}
+
+/// The text on the video, in the order in which it shows.
+priv fn Desk.lines(d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    let all: Vec<(f64, f64, u32, str)> = []
+    if e.keys.show { for l in d.shortcuts { all.push((l.a, l.b, lens.TEXT_KEYS, l.text.clone())) } }
+    all.sort_by { p, q => p.0.cmp(q.0) }
+    let bytes: Vec<u8> = []
+    let list: Vec<lens.Text> = []
+    for l in all {
+        let from = bytes.len().to_u32()
+        bytes.push_bytes(std.bytes.of_str(l.3))
+        list.push(lens.Text { a: l.0, b: l.1, from, len: bytes.len().to_u32() - from, kind: l.2 })
+    }
+    lens.Host.labels(list, bytes)
 }
 
 /// Hands the host whatever changed since the last time.
@@ -430,6 +469,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: if c.kind is .Blur { lens.VEIL_HIDE } else { lens.VEIL_LIGHT } } for c in e.covers]
             lens.Host.veils(veils)
         }
+        if all || e.keys != d.sent.keys { d.lines(e) }
         if all || e.clips != d.sent.clips || e.sound != d.sent.sound {
             let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in e.clips]
             lens.Host.cut(cuts, e.sound.system, e.sound.mic)

@@ -651,3 +651,18 @@ test "what does not move is not worked out again" {
         lens.Fake.world({ mut w => assert !w.frames.is_empty() })
     }
 }
+
+test "shortcuts are offered only when some were pressed, and show on the video" {
+    provide { lens.Host.Memory } {
+        assert desk().shortcuts.is_empty()
+        let saved = reel.Event { t: 5.0, x: 0.5, y: 0.5, kind: reel.KEY, arg: 0x1000053 }
+        let d = vial.desk.Desk.open("/t.vial", take_of(), [saved], reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] })
+        send(mut d, .Choose(.ShowKeys(true)))
+        assert d.at > 5.0 && d.at < 7.0
+        d.tick(1.0)
+        lens.Fake.world({ mut w => {
+            assert w.labels.len() == 1 && w.labels[0].kind == lens.TEXT_KEYS && w.labels[0].a == 5.0
+            assert std.text.from_utf8_lossy(w.words) == "⌘S"
+        } })
+    }
+}

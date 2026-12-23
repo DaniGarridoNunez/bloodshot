@@ -479,3 +479,78 @@ test "a scene fills the canvas with the camera, or hides it, without a jump" {
         assert p.cam_alpha < 0.01 || (p.cam_w - q.cam_w).abs() < 0.1
     }
 }
+
+/// Where the picture is on screen in frame `f`: its middle, width and height in shares of canvas height.
+priv fn screen_in(take: reel.Take, e: reel.Edit, f: reel.Frame) -> Rect {
+    let card = card_of(take, e.look)
+    let (wide, zoom) = (reel.aspect(take, e.look).to_f64(), f.zoom.to_f64())
+    Rect {
+        x: ((card.x + card.w / 2.0 - f.cx.to_f64()) * zoom + 0.5) * wide, y: (card.y + card.h / 2.0 - f.cy.to_f64()) * zoom + 0.5
+        w: card.w * wide * zoom, h: card.h * zoom
+    }
+}
+
+/// Frames hold single precision.
+priv fn close(a: f64, b: f64) -> bool { (a - b).abs() < 1e-5 }
+
+test "side by side the two are equally high, or equally wide, with the padding all around" {
+    let take = filmed(12.0)
+    let e = reel.Edit.fresh(take, [])
+    e.scenes = [reel.Scene { at: span(2.0, 10.0), shot: .Side }]
+    e.zooms = [zoom(4.0, 6.0)]
+    for aspect in [reel.Aspect.Auto, .Wide, .Classic, .Square, .Tall] {
+        for (w, h) in [(3456u32, 2234u32), (1600u32, 2000u32), (3440u32, 1200u32)] {
+            for pad in [0.0f32, 0.07, 0.2] {
+                take.w = w
+                take.h = h
+                e.look.aspect = aspect
+                e.look.pad = pad
+                let wide = reel.aspect(take, e.look).to_f64()
+                let gap = pad.to_f64() * std.f64.min(wide, 1.0)
+                // In the middle of what would be a zoom.
+                let f = reel.bake(take, [], e, 60)[300]
+                let s = screen_in(take, e, f)
+                let c = Rect { x: f.cam_x.to_f64() * wide, y: f.cam_y.to_f64(), w: f.cam_w.to_f64() * wide, h: f.cam_h.to_f64() }
+                if close(s.y, c.y) {
+                    assert close(s.y, 0.5) && close(s.h, c.h) && close(c.x - c.w / 2.0 - s.x - s.w / 2.0, gap)
+                    assert close(s.x - s.w / 2.0, wide - c.x - c.w / 2.0)
+                } else {
+                    assert close(s.x, wide / 2.0) && close(s.x, c.x) && close(s.w, c.w) && close(c.y - c.h / 2.0 - s.y - s.h / 2.0, gap)
+                    assert close(s.y - s.h / 2.0, 1.0 - c.y - c.h / 2.0)
+                }
+                assert s.x - s.w / 2.0 > gap - 1e-5 && s.y - s.h / 2.0 > gap - 1e-5
+                assert close(f.cam_r.to_f64(), reel.style(take, e).radius.to_f64() * f.zoom.to_f64())
+            }
+        }
+    }
+}
+
+test "the screen and the camera glide in and out of side by side" {
+    let take = filmed(24.0)
+    let e = reel.Edit.fresh(take, [])
+    e.zooms = [zoom(1.0, 5.0), zoom(12.0, 15.0)]
+    e.scenes = [
+        reel.Scene { at: span(4.0, 8.0), shot: .Side }, reel.Scene { at: span(8.0, 10.0), shot: .Full }
+        reel.Scene { at: span(10.0, 13.0), shot: .Side }, reel.Scene { at: span(13.0, 16.0), shot: .Hidden }
+        reel.Scene { at: span(18.0, 20.0), shot: .Full }, reel.Scene { at: span(20.0, 22.0), shot: .Side }
+    ]
+    let frames = reel.bake(take, [], e, 60)
+    for i in 1..frames.len() {
+        let (p, q) = (screen_in(take, e, frames[i - 1]), screen_in(take, e, frames[i]))
+        assert (p.x - q.x).abs() < 0.05 && (p.y - q.y).abs() < 0.05 && (p.h - q.h).abs() < 0.08
+        let (a, b) = (frames[i - 1], frames[i])
+        assert a.cam_alpha < 0.01 || (a.cam_x - b.cam_x).abs() < 0.05 && (a.cam_w - b.cam_w).abs() < 0.1
+    }
+    // Under a full camera the screen waits where it was, and the camera comes back to it.
+    assert frames[590].cam_w == 1.0 && frames[590].zoom == frames[470].zoom && frames[590].zoom < 1.0
+    assert (frames[760].cam_w - frames[470].cam_w).abs() < 1e-4
+    // A zoom that goes on after it takes over again.
+    assert frames[890].zoom > 1.9 && frames[1430].zoom == 1.0
+}
+
+test "without a camera there is nothing to make room for" {
+    let take = take_of(8.0)
+    let e = reel.Edit.fresh(take, [])
+    e.scenes = [reel.Scene { at: span(2.0, 6.0), shot: .Side }]
+    assert reel.bake(take, [], e, 60).all({ f => f.zoom == 1.0 && f.cx == 0.5 && f.cam_alpha == 0.0 })
+}

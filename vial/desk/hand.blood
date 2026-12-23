@@ -38,10 +38,11 @@ fn Desk.frame(d: vial.desk.Desk) -> Option<reel.Frame> {
     .Some(d.frames[std.num.min<u64>((d.at * FPS.to_f64() + 0.01).to_u64(), n - 1)])
 }
 
-/// `None` while there is nothing to take hold of: no camera, hidden, or filling the picture.
+/// `None` while there is nothing to take hold of: no camera, hidden, filling the picture or beside it.
 fn Desk.bubble(d: vial.desk.Desk) -> Option<vial.desk.Bubble> {
     if d.take.cam_w == 0 || !d.edit.camera.show { return .None }
     let .Some(f) = d.frame() else { return .None }
+    for s in d.edit.scenes { if s.shot == .Side && f.src >= s.at.a && f.src < s.at.b { return .None } }
     if f.cam_alpha < 0.5 || f.cam_h > 0.7 { return .None }
     let wide = d.aspect()
     .Some(vial.desk.Bubble {

@@ -519,6 +519,19 @@ static void geometry(void) {
     }
     check(over <= 3, @"no fringe on the corner (%d)", over);
     free(p.at);
+
+    // Side by side makes the picture smaller. What is behind it stays, up to the edge.
+    s.bg_kind = BG_MESH, s.bg0 = rgb(0x12060A), s.bg1 = rgb(0x7A0F1E), s.bg2 = rgb(0xE5304A), s.bg3 = rgb(0xFF7A59), s.bg4 = rgb(0x2B0B2E);
+    lens_style(&s);
+    p = still(0.5, W, H);
+    zoom = 0.7f, cx = 0.6f;
+    lay(&all, 1, 60, 1, shape);
+    Pixels away = still(0.5, W, H);
+    int moved = 0;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x += y > 20 && y < H - 20 ? W - 1 : 1) moved = MAX(moved, apart(px(p, x, y), px(away, x, y)));
+    check(moved <= 2, @"the backdrop stays while the picture gets smaller (differs by %d)", moved);
+    free(p.at);
+    free(away.at);
 }
 
 static void pointer(void) {
@@ -674,18 +687,19 @@ static void covers(void) {
     Veil always[] = { hide, hide };
     always[0].a = 0, always[0].b = 12;
     lens_veils(always, 1);
-    __block float zoom = 0;
-    void (^dive)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) { float a = i * zoom; f->zoom = 1 + a, f->cx = 0.5f - a * 0.1f, f->cy = 0.5f + a * 0.12f; };
-    for (int moving = 0; moving < 2; moving++) {
-        zoom = moving ? 0.03f : 0;
+    __block float zoom = 0, small = 1;
+    void (^dive)(Frame *, uint32_t) = ^(Frame *f, uint32_t i) { float a = i * zoom; f->zoom = small + a, f->cx = 0.5f - a * 0.1f, f->cy = 0.5f + a * 0.12f; };
+    for (int how = 0; how < 3; how++) {
+        bool moving = how == 1;
+        zoom = moving ? 0.03f : 0, small = how == 2 ? 0.55f : 1;
         lay(&early, 1, 60, 1, dive);
         Pixels a = still(0.4, W, H);
         lay(&late, 1, 60, 1, dive);
         Pixels b = still(0.4, W, H);
         // The text higher up is stored a little differently in every picture of the film.
-        int most = 0, from = moving ? H * 0.83 : H * 0.77;
+        int most = 0, from = H * (double[]) { 0.77, 0.83, 0.65 }[how];
         for (int y = from; y < H; y++) for (int x = 0; x < W; x++) most = MAX(most, apart(px(a, x, y), px(b, x, y)));
-        check(most <= 2, @"%s, nothing in or around it tells what is under it (differs by %d)", moving ? "in full motion" : "at rest", most);
+        check(most <= 2, @"%s, nothing in or around it tells what is under it (differs by %d)", (const char *[]) { "at rest", "in full motion", "side by side" }[how], most);
         free(a.at);
         free(b.at);
     }
@@ -846,7 +860,7 @@ static void texts(void) {
     check(CGRectGetMaxY(stack) == CGRectGetMaxY(big) && above > 0 && above < 0.04 * H, @"they stand above a caption (%.0f pixels apart)", above);
 
     // The camera at rest, large in either corner, so large that nothing is left beside it, and in a tall video.
-    const struct { float cam, x; int w, h; } places[] = { { 0.24f, 0.88f, W, H }, { 0.45f, 0.82f, W, H }, { 0.45f, 0.18f, W, H }, { 0.4f, 0.7f, W, H }, { 0.2f, 0.7f, 1080, 1920 } };
+    const struct { float cam, x; int w, h; } places[] = { { 0.24f, 0.88f, W, H }, { 0.45f, 0.82f, W, H }, { 0.45f, 0.18f, W, H }, { 0.35f, 0.6f, W, H }, { 0.2f, 0.7f, 1080, 1920 } };
     int hit = 0;
     for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
         cam = places[i].cam, cam_x = places[i].x;
