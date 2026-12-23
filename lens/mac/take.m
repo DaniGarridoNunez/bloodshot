@@ -49,6 +49,9 @@
     p->clean = clean;
     p->style = style;
     p->image = image;
+    p->veils = veils;
+    p->labels = labels;
+    p->words = words;
     return p;
 }
 
@@ -73,6 +76,16 @@
     // A hair of slack, so frame i is found at i / fps.
     double i = floor(t * fps + 1e-3);
     return (uint32_t)fmin(fmax(i, 0), self.count - 1.0);
+}
+
+- (double)speedAt:(double)t {
+    const Cut *c = cuts.bytes;
+    double end = 0;
+    for (size_t i = 0; i < cuts.length / sizeof *c; i++) {
+        end += (c[i].b - c[i].a) / c[i].speed;
+        if (t < end) return c[i].speed;
+    }
+    return 1;
 }
 
 - (bool)runsOn:(double)a to:(double)b {

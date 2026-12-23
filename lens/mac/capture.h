@@ -12,7 +12,7 @@ enum { SCREEN, CAMERA, MIC };
 enum { UNKNOWN, DENIED, GRANTED };
 enum { DISPLAY, WINDOW, AREA };
 enum { IDLE, STARTING, ROLLING, PAUSED, FINISHING, DONE, FAILED };
-enum { MOVE, DOWN, UP, SCROLL, KEY };
+enum { MOVE, DOWN, UP, SCROLL, KEY, MARK };
 
 #define RATE 48000
 
@@ -46,6 +46,9 @@ typedef struct {
     CGPoint where; // global points from the top left of the main display
     uint32_t kind, arg;
 } Poke;
+
+// What is kept of a key press, as `reel.Event.arg` has it: 0 for whatever could be writing.
+uint32_t kept_of_key(NSEvent *e);
 
 // Where the pointer is and what it does: the real one, or a script. Belongs to one queue.
 @interface Pointer : NSObject

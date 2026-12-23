@@ -32,6 +32,7 @@ void lens_rec_start(const Capture *c, Bytes dir, size_t n);
 void lens_rec_pause(bool on);
 void lens_rec_stop(void);
 void lens_rec_cancel(void);
+void lens_rec_mark(void);
 void lens_rec(Rec *out);
 size_t lens_rec_events(uint64_t from, Event *out, size_t cap);
 double lens_film_seconds(Bytes path, size_t n);
@@ -45,6 +46,8 @@ void lens_cleaned(Job *out);
 void lens_matte(Job *out);
 void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
+void lens_veils(const Veil *list, size_t n);
+void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes);
 
 void lens_play(bool on);
 void lens_seek(double at);

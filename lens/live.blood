@@ -24,6 +24,7 @@ pub extern service Mac {
     fn rec_pause(on: bool) = "lens_rec_pause"
     fn rec_stop() = "lens_rec_stop"
     fn rec_cancel() = "lens_rec_cancel"
+    fn rec_mark() = "lens_rec_mark"
     fn rec(mut out: lens.Rec) = "lens_rec"
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64 = "lens_rec_events"
     fn film_seconds(path: [u8]) -> f64 = "lens_film_seconds"
@@ -36,6 +37,8 @@ pub extern service Mac {
     fn style(s: reel.Style) = "lens_style"
     fn matte(mut out: lens.Job) = "lens_matte"
     fn backdrop(path: [u8]) = "lens_backdrop"
+    fn veils(list: [lens.Veil]) = "lens_veils"
+    fn labels(list: [lens.Text], bytes: [u8]) = "lens_labels"
     fn play(on: bool) = "lens_play"
     fn seek(at: f64) = "lens_seek"
     fn player(mut out: lens.Play) = "lens_player"
@@ -77,6 +80,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn rec_pause(on: bool) { Mac.rec_pause(on) }
     fn rec_stop() { Mac.rec_stop() }
     fn rec_cancel() { Mac.rec_cancel() }
+    fn rec_mark() { Mac.rec_mark() }
     fn rec(mut out: lens.Rec) { Mac.rec(mut out) }
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64 { Mac.rec_events(from, mut out) }
     fn film_seconds(path: str) -> f64 { Mac.film_seconds(path) }
@@ -89,6 +93,8 @@ pub layer Host.Live: Host needs { Mac } {
     fn style(s: reel.Style) { Mac.style(s) }
     fn matte(mut out: lens.Job) { Mac.matte(mut out) }
     fn backdrop(path: str) { Mac.backdrop(path) }
+    fn veils(list: [lens.Veil]) { Mac.veils(list) }
+    fn labels(list: [lens.Text], bytes: [u8]) { Mac.labels(list, bytes) }
     fn play(on: bool) { Mac.play(on) }
     fn seek(at: f64) { Mac.seek(at) }
     fn player(mut out: lens.Play) { Mac.player(mut out) }

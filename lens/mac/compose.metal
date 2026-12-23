@@ -162,8 +162,26 @@ static float2 onto(float2 p, float2 middle, float2 center, float zoom) {
     return (p - middle) / zoom + center;
 }
 
+constant bool with_covers [[function_constant(0)]];
+
+// A point of the bicubic patch over a hidden box, `at` 0..1.
+static float3 woven(constant float4 *points, float2 at) {
+    at = saturate(at);
+    float2 far = 1 - at;
+    float4 x = float4(far.x * far.x * far.x, 3 * at.x * far.x * far.x, 3 * at.x * at.x * far.x, at.x * at.x * at.x);
+    float4 y = float4(far.y * far.y * far.y, 3 * at.y * far.y * far.y, 3 * at.y * at.y * far.y, at.y * at.y * at.y);
+    float3 sum = 0;
+    for (uint j = 0; j < WEAVE; j++) for (uint i = 0; i < WEAVE; i++) sum += x[i] * y[j] * points[j * WEAVE + i].rgb;
+    return sum;
+}
+
+// The width of the soft edge of a lit box, a share of half the card's height.
+constant float LAMP_EDGE = 0.05;
+
 struct Painter {
     constant Shot &s;
+    constant Box *boxes;
+    constant float4 *weave;
     float2 p;
     float jitter;
 
@@ -188,6 +206,28 @@ struct Painter {
         return sum / n;
     }
 
+    // The picture's colour `c` at `q` from the middle of the card, with what is hidden there covered.
+    float3 covered(float3 c, float2 q, float zoom) const {
+        if (!with_covers) return c;
+        for (uint i = 0; i < s.hidden; i++) {
+            constant Box &b = boxes[i];
+            float in = b.alpha * saturate(1 - round_box(q - b.at.xy, b.at.zw, b.radius) * zoom);
+            if (in > 0) c = mix(c, woven(weave + i * WEAVE * WEAVE, (q - b.at.xy) / b.at.zw * 0.5 + 0.5), in);
+        }
+        return c;
+    }
+
+    // The light that is left at `q` once everything around the lit boxes is dimmed.
+    float light(float2 q) const {
+        float open = 1;
+        for (uint i = s.hidden; i < s.hidden + s.lit; i++) {
+            constant Box &b = boxes[i];
+            open *= 1 - b.alpha * (1 - smoothstep(0, LAMP_EDGE * s.card.w, round_box(q - b.at.xy, b.at.zw, b.radius)));
+        }
+        // Eased as the eye sees it. In light alone the edge would glow.
+        return pow(1 - s.dark * open, 2.2);
+    }
+
     // The recorded picture, premultiplied.
     float4 picture(Film f, float2 per, float2 mid, float mid_zoom, float d) const {
         float4 out = 0;
@@ -195,7 +235,7 @@ struct Painter {
         if (blurred < 1) {
             float2 q = onto(p, s.size / 2, mid, mid_zoom) - s.card.xy;
             float a = saturate(0.5 - round_box(q, s.card.zw, s.radius) * mid_zoom);
-            if (a > 0) out = (1 - blurred) * a * float4(sharp_at(f, s.screen, (q + s.card.zw) * per, per.y / mid_zoom), 1);
+            if (a > 0) out = (1 - blurred) * a * float4(covered(sharp_at(f, s.screen, (q + s.card.zw) * per, per.y / mid_zoom), q, mid_zoom), 1);
         }
         if (blurred > 0) {
             uint n = steps(d);
@@ -205,7 +245,7 @@ struct Painter {
                 float zoom = mix(s.was.zoom, s.now.zoom, a);
                 float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(s.was.center, s.now.center, a), zoom) - s.card.xy;
                 float in = saturate(0.5 - round_box(q, s.card.zw, s.radius) * zoom);
-                if (in > 0) sum += in * float4(quick_at(f, s.screen, (q + s.card.zw) * per), 1);
+                if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, (q + s.card.zw) * per), q, zoom), 1);
             }
             out += blurred * sum / n;
         }
@@ -283,13 +323,14 @@ struct Painter {
 };
 
 fragment float4 compose(Corner in [[stage_in]], constant Shot &s [[buffer(0)]],
+                        constant Box *boxes [[buffer(1)]], constant float4 *weave [[buffer(2)]],
                         texture2d<float> back [[texture(0)]],
                         texture2d<float> screen_luma [[texture(1)]], texture2d<float> screen_chroma [[texture(2)]],
                         texture2d<float> cam_luma [[texture(3)]], texture2d<float> cam_chroma [[texture(4)]],
                         texture2d<float> cursor [[texture(5)]]) {
     float2 p = in.position.xy, middle = s.size / 2;
     float grain = noise(p);
-    Painter paint { s, p, grain };
+    Painter paint { s, boxes, weave, p, grain };
 
     // How far the canvas point under this pixel moved while the shutter was open.
     float2 now = onto(p, middle, s.now.center, s.now.zoom);
@@ -303,6 +344,7 @@ fragment float4 compose(Corner in [[stage_in]], constant Shot &s [[buffer(0)]],
         float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw, s.radius, s.size.y, s.shadow) : 1;
         color += (1 - card.a) * lit * paint.backdrop(back);
     }
+    if (with_covers && s.lit > 0) color *= paint.light(onto(p, middle, mid, zoom) - s.card.xy);
     if (s.ring_rgba.a > 0) {
         float4 r = paint.ring(mid, zoom);
         color = color * (1 - r.a) + r.rgb;

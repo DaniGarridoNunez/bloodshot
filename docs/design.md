@@ -66,6 +66,11 @@ x runs 0..1 across the canvas and y runs 0..1 down it. Any other length is a sha
 height. A canvas point `p` is drawn at `(p - c) * zoom + 0.5`, where `c` is `Frame.cx, Frame.cy`.
 The camera bubble is drawn after that, straight on the output, so zooming never moves it. A cover's
 box is in shares of the recorded picture, so it stays on what it hides or lights while zoomed.
+Text is drawn last, at the size of the output, and keeps clear of the camera.
+
+A cover fades outside of its span, never inside, so what it hides is hidden from the first frame. Its
+colour comes from the picture around it. What is under any cover is never read, so it cannot be
+worked out from the colour.
 
 ## Motion
 
@@ -76,6 +81,8 @@ at 4x does not make the zoom four times as fast. Pointer smoothing is done in so
 - While following, the view holds still until the pointer leaves the middle 40 percent of it.
 - The view never shows anything outside the canvas. Magnified and at rest it shows only the picture, or
   has it in the middle when the picture is smaller than the view.
+- Side by side the view is less than 1x, which makes the picture smaller and moves it over. The
+  backdrop stays as it is.
 - When a cut skips content the view snaps to where it was going. The cut hides it.
 - The smoothed pointer passes exactly through every click.
 - With `Pointer.loop` the pointer glides back to where it began in the last 0.6 s. Zooms and camera do
@@ -179,7 +186,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 | Variable | Effect |
 | --- | --- |
 | `VIAL_FAKE=1` | Adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. Vision sees nobody in a drawing, so the background work takes the outline from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
-| `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `key` or `scroll`. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
+| `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
 | `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |

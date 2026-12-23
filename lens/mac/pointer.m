@@ -1,7 +1,30 @@
 // The pointer: where it is, what it looks like, and what it and the keyboard do.
 #import "capture.h"
+#import <Carbon/Carbon.h>
 
-typedef struct { double t; CGPoint where; uint32_t kind; } Step;
+typedef struct { double t; CGPoint where; uint32_t kind, arg; } Step;
+
+enum { HELD_COMMAND = 1, HELD_SHIFT = 2, HELD_OPTION = 4, HELD_CONTROL = 8 };
+
+uint32_t kept_of_key(NSEvent *e) {
+    static const struct { unsigned short code; unichar sign; } named[] = {
+        {kVK_Return, u'⏎'}, {kVK_ANSI_KeypadEnter, u'⏎'}, {kVK_Escape, u'⎋'}, {kVK_Tab, u'⇥'}, {kVK_Delete, u'⌫'}, {kVK_Space, u'␣'},
+        {kVK_LeftArrow, u'←'}, {kVK_UpArrow, u'↑'}, {kVK_RightArrow, u'→'}, {kVK_DownArrow, u'↓'}};
+    NSEventModifierFlags f = e.modifierFlags;
+    uint32_t held = (f & NSEventModifierFlagCommand ? HELD_COMMAND : 0) | (f & NSEventModifierFlagShift ? HELD_SHIFT : 0)
+        | (f & NSEventModifierFlagOption ? HELD_OPTION : 0) | (f & NSEventModifierFlagControl ? HELD_CONTROL : 0);
+    for (size_t i = 0; i < sizeof named / sizeof *named; i++)
+        if (e.keyCode == named[i].code) return named[i].sign | held << 24;
+    // Shift and Option alone write capitals and signs like @. Only these two never write.
+    if (!(held & (HELD_COMMAND | HELD_CONTROL))) return 0;
+    // As Command sees the key, because Control and Option turn it into something else.
+    NSString *s = [e charactersByApplyingModifiers:NSEventModifierFlagCommand].uppercaseString;
+    if (s.length != 1) return 0;
+    unichar c = [s characterAtIndex:0];
+    // Function keys have no character of their own.
+    if (c <= ' ' || c == 0x7F || (c >= 0xE000 && c <= 0xF8FF)) return 0;
+    return c | held << 24;
+}
 
 @implementation Pointer {
     NSURL *folder;
@@ -31,7 +54,6 @@ typedef struct { double t; CGPoint where; uint32_t kind; } Step;
     return self;
 }
 
-// Of a key press only the moment is taken. Which key it was is never looked at.
 - (void)listen {
     NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown
         | NSEventMaskRightMouseUp | NSEventMaskScrollWheel | NSEventMaskKeyDown;
@@ -45,8 +67,9 @@ typedef struct { double t; CGPoint where; uint32_t kind; } Step;
             case NSEventTypeRightMouseUp: p.kind = UP, p.arg = 1; break;
             case NSEventTypeScrollWheel: p.kind = SCROLL; break;
             default:
-                if (e.isARepeat) return;
-                p.kind = KEY;
+                // While a password field has the keyboard, not even the moment is taken.
+                if (e.isARepeat || IsSecureEventInputEnabled()) return;
+                p.kind = KEY, p.arg = kept_of_key(e);
         }
         dispatch_async(self->queue, ^{ if (self->poke) self->poke(p); });
     }];
@@ -56,9 +79,13 @@ static NSData *read_script(NSString *path) {
     NSMutableData *out = NSMutableData.new;
     for (NSString *line in [[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] componentsSeparatedByString:@"\n"]) {
         Step s = {0};
-        char what[16];
-        if (sscanf(line.UTF8String, "%lf %lf %lf %15s", &s.t, &s.where.x, &s.where.y, what) != 4) continue;
-        s.kind = (uint32_t)[@[@"move", @"down", @"up", @"scroll", @"key"] indexOfObject:@(what)];
+        char what[16], keys[32] = "";
+        if (sscanf(line.UTF8String, "%lf %lf %lf %15s %31s", &s.t, &s.where.x, &s.where.y, what, keys) < 4) continue;
+        s.kind = (uint32_t)[@[@"move", @"down", @"up", @"scroll", @"key", @"mark"] indexOfObject:@(what)];
+        for (NSUInteger i = 0; i < @(keys).length; i++) {
+            NSUInteger held = [@"⌘⇧⌥⌃" rangeOfString:[@(keys) substringWithRange:NSMakeRange(i, 1)]].location;
+            s.arg |= held == NSNotFound ? [@(keys) characterAtIndex:i] : 1u << (24 + held);
+        }
         [out appendBytes:&s length:sizeof s];
     }
     return out;
@@ -77,7 +104,7 @@ static NSData *read_script(NSString *path) {
     size_t n = script.length / sizeof *s;
     double t = now - first;
     for (; told < n && s[told].t <= t; told++)
-        if (s[told].kind != MOVE) poke((Poke){.at = first + s[told].t, .where = s[told].where, .kind = s[told].kind});
+        if (s[told].kind != MOVE) poke((Poke){.at = first + s[told].t, .where = s[told].where, .kind = s[told].kind, .arg = s[told].arg});
     if (told == 0) return s[0].where;
     if (told == n) return s[n - 1].where;
     Step a = s[told - 1], b = s[told];

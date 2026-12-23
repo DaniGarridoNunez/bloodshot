@@ -263,6 +263,44 @@ _Static_assert(offsetof(Cut, a) == 0, "Cut.a: offset");
 _Static_assert(offsetof(Cut, b) == 8, "Cut.b: offset");
 _Static_assert(offsetof(Cut, speed) == 16, "Cut.speed: offset");
 
+typedef struct Veil {
+    double a;
+    double b;
+    float x;
+    float y;
+    float w;
+    float h;
+    uint32_t kind;
+    uint32_t zero;
+} Veil;
+_Static_assert(sizeof(Veil) == 40, "Veil: size");
+_Static_assert(_Alignof(Veil) == 8, "Veil: align");
+_Static_assert(offsetof(Veil, a) == 0, "Veil.a: offset");
+_Static_assert(offsetof(Veil, b) == 8, "Veil.b: offset");
+_Static_assert(offsetof(Veil, x) == 16, "Veil.x: offset");
+_Static_assert(offsetof(Veil, y) == 20, "Veil.y: offset");
+_Static_assert(offsetof(Veil, w) == 24, "Veil.w: offset");
+_Static_assert(offsetof(Veil, h) == 28, "Veil.h: offset");
+_Static_assert(offsetof(Veil, kind) == 32, "Veil.kind: offset");
+_Static_assert(offsetof(Veil, zero) == 36, "Veil.zero: offset");
+
+typedef struct Text {
+    double a;
+    double b;
+    uint32_t from;
+    uint32_t len;
+    uint32_t kind;
+    uint32_t zero;
+} Text;
+_Static_assert(sizeof(Text) == 32, "Text: size");
+_Static_assert(_Alignof(Text) == 8, "Text: align");
+_Static_assert(offsetof(Text, a) == 0, "Text.a: offset");
+_Static_assert(offsetof(Text, b) == 8, "Text.b: offset");
+_Static_assert(offsetof(Text, from) == 16, "Text.from: offset");
+_Static_assert(offsetof(Text, len) == 20, "Text.len: offset");
+_Static_assert(offsetof(Text, kind) == 24, "Text.kind: offset");
+_Static_assert(offsetof(Text, zero) == 28, "Text.zero: offset");
+
 typedef struct Play {
     double at;
     uint32_t playing;
