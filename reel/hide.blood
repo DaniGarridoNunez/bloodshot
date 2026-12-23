@@ -675,7 +675,8 @@ priv fn goes(a: reel.Row, way: (f32, f32), b: reel.Row) -> bool {
 /// How far the lines went between two looks: the way that most lines went which read the same before and
 /// after. A line that is there only once has `loud` votes, enough to outvote all that are there more often. In a
 /// list whose rows look alike those would rather have gone one row than ten. But two headings that read alike, one
-/// that leaves and one that comes, are each there once as well.
+/// that leaves and one that comes, are each there once as well. Of two ways with as many votes the quiet voice, whose
+/// lines are all alike, takes the other one.
 priv fn way(all: [Seen], gone: [u64], fresh: [u64], loud: u64) -> Option<(f32, f32)> {
     // Short lines are often there more than once.
     let before = [g for g in gone if !all[g].stays && all[g].row.len >= 4]
@@ -694,7 +695,7 @@ priv fn way(all: [Seen], gone: [u64], fresh: [u64], loud: u64) -> Option<(f32, f
             let step = ((dx * 500.0).round().to_i32(), (dy * 500.0).round().to_i32())
             let n = ways.get_cloned(step).unwrap_or(0) + if once { loud } else { 1 }
             ways.insert(step, n)
-            if n > votes {
+            if n > votes || n == votes && loud == 1 {
                 votes = n
                 best = .Some((dx, dy))
             }

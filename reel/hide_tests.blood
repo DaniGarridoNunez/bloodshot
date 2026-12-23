@@ -736,3 +736,44 @@ test "a short word that stood where a secret comes is not covered" {
     let c = covers_for(film(4.0, { t => [written(if t < 2.0 { "OK" } else { MAIL }, 0.2, 0.3)] }))
     assert c.len() == 1 && c[0].at.a > 1.9
 }
+
+test "three panels full of rows that read alike each go their own way" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let kinds = 4 + r.below(10)
+    // How far each goes to the side or down, and from when to when. Some rows can always be read before and after.
+    let ways: Vec<(f32, f32, f64, f64)> = []
+    for _ in 0..3 {
+        let (far, from) = ((r.unit() * 1.2 - 0.6).to_f32(), 0.8 + r.unit())
+        let to = from + 0.5 + r.unit()
+        ways.push(if r.below(3) == 0 { (far / 2.0, 0.0, from, to) } else { (0.0, far, from, to) })
+    }
+    let f = film(3.5, { t =>
+        let out: Vec<Shown> = []
+        for n in 0..3u64 {
+            let (top, (dx, dy, from, to)) = (0.34 * n.to_f32(), ways[n])
+            for i in 0..60 {
+                let y = top + 0.03 * (i.to_f32() - 18.0) + dy * moved_by(t, from, to)
+                if y < top || y + HIGH > top + 0.29 { continue }
+                let text = if (i + n) % 11 == 3 { "key$n$i $TOKEN" } else if i % 7 == 1 { "chapter $n $i" } else { "row of kind ${(i + n) % kinds}" }
+                out.push(written(text, 0.35 + dx * moved_by(t, from, to), y))
+            }
+        }
+        out
+    })
+    assert leak(covers_for(f), TOKEN, f) == -1.0
+}
+
+test "where as many rows say one way as another a key is covered on both" {
+    // Six kinds of rows, again and again, in a list of nine. Going some rows down looks like going fewer up.
+    for far in [0.125f32, 0.13, 0.15] {
+        let f = film(3.0, { t =>
+            let out: Vec<Shown> = []
+            for i in 0..30 {
+                let y = 0.03 * i.to_f32() - 0.6 + far * moved_by(t, 1.0, 1.1)
+                if y >= 0.0 && y + HIGH <= 0.27 { out.push(written(if i == 25 { "key $TOKEN" } else { "row of kind ${i % 6}" }, 0.1, y)) }
+            }
+            out
+        })
+        assert leak(covers_for(f), TOKEN, f) == -1.0
+    }
+}
