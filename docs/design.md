@@ -772,6 +772,10 @@ contrast over white as over the darkest one. A picture shines without its shapes
 
 The host reads these once in `lens_boot`. None of them does anything when unset.
 
+Only a Vial from `scripts/bundle.sh --test` obeys them. Any other one says so and ends, because a program that may not see
+the screen could start it with a script and look through its eyes. The test build carries `VialTestSwitches` in its
+`Info.plist`, which the signature covers, and `install.sh` refuses to install it.
+
 | Variable | Effect |
 | --- | --- |
 | `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `busy=3-6` lets no sound reach the disk in that time, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `VIAL_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |

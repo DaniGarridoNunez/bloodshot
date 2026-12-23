@@ -1,5 +1,6 @@
 // Start-up, the error text, permissions and the lists of things to record.
 #import "capture.h"
+#import <Security/Security.h>
 #import <os/lock.h>
 
 bool fake_devices;
@@ -104,6 +105,32 @@ bool fake_during(NSString *word) {
     for (NSString *w in fakes)
         if ([w hasPrefix:word] && sscanf(w.UTF8String + word.length, "=%lf-%lf", &from, &to) == 2) return now >= from && now < to;
     return false;
+}
+
+// Vial may see the screen. A program that may not could start Vial with a script and borrow that, so only what
+// `scripts/bundle.sh --test` builds obeys the switches. The test tools are other programs, and may see nothing by themselves.
+__attribute__((constructor)) static void guard_switches(void) {
+    static const char *const names[] = { "VIAL_FAKE", "VIAL_POINTER", "VIAL_SCREEN", "VIAL_CAMERA", "VIAL_PHONE", "VIAL_WORDS", "VIAL_TRASH", "VIAL_DRIVE" };
+    const char *used = NULL;
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) if (getenv(names[i])) used = names[i];
+    if (!used) return;
+    @autoreleasepool {
+        SecCodeRef me = NULL;
+        SecStaticCodeRef file = NULL;
+        CFDictionaryRef found = NULL;
+        SecCodeCopySelf(kSecCSDefaultFlags, &me);
+        if (me) SecCodeCopyStaticCode(me, kSecCSDefaultFlags, &file);
+        if (file) SecCodeCopySigningInformation(file, kSecCSSigningInformation, &found);
+        NSDictionary *signature = CFBridgingRelease(found);
+        NSString *name = signature[(__bridge NSString *)kSecCodeInfoIdentifier];
+        bool test = [signature[(__bridge NSString *)kSecCodeInfoPList][@"VialTestSwitches"] boolValue]
+            && SecCodeCheckValidity(me, kSecCSDefaultFlags, NULL) == errSecSuccess;
+        if (file) CFRelease(file);
+        if (me) CFRelease(me);
+        if (test || (name && ![name isEqualToString:@"app.vial.Vial"])) return;
+    }
+    fprintf(stderr, "%s works only in a Vial that scripts/bundle.sh --test has built\n", used);
+    _exit(78);
 }
 
 void lens_boot(void) {

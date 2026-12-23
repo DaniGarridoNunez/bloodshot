@@ -18,6 +18,10 @@ if [ -e "$app" ] && [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/I
 	exit 1
 fi
 [ "${1:-}" = --built ] || scripts/bundle.sh >/dev/null
+if plutil -extract VialTestSwitches raw build/Vial.app/Contents/Info.plist >/dev/null 2>&1; then
+	echo "build/Vial.app is for the tests. Run this without --built." >&2
+	exit 1
+fi
 rm -rf "$new"
 ditto build/Vial.app "$new"
 codesign --verify --deep --strict "$new"
