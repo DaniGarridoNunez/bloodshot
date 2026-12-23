@@ -1,0 +1,41 @@
+namespace reel
+
+priv const FILM: reel.Take = reel.Take { name: "t", w: 2880, h: 1800, duration: 20.0 }
+
+/// Words from `a` to `b`, or for a wild `x` past the middle an arrow.
+fn callout(a: f64, b: f64, x: f32 = 0.0) -> reel.Callout {
+    reel.Callout { at: reel.Span { a, b }, rgb: 0xFFFFFF, says: if x > 0.5 { .Arrow(reel.Arrow { x: 0.1, y: 0.2, to_x: x, to_y: 0.9 }) } else { .Text(reel.Phrase { x, y: 0.5, size: 0.05, words: "at $a" }) } }
+}
+priv fn uncut() -> reel.Edit { reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 20.0 } }] } }
+priv fn stands(c: reel.Callout, a: f64, b: f64) -> bool { (c.at.a - a).abs() < 1e-6 && (c.at.b - b).abs() < 1e-6 }
+
+test "words and arrows stay in order, pass over each other and keep what they say" {
+    let e = uncut()
+    assert e.add_callout(callout(4.0, 7.0)) == 0
+    assert e.add_callout(callout(2.0, 5.0)) == 0
+    assert e.callouts[1].says == callout(4.0, 7.0).says
+    assert e.move_callout(FILM, 0, 6.0) == 1
+    assert stands(e.callouts[1], 6.0, 9.0) && e.callouts[1].says == callout(2.0, 5.0).says
+    assert e.move_callout(FILM, 1, 99.0) == 1 && stands(e.callouts[1], 17.0, 20.0)
+    assert e.resize_callout(FILM, 1, .Start, 1.0) == 0 && stands(e.callouts[0], 1.0, 20.0)
+    e.remove_callout(0)
+    assert e.callouts == [callout(4.0, 7.0)]
+}
+
+test "a callout dragged over a cut lasts as long in the video as before" {
+    let e = uncut()
+    e.clips = [reel.Clip { at: reel.Span { a: 0.0, b: 5.0 } }, reel.Clip { at: reel.Span { a: 10.0, b: 20.0 } }]
+    let _ = e.add_callout(callout(12.0, 15.0))
+    let _ = e.move_callout(FILM, 0, 4.0)
+    assert stands(e.callouts[0], 4.0, 12.0)
+    assert (e.to_out(e.callouts[0].at.b) - e.to_out(e.callouts[0].at.a) - 3.0).abs() < 1e-6
+}
+
+test "words survive the file as they were typed" {
+    let e = uncut()
+    for words in ["", "Zwei\nZeilen", "👩‍👩‍👧 \"so\" \\", "انقر هنا"] {
+        let _ = e.add_callout(reel.Callout { at: reel.Span { a: 1.0, b: 2.0 }, rgb: 0xFF3B30, says: .Text(reel.Phrase { x: 0.5, y: 1.0, size: 0.06, words: words.clone(), plate: false }) })
+    }
+    let _ = e.add_callout(callout(3.0, 4.0, 0.9))
+    assert reel.Edit.decode(e.encode())? == e
+}

@@ -234,6 +234,8 @@ pub struct Edit {
     pub scenes: Vec<reel.Scene> = []
     /// Sorted by start. `bake` leaves them to the host, which draws them by source time.
     pub covers: Vec<reel.Cover> = []
+    /// The same for words and arrows.
+    pub callouts: Vec<reel.Callout> = []
     pub look: reel.Look = reel.Look {}
     pub pointer: reel.Pointer = reel.Pointer {}
     pub camera: reel.Camera = reel.Camera {}

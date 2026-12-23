@@ -1,6 +1,6 @@
 /// Every way the document can change. Each call leaves clips, zooms and scenes sorted, disjoint,
 /// at least `MIN_SPAN` long and inside the take, whatever it is asked for. Covers are the same but
-/// may overlap.
+/// may overlap, and so may callouts, whose changes are in callout.blood.
 ///
 /// Zooms, scenes and covers are blocks. A block is dragged through kept time, which is source time with the
 /// cuts closed up, so it keeps its length when it crosses a cut. A block that lies in a cut can't be
@@ -188,7 +188,7 @@ priv fn put<T: std.Copy>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64
     insert(mut list, x, at)
 }
 
-priv fn insert<T: std.Copy>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64 {
+fn insert<T>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64 {
     let i = list.count { o => at(o).a <= at(x).a }
     list.push(x)
     list.sort_by { p, q => at(p).a.cmp(at(q).a) }
@@ -247,14 +247,14 @@ priv fn fresh_block(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, s: f6
     span_within(e, free, from, to)
 }
 
-priv fn moved(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, s: f64) -> Option<reel.Span> {
+fn moved(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, s: f64) -> Option<reel.Span> {
     let free = room(e, take, blocks, i, i + 1)
     let len = std.f64.max(kept(e, blocks[i].b) - kept(e, blocks[i].a), LEAST)
     let from = std.f64.max(std.f64.min(kept(e, s), kept(e, free.b) - len), kept(e, free.a))
     span_within(e, free, from, from + len)
 }
 
-priv fn resized(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, edge: reel.Edge, s: f64) -> Option<reel.Span> {
+fn resized(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, edge: reel.Edge, s: f64) -> Option<reel.Span> {
     let free = room(e, take, blocks, i, i + 1)
     let (from, to) = (kept(e, blocks[i].a), kept(e, blocks[i].b))
     match edge {
