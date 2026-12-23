@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 app=${1:-build/Vial.app/Contents/MacOS/Vial}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
-[ -f build/clock.mov ] || build/stage build/clock.mov 8
+[ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT

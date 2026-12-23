@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 app=${1:-build/Vial.app/Contents/MacOS/Vial}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
-[ -f build/clock.mov ] || build/stage build/clock.mov 8
+[ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
@@ -67,7 +67,8 @@ def found(t, like, x0, y0, x1, y1):
             i = at + (y * W + x) * 3
             if like(raw[i], raw[i + 1], raw[i + 2]): xs.append(x); ys.append(y)
     return (min(xs) / W, min(ys) / H, (max(xs) + 1) / W, (max(ys) + 1) / H) if xs else None
-white = lambda r, g, b: min(r, g, b) > 200
+# The desktop is light, but not that light.
+white = lambda r, g, b: min(r, g, b) > 238
 red = lambda r, g, b: r > 200 and g < 130 and b < 130
 near = lambda a, b, by=0.012: abs(a - b) < by
 # The desktop left of the window, and the empty foot of the window.
