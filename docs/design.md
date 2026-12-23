@@ -305,8 +305,8 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   Doing anything else ends the wait for the drag.
 - What "Find secrets" finds are covers like any other, added in one step. It can miss something, so it asks to
   watch the video once.
-- A cover holds a moment, 3 s from where it was drawn. One click makes it hold for the whole video, and
-  another gives the moment back.
+- Hide lasts the whole video, because what nobody should see is rarely there only once. Light up and
+  Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other.
 - Covers overlap in their lane. The selected one lies on top, then the later one. The others are taken
   on the picture.
 - The page of the text is the transcript itself. A click on a word goes to its time, a selection and
@@ -314,7 +314,7 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   done with a selection stands right beside it. When no "ums" are found the page says that Macs often
   leave them out, because the speech engine does.
 - A change that shows somewhere else than under the playhead can be looked at. "Cut the pauses" says how many
-  went, marks each on the film while it says so, and "See it" beside "Undo" plays the first of them. A control
+  went, marks each on the film while it says so, and "See it" beside "Undo" plays the next of them. A control
   of the camera goes to the nearest moment that shows the camera when a scene covers it.
 - A video opens where it was closed, `left.json`.
 - A recording is called by its day until somebody names it. The folder takes the name when the editor
