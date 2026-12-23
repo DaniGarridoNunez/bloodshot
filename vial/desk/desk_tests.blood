@@ -597,6 +597,94 @@ test "H and a drag hide a part of the recording from the playhead on, in one ste
     }
 }
 
+test "of covers that overlap in their lane the selected one is on top, and names stay apart" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        for (from, to) in [(30.0f64, 40.0f64), (30.0f64, 36.0f64), (33.0f64, 34.0f64)] { d.edit.add_covers([reel.Cover { at: reel.Span { a: from, b: to }, kind: .Blur, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }]) }
+        let y = d.lane_y(.Covers) + 4.0
+        let over = d.hit(d.x(33.5), y)
+        assert over is .Block { pick, .. } && pick.i == 2
+        assert d.bare(0).1 - d.bare(0).0 <= 0.0 && close(d.bare(1).0.to_f64(), d.x(30.0).to_f64()) && close(d.bare(1).1.to_f64(), d.x(33.0).to_f64())
+        d.pick = .Some(vial.desk.Pick { lane: .Covers, i: 0 })
+        over = d.hit(d.x(33.5), y)
+        assert over is .Block { pick, .. } && pick.i == 0
+        assert close(d.bare(0).1.to_f64(), d.x(40.0).to_f64()) && d.bare(2).1 - d.bare(2).0 <= 0.0
+        assert [d.layer(k) ?? 9 for k in 0..4] == [0, 2, 1, 9]
+    }
+}
+
+/// The fake Mac has read one line of the screen, from second 5 to 9.
+priv fn read_line(words: str) needs { lens.Fake } {
+    lens.Fake.world({ mut w =>
+        w.reading = reel.Reading {
+            glances: [reel.Glance { a: 5.0, t: 5.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }, reel.Glance { a: 9.0, t: 9.0, top: 0.0, bottom: 1.0, first: 1, n: 0 }]
+            rows: [reel.Row { x: 0.1, y: 0.5, w: 0.2, h: 0.02, from: 0, len: words.len().to_u32() }]
+            text: std.bytes.of_str(words)
+            ends: [(i + 1).to_f32() / words.len().to_f32() for i in 0..words.len()]
+        }
+        w.search = lens.DONE
+    })
+}
+
+test "Find secrets hides all it finds in one step, and leaves what is selected selected" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        let mine = d.edit.clone()
+        send(mut d, .Find)
+        d.tick(2.0)
+        assert d.finding is .Some(_) && d.edit == mine && d.beat() > 0
+        read_line("jane@test.com")
+        // Not while a hand holds something.
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Down })
+        d.tick(2.1)
+        assert d.edit.covers.len() == 1
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        mine = d.edit.clone()
+        d.tick(2.2)
+        assert d.finding is .None && d.edit.covers.len() == 2 && d.edit.covers[1] == mine.covers[0]
+        assert d.edit.covers[0].kind is .Blur && d.edit.covers[0].at.a < 5.1 && d.edit.covers[0].at.b > 8.9
+        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 1 })
+        assert d.note is .Some(n) && n.text.starts_with("Hid secrets in 1 place.") && n.offer is .Undo
+
+        // A second look finds the same.
+        send(mut d, .Find)
+        lens.Fake.world({ mut w => w.search = lens.DONE })
+        d.tick(2.3)
+        assert d.edit.covers.len() == 2 && d.note is .Some(n) && n.text == "No other secrets found."
+        send(mut d, .Undo)
+        assert d.edit == mine
+    }
+}
+
+test "Find secrets says when there are none and when the recording can't be read, and stops when asked" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        send(mut d, .Find)
+        read_line("Hello there")
+        d.tick(2.0)
+        assert d.note is .Some(n) && n.text == "No secrets found."
+
+        send(mut d, .Find)
+        lens.Fake.world({ mut w => w.search = lens.FAILED })
+        d.tick(2.1)
+        assert d.finding is .None && d.note is .Some(n) && n.text.starts_with("The recording can't be read.")
+
+        send(mut d, .Find)
+        send(mut d, .Find)
+        lens.Fake.world({ mut w => assert w.search == lens.IDLE })
+        d.tick(2.2)
+        assert d.finding is .None && d.note is .None && d.edit == before
+
+        send(mut d, .Find)
+        send(mut d, .Close)
+        lens.Fake.world({ mut w => assert w.search == lens.IDLE })
+    }
+}
+
 test "H waits for a box only where the screen shows, and only until something else is done" {
     provide { lens.Host.Memory } {
         let d = seen()

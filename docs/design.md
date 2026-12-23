@@ -205,6 +205,11 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
 - A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. H starts
   one, and doing anything else ends the wait for it.
+- "Find secrets" stands beside the hint that H shows, and in the inspector of a cover, because the lane
+  for covers is not there before the first one. What it finds are covers like any other, added in one
+  step. It can miss something, so it asks to watch the video once.
+- Covers overlap in their lane. The selected one lies on top, then the later one. The others are taken
+  on the picture.
 - The page of the text is the transcript itself. A click on a word goes to its time, a selection and
   Delete cut it out of the video, and a cut word stays readable, so a click brings it back. When no
   "ums" are found the page says that Macs often leave them out, because the speech engine does.

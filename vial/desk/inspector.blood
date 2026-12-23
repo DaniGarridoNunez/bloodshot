@@ -343,4 +343,5 @@ priv fn about_cover(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     hint(mut v, if hides { "Nobody can read what is under it." } else { "Everything around it steps back." })
     let at = d.edit.covers[i].at
     if at.a > 0.0 || at.b < d.take.duration { deed(mut v, "all", "arrow.left.and.right", "For the whole video", .Choose(.Throughout)) }
+    if hides { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking for secrets" }, .Find) }
 }

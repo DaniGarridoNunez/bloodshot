@@ -53,6 +53,8 @@ pub enum Msg {
     AddScene
     /// Waits for a box on the picture, or no longer.
     Mark
+    /// Looks for secrets on the screen, to hide them all. While it looks, it stops.
+    Find
     Delete
     Undo
     Redo
@@ -186,6 +188,8 @@ pub struct Desk {
     keys: bool = false
     /// The next press on the picture begins a cover.
     marking: bool = false
+    /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
+    finding: Option<f32> = .None
     /// How much of the lane for covers is there, 0 to 1.
     deep: vial.desk.Spring = vial.desk.Spring {}
     /// Where a block would snap, in output seconds.
@@ -390,6 +394,7 @@ priv fn Desk.leave(mut d: vial.desk.Desk) needs { lens.Host } {
     if d.unsaved && !d.leaving { d.leaving = true; d.wishes.push(.Keep(d.edit.clone())); return }
     if exporting { lens.Host.export_cancel() }
     lens.Host.hear_stop()
+    lens.Host.search_stop()
     d.closing = true
     d.part()
 }
@@ -425,7 +430,7 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     // Whoever does something else no longer waits to mark a part of the picture.
-    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
+    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
     match move m {
         .Stroke(b) => { c.focus(ui.Id.none()); d.update(b.get(), mut c) }
         .Kept(ok) => d.kept(ok)
@@ -450,6 +455,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if !d.on_screen() { d.say("The camera covers the screen here. Go where the screen shows.", .None) }
             else { d.marking = !d.marking && d.grip is .None }
         }
+        .Find => d.find()
         .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
         .Undo => d.travel(true)
         .Redo => d.travel(false)
@@ -594,7 +600,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -620,6 +626,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     d.strip.listen(now)
     d.wash()
     d.cut_out()
+    d.found()
     if d.eager && !d.strip.want_mic && !d.strip.want_system { d.tighten() }
     d.watch()
 }

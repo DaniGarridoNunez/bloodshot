@@ -90,6 +90,35 @@ priv fn pulled(a: f32, b: f32, side: f32, by: f32) -> (f32, f32) {
     if a < b { (a, b) } else { (b, a) }
 }
 
+/// Looks for secrets on the screen, or no longer.
+fn Desk.find(mut d: vial.desk.Desk) needs { lens.Host } {
+    d.note = .None
+    if d.finding is .None { lens.Host.search(d.dir); d.finding = .Some(0.0) } else { lens.Host.search_stop(); d.finding = .None }
+}
+
+/// Hides what the search has found, as one step, and says what came of it.
+fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.finding is .None { return }
+    let f = lens.Found { phase: lens.IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
+    lens.Host.searched(mut f)
+    d.finding = .Some(f.progress)
+    if f.phase == lens.WORKING || d.changing { return }
+    d.finding = .None
+    if f.phase != lens.DONE { d.say("The recording can't be read. Drag over what nobody should see.", .None); return }
+    let (secrets, before) = (lens.secrets(d.take.duration), d.edit.covers.len())
+    d.begin()
+    d.edit.add_covers(secrets)
+    // The one in the inspector may have moved up.
+    if d.pick is .Some(p) && p.lane is .Covers {
+        for i in 0..d.edit.covers.len() { if d.edit.covers[i] == d.old.covers[p.i] { d.pick = .Some(vial.desk.Pick { lane: .Covers, i }) } }
+    }
+    d.keep()
+    let n = d.edit.covers.len() - before
+    if secrets.len() == 0 { d.say("No secrets found.", .None) }
+    else if n == 0 { d.say("No other secrets found.", .None) }
+    else { d.say("Hid secrets in ${if n == 1 { "1 place" } else { "$n places" }}. Watch it once to be sure.", .Undo) }
+}
+
 /// The first output second at which cover `i` is all in view, for one that is picked on the timeline.
 fn Desk.best_look(d: vial.desk.Desk, i: u64) -> Option<f64> {
     let c = d.edit.covers[i]
@@ -118,9 +147,11 @@ fn draw_boxes(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if d.pick is .Some(p) && p.lane is .Covers && d.shows(p.i, d.edit.to_src(d.at)) {
         let b = d.framed(p.i)
         frame(mut v, 1, b, corner(d, r), 0.95)
+        // On a line of text they would touch.
+        let big = std.num.clamp<f32>(std.num.min<f32>(b.w, b.h) / 2.0, 5.0, 10.0)
         for k in 0..4 {
             let (x, y) = (b.x + if k % 2 == 0 { 0.0 } else { b.w }, b.y + if k < 2 { 0.0 } else { b.h })
-            vial.kit.at(mut v, "grip", k, ui.Rect.new(x - 5.0, y - 5.0, 10.0, 10.0)) { mut v =>
+            vial.kit.at(mut v, "grip", k, ui.Rect.new(x - big / 2.0, y - big / 2.0, big, big)) { mut v =>
                 v.rect("d", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.white(1.0)), shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.5 }) })
             }
         }
