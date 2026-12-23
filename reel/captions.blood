@@ -6,8 +6,8 @@
 /// "the", and no gap between two captions that is too short to be seen as one.
 namespace reel
 
-/// Width of a line. A Chinese, Japanese or Korean sign is as wide as two letters.
-priv const LINE: u64 = 42
+/// The two guides'.
+priv const PLAIN: Measure = Measure { line: 42, words: 1000, least: 1.0 }
 /// Times are seconds of the finished video. A pause this long ends a caption.
 priv const HUSH: f64 = 1.0
 /// This much of a pause is a good place to end one.
@@ -16,16 +16,20 @@ priv const COMMA: f64 = 0.3
 priv const GAP: f64 = 1.0
 /// How long a caption stays before a gap.
 priv const AFTER: f64 = 0.5
-priv const AT_LEAST: f64 = 1.0
 priv const AT_MOST: f64 = 7.0
 
 /// The captions, in source seconds: sorted, never two at once. A line break in `Label.text` is where the
-/// second line starts. They say what is left in the video, whether or not `Edit.captions` is on.
-pub fn captions(e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
+/// second line starts. They say what is left in the video, whether or not `Edit.captions` is on, and
+/// `Edit.lettering` how much goes into each. With `Lettering.lit` each has its `beats`.
+pub fn captions(take: reel.Take, e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
     let list: Vec<reel.Label> = []
+    let m = measure(take, e)
     // None runs on into another part of the take.
     for (_, part) in alone(e) {
-        for l in lines(part, words) { list.push(reel.Label { a: part.to_src(l.a), b: part.to_src(l.b), text: l.text.clone() }) }
+        for l in lines(part, words, m) {
+            let beats: Vec<reel.Beat> = if e.lettering.lit is .Some(_) { [reel.Beat { t: part.to_src(b.t), from: b.from } for b in l.beats] } else { [] }
+            list.push(reel.Label { a: part.to_src(l.a), b: part.to_src(l.b), text: l.text.clone(), beats })
+        }
     }
     // The last instant of a very fast clip can round to nothing.
     list.retain { l => l.a < l.b }
@@ -33,12 +37,12 @@ pub fn captions(e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
     list
 }
 
-/// The captions as an `.srt` file for the finished video.
+/// The captions as an `.srt` file for the finished video, broken as the guides say, however they look in it.
 pub fn srt(e: reel.Edit, words: [reel.Word]) -> str {
     let out = ""
     let n: u64 = 0
     for (start, part) in alone(e) {
-        for l in lines(part, words) {
+        for l in lines(part, words, PLAIN) {
             n += 1
             out.push("$n\n${stamp(start + l.a)} --> ${stamp(start + l.b)}\n${l.text}\n\n")
         }
@@ -76,30 +80,32 @@ priv struct Piece {
 }
 
 /// The captions in output seconds.
-priv fn lines(e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
+priv fn lines(e: reel.Edit, words: [reel.Word], m: Measure) -> Vec<reel.Label> {
     let list = pieces(e, words)
     let total = e.duration()
     let out: Vec<reel.Label> = []
-    for (from, turn, to) in best(list) {
+    for (from, turn, to) in best(list, m) {
         let text = ""
+        let beats: Vec<reel.Beat> = []
         for i in from..to {
             if i > from { text.push(if i == turn { "\n" } else if list[i].space > 0 { " " } else { "" }) }
+            beats.push(reel.Beat { t: list[i].a, from: text.len().to_u32() })
             text.push(list[i].text)
         }
-        out.push(reel.Label { a: list[from].a, b: std.f64.min(leaves(list, from, to), total), text })
+        out.push(reel.Label { a: list[from].a, b: std.f64.min(leaves(list, from, to, m), total), text, beats })
     }
     out
 }
 
 /// When the caption of the pieces `from..to` makes way.
-priv fn leaves(list: Vec<Piece>, from: u64, to: u64) -> f64 {
-    let end = std.f64.max(list[to - 1].b + AFTER, list[from].a + AT_LEAST)
+priv fn leaves(list: Vec<Piece>, from: u64, to: u64, m: Measure) -> f64 {
+    let end = std.f64.max(list[to - 1].b + AFTER, list[from].a + m.least)
     if to < list.len() && list[to].a - end < GAP { list[to].a } else { end }
 }
 
 /// The captions as `from`, the piece that starts the second line, and `to`: the way through the text
 /// that costs least. The numbers are prices, and only their order means something.
-priv fn best(list: Vec<Piece>) -> Vec<(u64, u64, u64)> {
+priv fn best(list: Vec<Piece>, m: Measure) -> Vec<(u64, u64, u64)> {
     let n = list.len()
     let joints = std.text.split(JOINTS, " ")
     let seams = [if i == 0 { 0.0 } else { seam(list, i, joints) } for i in 0..n]
@@ -115,13 +121,13 @@ priv fn best(list: Vec<Piece>) -> Vec<(u64, u64, u64)> {
                 if list[from].mark == .Stop { stops += 1.0 }
             }
             let w = width(list, from, to)
-            if back > 1 && w > 2 * LINE + 1 { break }
-            let (turn, fold) = folded(list, seams, from, to)
-            let empty = 1.0 - std.f64.min(w.to_f64() / (2 * LINE).to_f64(), 1.0)
+            if back > 1 && (w > 2 * m.line + 1 || back > m.words) { break }
+            let (turn, fold) = folded(list, seams, from, to, m.line)
+            let empty = 1.0 - std.f64.min(w.to_f64() / (2 * m.line).to_f64(), 1.0)
             let cost = paid[from] + 10.0 + fold + 20.0 * stops + 10.0 * empty * empty
             // A caption that is gone before it is read is worse than two sentences in one.
-            let shown = leaves(list, from, to) - list[from].a
-            if shown < AT_LEAST { cost += 15.0 + 40.0 * (AT_LEAST - shown) }
+            let shown = leaves(list, from, to, m) - list[from].a
+            if shown < m.least { cost += 15.0 + 40.0 * (m.least - shown) }
             if to < n { cost += seams[to] }
             // One word of a sentence, alone.
             if back == 1 && list[from].space > 0 && (list[from].mark != .Stop || (from > 0 && list[from - 1].mark != .Stop)) { cost += 20.0 }
@@ -144,13 +150,13 @@ priv fn best(list: Vec<Piece>) -> Vec<(u64, u64, u64)> {
 
 /// Where the second line of `from..to` starts, and what that costs. It starts at `to` when one line is
 /// enough. The cost is infinite when two are not.
-priv fn folded(list: Vec<Piece>, seams: Vec<f64>, from: u64, to: u64) -> (u64, f64) {
-    if to - from == 1 || width(list, from, to) <= LINE { return (to, 0.0) }
+priv fn folded(list: Vec<Piece>, seams: Vec<f64>, from: u64, to: u64, line: u64) -> (u64, f64) {
+    if to - from == 1 || width(list, from, to) <= line { return (to, 0.0) }
     let (turn, least) = (to, std.f64.INFINITY)
     for i in from + 1..to {
         let (up, down) = (width(list, from, i), width(list, i, to))
-        if (up > LINE && i - from > 1) || (down > LINE && to - i > 1) { continue }
-        let cost = 6.0 * (up.to_f64() - down.to_f64()).abs() / LINE.to_f64()
+        if (up > line && i - from > 1) || (down > line && to - i > 1) { continue }
+        let cost = 6.0 * (up.to_f64() - down.to_f64()).abs() / line.to_f64()
         if up > down { cost += 1.0 }
         cost += seams[i] / 4.0
         // The last word on a line of its own, or the first.

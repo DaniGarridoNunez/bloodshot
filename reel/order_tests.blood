@@ -96,7 +96,7 @@ test "captions go where their words go" {
     e.clips[1].at.b = 8.0
     e.move_clip(1, 0)
     assert reel.srt(e, words) == "1\n00:00:01,920 --> 00:00:03,140\nFour five six.\n\n2\n00:00:06,000 --> 00:00:07,220\nOne two three.\n\n"
-    assert [l.text.clone() for l in reel.captions(e, words)] == ["One two three.", "Four five six."]
+    assert [l.text.clone() for l in reel.captions(take_of(60.0), e, words)] == ["One two three.", "Four five six."]
     // A cut word comes back beside those it was said with.
     let was = e.clone()
     assert reel.cut_words(mut e, take_of(60.0), words, 4, 4) && e.clips.len() == 3

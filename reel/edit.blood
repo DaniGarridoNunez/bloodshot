@@ -22,6 +22,7 @@ pub fn Edit.fresh(take: reel.Take, events: [reel.Event]) -> reel.Edit {
         look: first_look(take)
         // In the corner, as far from the side as from the bottom.
         camera: reel.Camera { follow: true, x: std.num.max<f32>(1.0 - (1.0 - reel.Camera {}.y) * take.h.to_f32() / take.w.to_f32(), 0.5) }
+        lettering: LETTERING
     }
 }
 

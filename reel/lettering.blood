@@ -1,0 +1,106 @@
+/// How the captions look and where they stand.
+namespace reel
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Letters {
+    /// `Bold` in a tall video, `Plate` in any other.
+    Auto
+    /// On a dark plate.
+    Plate
+    /// A few large words at a time with an edge around them, as short vertical videos have them.
+    Bold
+    /// Small, with nothing behind them but a soft shadow.
+    Quiet
+}
+
+/// Without a word in the file, captions look as they did before there was a choice. A new edit starts with `LETTERING`.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Lettering {
+    pub letters: reel.Letters = .Plate
+    /// The colour of the word that is being said. The words around it step back when it is white. With `None` all
+    /// words are alike.
+    pub lit: Option<u32> = .None
+    /// Times the usual size, `MIN_LETTERS..=MAX_LETTERS`.
+    pub size: f32 = 1.0
+    /// 0 is the highest place, 1 the lowest. In a tall video both keep clear of what a phone draws over it. `None`
+    /// is the lower edge, whatever a phone does there.
+    pub at: Option<f32> = .None
+}
+
+pub const LETTERING: reel.Lettering = reel.Lettering { letters: .Auto, lit: .Some(0xFFFFFF), at: .Some(1.0) }
+pub const MIN_LETTERS: f32 = 0.6
+pub const MAX_LETTERS: f32 = 2.0
+
+/// `CaptionStyle.letters` values.
+pub const LETTERS_PLATE: u32 = 0u32
+pub const LETTERS_BOLD: u32 = 1u32
+pub const LETTERS_QUIET: u32 = 2u32
+
+/// What the host is told about the captions. `lens` reads it byte for byte.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct CaptionStyle {
+    pub letters: u32
+    /// Of the word that is being said.
+    pub rgb: u32
+    /// Size of the type as a share of the canvas's shorter side.
+    pub em: f32
+    /// Ems that a line may be long.
+    pub wide: f32
+    /// Room to keep free on the left and on the right, a share of canvas width.
+    pub side: f32
+    /// The highest and the lowest place, as shares of canvas height,
+    pub top: f32
+    pub bottom: f32
+    /// and how far down between them the captions stand, 0..1.
+    pub at: f32
+}
+
+/// Which look the captions have in this video.
+pub fn letters(take: reel.Take, e: reel.Edit) -> reel.Letters {
+    match e.lettering.letters { .Auto => if tall(take, e) { .Bold } else { .Plate }, l => l }
+}
+
+priv fn tall(take: reel.Take, e: reel.Edit) -> bool { reel.aspect(take, e.look) < 0.8 }
+
+pub fn caption_style(take: reel.Take, e: reel.Edit) -> reel.CaptionStyle {
+    let l = e.lettering
+    let short = std.f32.min(reel.aspect(take, e.look), 1.0)
+    // In a tall video apps put names and buttons over a seventh at the top, a fifth at the bottom and an eighth at
+    // the side.
+    let clear = tall(take, e) && l.at is .Some(_)
+    let (kind, em, wide): (u32, f32, f32) = match reel.letters(take, e) {
+        .Bold => (LETTERS_BOLD, 0.084, 11.0)
+        .Quiet => (LETTERS_QUIET, 0.04, 26.0)
+        _ => (LETTERS_PLATE, 0.043, 24.0)
+    }
+    reel.CaptionStyle {
+        letters: kind, rgb: l.lit ?? 0xFFFFFF, em: em * l.size, wide
+        side: if clear { 0.12 } else { 0.06 }
+        top: if clear { 0.14 } else { 0.055 * short }, bottom: 1.0 - (if clear { 0.2 } else { 0.055 * short })
+        at: l.at ?? 1.0
+    }
+}
+
+/// How much text one caption takes.
+@derive(Copy)
+priv struct Measure {
+    /// Letters on a line. A Chinese, Japanese or Korean sign is as wide as two.
+    line: u64
+    /// Words in all.
+    words: u64
+    /// Seconds that it should stay at least.
+    least: f64
+}
+
+/// What fits the video. `None` in `Lettering.at` keeps the breaks there were.
+priv fn measure(take: reel.Take, e: reel.Edit) -> Measure {
+    let s = reel.caption_style(take, e)
+    let bold = s.letters == LETTERS_BOLD
+    let most: u64 = if bold { 16 } else { PLAIN.line }
+    if e.lettering.at is .Some(_) {
+        let wide = reel.aspect(take, e.look)
+        let room = (1.0 - 2.0 * s.side) * wide / std.f32.min(wide, 1.0)
+        most = std.num.clamp<u64>((room / s.em / (if bold { 0.6 } else { 0.52 })).to_u64(), 8, most)
+    }
+    if bold { Measure { line: most, words: 4, least: 0.6 } } else { Measure { line: most, ..PLAIN } }
+}
