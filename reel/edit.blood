@@ -170,6 +170,11 @@ pub fn Edit.shift_cover(mut e: reel.Edit, i: u64, x: f32, y: f32) {
     e.covers[i].y = std.f32.clamp(y, 0.0, 1.0 - e.covers[i].h)
 }
 
+/// Adds covers that were found, as one change to undo. One that is there already is not added again.
+pub fn Edit.add_covers(mut e: reel.Edit, covers: [reel.Cover]) {
+    for c in covers { if !e.covers.contains(c) { let _ = insert(mut e.covers, c) { x => x.at } } }
+}
+
 pub fn Edit.remove_cover(mut e: reel.Edit, i: u64) { let _ = e.covers.try_remove(i) }
 
 priv fn overlap(p: reel.Span, q: reel.Span) -> bool { p.a < q.b && q.a < p.b }

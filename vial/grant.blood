@@ -16,8 +16,9 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             .Edit(done) => {
                 done.take.created_ms = now_ms() - (done.take.duration * 1000.0).to_u64()
                 let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
-                try { vial.save(p)? } catch { _ => {} }
-                edit(mut s, move p)
+                let whole = try { vial.save(p)?; true } catch { _ => false }
+                edit(mut s, move p, kept)
+                if !whole { tell(mut r, mut s, .Desk(.Kept(false))) }
             }
             .Browse => vial.browse(mut r, mut s)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
@@ -42,11 +43,35 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         for w in move asked {
             match move w {
                 .Keep(e) => {
-                    try { vial.keep(dir, e)? } catch { _ => {} }
+                    let d = s.desk[i]
+                    let ok = try {
+                        // A recording that could not be saved when it was made is still missing its other files.
+                        if std.sys.Fs.exists("$dir/take.json")? { vial.keep(dir, e)? } else {
+                            vial.save(vial.Project { dir: dir.clone(), take: d.take.clone(), events: d.events.clone(), edit: e.clone() })?
+                        }
+                        true
+                    } catch { _ => false }
+                    tell(mut r, mut s, .Desk(.Kept(ok)))
                     kept.look = e.look.clone()
                     kept.pointer = e.pointer
                     kept.motion = e.motion
+                    // The bubble looks like the camera in the last video. Its place and its mirror are the bubble's own.
+                    let c = s.deck.prefs.look
+                    s.deck.prefs.look = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, ..e.camera }
                     changed = true
+                }
+                .Name => {
+                    try { std.sys.Fs.write_atomic("$dir/take.json", s.desk[i].take.encode())? } catch { _ => tell(mut r, mut s, .Desk(.Kept(false))) }
+                    s.desk[i].renamed = true
+                    title(mut s.desk[i])
+                    r.invalidate_all()
+                }
+                .Looks(l) => { kept.looks = move l; changed = true }
+                .Words => try { tell(mut r, mut s, .Desk(.Prose(.Read(std.sys.Fs.read_text("$dir/words.json")?)))) } catch { _ => {} }
+                .Language(code) => { kept.language = move code; changed = true }
+                .Write { path, text } => {
+                    let ok = try { std.sys.Fs.write_atomic(path, text)?; true } catch { _ => false }
+                    tell(mut r, mut s, .Desk(.Prose(.Wrote(ok))))
                 }
                 .SaveAs(name) => match (try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) })? } catch { _ => .None }) {
                     .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
@@ -58,8 +83,11 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 }
                 .Reveal(path) => try { ui.desktop.reveal_file(path)? } catch { _ => {} }
                 .Copy(path) => try { ui.desktop.clipboard_write_files([path])? } catch { _ => {} }
+                .Share(path) => lens.Host.share(path)
                 .Close => {
                     lens.Host.close()
+                    // Not earlier, because the host reads the movies from the folder.
+                    if s.desk[i].renamed { try { vial.follow(dir, s.desk[i].take)? } catch { _ => {} } }
                     s.desk.clear()
                     match std.mem.replace(mut s.after, .Bar) {
                         .Bar => tell(mut r, mut s, .Deck(.Show))
@@ -73,7 +101,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         break
     }
     if std.mem.replace(mut s.open, .None) is .Some(dir) {
-        try { edit(mut s, vial.load(dir)?) } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
+        try { edit(mut s, vial.load(dir)?, kept) } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
         r.invalidate_all()
     }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
@@ -87,10 +115,20 @@ pub fn browse(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs {
     if pick("Open", vial.movies(), ["vial"]) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
 }
 
-priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host } {
+priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs { lens.Host, std.sys.Clock, std.sys.Fs } {
     s.deck.leave()
     s.desk.clear()
-    s.desk.push(vial.desk.Desk.open(p.dir, p.take, p.events, p.edit))
+    let d = vial.desk.Desk.open(p.dir, p.take, p.events, p.edit)
+    d.looks = kept.looks.clone()
+    d.prose.language = kept.language.clone()
+    try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
+    title(mut d)
+    s.desk.push(move d)
+}
+
+priv fn title(mut d: vial.desk.Desk) needs { std.sys.Clock } {
+    d.name = vial.called(d.dir, d.take)
+    d.file = vial.stem(d.dir, d.take)
 }
 
 priv fn pick(prompt: str, directory: str, kinds: Vec<str>) -> Option<str> needs { ui.desktop.Host } {

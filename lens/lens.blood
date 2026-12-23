@@ -89,6 +89,9 @@ pub struct Capture {
     pub system: u32 = 0
     /// 1 leaves out notifications and the widgets on the desktop. Not for `WINDOW`, which has none.
     pub quiet: u32 = 0
+    /// 1 keeps a track for the microphone, which may still be opening, or come back later.
+    pub mic: u32 = 0
+    pub zero: u32 = 0
 }
 
 /// `Rec.phase`.
@@ -248,6 +251,18 @@ pub struct Heard {
     pub progress: f32
 }
 
+/// How far reading the text in a recording is, and how much of it there is once it is `DONE`.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct Found {
+    /// `IDLE`, `WORKING`, `DONE` or `FAILED`.
+    pub phase: u32
+    /// 0..1.
+    pub progress: f32
+    pub glances: u32
+    pub rows: u32
+    pub letters: u32
+}
+
 /// Sound tracks for `wave` and `volume`.
 pub const TRACK_SYSTEM: u32 = 0u32
 pub const TRACK_MIC: u32 = 1u32
@@ -374,9 +389,12 @@ pub service Host {
     fn strip_take(mut rgba: [u8]) -> i32
     /// Fills `out` with loudness 0..1 spread evenly over the whole take. False until it is known.
     fn wave(track: u32, mut out: [f32]) -> bool
+    /// The picture file at `path`, filling `w` by `h` pixels, as RGBA8. False when it cannot be read.
+    fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool
 
-    /// Renders the open take to `path` with the frames, style, cuts and loudness set now.
-    fn export(e: lens.Export, path: str)
+    /// Renders the open take to `path` with the frames, style, cuts and loudness set now. False when
+    /// another export still runs: `error` says so, and `job` goes on telling about that one.
+    fn export(e: lens.Export, path: str) -> bool
     fn export_cancel()
     fn job(mut out: lens.Job)
     /// Writes one composed frame at output second `at` as a PNG. For tests and "copy frame".
@@ -389,6 +407,14 @@ pub service Host {
     fn hear(dir: str, language: str)
     fn hear_stop()
     fn heard(mut out: lens.Heard)
+
+    /// Reads all text on the screen of the take in `dir`, in the background. Takes the place of a run that is
+    /// still going. At `DONE`, `lens.secrets` answers what to cover.
+    fn search(dir: str)
+    fn search_stop()
+    fn searched(mut out: lens.Found)
+    /// Fills what a `reel.Reading` is made of, as long as `Found` says.
+    fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32])
 
     /// Opens the share sheet of the system for the file at `path`: in the front window of the app, at
     /// the pointer.
@@ -406,4 +432,19 @@ pub fn text(bytes: [u8]) -> str {
     let n: u64 = 0
     while n < bytes.len && bytes[n] != 0u8 { n += 1 }
     std.text.from_utf8_lossy(bytes[0..n])
+}
+
+/// Covers for all secrets that `search` found, once it is `DONE`. Empty before that. `duration` is that of the
+/// take. `reel.Edit.add_covers` puts them into the edit.
+pub fn secrets(duration: f64) -> Vec<reel.Cover> needs { lens.Host } {
+    let f = lens.Found { phase: IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
+    lens.Host.searched(mut f)
+    let r = reel.Reading {
+        glances: Vec.filled(f.glances.to_u64(), reel.Glance { a: 0.0, t: 0.0, top: 0.0, bottom: 0.0, first: 0, n: 0 })
+        rows: Vec.filled(f.rows.to_u64(), reel.Row { x: 0.0, y: 0.0, w: 0.0, h: 0.0, from: 0, len: 0 })
+        text: Vec.filled(f.letters.to_u64(), 0u8)
+        ends: Vec.filled(f.letters.to_u64(), 0.0f32)
+    }
+    if f.phase == DONE { lens.Host.search_take(mut r.glances, mut r.rows, mut r.text, mut r.ends) }
+    reel.hide_secrets(r, duration)
 }

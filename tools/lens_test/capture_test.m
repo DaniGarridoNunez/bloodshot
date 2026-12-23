@@ -270,7 +270,10 @@ static NSTask *stage(double x, double y, double w, double h, double seconds, NSS
     return t;
 }
 
-static void start(Capture c, NSString *dir) { lens_rec_start(&c, (Bytes)dir.UTF8String, strlen(dir.UTF8String)); }
+static void start(Capture c, NSString *dir) {
+    c.mic = mic_state() != CLOSED;
+    lens_rec_start(&c, (Bytes)dir.UTF8String, strlen(dir.UTF8String));
+}
 static void open_fakes(void) {
     lens_cam_open((Bytes)"fake:camera", 11);
     lens_mic_open((Bytes)"fake:mic", 8);
@@ -817,6 +820,32 @@ static void test_keys(void) {
     check(fabs(mark - at) < 0.05, @"a mark made now is in the take now (%.3f, %.3f)", mark, at);
 }
 
+static void test_locked(void) {
+    printf("a Mac that is locked\n");
+    screen_movie = @"build/clock.mov";
+    start((Capture){.id = CGMainDisplayID(), .kind = DISPLAY, .fps = 60}, folder(@"locked"));
+    check(reach(1 << ROLLING, 5), @"rolling");
+    spin(0.5);
+    [NSNotificationCenter.defaultCenter postNotificationName:@"com.apple.screenIsLocked" object:nil];
+    double at = rec().elapsed;
+    spin(0.5);
+    check(rec().phase == PAUSED && rec().elapsed == at, @"it is paused, so the lock screen is not recorded");
+    lens_rec_pause(false);
+    spin(0.5);
+    lens_rec_stop();
+    check(reach(1 << DONE, 5) && fabs(rec().elapsed - 1) < 0.1, @"it goes on when asked, and ends whole (%.2f s)", rec().elapsed);
+    start((Capture){.id = CGMainDisplayID(), .kind = DISPLAY, .fps = 60}, folder(@"locked2"));
+    [NSNotificationCenter.defaultCenter postNotificationName:@"com.apple.screenIsLocked" object:nil];
+    check(reach(1 << PAUSED, 5), @"locked before the first picture, it starts paused");
+    spin(0.5);
+    check(rec().elapsed < 0.05, @"and takes nothing");
+    lens_rec_pause(false);
+    spin(0.6);
+    lens_rec_stop();
+    check(reach(1 << DONE, 5) && fabs(rec().elapsed - 0.6) < 0.1, @"until it is asked to go on (%.2f s)", rec().elapsed);
+    screen_movie = nil;
+}
+
 static void test_tray(void) {
     printf("menu bar item\n");
     lens_tray(0, 0);
@@ -940,7 +969,7 @@ int main(int argc, char **argv) {
         if (args.count > 1) disk = args[1];
         static const struct { const char *name; void (*run)(void); } tests[] = {
             {"killed", test_killed}, {"everything", test_everything}, {"move", test_move}, {"area", test_area}, {"still", test_still},
-            {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"tray", test_tray},
+            {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"locked", test_locked}, {"tray", test_tray},
             {"lists", test_lists}, {"states", test_states}, {"bubble", test_bubble}, {"sound", test_sound}};
         const char *only = getenv("ONLY");
         for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)

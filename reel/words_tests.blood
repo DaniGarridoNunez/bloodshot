@@ -118,6 +118,23 @@ test "a very short word between two that are cut stays" {
     assert edit_fault(e, 20.0) == ""
 }
 
+test "a word right after another clip does not go with the word behind it" {
+    let take = take_of(10.0)
+    let words: Vec<reel.Word> = [reel.Word { a: 1.0, b: 1.12, text: "I" }, reel.Word { a: 1.15, b: 1.5, text: "um" }, reel.Word { a: 1.55, b: 1.9, text: "work" }]
+    let e = reel.Edit.fresh(take, [])
+    e.clips = [clip(0.0, 0.5), clip(1.0, 10.0)]
+    assert reel.cut_words(mut e, take, words, 1, 1)
+    assert left_of(e, words) == "I work"
+    assert edit_fault(e, 10.0) == ""
+    // There is no room for the shortest clip without a part of the next word that would still be heard.
+    words[1].b = 1.21
+    words[2].a = 1.22
+    e.clips = [clip(0.0, 0.5), clip(1.0, 10.0)]
+    let was = e.clips.clone()
+    assert !reel.cut_words(mut e, take, words, 1, 1)
+    assert e.clips == was
+}
+
 test "the last thing in a video can't be cut" {
     let take = take_of(1.0)
     let words = [reel.Word { a: 0.0, b: 0.5, text: "All" }, reel.Word { a: 0.5, b: 1.0, text: "gone." }]

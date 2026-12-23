@@ -183,6 +183,25 @@ that looks 5 ms ahead keeps the peaks under -1 dB. The gain listens to the speec
 seconds, so it does not pump, and a pause keeps the gain of the words around it, so silence stays silent.
 An export of the microphone alone comes out at -16 LUFS.
 
+## Secrets
+
+`lens.Host.search` reads the text on the screen and `reel.hide_secrets` makes covers for what nobody
+should see: mail addresses, phone and card numbers, keys, tokens and passwords. The editor adds them with
+`Edit.add_covers`, one step to undo. What was read stays in memory and is never written down.
+
+- The host goes through the film once and reads only the rows that changed, up to ten times a second. It
+  uses Vision's fast reader. The accurate one needs the neural engine.
+- The fast reader mixes up what looks alike and puts spaces into long words, so the rules ask for less
+  than a key has. A long hexadecimal number is a commit or an id unless something calls it a key.
+- Between two looks nobody knows what was on the screen. So a cover begins with the first change before its
+  text was read, ends with the look that no longer finds it, and holds the whole way of text that moved.
+- Text goes where the lines around it go. That tells where a key was before it could be read, half
+  behind the edge of a page.
+- A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
+- Text that is there for less than a tenth of a second can be missed.
+- A minute of a Retina screen at 60 pictures a second takes 11 s when somebody types and 18 s when much
+  scrolls (M4 Pro).
+
 ## Devices that fail
 
 `lens.Host.state` says whether the open camera or microphone gives anything. What somebody picked and does
@@ -194,6 +213,8 @@ not work is told when it happens, never only at the end:
   it goes on in the same recording. One the recording started without is not said again.
 - A microphone that has given perfect silence since it was opened is probably muted by its own switch. That
   is said and keeps nobody from recording.
+
+When the Mac is locked a recording pauses, so the lock screen is in no video. It goes on when it is asked to.
 
 ## Speaker notes
 
@@ -227,6 +248,27 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
 - `reel.fillers` finds only sounds that mean nothing in the language spoken. "um" is a word in German
   and in Portuguese. "like", "pues" or "alors" are often meant, so they stay.
 - `reel.captions` is in source seconds for the host, `reel.srt` in output seconds for the file.
+
+## The editor
+
+- Every change is one step of undo, and is in `edit.json` when the hand lets go. When the disk refuses,
+  the editor says so once, tries again with the next change, and asks before it closes.
+- A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
+  two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
+- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. H starts
+  one, and doing anything else ends the wait for it.
+- "Find secrets" stands beside the hint that H shows, and in the inspector of a cover, because the lane
+  for covers is not there before the first one. What it finds are covers like any other, added in one
+  step. It can miss something, so it asks to watch the video once.
+- Covers overlap in their lane. The selected one lies on top, then the later one. The others are taken
+  on the picture.
+- The page of the text is the transcript itself. A click on a word goes to its time, a selection and
+  Delete cut it out of the video, and a cut word stays readable, so a click brings it back. When no
+  "ums" are found the page says that Macs often leave them out, because the speech engine does.
+- A recording is called by its day until somebody names it. The folder takes the name when the editor
+  closes, and not earlier, because the host reads the movies from it.
+- The last look is where the next recording starts, unless a saved look was chosen for that.
+- "?" shows all shortcuts. No button leads there, because each tooltip names its own shortcut.
 
 ## Presets
 

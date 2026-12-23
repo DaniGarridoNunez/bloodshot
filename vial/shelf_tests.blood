@@ -118,3 +118,44 @@ test "a recording that was cut short is made whole at the next launch" {
         assert vial.rescue(s) is .None
     }
 }
+
+test "a new name reads the same in Vial and in the Finder, and without one it is the day" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let p = sample()
+        p.dir = "/r/Recording 2026-01-02 at 10.00.00.vial"
+        std.sys.Fs.make_dir_all(p.dir)?
+        vial.save(p)?
+        p.take.name = "Launch: a/b"
+        assert vial.called(p.dir, p.take) == "Launch: a/b"
+        vial.follow(p.dir, p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.vial/take.json")? && !std.sys.Fs.exists(p.dir)?
+        // Nothing moves when it is right already.
+        vial.follow("/r/Launch- a-b.vial", p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.vial/take.json")?
+        p.take.name = ""
+        assert vial.called("/r/Launch- a-b.vial", p.take) == "Today at 00:00"
+        assert vial.stem("/r/Launch- a-b.vial", p.take).starts_with("Recording 1970-01-01 at")
+    }
+}
+
+test "the files of a recording that Vial named are called like its folder" {
+    provide { std.sys.Clock.Fixed } {
+        let take = reel.Take { name: "Recording 2026-01-02 at 10.00.00", ..sample().take }
+        assert vial.stem("/r/Recording 2026-01-02 at 10.00.00.vial", take) == "Recording 2026-01-02 at 10.00.00"
+        assert vial.stem("/r/Launch.vial", take) == "Launch"
+    }
+}
+
+test "a new recording starts with the chosen look, and otherwise like the last video" {
+    let bubble = reel.Camera { x: 0.2, size: 0.3 }
+    let s = vial.Settings { pointer: reel.Pointer { size: 3.0 } }
+    assert vial.begin("/r", sample().take, [], bubble, s).edit.pointer.size == 3.0
+    let mine = reel.Edit.fresh(sample().take, [])
+    mine.look.pad = 0.2
+    mine.camera.border = 4.0
+    s.looks = vial.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) }
+    let e = vial.begin("/r", sample().take, [], bubble, s).edit
+    assert e.look.pad == 0.2 && e.pointer.size == 2.0 && e.camera.border == 4.0
+    // The camera stays on the side where the bubble was.
+    assert e.camera.x < 0.5
+}

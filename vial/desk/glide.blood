@@ -20,19 +20,56 @@ pub fn Spring.toward(s: vial.desk.Spring, goal: f64, dt: f64) -> vial.desk.Sprin
     vial.desk.Spring { x: goal + (off + b * dt) * fade, v: (b - k * (off + b * dt)) * fade }
 }
 
-/// Where the axis is going, and the room held open while a clip's start is trimmed.
+/// Where the axis is going, and how fast.
 @derive(Copy, Eq, Show)
 pub struct Glide {
     goal: Option<vial.desk.Axis> = .None
     v_from: f64 = 0.0
     v_pps: f64 = 0.0
-    /// Empty output seconds held open at output second `gap_at`, and whether they are closing.
-    gap: vial.desk.Spring = vial.desk.Spring {}
-    gap_at: f64 = 0.0
-    gap_free: bool = false
 }
 
-fn Glide.moving(g: vial.desk.Glide) -> bool { g.goal is .Some(_) || g.gap_free }
+/// A clip's place in the video, and the place it is drawn at when a slide begins.
+@derive(Copy, Eq, Show)
+pub struct Way {
+    now: reel.Span
+    was: reel.Span
+}
+
+/// The clips on their way from where a change found them to where it puts them.
+pub struct Slide {
+    /// One for each clip, or none at all.
+    ways: Vec<vial.desk.Way> = []
+    /// How much of the way is left, 1 to 0.
+    left: vial.desk.Spring = vial.desk.Spring { x: 1.0 }
+    /// Under way. A hand that trims a start holds it still.
+    free: bool = false
+}
+
+/// Where output second `t` is drawn, itself an output second. Something that begins where two clips
+/// meet belongs to the second, something that ends there (`tail`) to the first.
+fn Slide.of(s: vial.desk.Slide, t: f64, tail: bool) -> f64 {
+    for i in 0..s.ways.len() {
+        let w = s.ways[i]
+        let inside = if tail { t < w.now.b + 1e-6 } else { t < w.now.b - 1e-6 }
+        if !inside && i + 1 < s.ways.len() { continue }
+        let k = if inside { (t - w.now.a) / (w.now.b - w.now.a) } else { 1.0 }
+        return t + (w.was.a + (w.was.b - w.was.a) * k - (w.now.a + (w.now.b - w.now.a) * k)) * s.left.x
+    }
+    t
+}
+
+/// Lets the clips glide from where they are drawn, as `was` had them, to where they are now.
+fn Desk.slide_from(mut d: vial.desk.Desk, was: reel.Edit) {
+    if d.edit.clips == was.clips { return }
+    let ways: Vec<vial.desk.Way> = []
+    let a: f64 = 0.0
+    for c in d.edit.clips {
+        let b = a + c.length()
+        ways.push(vial.desk.Way { now: reel.Span { a, b }, was: reel.Span { a: d.slide.of(was.to_out(c.at.a), false), b: d.slide.of(was.to_out(c.at.b), true) } })
+        a = b
+    }
+    d.slide = vial.desk.Slide { ways: move ways, free: true }
+}
 
 /// Steps every glide by `dt` seconds.
 fn Desk.drift(mut d: vial.desk.Desk, dt: f64) {
@@ -48,9 +85,14 @@ fn Desk.drift(mut d: vial.desk.Desk, dt: f64) {
             d.glide.goal = .None
         }
     }
-    if d.glide.gap_free {
-        d.glide.gap = d.glide.gap.toward(0.0, dt)
-        if d.glide.gap.x.abs() * d.axis.pps < 0.1 { d.glide.gap = vial.desk.Spring {}; d.glide.gap_free = false }
+    let deep = d.depth()
+    if d.deep.x != deep {
+        d.deep = d.deep.toward(deep, dt)
+        if (d.deep.x - deep).abs() < 0.002 { d.deep = vial.desk.Spring { x: deep } }
+    }
+    if d.slide.free {
+        d.slide.left = d.slide.left.toward(0.0, dt)
+        if d.slide.left.x < 0.0005 { d.slide = vial.desk.Slide {} }
     }
 }
 

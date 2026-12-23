@@ -31,6 +31,7 @@ Package {
                 "mac/strip.m"
                 "mac/export.m"
                 "mac/gif.m"
+                "mac/search.m"
                 "mac/share.m"
             ]
             include_dirs: ["mac"]

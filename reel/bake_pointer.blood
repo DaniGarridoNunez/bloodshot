@@ -43,13 +43,13 @@ priv fn walk_to(mut w: Walk, path: Vec<reel.Event>, s: f64) -> (f64, f64) {
     (x + (q.x.to_f64() - x) * k, y + (q.y.to_f64() - y) * k)
 }
 
-/// The first `seconds` of the path at `GRID` samples a second, x and y side by side.
-priv fn resample(path: Vec<reel.Event>, seconds: f64) -> Vec<f64> {
-    let n = (seconds * GRID).to_u64() + 2
+/// The path from sample `first` to source second `end`, at `GRID` samples a second, x and y side by side.
+priv fn resample(path: Vec<reel.Event>, first: u64, end: f64) -> Vec<f64> {
+    let n = (end * GRID).to_u64() + 2 - first
     let out: Vec<f64> = Vec.with_capacity(2 * n)
     let w = Walk {}
     for i in 0..n {
-        let (x, y) = walk_to(mut w, path, i.to_f64() / GRID)
+        let (x, y) = walk_to(mut w, path, (first + i).to_f64() / GRID)
         out.push(x)
         out.push(y)
     }
@@ -83,7 +83,8 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
     let path = [ev for ev in events if ev.kind == reel.MOVE || ev.kind == reel.DOWN || ev.kind == reel.UP]
     if path.is_empty() || r.frames.is_empty() { return }
     let width = CALM * look.smooth.to_f64()
-    let grid = resample(path, r.frames[r.frames.len() - 1].src + 3.0 * width)
+    let first = std.f64.max((r.frames[0].src - 3.0 * width) * GRID, 0.0).to_u64()
+    let grid = resample(path, first, r.frames[r.frames.len() - 1].src + 3.0 * width)
     let shape: u32 = for ev in path { if ev.kind == reel.MOVE { break ev.arg } } else { 0 }
     let raw = Walk {}
     // Entries before `seen` have happened. The other two look for what comes next.
@@ -108,7 +109,7 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
         let samples = width * std.f64.smoothstep(0.0, 1.0, away / (3.0 * width + 1e-9)) * GRID
         if samples > 0.0 {
             // An average narrower than a sample means nothing, so the last bit is a blend.
-            let (calm_x, calm_y) = average(grid, s * GRID, std.f64.max(samples, 1.0))
+            let (calm_x, calm_y) = average(grid, s * GRID - first.to_f64(), std.f64.max(samples, 1.0))
             let k = std.f64.min(samples, 1.0)
             x += (calm_x - x) * k
             y += (calm_y - y) * k

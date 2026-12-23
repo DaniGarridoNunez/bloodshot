@@ -44,7 +44,7 @@ priv fn edit_fault(e: reel.Edit, duration: f64) -> str {
 }
 
 /// One random thing a user might do, with wild numbers.
-priv fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand.Rng) {
+fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand.Rng) {
     let s = r.unit() * (take.duration + 10.0) - 5.0
     let edge: reel.Edge = if r.below(2) == 0 { .Start } else { .End }
     let clip = r.below(e.clips.len())
@@ -418,4 +418,13 @@ test "history keeps the newest 200 documents" {
     while h.undo(mut e) { steps += 1 }
     assert steps == 200
     assert (e.look.pad - 0.099).abs() < 1e-6
+}
+
+test "covers that were found are put in their place once" {
+    let e = reel.Edit { clips: [clip(0.0, 30.0)] }
+    let _ = e.add_cover(take_of(30.0), 10.0, .Light)
+    let found = [reel.Cover { at: reel.Span { a: 20.0, b: 22.0 }, kind: .Blur, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, reel.Cover { at: reel.Span { a: 2.0, b: 3.0 }, kind: .Blur, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }]
+    e.add_covers(found)
+    e.add_covers(found)
+    assert [c.at.a for c in e.covers] == [2.0, 10.0, 20.0]
 }

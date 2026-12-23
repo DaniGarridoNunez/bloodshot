@@ -1518,7 +1518,7 @@ static const Group groups[] = {
     { @"ink", { covers } },
     { @"loupe", { loupe } },
     { @"text", { texts } },
-    { @"play", { preview, playing, strip_and_wave } },
+    { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },

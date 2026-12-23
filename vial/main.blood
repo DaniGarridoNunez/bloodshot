@@ -86,7 +86,7 @@ pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs
         }
         .Toggle => if s.desk.len() > 0 { vial.update(mut s, .Fresh, mut c) } else { vial.update(mut s, .Deck(.Toggle), mut c) }
         .Fresh => if s.desk.len() > 0 { vial.update(mut s, .Desk(.Close), mut c) } else { vial.update(mut s, .Deck(.Show), mut c) }
-        .Quit => if s.desk.len() > 0 { s.after = .Quit; vial.update(mut s, .Desk(.Close), mut c) } else { vial.update(mut s, .Deck(.Quit), mut c) }
+        .Quit => if s.desk.len() > 0 { s.after = .Quit; vial.update(mut s, .Desk(.Quit), mut c) } else { vial.update(mut s, .Deck(.Quit), mut c) }
         .Open(dir) => if s.desk.len() > 0 {
             if s.desk[0].dir != dir { s.after = .Open(move dir); vial.update(mut s, .Desk(.Close), mut c) }
         } else if !s.deck.busy() { s.open = .Some(move dir) }
@@ -96,8 +96,7 @@ pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs
             while own.pop() is .Some(e) { c.push((move e).map({ move m => vial.Msg.Deck(move m) })) }
         }
         .Desk(m) => if s.desk.len() > 0 {
-            // Anything but closing means the person stays.
-            if !(m is .Close) { s.after = .Bar }
+            if m.stays() { s.after = .Bar }
             let own = ui.Cmds.new<vial.desk.Msg>()
             s.desk[0].update(move m, mut own)
             while own.pop() is .Some(e) { c.push((move e).map({ move m => vial.Msg.Desk(move m) })) }

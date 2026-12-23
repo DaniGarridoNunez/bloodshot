@@ -295,10 +295,13 @@ static NSString *made_ready(Work *j, Take *take) {
     return take->matte.job.phase == FAILED ? @"The background of the camera could not be found. Show the camera as it is, or hide it." : nil;
 }
 
-void lens_export(const Export *e, Bytes path, size_t n) {
+bool lens_export(const Export *e, Bytes path, size_t n) {
     // One that was cancelled is gone in a moment.
     for (int i = 0; busy() && job->stop && i < 100; i++) usleep(10000);
-    if (busy()) return lens_fail("Another export is still running.");
+    if (busy()) {
+        lens_fail("The last export is still being cancelled. Try again in a moment.");
+        return false;
+    }
     Work *j = job = [Work new];
     j->e = *e;
     j->path = text(path, n);
@@ -321,6 +324,7 @@ void lens_export(const Export *e, Bytes path, size_t n) {
         if (why) lens_fail(why.UTF8String);
         j->phase = why ? FAILED : cancelled ? IDLE : DONE;
     });
+    return true;
 }
 
 void lens_export_cancel(void) {

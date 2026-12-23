@@ -1,0 +1,378 @@
+/// Covers for the secrets in a recording, from the text that was read in it.
+///
+/// The host reads the rows of the picture that changed, again and again while they change. Here that
+/// becomes a list of lines, each with the time it was there. The ones that hold a secret get a cover.
+///
+/// Between two looks nobody knows what was on the screen, only what moved. So a cover reaches from the
+/// first change before its text was read to the look that no longer finds it, and over the way the text
+/// went in that time.
+namespace reel
+
+/// Some rows of the picture were read, because something in them had changed.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Glance {
+    /// The change began at `a`. What was read is from the picture at `t`. Source seconds.
+    pub a: f64
+    pub t: f64
+    /// The rows, 0..1 from the top of the picture.
+    pub top: f32
+    pub bottom: f32
+    /// Its lines: `n` from `first` on. Lines with their middle outside of the rows did not change.
+    pub first: u32
+    pub n: u32
+}
+
+/// A line of text on the screen.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Row {
+    /// Its box inside the picture, 0..1 from the top left.
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    /// Its characters in the text of the `Reading`. Lines that read the same share them.
+    pub from: u32
+    pub len: u32
+}
+
+/// All that could be read in a recording. The glances are in order.
+pub struct Reading {
+    pub glances: Vec<reel.Glance> = []
+    pub rows: Vec<reel.Row> = []
+    /// One ASCII byte for each character. What is not ASCII comes without its accent, or as `?`.
+    pub text: Vec<u8> = []
+    /// Where each character ends, as a share of the width of its line.
+    pub ends: Vec<f32> = []
+}
+
+/// A box with its edges, 0..1 of the picture.
+@derive(Copy)
+priv struct Area { x0: f32, y0: f32, x1: f32, y1: f32 }
+
+/// A box that must be covered from `a` to `b`. `high` is the height of its text.
+@derive(Copy)
+priv struct Patch { a: f64, b: f64, at: Area, high: f32 }
+
+/// A line and the time it was on the screen.
+priv struct Seen {
+    row: reel.Row
+    /// Its secrets, by where they begin and end across the picture.
+    parts: Vec<(f32, f32)>
+    a: f64
+    b: f64
+    /// The looks that found it first and that found it gone.
+    came: u64
+    left: Option<u64> = .None
+    /// The line that was at its place before, when this one can be the same: typed further, or misread.
+    before: Option<u64> = .None
+    /// It read exactly the same there in the look before, and in the look after. Rows of a list look alike,
+    /// so without that it may have moved.
+    stayed: bool = false
+    stays: bool = false
+}
+
+/// What the text of a line means. Kept for each text, because most lines are read many times.
+priv struct Meaning { read: Vec<u8>, parts: Vec<reel.Part>, label: bool, field: bool }
+
+/// The covers that hide every secret in a recording that is `duration` seconds long, in order.
+pub fn hide_secrets(r: reel.Reading, duration: f64) -> Vec<reel.Cover> {
+    let known: std.Map<u32, Meaning> = std.Map.new()
+    for row in r.rows { if known.get_view(row.from) is .None { known.insert(row.from, meaning(r.text[row.from.to_u64()..(row.from + row.len).to_u64()])) } }
+
+    let all: Vec<Seen> = []
+    let there: Vec<u64> = []
+    let ways: Vec<Option<(f32, f32)>> = []
+    let out: Vec<Patch> = []
+    for n in 0..r.glances.len() {
+        let look = r.glances[n]
+        let stays: Vec<u64> = []
+        let gone: Vec<u64> = []
+        for i in there { if inside(look, all[i].row) { gone.push(i) } else { stays.push(i) } }
+        for i in gone {
+            all[i].b = look.t
+            all[i].left = .Some(n)
+        }
+        let fresh: Vec<u64> = []
+        for row in r.rows[look.first.to_u64()..(look.first + look.n).to_u64()] {
+            if !inside(look, row) { continue }
+            let .Some(m) = known.get_view(row.from) else { continue }
+            let parts: Vec<(f32, f32)> = []
+            for p in m.parts { parts.push(across(r, row, p)) }
+            let before: Option<u64> = .None
+            let stayed = false
+            for g in gone {
+                let was = all[g].row
+                if !same_place(row, was) { continue }
+                let .Some(old) = known.get_view(was.from) else { continue }
+                if was.from == row.from {
+                    stayed = true
+                    all[g].stays = true
+                }
+                if stayed || begins(old.read, m.read) || alike(old.read, m.read) { before = .Some(g) }
+            }
+            fresh.push(all.len())
+            all.push(Seen { row, parts, a: look.a, b: duration, came: n, before, stayed })
+        }
+        fields(known, mut all, stays, fresh)
+        for i in fresh { settle(mut all, i, mut out) }
+        ways.push(way(all, gone, fresh))
+        there = move stays
+        for i in fresh { there.push(i) }
+    }
+    for s in all {
+        for p in s.parts {
+            out.push(patch(s.row, p, s.a, s.b, (0.0, 0.0), (0.0, 0.0)))
+            if !s.stayed { arrive(r, ways, all, s, p, mut out) }
+            if !s.stays { leave(r, ways, all, s, p, duration, mut out) }
+        }
+    }
+    covers_of(move out, duration)
+}
+
+/// What moved while nobody looked is covered on its way. The look before did not find it, so there it was cut
+/// off by the edge of what scrolls, or further out. Half a line can't be read here, but a person can read it,
+/// so its cover goes on until all of it is out.
+priv fn arrive(r: reel.Reading, ways: [Option<(f32, f32)>], all: [Seen], s: Seen, p: (f32, f32), mut out: Vec<Patch>) {
+    let cut: Option<(f32, f32)> = .None
+    let at: (f32, f32) = (0.0, 0.0)
+    let n = s.came
+    while ways[n] is .Some((dx, dy)) {
+        let from = (at.0 - dx, at.1 - dy)
+        out.push(patch(s.row, p, r.glances[n].a, r.glances[n].t, from, at))
+        at = from
+        if n == 0 || is_out(s.row, cut, at) { break }
+        if cut is .None { cut = .Some(at) }
+        rest(all, s.row, p, r.glances[n - 1].t, r.glances[n].a, at, mut out)
+        n -= 1
+    }
+}
+
+priv fn leave(r: reel.Reading, ways: [Option<(f32, f32)>], all: [Seen], s: Seen, p: (f32, f32), duration: f64, mut out: Vec<Patch>) {
+    let cut: Option<(f32, f32)> = .None
+    let at: (f32, f32) = (0.0, 0.0)
+    let n = s.left.unwrap_or(ways.len)
+    while n < ways.len {
+        let .Some((dx, dy)) = ways[n] else { break }
+        let to = (at.0 + dx, at.1 + dy)
+        out.push(patch(s.row, p, r.glances[n].a, r.glances[n].t, at, to))
+        at = to
+        if is_out(s.row, cut, at) { break }
+        if cut is .None { cut = .Some(at) }
+        n += 1
+        rest(all, s.row, p, r.glances[n - 1].t, if n < ways.len { r.glances[n].a } else { duration }, at, mut out)
+    }
+}
+
+/// It went by its whole size since it was cut off.
+priv fn is_out(row: reel.Row, cut: Option<(f32, f32)>, at: (f32, f32)) -> bool {
+    let .Some(c) = cut else { return false }
+    (at.0 - c.0).abs() >= row.w || (at.1 - c.1).abs() >= row.h
+}
+
+/// It may lie cut off at `at` from `a` to `b`, unless there is other text at that place.
+priv fn rest(all: [Seen], row: reel.Row, p: (f32, f32), a: f64, b: f64, at: (f32, f32), mut out: Vec<Patch>) {
+    let place = patch(row, p, a, b, at, at)
+    if b - a > LAPSE {
+        for o in all {
+            let over = std.f32.min(o.row.y + o.row.h, place.at.y1) - std.f32.max(o.row.y, place.at.y0)
+            if o.a <= a && o.b >= b && over > row.h * 0.5 && o.row.x < place.at.x1 && o.row.x + o.row.w > place.at.x0 { return }
+        }
+    }
+    out.push(place)
+}
+
+/// The rows of a look hold the middle of the line.
+priv fn inside(look: reel.Glance, row: reel.Row) -> bool {
+    let middle = row.y + row.h / 2.0
+    middle >= look.top && middle <= look.bottom
+}
+
+priv fn meaning(text: [u8]) -> Meaning {
+    Meaning { read: reel.smudged(text), parts: reel.secret_parts(text), label: reel.asks_password(text), field: reel.could_be_password(text) }
+}
+
+priv fn across(r: reel.Reading, row: reel.Row, p: reel.Part) -> (f32, f32) {
+    let from = row.from.to_u64()
+    let start: f32 = if p.a == 0 { 0.0 } else { r.ends[from + p.a - 1] }
+    (row.x + start * row.w, row.x + r.ends[from + p.b - 1] * row.w)
+}
+
+/// A password stands in the field right of "Password", or under it.
+priv fn fields(known: std.Map<u32, Meaning>, mut all: Vec<Seen>, stays: [u64], fresh: [u64]) {
+    let labels: Vec<reel.Row> = []
+    for list in [stays, fresh] { for i in list { if known.get_view(all[i].row.from) is .Some(m) { if m.label { labels.push(all[i].row) } } } }
+    for i in fresh {
+        let v = all[i].row
+        let could = if known.get_view(v.from) is .Some(m) { m.field } else { false }
+        if !could || all[i].parts.len() > 0 { continue }
+        for l in labels {
+            let beside = (v.y + v.h / 2.0 - l.y - l.h / 2.0).abs() < l.h && v.x > l.x && v.x - l.x - l.w < l.h * 12.0
+            let under = v.y > l.y + l.h / 2.0 && v.y - l.y - l.h < l.h * 3.0 && (v.x - l.x).abs() < l.h * 3.0
+            if beside || under {
+                all[i].parts.push((v.x, v.x + v.w))
+                break
+            }
+        }
+    }
+}
+
+/// A key that was read once stays one when the next look misreads it, and it was one while it was typed.
+priv fn settle(mut all: Vec<Seen>, i: u64, mut out: Vec<Patch>) {
+    let before = all[i].before
+    if before is .Some(g) { if all[i].parts.len() == 0 { all[i].parts = all[g].parts.clone() } }
+    while before is .Some(g) {
+        let s = all[g].row
+        if all[g].parts.len() > 0 { break }
+        for (x0, x1) in all[i].parts {
+            if x0 < s.x + s.w { out.push(patch(s, (x0, std.f32.min(x1, s.x + s.w)), all[g].a, all[g].b, (0.0, 0.0), (0.0, 0.0))) }
+        }
+        before = all[g].before
+    }
+}
+
+priv fn common(a: [u8], b: [u8]) -> u64 {
+    let n: u64 = 0
+    while n < a.len && n < b.len && a[n] == b[n] { n += 1 }
+    n
+}
+
+/// Most of both is the same, from the front and from the back.
+priv fn alike(a: [u8], b: [u8]) -> bool {
+    let short = std.num.min(a.len, b.len)
+    let front = common(a, b)
+    let back: u64 = 0
+    while back < short - front && a[a.len - 1 - back] == b[b.len - 1 - back] { back += 1 }
+    (front + back) * 10 >= std.num.max(a.len, b.len) * 6
+}
+
+/// `whole` begins with `a`. Its last letters can be the cursor or half a letter.
+priv fn begins(a: [u8], whole: [u8]) -> bool { a.len <= whole.len && common(a, whole) + 2 >= a.len }
+
+priv fn same_place(a: reel.Row, b: reel.Row) -> bool {
+    let high = std.f32.min(a.h, b.h)
+    (a.x - b.x).abs() < high * 0.5 && (a.y + a.h / 2.0 - b.y - b.h / 2.0).abs() < high * 0.25
+}
+
+/// How far the lines went between two looks: the way that most lines went which read the same before and
+/// after.
+priv fn way(all: [Seen], gone: [u64], fresh: [u64]) -> Option<(f32, f32)> {
+    let ways: std.Map<(i32, i32), u32> = std.Map.new()
+    let best: Option<(f32, f32)> = .None
+    let votes: u32 = 0
+    for i in fresh {
+        let to = all[i].row
+        // Short lines are often there more than once.
+        if all[i].stayed || to.len < 4 { continue }
+        for g in gone {
+            let from = all[g].row
+            if all[g].stays || from.from != to.from { continue }
+            let (dx, dy) = (to.x - from.x, to.y - from.y)
+            let step = ((dx * 500.0).round().to_i32(), (dy * 500.0).round().to_i32())
+            let n = ways.get_cloned(step).unwrap_or(0) + 1
+            ways.insert(step, n)
+            if n > votes {
+                votes = n
+                best = .Some((dx, dy))
+            }
+        }
+    }
+    best
+}
+
+/// The part `x0..x1` of a line on its way between two places, given by how far they are from its own, with a
+/// margin.
+priv fn patch(row: reel.Row, part: (f32, f32), a: f64, b: f64, from: (f32, f32), to: (f32, f32)) -> Patch {
+    let (side, over) = (row.h * 0.4, row.h * 0.25)
+    Patch { a, b, high: row.h, at: Area {
+        x0: part.0 + std.f32.min(from.0, to.0) - side, y0: row.y + std.f32.min(from.1, to.1) - over
+        x1: part.1 + std.f32.max(from.0, to.0) + side, y1: row.y + std.f32.max(from.1, to.1) + row.h + over
+    } }
+}
+
+/// The time in which a cover may hold all the places its text went to. It follows what scrolls in steps
+/// this long.
+priv const STEP: f64 = 0.35
+/// Text that is gone for less than this keeps its cover.
+priv const LAPSE: f64 = 0.5
+/// Two that come within this and go within this do it together.
+priv const TOGETHER: f64 = 0.15
+
+/// Few covers that hold all the patches, each for all of its time.
+priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
+    patches.sort_by { p, q => p.a.cmp(q.a) }
+    let open: Vec<Patch> = []
+    let done: Vec<Patch> = []
+    for p in patches {
+        if p.at.x1 <= 0.0 || p.at.y1 <= 0.0 || p.at.x0 >= 1.0 || p.at.y0 >= 1.0 { continue }
+        let still: Vec<Patch> = []
+        for c in open { if c.b + LAPSE < p.a { done.push(c) } else { still.push(c) } }
+        open = move still
+        for c in mut open {
+            if takes_in(c, p) {
+                c = spanning(c, p)
+                break
+            }
+        } else { open.push(p) }
+    }
+    for c in open { done.push(c) }
+
+    // Rows of a list that come and go together get one cover.
+    done.sort_by { p, q => p.a.cmp(q.a) }
+    let i: u64 = 0
+    while i < done.len() {
+        let j = i + 1
+        while j < done.len() && done[j].a - done[i].a < TOGETHER {
+            if beside(done[i], done[j]) {
+                done[i] = spanning(done[i], done[j])
+                done.try_remove(j)
+                j = i + 1
+            } else { j += 1 }
+        }
+        i += 1
+    }
+    let out: Vec<reel.Cover> = []
+    for p in mut done {
+        // A line that the edge cuts off reads as a lower one than it is.
+        if p.at.y0 < p.high { p.at.y0 = 0.0 }
+        if p.at.y1 > 1.0 - p.high { p.at.y1 = 1.0 }
+        let (x, y) = (std.f32.clamp(p.at.x0, 0.0, 1.0 - reel.MIN_COVER), std.f32.clamp(p.at.y0, 0.0, 1.0 - reel.MIN_COVER))
+        let a = std.f64.clamp(p.a - 0.01, 0.0, std.f64.max(duration - LEAST, 0.0))
+        out.push(reel.Cover {
+            at: reel.Span { a, b: std.f64.min(std.f64.max(p.b + 0.01, a + LEAST), duration) }
+            kind: .Blur, x, y
+            w: std.f32.clamp(p.at.x1, x + reel.MIN_COVER, 1.0) - x
+            h: std.f32.clamp(p.at.y1, y + reel.MIN_COVER, 1.0) - y
+        })
+    }
+    out.sort_by { p, q => p.at.a.cmp(q.at.a) }
+    out
+}
+
+priv fn spanning(p: Patch, q: Patch) -> Patch {
+    Patch { a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b), high: std.f32.max(p.high, q.high), at: Area {
+        x0: std.f32.min(p.at.x0, q.at.x0), y0: std.f32.min(p.at.y0, q.at.y0)
+        x1: std.f32.max(p.at.x1, q.at.x1), y1: std.f32.max(p.at.y1, q.at.y1)
+    } }
+}
+
+/// How much of the narrower one lies over or under the other, 0..1.
+priv fn shared_width(p: Area, q: Area) -> f32 {
+    (std.f32.min(p.x1, q.x1) - std.f32.max(p.x0, q.x0)) / std.f32.min(p.x1 - p.x0, q.x1 - q.x0)
+}
+
+/// A cover takes a patch in when it hides it already, when it is about the same place, or when both are
+/// steps of something that moves.
+priv fn takes_in(c: Patch, p: Patch) -> bool {
+    let u = spanning(c, p)
+    if shared_width(c.at, p.at) < 0.5 { return false }
+    if u.b - u.a <= STEP { return true }
+    let holds = p.at.y0 >= c.at.y0 && p.at.y1 <= c.at.y1 && p.at.x0 >= c.at.x0 && p.at.x1 <= c.at.x1
+    if holds && p.b <= c.b { return true }
+    let overlap = std.f32.min(c.at.y1, p.at.y1) - std.f32.max(c.at.y0, p.at.y0)
+    overlap >= u.high * 0.6 && u.at.y1 - u.at.y0 <= u.high * 3.5
+}
+
+priv fn beside(p: Patch, q: Patch) -> bool {
+    let between = std.f32.max(p.at.y0, q.at.y0) - std.f32.min(p.at.y1, q.at.y1)
+    (p.a - q.a).abs() < TOGETHER && (p.b - q.b).abs() < TOGETHER && shared_width(p.at, q.at) >= 0.5 && between < std.f32.min(p.high, q.high)
+}

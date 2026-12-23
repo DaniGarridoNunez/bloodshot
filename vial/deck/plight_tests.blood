@@ -152,3 +152,61 @@ test "a Mac without a camera or a microphone says what to do, and nothing is mar
         assert !d.rows(.Mic)[0].on
     }
 }
+
+test "the countdown waits for a camera that is still opening, and asks when it never does" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.cam_state = lens.OPENING })
+        let d = a_deck(Prefs { camera: "cam" })
+        did(mut d, [.Go])
+        for i in 0..50 { d.tick(2.0 + i.to_f64() * 0.1) }
+        assert d.stage is .Count { .. } && d.waits_for() == .Some(lens.CAMERA)
+        lens.Fake.world({ mut w => w.cam_state = lens.LIVE })
+        d.tick(7.1)
+        d.tick(7.12)
+        assert d.stage is .Folder(_)
+
+        d = a_deck(Prefs { camera: "cam" })
+        lens.Fake.world({ mut w => w.cam_state = lens.OPENING })
+        did(mut d, [.Go])
+        for i in 0..70 { d.tick(2.0 + i.to_f64() * 0.1) }
+        assert d.stage is .Count { .. }
+        lens.Fake.world({ mut w => w.cam_state = lens.DEAD })
+        d.tick(9.1)
+        d.tick(9.2)
+        assert d.stage == .Ready(.Lacks)
+    }
+}
+
+test "a second Return does not wait for the camera" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.cam_state = lens.OPENING })
+        let d = a_deck(Prefs { camera: "cam" })
+        did(mut d, [.Go, .Go])
+        assert d.stage is .Folder(_)
+    }
+}
+
+test "a yes to recording without the camera says nothing about the microphone" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { mic: "mic", camera: "gone", camera_name: "Studio" })
+        did(mut d, [.Go])
+        assert d.stage == .Ready(.Lacks)
+        rolls(mut d)
+        assert d.word() == ""
+        lens.Fake.world({ mut w => w.mic_state = lens.DEAD })
+        d.tick(11.0)
+        assert d.word() == "No sound from The mic. Check its connection."
+    }
+}
+
+test "a recording keeps a track for the microphone that was picked" {
+    provide { lens.Host.Memory } {
+        for mic in ["", "mic"] {
+            let d = a_deck(Prefs { mic: mic.clone() })
+            rolls(mut d)
+            let kept: Option<u32> = .None
+            lens.Fake.world({ mut w => kept = w.capture.map({ move c => c.mic }) })
+            assert kept == .Some(if mic == "" { 0u32 } else { 1u32 })
+        }
+    }
+}

@@ -308,8 +308,10 @@ pub struct Deck {
     health: [u32; 3] = [lens.CLOSED, lens.CLOSED, lens.CLOSED]
     ill: [Option<f64>; 3] = [.None, .None, .None]
     retry: [f64; 3] = [0.0, 0.0, 0.0]
-    /// This recording goes without what is lost, as the person said.
-    waived: bool = false
+    /// This recording goes without these, as the person said. By device, like `health`.
+    waived: [bool; 3] = [false, false, false]
+    /// The host still takes a discarded recording apart.
+    dropping: bool = false
 
     bar: vial.deck.Slab
     bubble: vial.deck.Slab
@@ -412,11 +414,14 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
         _ => {}
     }
     match move m {
-        .Quit => match d.stage {
-            .Tape { .. } => { d.leaving = true; stop(mut d) }
-            .Closing(_) => d.leaving = true
-            .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
-            _ => d.wishes.push(.Quit)
+        .Quit => {
+            keep_words(mut d)
+            match d.stage {
+                .Tape { .. } => { d.leaving = true; stop(mut d) }
+                .Closing(_) => d.leaving = true
+                .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
+                _ => if d.dropping { d.leaving = true } else { d.wishes.push(.Quit) }
+            }
         }
         .Show => if d.stage is .Away || d.stage is .Hidden { d.stage = .Ready(.Bare); d.ill = [.None, .None, .None] }
         .Toggle => match d.stage {
@@ -543,6 +548,7 @@ priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
         .Count { shot, .. } => fetch(mut d, shot)
         .Tape { shot, ask: .Some(ask) } => {
             lens.Host.rec_cancel()
+            d.dropping = true
             d.rewind()
             d.stage = if ask == .Restart { .Count { shot, since: .None } } else { .Ready(.Bare) }
         }
@@ -571,8 +577,8 @@ priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
 /// when it may lack a device that was picked for it.
 priv fn record(mut d: vial.deck.Deck, waived: bool) needs { lens.Host } {
     for what in [lens.MIC, lens.CAMERA] { if d.plight(what) == .Some(.Barred) { need(mut d, what); return } }
-    d.waived = waived
-    if d.lacks() && !waived { d.stage = .Ready(.Lacks); return }
+    for what in [lens.MIC, lens.CAMERA] { d.waived[what.to_u64()] = waived && d.plight(what) == .Some(.Lost) }
+    if d.lacks() { d.stage = .Ready(.Lacks); return }
     let p = pointer()
     d.stage = match d.prefs.source {
         .Display => if d.screens.len() == 1 { .Count { shot: d.whole(0), since: .None } } else { .Screens(d.screen_under(p)) }
@@ -615,7 +621,7 @@ priv fn need(mut d: vial.deck.Deck, what: u32) needs { lens.Host } {
 
 /// The countdown is over.
 priv fn fetch(mut d: vial.deck.Deck, shot: vial.deck.Shot) {
-    if d.lacks() && !d.waived { d.stage = .Ready(.Lacks); return }
+    if d.lacks() { d.stage = .Ready(.Lacks); return }
     d.stage = .Folder(shot)
     d.wishes.push(.Folder)
 }
@@ -632,9 +638,10 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
             d.asides.clear()
             d.rec = lens.blank()
             d.dropped = 0
+            d.dropping = false
             d.tucked = false
             d.drafted = .None
-            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 }, quiet: if d.prefs.quiet { 1 } else { 0 } }
+            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 }, quiet: if d.prefs.quiet { 1 } else { 0 }, mic: if d.prefs.mic != "" { 1 } else { 0 } }
             lens.Host.rec_start(match shot.source {
                 .Display => c
                 .Window => lens.Capture { kind: lens.WINDOW, ..c }
@@ -692,6 +699,12 @@ pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
     let dt = std.num.min<f64>(now - d.now, 0.1)
     d.now = now
     if d.fresh && now >= d.touched + 1.0 { keep_words(mut d) }
+    if d.dropping {
+        let r = lens.blank()
+        lens.Host.rec(mut r)
+        d.dropping = r.phase != lens.IDLE
+        if !d.dropping && d.leaving { d.wishes.push(.Quit) }
+    }
     if d.stage is .Away || d.stage is .Hidden { return }
     if now >= d.glance {
         look(mut d)
@@ -699,7 +712,7 @@ pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
     }
     match d.stage {
         .Count { shot, since: .None } => d.stage = .Count { shot, since: .Some(now) }
-        .Count { shot, since: .Some(t) } => if now - t >= 3.0 * STEP { fetch(mut d, shot) }
+        .Count { shot, since: .Some(t) } => if now - t >= 3.0 * STEP && (d.waits_for() is .None || now - t >= PATIENCE) { fetch(mut d, shot) }
         .Tape { .. } | .Closing(_) => follow(mut d)
         _ => {}
     }
@@ -793,6 +806,7 @@ priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
 
 /// Milliseconds the deck would like between two `tick`s, 0 for none.
 pub fn Deck.beat(d: vial.deck.Deck) -> u64 {
+    if d.dropping { return 33 }
     if d.stage is .Away || d.stage is .Hidden { return 0 }
     if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() || d.waves() { return 16 }
     if d.reads() && d.read.moves() { return 16 }

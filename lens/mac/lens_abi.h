@@ -216,8 +216,10 @@ typedef struct Capture {
     float h;
     uint32_t system;
     uint32_t quiet;
+    uint32_t mic;
+    uint32_t zero;
 } Capture;
-_Static_assert(sizeof(Capture) == 40, "Capture: size");
+_Static_assert(sizeof(Capture) == 48, "Capture: size");
 _Static_assert(_Alignof(Capture) == 8, "Capture: align");
 _Static_assert(offsetof(Capture, id) == 0, "Capture.id: offset");
 _Static_assert(offsetof(Capture, kind) == 8, "Capture.kind: offset");
@@ -228,6 +230,8 @@ _Static_assert(offsetof(Capture, w) == 24, "Capture.w: offset");
 _Static_assert(offsetof(Capture, h) == 28, "Capture.h: offset");
 _Static_assert(offsetof(Capture, system) == 32, "Capture.system: offset");
 _Static_assert(offsetof(Capture, quiet) == 36, "Capture.quiet: offset");
+_Static_assert(offsetof(Capture, mic) == 40, "Capture.mic: offset");
+_Static_assert(offsetof(Capture, zero) == 44, "Capture.zero: offset");
 
 typedef struct Rec {
     double elapsed;
@@ -371,6 +375,55 @@ _Static_assert(sizeof(Heard) == 8, "Heard: size");
 _Static_assert(_Alignof(Heard) == 4, "Heard: align");
 _Static_assert(offsetof(Heard, phase) == 0, "Heard.phase: offset");
 _Static_assert(offsetof(Heard, progress) == 4, "Heard.progress: offset");
+
+typedef struct Found {
+    uint32_t phase;
+    float progress;
+    uint32_t glances;
+    uint32_t rows;
+    uint32_t letters;
+} Found;
+_Static_assert(sizeof(Found) == 20, "Found: size");
+_Static_assert(_Alignof(Found) == 4, "Found: align");
+_Static_assert(offsetof(Found, phase) == 0, "Found.phase: offset");
+_Static_assert(offsetof(Found, progress) == 4, "Found.progress: offset");
+_Static_assert(offsetof(Found, glances) == 8, "Found.glances: offset");
+_Static_assert(offsetof(Found, rows) == 12, "Found.rows: offset");
+_Static_assert(offsetof(Found, letters) == 16, "Found.letters: offset");
+
+typedef struct Glance {
+    double a;
+    double t;
+    float top;
+    float bottom;
+    uint32_t first;
+    uint32_t n;
+} Glance;
+_Static_assert(sizeof(Glance) == 32, "Glance: size");
+_Static_assert(_Alignof(Glance) == 8, "Glance: align");
+_Static_assert(offsetof(Glance, a) == 0, "Glance.a: offset");
+_Static_assert(offsetof(Glance, t) == 8, "Glance.t: offset");
+_Static_assert(offsetof(Glance, top) == 16, "Glance.top: offset");
+_Static_assert(offsetof(Glance, bottom) == 20, "Glance.bottom: offset");
+_Static_assert(offsetof(Glance, first) == 24, "Glance.first: offset");
+_Static_assert(offsetof(Glance, n) == 28, "Glance.n: offset");
+
+typedef struct Row {
+    float x;
+    float y;
+    float w;
+    float h;
+    uint32_t from;
+    uint32_t len;
+} Row;
+_Static_assert(sizeof(Row) == 24, "Row: size");
+_Static_assert(_Alignof(Row) == 4, "Row: align");
+_Static_assert(offsetof(Row, x) == 0, "Row.x: offset");
+_Static_assert(offsetof(Row, y) == 4, "Row.y: offset");
+_Static_assert(offsetof(Row, w) == 8, "Row.w: offset");
+_Static_assert(offsetof(Row, h) == 12, "Row.h: offset");
+_Static_assert(offsetof(Row, from) == 16, "Row.from: offset");
+_Static_assert(offsetof(Row, len) == 20, "Row.len: offset");
 
 #endif
 

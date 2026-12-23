@@ -118,7 +118,7 @@ T
     echo "ok  from a recording to captions and .srt"
 }
 
-clang -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -DPATIENCE=1 -Ilens/mac lens/mac/words.m \
+clang -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -DGIVE_UP=1 -Ilens/mac lens/mac/words.m \
     tools/words_test/hear_test.m -o "$work/hear_test" -framework AppKit -framework AVFoundation -framework CoreMedia
 # A made up helper lies beside the program that runs it, so each of these has a folder of its own.
 host() {

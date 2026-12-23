@@ -24,6 +24,9 @@ pub struct Settings {
     pub look: reel.Look = reel.Look {}
     pub pointer: reel.Pointer = reel.Pointer {}
     pub motion: reel.Motion = reel.Motion {}
+    pub looks: vial.desk.Looks = vial.desk.Looks {}
+    /// What people speak in recordings, empty for the Mac's own language.
+    pub language: str = ""
 }
 
 /// This folder does not hold a recording that can be opened.
@@ -36,22 +39,57 @@ priv fn home() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") 
 
 /// A new, empty folder named after the time now.
 pub fn new_folder() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
-    let base = "${vial.movies()}/Recording ${std.time.format_civil(std.time.local(std.sys.Clock.wall())?, "%Y-%m-%d at %H.%M.%S")}"
-    let dir = "$base.vial"
-    let n: u32 = 2
-    while std.sys.Fs.exists(dir)? { dir = "$base ($n).vial"; n += 1 }
+    let dir = unused("${vial.movies()}/${dated(std.sys.Clock.wall())}")?
     std.sys.Fs.make_dir_all(dir)?
     dir
 }
+priv fn dated(t: std.time.Timestamp) -> str needs { std.sys.Clock } { try { "Recording ${std.time.format_civil(std.time.local(t)?, "%Y-%m-%d at %H.%M.%S")}" } catch { _ => "Recording" } }
+/// How the folders begin that Vial names.
+priv const OURS: str = "Recording 20"
 
-/// The first edit of a recording: its own zooms and camera, and the look of the last edit.
+/// `base` as a folder that is not there yet.
+priv fn unused(base: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "$base.vial"
+    let n: u32 = 2
+    while std.sys.Fs.exists(dir)? { dir = "$base ($n).vial"; n += 1 }
+    dir
+}
+
+/// What a recording is called in words. A folder that got another name in the Finder counts as named.
+pub fn called(dir: str, take: reel.Take) -> str needs { std.sys.Clock } {
+    let (own, named) = (vial.deck.title(dir), take.clone())
+    if named.name.starts_with(OURS) { named.name = if own.starts_with(OURS) { "" } else { own.clone() } }
+    try { reel.called(named, std.time.local(made(take))?, std.time.local(std.sys.Clock.wall())?) } catch { _ => own }
+}
+priv fn made(take: reel.Take) -> std.time.Timestamp { std.time.Timestamp { ns: take.created_ms.to_i64() * 1_000_000 } }
+
+/// What the files of a recording are called: its name as the Finder takes it, or the day and time,
+/// because "Today" is only right today.
+pub fn stem(dir: str, take: reel.Take) -> str needs { std.sys.Clock } {
+    if take.name == "" { return dated(made(take)) }
+    if take.name.starts_with(OURS) { return vial.deck.title(dir) }
+    let clean = std.text.replace(std.text.replace(take.name, "/", "-"), ":", "-")
+    // The Finder hides what begins with a dot.
+    if clean.starts_with(".") { "-$clean" } else { clean }
+}
+
+/// Gives the folder of a recording its name, so that the Finder and Vial agree.
+pub fn follow(dir: str, take: reel.Take) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let want = vial.stem(dir, take)
+    if want != vial.deck.title(dir) { std.sys.Fs.rename(dir, unused("${std.text.replace(dir, "/${vial.deck.title(dir)}.vial", "")}/$want")?)? }
+}
+
+/// The first edit of a recording: its own zooms and camera, and the look somebody chose for every
+/// recording, or else the look of the last edit.
 pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Camera, s: vial.Settings) -> vial.Project {
     let e = reel.Edit.fresh(take, events)
     e.look = s.look.clone()
-    // Its place is a share of what was recorded, and the video may have another shape.
-    e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), camera, reel.aspect(take, e.look))
+    e.camera = camera
     e.pointer = s.pointer
     e.motion = s.motion
+    if s.looks.start is .Some(i) && i < s.looks.count() { e.apply(s.looks.get(i)) }
+    // Its place is a share of what was recorded, and the video may have another shape.
+    e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), e.camera, reel.aspect(take, e.look))
     vial.Project { dir: dir.clone(), take: take.clone(), events: events.clone(), edit: e }
 }
 
@@ -126,16 +164,6 @@ pub fn recent() -> Vec<vial.deck.Past> needs { std.sys.Fs, std.sys.Env, std.sys.
     } }
     out
 }
-
-/// What a recording is called in words. A folder that got another name in the Finder counts as named.
-pub fn called(dir: str, take: reel.Take) -> str needs { std.sys.Clock } {
-    let (own, named) = (vial.deck.title(dir), take.clone())
-    if named.name.starts_with(OURS) { named.name = if own.starts_with(OURS) { "" } else { own.clone() } }
-    let made = std.time.Timestamp { ns: take.created_ms.to_i64() * 1_000_000 }
-    try { reel.called(named, std.time.local(made)?, std.time.local(std.sys.Clock.wall())?) } catch { std.sys.IoError { .. } => own }
-}
-/// How the folders begin that `new_folder` makes.
-priv const OURS: str = "Recording 20"
 
 /// A small picture of a recording: rows of RGBA8, `vial.desk.TALL` of them.
 priv const FACE: str = "face.rgba"
