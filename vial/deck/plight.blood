@@ -17,6 +17,9 @@ pub enum Plight {
 priv const SAID: f64 = 10.0
 /// Seconds between two tries to open a device that failed.
 priv const AGAIN: f64 = 2.0
+/// Seconds from the start of the countdown until a recording no longer waits for a device to open. The
+/// host has given up on it by then, so the person is asked.
+const PATIENCE: f64 = 10.0
 
 fn Deck.picked(d: vial.deck.Deck, what: u32) -> str { if what == lens.CAMERA { d.prefs.camera.clone() } else { d.prefs.mic.clone() } }
 
@@ -31,7 +34,16 @@ fn Deck.plight(d: vial.deck.Deck, what: u32) -> Option<vial.deck.Plight> {
 }
 
 /// A recording would go without something that was picked for it.
-fn Deck.lacks(d: vial.deck.Deck) -> bool { d.plight(lens.MIC) == .Some(.Lost) || d.plight(lens.CAMERA) == .Some(.Lost) }
+fn Deck.lacks(d: vial.deck.Deck) -> bool { [lens.MIC, lens.CAMERA].any({ what => d.plight(what) == .Some(.Lost) && !d.waived[what.to_u64()] }) }
+
+/// A device that was picked and has yet to show whether it works. An iPhone takes seconds.
+fn Deck.waits_for(d: vial.deck.Deck) -> Option<u32> {
+    for what in [lens.CAMERA, lens.MIC] {
+        let on = if what == lens.CAMERA { d.camera != "" } else { d.mic != "" }
+        if on && !d.waived[what.to_u64()] && (d.health[what.to_u64()] == lens.OPENING || d.health[what.to_u64()] == lens.CLOSED) { return .Some(what) }
+    }
+    .None
+}
 
 /// Asks the host how the devices are doing, and opens those again that failed.
 fn Deck.feel(mut d: vial.deck.Deck) needs { lens.Host } {
@@ -45,18 +57,26 @@ fn Deck.feel(mut d: vial.deck.Deck) needs { lens.Host } {
             d.retry[i] = d.now + AGAIN
             if what == lens.CAMERA { lens.Host.cam_open(d.camera) } else { lens.Host.mic_open(d.mic) }
         }
-        if d.plight(what) is .None { d.ill[i] = .None } else if d.ill[i] is .None { d.ill[i] = .Some(d.now) }
+        if d.plight(what) is .None {
+            d.ill[i] = .None
+            d.waived[i] = false
+        } else if d.ill[i] is .None { d.ill[i] = .Some(d.now) }
     }
 }
 
 /// What the picked device was called when it was last seen. Empty when it never was.
 fn Deck.called_so(d: vial.deck.Deck, what: u32) -> str { if what == lens.CAMERA { d.prefs.camera_name.clone() } else { d.prefs.mic_name.clone() } }
 
+/// The same for a sentence, on `room` points.
+fn Deck.named(d: vial.deck.Deck, what: u32, room: f32) -> str {
+    if d.called_so(what) != "" { short(d.called_so(what), room) } else if what == lens.CAMERA { "the camera" } else { "the microphone" }
+}
+
 /// What is wrong with a device, in one sentence.
 fn Deck.sorry(d: vial.deck.Deck, what: u32) -> str {
     let camera = what == lens.CAMERA
     if d.plight(what) == .Some(.Barred) { return if camera { "Vial may not use the camera." } else { "Vial may not use the microphone." } }
-    let name = if d.called_so(what) != "" { short(d.called_so(what), 180.0) } else if camera { "the camera" } else { "the microphone" }
+    let name = d.named(what, 180.0)
     if camera { "No picture from $name." } else { "No sound from $name." }
 }
 
@@ -72,6 +92,7 @@ priv fn remedy(p: vial.deck.Plight, live: bool) -> str {
 /// Both, for the device a recording needs most.
 fn Deck.plaint(d: vial.deck.Deck, live: bool) -> Option<(u32, str)> {
     for what in [lens.MIC, lens.CAMERA] {
+        if live && d.waived[what.to_u64()] { continue }
         if d.plight(what) is .Some(p) { return .Some((what, "${d.sorry(what)} ${remedy(p, live)}")) }
     }
     .None

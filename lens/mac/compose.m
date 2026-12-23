@@ -420,8 +420,7 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         shot.ring_rgba.w *= left * sqrtf(left) * fminf(1, age * 12);
     }
 
-    // It may have been unplugged halfway.
-    bool filmed = camera && f->src - take->cam_start < take->camera->duration + 0.5;
+    bool filmed = camera && [take->camera covers:f->src - take->cam_start];
     if (filmed && f->cam_alpha > 0 && f->cam_h > 0) {
         if (s->cam_back && camera->mask) camera = [cutter cut:camera how:s->cam_back on:work];
         // A camera that fills the canvas has no rim and nothing to cast a shadow on.

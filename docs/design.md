@@ -181,6 +181,8 @@ not work is told when it happens, never only at the end:
 - A microphone that has given perfect silence since it was opened is probably muted by its own switch. That
   is said and keeps nobody from recording.
 
+When the Mac is locked a recording pauses, so the lock screen is in no video. It goes on when it is asked to.
+
 ## Speaker notes
 
 A glass panel under the camera holds the words somebody wants to say. It is out while the bar is

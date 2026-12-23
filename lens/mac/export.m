@@ -298,8 +298,12 @@ static NSString *made_ready(Work *j, Take *take) {
 void lens_export(const Export *e, Bytes path, size_t n) {
     // One that was cancelled is gone in a moment.
     for (int i = 0; busy() && job->stop && i < 100; i++) usleep(10000);
-    if (busy()) return lens_fail("Another export is still running.");
+    bool stuck = busy();
     Work *j = job = [Work new];
+    if (stuck) {
+        j->phase = FAILED;
+        return lens_fail("The last export is still being cancelled. Try again in a moment.");
+    }
     j->e = *e;
     j->path = text(path, n);
     j->plan = open_plan;

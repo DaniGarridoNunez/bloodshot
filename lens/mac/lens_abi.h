@@ -193,8 +193,10 @@ typedef struct Capture {
     float h;
     uint32_t system;
     uint32_t quiet;
+    uint32_t mic;
+    uint32_t zero;
 } Capture;
-_Static_assert(sizeof(Capture) == 40, "Capture: size");
+_Static_assert(sizeof(Capture) == 48, "Capture: size");
 _Static_assert(_Alignof(Capture) == 8, "Capture: align");
 _Static_assert(offsetof(Capture, id) == 0, "Capture.id: offset");
 _Static_assert(offsetof(Capture, kind) == 8, "Capture.kind: offset");
@@ -205,6 +207,8 @@ _Static_assert(offsetof(Capture, w) == 24, "Capture.w: offset");
 _Static_assert(offsetof(Capture, h) == 28, "Capture.h: offset");
 _Static_assert(offsetof(Capture, system) == 32, "Capture.system: offset");
 _Static_assert(offsetof(Capture, quiet) == 36, "Capture.quiet: offset");
+_Static_assert(offsetof(Capture, mic) == 40, "Capture.mic: offset");
+_Static_assert(offsetof(Capture, zero) == 44, "Capture.zero: offset");
 
 typedef struct Rec {
     double elapsed;
