@@ -99,9 +99,17 @@ typedef struct {
     unsigned hidden;
 } Loom;
 
+// Two words of a caption, counted from 1, and how much each is lit, 0..1.
+typedef struct {
+    unsigned word[2];
+    float much[2];
+} Glow;
+
 // Two laid out texts, one changing into the other.
 typedef struct {
     simd_int2 at[2];       // Top left, in output pixels.
+    Glow glow[2];
+    simd_float4 light;     // What a word that is said has over the others, sRGB.
     float later;           // Share of the second one.
     float alpha;
 } Sheet;

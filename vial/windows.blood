@@ -88,15 +88,12 @@ pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { u
     if !r.is_open(vial.Win.Desk) { return }
     for i in 0..s.desk.len() {
         for t in s.desk[i].textures() { show(mut r, vial.Win.Desk, t.slot, t.buffer) }
-        for id in std.mem.take(mut s.desk[i].spent) { let _ = r.with_window(vial.Win.Desk) { mut w => w.release_image(id) } }
+        for id in s.desk[i].rubbish() { let _ = r.with_window(vial.Win.Desk) { mut w => w.release_image(id) } }
         for up in s.desk[i].uploads() {
             if s.desk[i].is_face(up) { vial.keep_face(s.desk[i].dir, up.rgba) }
             let image: Vec<ui.ImageId> = []
             let _ = r.with_window(vial.Win.Desk) { mut w => image.push(w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
-            for id in image {
-                let old = s.desk[i].uploaded(up.index, id)
-                let _ = r.with_window(vial.Win.Desk) { mut w => w.release_image(old) }
-            }
+            for id in image { s.desk[i].uploaded(up.index, id) }
         }
     }
 }

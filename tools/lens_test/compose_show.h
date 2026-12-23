@@ -225,7 +225,7 @@ static void over(NSString *out) {
             Text both[] = { { .a = 0, .b = 2, .kind = 0 }, { .a = 0, .b = 2, .kind = 1 } };
             say(both, near ? @[ @"So that is the whole trick.", @"⌃⌥⇧⌘⎋" ] : @[ @"A spring lands where it was sent, at any frame rate, and that is what makes it feel right.", @"⇧⌘P" ]);
             shot(to([NSString stringWithFormat:@"text-%s-%d.png", light ? "light" : "dark", near]), 0.5);
-            lens_labels(NULL, 0, NULL, 0);
+            lens_labels(NULL, 0, NULL, 0, NULL, 0);
             callouts_over(to, light, near);
         }
 
@@ -239,7 +239,39 @@ static void over(NSString *out) {
         lens_style(&s);
         lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->cam_alpha = !light, f->cam_h = 0.2f, f->cam_w = 0.2f * 16 / 9, f->cam_x = 0.76f, f->cam_y = 0.86f, f->cam_r = 0.05f; });
         shot_of(to([NSString stringWithFormat:@"text-tall-%d.png", light]), 0.5, 1080, 1920);
-        lens_labels(NULL, 0, NULL, 0);
+        lens_labels(NULL, 0, NULL, 0, NULL, 0);
+        lens_close();
+    }
+}
+
+// Every look of the captions in every shape of video, over dark and light, with the camera and without.
+static void lettered(NSString *out) {
+    Cut all = { 0, 4, 1 };
+    const struct { const char *name; float aspect; } shapes[] = { { "wide", 16 / 9.0f }, { "square", 1 }, { "tall", 9 / 16.0f } };
+    const char *names[] = { "plate", "bold", "quiet" };
+    const uint32_t colours[] = { 0xFFFFFF, 0xFFD60A };
+    for (int light = 0; light < 2; light++) {
+        show_take(in_folder(light ? @"light" : @"dark"), light);
+        for (int shape = 0; shape < 3; shape++) {
+            float aspect = shapes[shape].aspect;
+            uint32_t w = lroundf(1080 * fmaxf(aspect, 1)), h = lroundf(1080 * fmaxf(1 / aspect, 1));
+            Style s = show_style(&melts[light ? 3 : 0]);
+            s.aspect = aspect;
+            float high = 0.88f * aspect * 2234 / 3456;
+            if (shape) s.card = (blood_f32x4) { 0.06f, (1 - high) / 2, 0.88f, high };
+            lens_style(&s);
+            for (int cam = 0; cam < 2; cam++) {
+                float big = shape == 2 ? 0.2f : 0.3f;
+                lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->cam_alpha = cam, f->cam_h = big, f->cam_w = big / aspect, f->cam_x = 0.95f - big / aspect / 2, f->cam_y = 0.95f - big / 2, f->cam_r = 0.05f; });
+                for (uint32_t look = 0; look < 3; look++) for (int colour = 0; colour < 2; colour++) {
+                    bool tall = shape == 2;
+                    lens_lettering(&(CaptionStyle) { look, colours[colour], (float[]) { 0.043f, 0.084f, 0.04f }[look], (float[]) { 24, 11, 26 }[look], tall ? 0.12f : 0.06f, tall ? 0.14f : 0.055f, tall ? 0.8f : 0.945f, 1 });
+                    Text one = { .a = 0.5, .b = 4, .kind = 0 };
+                    speak(&one, look == 1 ? @[ shape == 2 ? @"drag the edge\nof a clip" : @"drag the edge of" ] : @[ shape == 2 ? @"Then drag the edge of a clip\nto make it shorter." : @"Then drag the edge of a clip to\nmake it shorter, and press play." ], 0.3);
+                    shot_of([out stringByAppendingPathComponent:[NSString stringWithFormat:@"%s-%s-%s-%s-%s.png", names[look], shapes[shape].name, light ? "light" : "dark", cam ? "camera" : "alone", colour ? "yellow" : "white"]], 1.25, w, h);
+                }
+            }
+        }
         lens_close();
     }
 }
@@ -306,7 +338,8 @@ static void speeds(void) {
     }
 }
 
-static void bench(NSString *where) {
+// Ten busy seconds in 4K with a camera, made once for each folder.
+static void open_busy(NSString *where) {
     take_folder = where;
     enum { SECONDS = 10 };
     if (![NSFileManager.defaultManager fileExistsAtPath:in_take(@"screen.mov")]) {
@@ -321,6 +354,67 @@ static void bench(NSString *where) {
     }
     lens_open(bytes(where), strlen(where.UTF8String), 2, 0, true, true);
     wait_ready();
+}
+
+// What captions cost, in turns, so that whatever else the Mac does falls on all: none, ones that stand still, and
+// ones that light up word by word.
+static void caption_cost(NSString *where) {
+    enum { SECONDS = 10, RUNS = 5, EXPORTED = 2 };
+    open_busy(where);
+    Style s = show_style(&melts[0]);
+    lens_style(&s);
+    lens_lettering(&(CaptionStyle) { 0, 0xFFD60A, 0.043f, 24, 0.06f, 0.055f, 0.945f, 1 });
+    const char *names[] = { "no captions", "still captions", "lit captions" };
+    double sent[3][RUNS], cpu[3][RUNS], shown[3] = { 0 }, redraw[3][RUNS * 20];
+    for (int run = 0; run < RUNS; run++) for (int k = 0; k < 3; k++) {
+        Text list[SECONDS / 2];
+        NSMutableArray *words = [NSMutableArray array];
+        for (int i = 0; i < SECONDS / 2; i++) {
+            list[i] = (Text) { .a = i * 2, .b = i * 2 + 1.9, .kind = 0 };
+            [words addObject:[NSString stringWithFormat:@"Then drag the edge of clip %d to\nmake it shorter, and press play.", i]];
+        }
+        if (k) speak(list, words, k == 2 ? 0.13 : 0); else lens_labels(NULL, 0, NULL, 0, NULL, 0);
+
+        Cut all = { 0, SECONDS, 1 };
+        lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { show_cam(f, 0.24f, 0.55f); });
+        lens_seek(1);
+        spin(0.4, ^bool { lens_preview(2560, 1440); return false; });
+        for (int i = 0; i < 20; i++) {
+            s.radius = 0.01f + (i + 1) * 0.0005f;
+            lens_style(&s);
+            double t0 = clock_now();
+            while (!lens_preview(2560, 1440) && clock_now() - t0 < 1) usleep(50);
+            redraw[k][run * 20 + i] = 1000 * (clock_now() - t0);
+        }
+        struct rusage before, after;
+        __block int seen = 0;
+        lens_play(true);
+        spin(0.3, ^bool { lens_preview(2560, 1440); return false; });
+        getrusage(RUSAGE_SELF, &before);
+        spin(1.5, ^bool { seen += lens_preview(2560, 1440) != 0; return false; });
+        getrusage(RUSAGE_SELF, &after);
+        lens_play(false);
+        cpu[k][run] = 100 / 1.5 * (after.ru_utime.tv_sec - before.ru_utime.tv_sec + after.ru_stime.tv_sec - before.ru_stime.tv_sec + (after.ru_utime.tv_usec - before.ru_utime.tv_usec + after.ru_stime.tv_usec - before.ru_stime.tv_usec) / 1e6);
+        shown[k] += seen / 1.5 / RUNS;
+
+        Cut part = { 0, EXPORTED, 1 };
+        lay(&part, 1, 60, 0, ^(Frame *f, uint32_t i) { show_cam(f, 0.24f, 0.55f); });
+        Job j;
+        double t0 = clock_now();
+        export_to(in_folder(@"cost.mp4"), (Export) { 3840, 2160, 60, HEVC, 0.6f }, &j);
+        sent[k][run] = EXPORTED * 60 / (clock_now() - t0);
+    }
+    for (int k = 0; k < 3; k++) {
+        sort(sent[k], RUNS), sort(cpu[k], RUNS), sort(redraw[k], RUNS * 20);
+        printf("%-15s export in 4K %.0f frames a second (%.0f to %.0f), playing at 2560x1440 %.1f pictures a second with %.0f%% of a core (%.0f to %.0f), a change drawn in %.2f ms\n",
+               names[k], sent[k][RUNS / 2], sent[k][0], sent[k][RUNS - 1], shown[k], cpu[k][RUNS / 2], cpu[k][0], cpu[k][RUNS - 1], redraw[k][RUNS * 10]);
+    }
+    lens_close();
+}
+
+static void bench(NSString *where) {
+    enum { SECONDS = 10 };
+    open_busy(where);
     Style s = show_style(&melts[0]);
     lens_style(&s);
     Cut all = { 0, SECONDS, 1 };

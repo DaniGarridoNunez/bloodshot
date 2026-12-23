@@ -233,6 +233,9 @@ test "a new recording starts with the chosen look, and otherwise like the last v
     let bubble = reel.Camera { x: 0.2, size: 0.3 }
     let s = vial.Settings { pointer: reel.Pointer { size: 3.0 } }
     assert vial.begin("/r", sample().take, [], bubble, s).edit.pointer.size == 3.0
+    assert vial.begin("/r", sample().take, [], bubble, s).edit.lettering == reel.LETTERING
+    s.lettering.letters = .Quiet
+    assert vial.begin("/r", sample().take, [], bubble, s).edit.lettering.letters == .Quiet
     let mine = reel.Edit.fresh(sample().take, [])
     mine.look.pad = 0.2
     mine.camera.border = 4.0

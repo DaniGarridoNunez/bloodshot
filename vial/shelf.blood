@@ -27,6 +27,8 @@ pub struct Settings {
     pub pointer: reel.Pointer = reel.Pointer {}
     pub motion: reel.Motion = reel.Motion {}
     pub looks: vial.desk.Looks = vial.desk.Looks {}
+    /// How the captions of the last edit look.
+    pub lettering: reel.Lettering = reel.LETTERING
     /// What people speak in recordings, empty for the Mac's own language.
     pub language: str = ""
 }
@@ -112,6 +114,7 @@ pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Ca
     e.camera = reel.Camera { follow: true, ..camera }
     e.pointer = s.pointer
     e.motion = s.motion
+    e.lettering = s.lettering
     if s.looks.start is .Some(i) && i < s.looks.count() { e.apply(s.looks.get(i)) }
     if phone {
         e.step_beside(take)

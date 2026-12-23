@@ -144,10 +144,23 @@ void lens_style(const Style *s) { changed()->style = *s; }
 
 void lens_veils(const Veil *list, size_t n) { changed()->veils = [NSData dataWithBytes:list length:n * sizeof *list]; }
 
-void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes) {
+void lens_labels(const Text *list, size_t n, const Beat *beats, size_t m, Bytes words, size_t bytes) {
     Plan *p = changed();
     p->labels = [NSData dataWithBytes:list length:n * sizeof *list];
+    p->beats = [NSData dataWithBytes:beats length:m * sizeof *beats];
     p->words = [NSData dataWithBytes:words length:bytes];
+}
+
+void lens_lettering(const CaptionStyle *s) { changed()->lettering = *s; }
+
+bool lens_caption(double at, float aspect, float *box, size_t n) {
+    if (open_plan.count == 0) return false;
+    // Shares of the canvas are the same at any size, but for the rounding.
+    simd_float2 size = 1080 * simd_make_float2(fmaxf(aspect, 1), fmaxf(1 / aspect, 1));
+    simd_float4 where;
+    if (!caption_in(open_plan, [open_plan at:at], size, &where)) return false;
+    for (size_t i = 0; i < n; i++) box[i] = where[i] / size[i % 2];
+    return true;
 }
 
 void lens_callouts(const Callout *list, size_t n, Bytes words, size_t bytes) {

@@ -8,6 +8,7 @@
 //   compose_test crop TAKE       a part of the picture instead of all of it. SHOW as below
 //   compose_test callout TAKE    words and arrows on the picture
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
+//   compose_test caption TAKE    captions that follow the voice, their looks and places. SHOW as below
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
@@ -20,6 +21,7 @@
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 //   compose_test over FOLDER     the same for covers and text
+//   compose_test captions FOLDER the same for every look of the captions
 #define Style MacStyle
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
@@ -965,17 +967,27 @@ static void loupe(void) {
     lens_veils(NULL, 0);
 }
 
-static void say(const Text *list, NSArray<NSString *> *words) {
-    NSMutableData *bytes = [NSMutableData data], *all = [NSMutableData data];
+// Without `spoken` no word lights up. Otherwise each takes that long, from the start of its text on.
+static void speak(const Text *list, NSArray<NSString *> *words, double spoken) {
+    NSMutableData *bytes = [NSMutableData data], *all = [NSMutableData data], *beats = [NSMutableData data];
     for (NSUInteger i = 0; i < words.count; i++) {
         NSData *d = [words[i] dataUsingEncoding:NSUTF8StringEncoding];
         Text t = list[i];
         t.from = (uint32_t)bytes.length, t.len = (uint32_t)d.length;
         [all appendBytes:&t length:sizeof t];
+        const char *c = d.bytes;
+        double at = t.a;
+        for (uint32_t j = 0; spoken > 0 && j < d.length; j++) {
+            if (c[j] == ' ' || c[j] == '\n' || (j > 0 && c[j - 1] != ' ' && c[j - 1] != '\n')) continue;
+            [beats appendBytes:&(Beat) { at, t.from + j, 0 } length:sizeof(Beat)];
+            at += spoken;
+        }
         [bytes appendData:d];
     }
-    lens_labels(all.bytes, words.count, bytes.bytes, bytes.length);
+    lens_labels(all.bytes, words.count, beats.bytes, beats.length / sizeof(Beat), bytes.bytes, bytes.length);
 }
+
+static void say(const Text *list, NSArray<NSString *> *words) { speak(list, words, 0); }
 
 // The part of the picture that is not the same in both, as left, top, right and bottom.
 static CGRect changed(Pixels a, Pixels b) {
@@ -988,7 +1000,7 @@ static CGRect changed(Pixels a, Pixels b) {
 static CGRect drawn(double t, uint32_t w, uint32_t h, const Text *list, NSArray<NSString *> *words) {
     say(list, words);
     Pixels with = still(t, w, h);
-    lens_labels(NULL, 0, NULL, 0);
+    lens_labels(NULL, 0, NULL, 0, NULL, 0);
     Pixels without = still(t, w, h);
     CGRect r = changed(with, without);
     free(with.at);
@@ -1694,6 +1706,7 @@ static void unplugged(void) {
 #include "click_test.h"
 
 #include "callout_test.h"
+#include "caption_test.h"
 
 typedef struct {
     NSString *name;
@@ -1706,6 +1719,7 @@ static const Group groups[] = {
     { @"loupe", { loupe } },
     { @"crop", { cropped, uncropped, straight } },
     { @"text", { texts } },
+    { @"caption", { followed, scripts, placed, together } },
     { @"callout", { words_stand, words_set, words_read, callouts_come, arrows_point } },
     { @"play", { preview, playing, winding, strip_and_wave, search_beside } },
     { @"movie", { exports } },
@@ -1742,6 +1756,8 @@ int main(int argc, char **argv) {
         if ([mode isEqual:@"joining"]) join_until_killed(where);
         if ([mode isEqual:@"stills"]) stills(where);
         if ([mode isEqual:@"over"]) over(where);
+        if ([mode isEqual:@"captions"]) lettered(where);
+        if ([mode isEqual:@"cost"]) caption_cost(where);
         for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
             if (![mode isEqual:groups[i].name]) continue;
             open_take();

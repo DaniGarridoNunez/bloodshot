@@ -24,6 +24,9 @@ pub enum ProseMsg {
     /// The words that were just written down.
     Read(str)
     Captions(bool)
+    /// How they look, and the colour of the word being said.
+    Letters(reel.Letters)
+    Lit(Option<u32>)
     /// Points inside the text. `far` holds on to the first word of the selection.
     Hand { touch: vial.desk.Touch, x: f32, y: f32, far: bool }
     Wheel(f32)
@@ -149,8 +152,8 @@ priv fn Prose.lay(mut p: vial.desk.Prose) {
     // The last word that shows.
     let last: Option<u64> = .None
     for i in 0..words.len() {
-        // A guess until it is measured.
-        let w = p.known.get(p.shown[i]) ?? p.shown[i].len().to_f32() * 6.6
+        // A guess until it is measured. A correction may be longer than a line.
+        let w = std.num.min<f32>(p.known.get(p.shown[i]) ?? p.shown[i].len().to_f32() * 6.6, FULL_W)
         if p.shown[i] == "" { out.push(vial.desk.Spot { x, y, w: 0.0 }); continue }
         if last is .Some(k) {
             let ends = p.shown[k].ends_with(".") || p.shown[k].ends_with("?") || p.shown[k].ends_with("!") || p.shown[k].ends_with("。")
@@ -169,7 +172,26 @@ priv fn Prose.lay(mut p: vial.desk.Prose) {
         last = .Some(i)
     }
     p.tall = if out.is_empty() { 0.0 } else { y + LINE_H }
+    if p.leftward() { for i in 0..out.len() { out[i].x = FULL_W - out[i].x - out[i].w } }
     p.spots = out
+}
+
+/// Whether the language is written from right to left.
+fn Prose.leftward(p: vial.desk.Prose) -> bool {
+    let t = tongue(p.text.language)
+    t == "ar" || t == "fa" || t == "he" || t == "ur"
+}
+
+/// Word `i` as it fits its spot.
+fn Prose.fitting(p: vial.desk.Prose, i: u64) -> str {
+    let word = p.shown[i]
+    let w = p.known.get(word) ?? 0.0
+    if w > FULL_W {
+        let signs = [c for c in word.chars()]
+        let n = (signs.len().to_f32() * (FULL_W - 14.0) / w).to_u64()
+        return "${std.text.join([std.text.from_scalar(c) for c in signs[0..n]], "")}…"
+    }
+    word.clone()
 }
 
 /// The first word on a line that ends below `y`.
@@ -189,15 +211,14 @@ fn Prose.word_at(p: vial.desk.Prose, x: f32, y: f32, near: bool) -> Option<u64> 
     let line = p.spots[i].y
     if !near && y < line { return .None }
     let best = i
+    let off = std.f32.INFINITY
     while i < p.spots.len() && p.spots[i].y == line {
         let s = p.spots[i]
-        if s.w > 0.0 && x >= s.x - SPACE / 2.0 {
-            best = i
-            if !near && x > s.x + s.w + SPACE { best = p.spots.len() }
-        }
+        let away = std.num.max<f32>(s.x - x, x - s.x - s.w)
+        if s.w > 0.0 && away < off { best = i; off = away }
         i += 1
     }
-    if best < p.spots.len() { .Some(best) } else { .None }
+    if near || off <= SPACE { .Some(best) } else { .None }
 }
 
 /// The word being said at source second `t`, or said last.
@@ -295,6 +316,8 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
         }
         .Read(json) => if d.busy() { d.prose.late = .Some(move json) } else { d.hear(json) }
         .Captions(on) => d.caption(on)
+        .Letters(l) => d.wear_letters(l)
+        .Lit(rgb) => d.letter(reel.Lettering { lit: rgb, ..d.edit.lettering })
         .Correct(_) => if d.prose.pick is .Some((i, _)) { d.type_over(.Said(i)) }
         .Hand { touch, x, y, far } => d.hand_text(touch, x, y, far)
         .Wheel(dy) => {
@@ -345,6 +368,8 @@ priv fn Desk.hear(mut d: vial.desk.Desk, json: str) {
     // What undo has to come back to, in an edit that never said so.
     if d.prose.has() { d.edit.language = d.prose.text.language.clone() }
     d.begin()
+    // Nobody has seen captions in it yet.
+    if !d.prose.has() && d.edit.lettering == (reel.Lettering {}) { d.edit.lettering = reel.LETTERING }
     let other = tongue(text.language) != tongue(d.edit.language)
     let lost = other && !d.edit.fixes.is_empty()
     if other { d.edit.fixes = [] }
@@ -357,7 +382,7 @@ priv fn Desk.hear(mut d: vial.desk.Desk, json: str) {
     d.keep()
     // A finished export has the old ones in its captions.
     d.ship.made = .None
-    if !again { d.look_at(reel.captions(d.edit, d.prose.text.words)) }
+    if !again { d.look_at(reel.captions(d.take, d.edit, d.prose.text.words)) }
     if lost { d.say("Your corrections went with the old words.", .Undo) }
 }
 
@@ -397,7 +422,7 @@ priv fn Desk.caption(mut d: vial.desk.Desk, on: bool) {
     d.begin()
     d.edit.captions = on
     d.keep()
-    if on { d.look_at(reel.captions(d.edit, d.prose.text.words)) }
+    if on { d.look_at(reel.captions(d.take, d.edit, d.prose.text.words)) }
 }
 
 /// Cuts words out of the video, or brings them back.

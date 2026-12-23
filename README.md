@@ -30,20 +30,36 @@ macOS asks for screen recording once. It asks for the camera and the microphone 
 | ⇧⌘1 | Mark a moment while recording. It becomes a zoom |
 | ⏎ | Record, or skip the countdown |
 | Esc | Put the bar away |
-| ? | All keys of the editor |
 
 **Record** a display, a window or an area, with your camera, your microphone and the sound of the Mac.
-Speaker notes stay out of the recording and scroll with your voice.
+Speaker notes stay out of the recording and scroll with your voice. An iPhone on its cable is one more
+thing to record.
 
-**Edit** what Vial made. Press T to cut the pauses, H to hide a part of the picture, Z for a zoom, C to
-fill the picture with the camera. Drag the camera where you want it. Captions are written on the Mac
-itself, and you cut the video by its words. The plus behind the last clip records more, or adds another
-recording, and clips change places when you drag them.
+**Edit** what Vial made. Drag the camera, a zoom or the end of a clip to where you want it. Everything
+else has a button and a key.
 
-**Export** MP4 up to 4K at 60 frames, GIF or ProRes. Then copy it, share it or show it in the Finder.
+| | |
+| --- | --- |
+| T | Cut the pauses |
+| S, X, ⇧X | Split, remove what is before, remove what is after |
+| Z, C | A zoom, the camera over the whole picture |
+| W, P | Words and arrows, typed and drawn right on the picture |
+| H, U, M | Hide, light up or magnify a part of it |
+| ⌘F | Find passwords, addresses, faces or a word of your own, and hide them wherever they go |
+| R | Crop |
+| A | Add another recording |
+| J, K, L | Wind back, stop, wind forward |
+| ? | All keys |
+
+Captions are written on the Mac itself, light up with the voice and stand where you drag them. You can cut
+the video by its words. The plus behind the last clip records more, and clips change places when you drag
+them. An edit never changes the recording.
+
+**Export** MP4 up to 4K at 60 frames, GIF or ProRes. It starts while you are still choosing the name. Then
+copy it, share it or show it in the Finder. ⌘C copies the picture you are looking at.
 
 Recordings live in `~/Movies/Vial`. They are saved every second, so a crash or an empty battery costs
-one second at most. An edit never changes the recording.
+one second at most.
 
 ## More
 
@@ -53,6 +69,7 @@ one second at most. An edit never changes the recording.
 ## Test it
 
     blood test                    # the rules about time, zoom, pointer and both windows
+    scripts/test_first.sh         # four clicks from the first launch to a finished file
     scripts/test_app.sh           # records a clock with the real app and reads every exported frame
     scripts/test_edit.sh          # cuts, covers and a crop, read back from the finished file
     scripts/test_join.sh          # records more, moves it to the front, read back from the finished file
@@ -61,4 +78,6 @@ one second at most. An edit never changes the recording.
     scripts/test_music.sh         # a song under the voice, read back from the finished file
     scripts/test_hands.sh         # presses anything, anywhere
     scripts/test_words.sh         # captions
+    scripts/test_text.sh          # words and arrows, read back from the finished file
+    scripts/test_secrets.sh       # finds what nobody should read, wherever it scrolls
     scripts/test_capture.sh       # ScreenCaptureKit. Needs an unlocked Mac

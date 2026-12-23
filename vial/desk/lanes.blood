@@ -46,6 +46,8 @@ pub enum Held {
     Aim
     Camera
     Corner { out_x: f32, out_y: f32 }
+    Caption
+    CaptionCorner
     /// A cover by its sides, -1 for the first, 1 for the last. By neither it is moved.
     Box { i: u64, x: f32, y: f32 }
     /// Words or an arrow.
@@ -54,7 +56,7 @@ pub enum Held {
 }
 
 /// What the pointer holds between a press and its release.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub struct Grip {
     held: vial.desk.Held
     /// Where it was pressed.
@@ -64,8 +66,9 @@ pub struct Grip {
     dt: f64 = 0.0
     dx: f32 = 0.0
     dy: f32 = 0.0
-    /// The cover as it was.
+    /// The cover as it was, and the caption.
     box: Option<reel.Cover> = .None
+    said: Option<ui.Rect> = .None
     /// The words or the arrow as they were.
     seat: Option<vial.desk.Seat> = .None
     moved: bool = false
@@ -285,6 +288,7 @@ pub fn Desk.cursor(d: vial.desk.Desk) -> ui.PointerCursor {
         if x != 0.0 && y == 0.0 { return .ResizeEW }
         if y != 0.0 && x == 0.0 { return .ResizeNS }
     }
+    if d.near is .Some(.Caption) || d.near is .Some(.CaptionCorner) { return .Pointer }
     if d.marking is .Some(.Text) && d.near is .Some(_) || d.pen is .Some(vial.desk.Pen { over: true, .. }) { return .Text }
     if part is .Body { .Default } else { .ResizeEW }
 }
@@ -391,8 +395,9 @@ fn Desk.release(mut d: vial.desk.Desk) needs { lens.Host } {
         .Camera => if !g.moved { d.page = .Camera; d.pick = .None }
         .Picture => if !g.moved { d.play(!g.resume) }
         .Box { i, .. } => if d.marking is .Some(_) && !g.moved { d.plump(i) }
+        .Caption => if !g.moved { d.page = .Words; d.pick = .None }
         .Callout { i, .. } => { d.guides = vial.desk.Guides {}; if d.marking is .Some(_) { d.stretch(i) }; d.like(i) }
-        .Aim | .Corner { .. } => {}
+        .CaptionCorner | .Aim | .Corner { .. } => {}
     }
     d.marking = .None
     if d.changing { d.keep() }

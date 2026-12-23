@@ -56,6 +56,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     kept.look = if s.desk[i].take.source == .Phone { kept.look.on(e.look) } else { e.look.clone() }
                     kept.pointer = e.pointer
                     kept.motion = e.motion
+                    // An edit from before there was a choice says nothing about what somebody likes.
+                    if e.lettering.at is .Some(_) { kept.lettering = e.lettering }
                     // The bubble looks like the camera in the last video. Its place and its mirror are the bubble's own.
                     let c = s.deck.prefs.look
                     s.deck.prefs.look = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, ..e.camera }

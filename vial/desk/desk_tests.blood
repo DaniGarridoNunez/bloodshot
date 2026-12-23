@@ -2063,8 +2063,8 @@ test "any number of backdrop pictures keep their own place" {
         for i in 0..1200 { d.pictures.push(vial.desk.Picture { path: "/p/$i.png" }) }
         let .Some(slot) = ui.ExternalSlot.new(PREVIEW) else { return }
         let one = ui.ImageId.external(slot)
-        let _ = d.uploaded(PICTURE + 1100 * 2, one)
-        let _ = d.uploaded(PICTURE + 1100 * 2 + 1, one)
+        d.uploaded(PICTURE + 1100 * 2, one)
+        d.uploaded(PICTURE + 1100 * 2 + 1, one)
         assert d.pictures[1100].image == one && d.pictures[1100].soft == one
         assert d.pictures.filter({ p => p.image == one || p.soft == one }).len() == 1
         assert d.grades.images.all({ i => i.is_none() }) && d.strip.images.all({ i => i.is_none() })
@@ -2100,5 +2100,18 @@ test "clicks are heard once somebody wants them, and never without the pointer" 
         assert heard(mut d).is_empty()
         send(mut d, .Undo)
         assert heard(mut d) == [20.0]
+    }
+}
+
+test "a picture of the strip that a sharper one replaces is kept while the window may still show it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let (.Some(a), .Some(b)) = (ui.ExternalSlot.new(4), ui.ExternalSlot.new(5)) else { assert false; return }
+        let (rough, exact) = (ui.ImageId.external(a), ui.ImageId.external(b))
+        d.uploaded(0, rough)
+        d.uploaded(0, exact)
+        assert d.strip.images[0] == exact && d.rubbish().is_empty()
+        d.tick(d.now + 1.0)
+        assert d.rubbish() == [rough] && d.rubbish().is_empty()
     }
 }

@@ -332,6 +332,38 @@ _Static_assert(offsetof(Text, len) == 20, "Text.len: offset");
 _Static_assert(offsetof(Text, kind) == 24, "Text.kind: offset");
 _Static_assert(offsetof(Text, zero) == 28, "Text.zero: offset");
 
+typedef struct Beat {
+    double a;
+    uint32_t from;
+    uint32_t zero;
+} Beat;
+_Static_assert(sizeof(Beat) == 16, "Beat: size");
+_Static_assert(_Alignof(Beat) == 8, "Beat: align");
+_Static_assert(offsetof(Beat, a) == 0, "Beat.a: offset");
+_Static_assert(offsetof(Beat, from) == 8, "Beat.from: offset");
+_Static_assert(offsetof(Beat, zero) == 12, "Beat.zero: offset");
+
+typedef struct CaptionStyle {
+    uint32_t letters;
+    uint32_t rgb;
+    float em;
+    float wide;
+    float side;
+    float top;
+    float bottom;
+    float at;
+} CaptionStyle;
+_Static_assert(sizeof(CaptionStyle) == 32, "CaptionStyle: size");
+_Static_assert(_Alignof(CaptionStyle) == 4, "CaptionStyle: align");
+_Static_assert(offsetof(CaptionStyle, letters) == 0, "CaptionStyle.letters: offset");
+_Static_assert(offsetof(CaptionStyle, rgb) == 4, "CaptionStyle.rgb: offset");
+_Static_assert(offsetof(CaptionStyle, em) == 8, "CaptionStyle.em: offset");
+_Static_assert(offsetof(CaptionStyle, wide) == 12, "CaptionStyle.wide: offset");
+_Static_assert(offsetof(CaptionStyle, side) == 16, "CaptionStyle.side: offset");
+_Static_assert(offsetof(CaptionStyle, top) == 20, "CaptionStyle.top: offset");
+_Static_assert(offsetof(CaptionStyle, bottom) == 24, "CaptionStyle.bottom: offset");
+_Static_assert(offsetof(CaptionStyle, at) == 28, "CaptionStyle.at: offset");
+
 typedef struct Edge {
     float at;
     float from;
@@ -344,6 +376,7 @@ _Static_assert(offsetof(Edge, at) == 0, "Edge.at: offset");
 _Static_assert(offsetof(Edge, from) == 4, "Edge.from: offset");
 _Static_assert(offsetof(Edge, to) == 8, "Edge.to: offset");
 _Static_assert(offsetof(Edge, upright) == 12, "Edge.upright: offset");
+
 typedef struct Callout {
     double a;
     double b;

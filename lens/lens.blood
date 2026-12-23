@@ -216,6 +216,15 @@ pub struct Text {
     pub zero: u32 = 0
 }
 
+/// The word of a caption that starts at byte `from` of what is handed over with it is said from `a` on, in source
+/// seconds.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct Beat {
+    pub a: f64
+    pub from: u32
+    pub zero: u32 = 0
+}
+
 /// `Callout.kind`.
 /// Words with a thin edge around them, so that they can be read on anything.
 pub const CALL_TEXT: u32 = 0u32
@@ -478,8 +487,13 @@ pub service Host {
     /// What is hidden or lit up. May overlap.
     fn veils(list: [lens.Veil])
     /// The text on the video, sorted by `a`. Two of one kind never show at once: the later one takes
-    /// over.
-    fn labels(list: [lens.Text], bytes: [u8])
+    /// over. In a caption with `beats`, all of them sorted by `from`, the word that is being said stands out.
+    fn labels(list: [lens.Text], beats: [lens.Beat], bytes: [u8])
+    /// How the captions look and where they stand.
+    fn lettering(s: reel.CaptionStyle)
+    /// Where the caption stands that shows at output second `at` of a canvas `aspect` times as wide as high: x, y,
+    /// w and h in shares of it, written to `box`. False when none does.
+    fn caption(at: f64, aspect: f32, mut box: [f32]) -> bool
     /// Words and arrows on the picture. May overlap: later ones lie on top, and words on arrows.
     fn callouts(list: [lens.Callout], bytes: [u8])
     /// Sets `words` as `callouts` draws them, on lines of at most `wide` ems. Writes the places for a caret

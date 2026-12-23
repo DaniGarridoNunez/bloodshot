@@ -3,7 +3,7 @@ namespace reel
 /// The captions as "start-end text", a line each, with "/" where the second line starts. Times are
 /// source seconds, to a tenth.
 priv fn shown_as(e: reel.Edit, words: Vec<reel.Word>) -> str {
-    std.text.join(["${tenth(l.a)}-${tenth(l.b)} ${l.text.replace("\n", "/")}" for l in reel.captions(e, words)], "\n")
+    std.text.join(["${tenth(l.a)}-${tenth(l.b)} ${l.text.replace("\n", "/")}" for l in reel.captions(take_of(60.0), e, words)], "\n")
 }
 priv fn whole() -> reel.Edit { reel.Edit.fresh(take_of(60.0), []) }
 priv fn captioned(text: str) -> str { shown_as(whole(), speech_of(text)) }
@@ -13,7 +13,7 @@ priv fn mended(text: str, cuts: Vec<u64>) -> str {
     let words = speech_of(text)
     let e = whole()
     for i in cuts { assert reel.cut_words(mut e, take_of(60.0), words, i, i) }
-    std.text.join([l.text.replace("\n", " ") for l in reel.captions(e, words)], " ")
+    std.text.join([l.text.replace("\n", " ") for l in reel.captions(take_of(60.0), e, words)], " ")
 }
 
 test "captions end where sentences do, and never with a little word" {
@@ -45,7 +45,7 @@ test "corrected words are what is shown" {
     e.correct(words[2], "Vial for Mac")
     e.correct(words[4], "GitHub")
     e.correct(words[5], "")
-    assert std.text.join([l.text.clone() for l in reel.captions(e, words)], "|") == "We put Vial for Mac on GitHub.|It helps."
+    assert std.text.join([l.text.clone() for l in reel.captions(take_of(60.0), e, words)], "|") == "We put Vial for Mac on GitHub.|It helps."
 }
 
 test "titles and small letters do not end a sentence, Chinese has no spaces" {
@@ -66,11 +66,11 @@ test "the file has the times of the finished video" {
 test "nothing to say makes no captions" {
     let words = speech_of("One two. Three.")
     let e = whole()
-    assert reel.captions(e, []).is_empty() && reel.srt(e, []) == "" && reel.said(e, []).is_empty()
+    assert reel.captions(take_of(60.0), e, []).is_empty() && reel.srt(e, []) == "" && reel.said(e, []).is_empty()
     assert reel.cut_words(mut e, take_of(60.0), words, 0, 2)
-    assert reel.captions(e, words).is_empty() && reel.srt(e, words) == ""
+    assert reel.captions(take_of(60.0), e, words).is_empty() && reel.srt(e, words) == ""
     e.clips = [clip(30.0, 40.0)]
-    assert reel.captions(e, words).is_empty()
+    assert reel.captions(take_of(60.0), e, words).is_empty()
     e.clips = [clip(0.0, 40.0)]
     assert shown_as(e, [words[0].clone()]) == "0.0-1.0 One"
 }
@@ -83,7 +83,7 @@ test "captions keep the rules whatever is said and cut" (seed: u64) {
     for _ in 0..r.below(20) { let i = r.below(words.len()); let _ = reel.cut_words(mut e, take, words, i, i) }
     for _ in 0..r.below(20) { poke(mut e, take, [], mut r) }
     let left = reel.said(e, words)
-    let list = reel.captions(e, words)
+    let list = reel.captions(take_of(60.0), e, words)
     let end: f64 = 0.0
     let shown: u64 = 0
     for i in 0..list.len() {

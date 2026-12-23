@@ -1,0 +1,135 @@
+namespace reel
+
+/// A take of a minute in the shape of a phone held upright, or of a Mac.
+priv fn shaped(tall: bool) -> (reel.Take, reel.Edit) {
+    let take = take_of(60.0)
+    let e = reel.Edit.fresh(take, [])
+    if tall { e.look.aspect = .Tall }
+    (take, e)
+}
+
+/// The word that is lit at output second `t`, as the host finds it: the last that began, in the caption that shows.
+priv fn lit(take: reel.Take, e: reel.Edit, words: Vec<reel.Word>, t: f64) -> str {
+    let now = e.to_src(t)
+    for l in reel.captions(take, e, words) {
+        if now < l.a || now >= l.b { continue }
+        let word = ""
+        for i in 0..l.beats.len() {
+            let end = if i + 1 < l.beats.len() { l.beats[i + 1].from.to_u64() } else { l.text.len() }
+            if l.beats[i].t <= now { word = l.text[l.beats[i].from.to_u64()..end].trim().clone() }
+        }
+        return word
+    }
+    ""
+}
+
+/// Four words, each half a second long, from second 1, 2, 3 and 4 on.
+priv fn four() -> Vec<reel.Word> {
+    let list: Vec<reel.Word> = []
+    let t = 1.0
+    for w in ["We", "put", "Vile", "here."] {
+        list.push(reel.Word { a: t, b: t + 0.5, text: w.clone() })
+        t += 1.0
+    }
+    list
+}
+
+test "a word is lit from the moment it is said until the next one" {
+    let (take, e) = shaped(false)
+    assert lit(take, e, four(), 0.9) == ""
+    assert [lit(take, e, four(), t) for t in [1.0f64, 1.9, 2.0, 2.99, 3.0, 4.0, 4.9]] == ["We", "We", "put", "put", "Vile", "here.", "here."]
+}
+
+test "the light keeps to the voice through speeds, cuts and clips in another order" {
+    let (take, e) = shaped(false)
+    // Twice as fast from the start, so everything is said at half its second.
+    e.clips = [clip(0.0, 60.0, 2.0)]
+    assert [lit(take, e, four(), t) for t in [0.5f64, 0.99, 1.0, 1.5, 2.0]] == ["We", "We", "put", "Vile", "here."]
+    // Without the second word the third follows the first.
+    e.clips = [clip(0.0, 60.0)]
+    assert reel.cut_words(mut e, take, four(), 1, 1)
+    let gone = 60.0 - e.duration()
+    assert lit(take, e, four(), 3.0 - gone - 0.01) == "We" && lit(take, e, four(), 3.0 - gone + 0.001) == "Vile"
+    // The last two words first.
+    e.clips = [clip(2.75, 10.0), clip(0.0, 2.75)]
+    assert lit(take, e, four(), 0.26) == "Vile" && lit(take, e, four(), 1.26) == "here." && lit(take, e, four(), 7.25 + 1.0) == "We" && lit(take, e, four(), 7.25 + 2.0) == "put."
+}
+
+test "a corrected word keeps its time, and one that became three shares it out" {
+    let (take, e) = shaped(false)
+    e.correct(four()[2], "Vial")
+    assert lit(take, e, four(), 3.0) == "Vial" && lit(take, e, four(), 2.99) == "put"
+    e.correct(four()[2], "Vial for Mac")
+    assert lit(take, e, four(), 3.0) == "Vial" && lit(take, e, four(), 3.25) == "for" && lit(take, e, four(), 3.4) == "Mac" && lit(take, e, four(), 4.0) == "here."
+    // What was not said is never lit.
+    e.correct(four()[2], "")
+    assert lit(take, e, four(), 3.2) == "" && lit(take, e, four(), 4.0) == "here."
+}
+
+test "nothing is lit where nobody asked for it" {
+    let (take, e) = shaped(false)
+    e.lettering.lit = .None
+    assert reel.captions(take, e, four()).all({ l => l.beats.is_empty() })
+}
+
+test "a tall video has a few large words at a time, unless somebody chose" {
+    let words = speech_of("Today I want to show you how the new editor of Vial works, and why you will never open another one. Really.")
+    let (take, e) = shaped(true)
+    assert reel.letters(take, e) == .Bold
+    let list = reel.captions(take, e, words)
+    for l in list {
+        let lines = std.text.split(l.text, "\n")
+        assert l.beats.len() <= 4 && lines.len() <= 2 && lines.all({ x => x.len() <= 16 })
+    }
+    assert list.len() > 5 && std.text.join([l.text.replace("\n", " ") for l in list], " ") == std.text.join([w.text.clone() for w in words], " ")
+    // The file is for other players and stays what it is.
+    let (wide_take, wide) = shaped(false)
+    assert reel.srt(e, words) == reel.srt(wide, words)
+    e.lettering.letters = .Quiet
+    assert reel.letters(take, e) == .Quiet && reel.captions(take, e, words).len() < list.len()
+    assert reel.letters(wide_take, wide) == .Plate
+}
+
+/// Letters in the longest line.
+priv fn longest(list: [reel.Label]) -> u64 {
+    let most: u64 = 0
+    for l in list { for x in std.text.split(l.text, "\n") { most = std.num.max<u64>(most, x.len()) } }
+    most
+}
+
+test "larger letters take fewer words to a line" {
+    let words = speech_of("Today I want to show you how the new editor of Vial works, and why you will never open another one.")
+    let (take, e) = shaped(false)
+    assert longest(reel.captions(take, e, words)) > 35
+    e.lettering.size = reel.MAX_LETTERS
+    assert longest(reel.captions(take, e, words)) <= 32
+}
+
+test "captions keep clear of what a phone draws over a tall video" {
+    let (take, e) = shaped(true)
+    let s = reel.caption_style(take, e)
+    assert s.top >= 0.13 && s.bottom <= 0.82 && s.side >= 0.11
+    let (wide_take, wide) = shaped(false)
+    assert reel.caption_style(wide_take, wide).bottom > 0.93
+}
+
+test "the part of the picture that shows says which look a video has, and leaves the letters as large" {
+    let (take, e) = shaped(false)
+    let whole = reel.caption_style(take, e)
+    e.look.aspect = .Auto
+    // A quarter of the width of a display is taller than wide.
+    e.crop = reel.Crop { x: 0.5, w: 0.25 }
+    assert reel.letters(take, e) == .Bold && reel.caption_style(take, e).side >= 0.11
+    e.look.aspect = .Wide
+    assert reel.caption_style(take, e) == whole
+}
+
+test "an edit from before there was a choice looks as it did" {
+    let e = try { reel.Edit.decode("{\"clips\":[{\"at\":{\"a\":0,\"b\":60}}],\"look\":{\"aspect\":\"Tall\"},\"captions\":true}")? } catch { reel.Unreadable {} => reel.Edit {} }
+    assert e.captions
+    let s = reel.caption_style(take_of(60.0), e)
+    assert s.letters == reel.LETTERS_PLATE && s.em == 0.043 && s.at == 1.0 && (s.bottom - (1.0 - 0.055 * 9.0 / 16.0)).abs() < 1e-6
+    let words = speech_of("Hello everyone. Today I want to show you how the new editor of Vial works, and why you will never open another one.")
+    let list = reel.captions(take_of(60.0), e, words)
+    assert list.all({ l => l.beats.is_empty() }) && list[0].text == "Hello everyone. Today I want to show\nyou how the new editor of Vial works,"
+}

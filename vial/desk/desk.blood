@@ -248,6 +248,8 @@ pub struct Desk {
     hover: vial.desk.Hover = vial.desk.Hover {}
     /// What a press on the picture would take hold of, while the pointer is over it.
     near: Option<vial.desk.Held> = .None
+    /// The caption that the pointer may take hold of, in shares of the picture.
+    said: Option<ui.Rect> = .None
     /// Which part of the recorded picture shows is being chosen.
     crop: vial.desk.Cropping = vial.desk.Cropping {}
     /// The panel with all shortcuts is open.
@@ -320,8 +322,8 @@ pub struct Desk {
     /// How far another recording is on its way in, 0 to 1, and whether it was recorded only for this.
     pub adding: Option<f32> = .None
     pub own: bool = false
-    /// Pictures that nobody needs any more, for the app to let go of.
-    pub spent: Vec<ui.ImageId> = []
+    /// Pictures that something else has replaced, and until when they are kept.
+    spent: Vec<(f64, ui.ImageId)> = []
 
     note: Option<vial.desk.Note> = .None
     typing: Option<vial.desk.Typing> = .None
@@ -781,18 +783,20 @@ priv fn moves(e: reel.Edit) -> reel.Edit {
 
 /// The text on the video, in the order in which it shows.
 priv fn Desk.lines(d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
-    let all: Vec<(f64, f64, u32, str)> = []
-    if e.captions { for l in reel.captions(e, d.prose.text.words) { all.push((l.a, l.b, lens.TEXT_CAPTION, l.text.clone())) } }
-    if e.keys.show { for l in d.shortcuts { all.push((l.a, l.b, lens.TEXT_KEYS, l.text.clone())) } }
-    all.sort_by { p, q => p.0.cmp(q.0) }
+    let all: Vec<(u32, reel.Label)> = []
+    if e.captions { for l in reel.captions(d.take, e, d.prose.text.words) { all.push((lens.TEXT_CAPTION, l.clone())) } }
+    if e.keys.show { for l in d.shortcuts { all.push((lens.TEXT_KEYS, l.clone())) } }
+    all.sort_by { p, q => p.1.a.cmp(q.1.a) }
     let bytes: Vec<u8> = []
     let list: Vec<lens.Text> = []
-    for l in all {
+    let beats: Vec<lens.Beat> = []
+    for (kind, l) in all {
         let from = bytes.len().to_u32()
-        bytes.push_bytes(std.bytes.of_str(l.3))
-        list.push(lens.Text { a: l.0, b: l.1, from, len: bytes.len().to_u32() - from, kind: l.2 })
+        bytes.push_bytes(std.bytes.of_str(l.text))
+        for b in l.beats { beats.push(lens.Beat { a: b.t, from: from + b.from }) }
+        list.push(lens.Text { a: l.a, b: l.b, from, len: bytes.len().to_u32() - from, kind })
     }
-    lens.Host.labels(list, bytes)
+    lens.Host.labels(list, beats, bytes)
 }
 
 /// Seconds a hand has to hold still before all of the video follows it.
@@ -825,6 +829,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: match c.kind { .Blur => lens.VEIL_HIDE, .Light => lens.VEIL_LIGHT, .Loupe => lens.VEIL_LOUPE } } for c in e.through(d.take).covers]
             lens.Host.veils(veils)
         }
+        d.tell_letters(e, all)
         if all || e.callouts != d.sent.callouts || e.look != d.sent.look || e.crop != d.sent.crop { d.show_callouts(e) }
         if e.clips != d.sent.clips { d.prose.recount(e) }
         if e.fixes != d.sent.fixes { d.prose.recount(e); d.prose.respell(e) }
@@ -888,6 +893,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
         if d.follow { d.reveal() }
         if d.trial is .Some((end, then)) && (d.at >= end || !d.playing) { d.play(false); d.seek(then); d.reveal() }
     }
+    d.said = if d.near is .Some(_) || d.grip is .Some(_) { d.caption_now() } else { .None }
     d.drift(dt)
     d.crop_drift(dt)
     d.read_along(dt)
@@ -990,8 +996,7 @@ pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens
     let portraits = d.grades.take()
     if portraits.is_empty() { d.strip.take() } else { portraits }
 }
-/// Answers with the picture that this one replaces, which nobody needs any more.
-pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) -> ui.ImageId {
+pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {
     let old = ui.ImageId.none()
     if index >= PICTURE {
         let i = ((index - PICTURE) / 2).to_u64()
@@ -1001,7 +1006,19 @@ pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) -> ui
     else if index >= PORTRAIT { let i = (index - PORTRAIT).to_u64(); old = d.grades.images[i]; d.grades.images[i] = image }
     else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image }
     else { old = d.strip.images[index.to_u64()]; d.strip.images[index.to_u64()] = image }
-    old
+    d.spend(old)
+}
+
+/// Seconds for which a picture is kept that another one has replaced. The window may draw its last frame again.
+priv const LINGER: f64 = 0.5
+fn Desk.spend(mut d: vial.desk.Desk, image: ui.ImageId) { if !image.is_none() { d.spent.push((d.now + LINGER, image)) } }
+
+/// The pictures that no window shows any more.
+pub fn Desk.rubbish(mut d: vial.desk.Desk) -> Vec<ui.ImageId> {
+    let out = [image for (until, image) in d.spent if until <= d.now]
+    let now = d.now
+    d.spent.retain { s => s.0 > now }
+    out
 }
 /// `Upload.index` of the first backdrop. The filmstrip counts from 0.
 priv const SWATCH: u32 = 1000u32
