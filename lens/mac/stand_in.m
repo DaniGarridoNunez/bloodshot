@@ -1,8 +1,9 @@
-// A movie that plays in place of the main display, so a whole recording can be tested without
-// filming anybody's screen, and on a Mac that is locked.
+// A movie that plays in place of the main display or a phone, so a whole recording can be tested
+// without filming anybody's screen, and on a Mac that is locked.
 #import "capture.h"
 
 @implementation StandIn {
+    AVAssetTrack *track;
     CGRect part; // pixels
     void (^show)(CVPixelBufferRef, double);
     dispatch_source_t timer;
@@ -15,37 +16,40 @@
     double began;
 }
 
-+ (AVAssetTrack *)track {
-    static AVURLAsset *movie; // a track does not keep its movie alive
-    static AVAssetTrack *track;
+static AVAssetTrack *track_of(NSString *path) {
+    static NSMutableDictionary<NSString *, AVAssetTrack *> *known;
+    static NSMutableArray<AVURLAsset *> *movies; // a track does not keep its movie alive
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        movie = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:screen_movie]];
+    dispatch_once(&once, ^{ known = NSMutableDictionary.new, movies = NSMutableArray.new; });
+    @synchronized (known) {
+        if (known[path]) return known[path];
+        AVURLAsset *movie = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:path]];
         dispatch_semaphore_t loaded = dispatch_semaphore_create(0);
         [movie loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray<AVAssetTrack *> *t, NSError *e) {
-            track = t.firstObject;
+            known[path] = t.firstObject;
             dispatch_semaphore_signal(loaded);
         }];
         dispatch_semaphore_wait(loaded, DISPATCH_TIME_FOREVER);
-    });
-    return track;
+        [movies addObject:movie];
+        return known[path];
+    }
 }
 
-+ (double)scale { return self.track.naturalSize.width / CGDisplayBounds(CGMainDisplayID()).size.width; }
++ (double)scale { return track_of(screen_movie).naturalSize.width / CGDisplayBounds(CGMainDisplayID()).size.width; }
 
 + (CGRect)window {
     CGSize all = CGDisplayBounds(CGMainDisplayID()).size;
     return CGRectMake((all.width - 1200) / 2, (all.height - 800) / 2, 1200, 800);
 }
 
-- (instancetype)initWithPart:(CGRect)pixels show:(void (^)(CVPixelBufferRef, double))block {
+- (instancetype)initWithMovie:(NSString *)path part:(CGRect)pixels show:(void (^)(CVPixelBufferRef, double))block {
     self = [super init];
-    part = pixels, show = block;
+    track = track_of(path);
+    part = CGRectIsNull(pixels) ? (CGRect){CGPointZero, track.naturalSize} : pixels, show = block;
     return self;
 }
 
 - (void)rewind {
-    AVAssetTrack *track = StandIn.track;
     reader = [AVAssetReader assetReaderWithAsset:track.asset error:nil];
     [reader addOutput:[AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
         (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),

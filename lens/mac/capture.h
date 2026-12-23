@@ -10,18 +10,19 @@
 enum { SCREEN, CAMERA, MIC };
 enum { UNKNOWN, DENIED, GRANTED };
 enum { CLOSED, OPENING, LIVE, MUTE, DEAD };
-enum { DISPLAY, WINDOW, AREA };
+enum { DISPLAY, WINDOW, AREA, PHONE };
 enum { IDLE, STARTING, ROLLING, PAUSED, FINISHING, DONE, FAILED };
 enum { MOVE, DOWN, UP, SCROLL, KEY, MARK };
 
 #define RATE 48000
 
-// VIAL_FAKE, VIAL_POINTER and VIAL_SCREEN.
+// VIAL_FAKE, VIAL_POINTER, VIAL_SCREEN and VIAL_PHONE.
 extern bool fake_devices;
 void set_fakes(NSString *words);
 bool fake(NSString *word);
-bool fake_unplugged(void);
-extern NSString *pointer_script, *screen_movie;
+// True from A to B seconds after the words were set, with `word=A-B` among them.
+bool fake_during(NSString *word);
+extern NSString *pointer_script, *screen_movie, *phone_movie;
 
 double host_now(void);
 void listen_for_files(void);
@@ -40,14 +41,31 @@ uint32_t mic_state(void);
 // And so has one that went quiet for so long after it worked.
 #define STALLED 2.0
 
-// The movie `screen_movie`, playing in place of the main display. `show` gets each picture and its host time.
+// The movie `screen_movie`, playing in place of the main display, or another one. `show` gets each picture and its host time.
 @interface StandIn : NSObject
 + (double)scale; // pixels per point
 + (CGRect)window; // a part of it that is listed as a window
-- (instancetype)initWithPart:(CGRect)pixels show:(void (^)(CVPixelBufferRef, double))show;
+// `pixels` is the part to show, CGRectNull for all of it.
+- (instancetype)initWithMovie:(NSString *)path part:(CGRect)pixels show:(void (^)(CVPixelBufferRef, double))show;
 - (void)startOn:(dispatch_queue_t)queue;
 - (void)stop;
 @end
+
+// Has macOS list iPhones and iPads on the cable from now on, each some seconds after it was attached.
+// Blocks for up to 90 ms and keeps a helper of the system's running, with 10 MB. Nothing is captured.
+void allow_phones(void);
+void each_phone(void (^use)(uint64_t id, NSString *name));
+
+// An iPhone or iPad on the cable. Its first picture that is not black sets the size of all of them:
+// after the device is turned they are fitted into it. The blocks run on `queue`, `gone` when nothing more will come.
+@interface Phone : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate>
+- (instancetype)initWithId:(uint64_t)id queue:(dispatch_queue_t)queue show:(void (^)(CVPixelBufferRef, double))show
+                      hear:(void (^)(const float *const *, size_t, double))hear gone:(void (^)(NSString *why))gone;
+- (void)stop;
+@end
+
+// The two channels of a buffer of 32 bit floats that are not interleaved.
+void with_planes(CMSampleBufferRef b, void (^use)(const float *const *planes, size_t n));
 
 // Something the pointer or keyboard did, before it is placed in the picture.
 typedef struct {

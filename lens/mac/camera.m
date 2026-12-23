@@ -190,7 +190,7 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
     dispatch_source_set_timer(timer, dispatch_time(0, (int64_t)(((double)frame / FPS - host_now()) * 1e9)), NSEC_PER_SEC / FPS, 0);
     dispatch_source_set_cancel_handler(timer, ^{ CVPixelBufferPoolRelease(frames); });
     dispatch_source_set_event_handler(timer, ^{
-        if (fake_unplugged()) return;
+        if (fake_during(@"unplug")) return;
         while ((double)(frame + 1) / FPS <= host_now()) frame++;
         CVPixelBufferRef p;
         CVPixelBufferPoolCreatePixelBuffer(NULL, frames, &p);

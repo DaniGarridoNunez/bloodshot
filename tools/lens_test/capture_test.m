@@ -849,6 +849,141 @@ static void test_locked(void) {
     screen_movie = nil;
 }
 
+// The strip of 20 squares that `tools/stage` draws into a phone, highest bit first, as seconds. Negative
+// when it is not there. `wide` looks for the picture of the turned phone in the middle of the upright one.
+static double strip(CVPixelBufferRef p, bool wide) {
+    double k = wide ? 1206.0 / 2622 : 1, x = wide ? 277 : 41, y = wide ? 374 : 754, down = wide ? (2622 - 1206 * k) / 2 : 0;
+    int ms = 0;
+    for (int i = 0; i < 20; i++) {
+        int v = luma(p, (x + (i + 0.5) * 16) * 3 * k, down + y * 3 * k);
+        if (v > 40 && v < 215) return -1;
+        ms = ms << 1 | (v > 127);
+    }
+    return ms / 1000.0;
+}
+static bool phone_listed(void) {
+    Target t[256];
+    for (size_t i = lens_targets(t, 256); i--;) if (t[i].kind == PHONE) return !strcmp((char *)t[i].name, "Test iPhone") && t[i].id;
+    return false;
+}
+static uint64_t scan(void) {
+    uint64_t gen = lens_scan_gen();
+    lens_scan();
+    for (double end = host_now() + 5; lens_scan_gen() == gen && host_now() < end;) spin(0.004);
+    Target t[256];
+    for (size_t i = lens_targets(t, 256); i--;) if (t[i].kind == PHONE) return t[i].id;
+    return 0;
+}
+
+static void test_phone(void) {
+    printf("a phone on the cable\n");
+    check(!scan(), @"nothing is listed without one");
+    phone_movie = @"build/phone";
+    uint64_t id = scan();
+    check(phone_listed(), @"it is listed by its name");
+
+    // Turned from 2 to 4, paused in between, marked once
+    set_fakes(@"turn=2.5-4.5");
+    double set = host_now();
+    open_fakes();
+    NSString *dir = folder(@"phone");
+    start((Capture){.id = id, .kind = PHONE, .fps = 60, .system = 1}, dir);
+    check(reach(1 << ROLLING, 5), @"it rolls %.2f s after it was asked to", host_now() - set);
+    double base = host_now() - rec().elapsed;
+    while (host_now() < set + 1.2) spin(0.01);
+    lens_rec_mark();
+    double marked = rec().elapsed;
+    lens_rec_pause(true);
+    double held = rec().elapsed, paused = host_now();
+    spin(0.7);
+    lens_rec_pause(false);
+    paused = host_now() - paused;
+    while (host_now() < set + 6) spin(0.01);
+    lens_rec_stop();
+    check(reach(1 << DONE, 5), @"done %@", trouble());
+    close_fakes();
+    Rec r = rec();
+    NSArray *files = listing(dir);
+    check([files isEqual:(@[@"camera.mov", @"events.part", @"screen.mov"])], @"files: %@", [files componentsJoinedByString:@" "]);
+    Tape *tape = [[Tape alloc] initWith:[dir stringByAppendingPathComponent:@"screen.mov"]];
+    check(tape->w == 1206 && tape->h == 2622 && r.w == 1206 && r.h == 2622 && r.scale == 3, @"%dx%d at %gx", tape->w, tape->h, r.scale);
+    Event e[8];
+    size_t n = lens_rec_events(0, e, 8);
+    check(n == 1 && e[0].kind == MARK && e[0].x == 0.5 && e[0].y == 0.5 && fabs(e[0].t - marked) < 0.05, @"the only event is the mark, in the middle");
+
+    // Each picture against the clock in it. The clock starts again whenever the phone is turned.
+    const double *turns = (double[]){set + 2.5 - base - paused, set + 4.5 - base - paused};
+    double *off = (double[]){NAN, NAN, NAN};
+    __block double far = 0, last = -1, gap = 0, dirt = 0, soft = 0;
+    __block int shown = 0, lost = 0;
+    [tape pictures:^(CVPixelBufferRef p, double t) {
+        if (last >= 0) gap = MAX(gap, t - last);
+        last = t, shown++;
+        int part = t < turns[0] ? 0 : t < turns[1] ? 1 : 2;
+        double clock = strip(p, part == 1), host = t < held ? t : t + paused;
+        // The two pictures around a turn or the pause may be either.
+        bool edge = fabs(t - turns[0]) < 0.12 || fabs(t - turns[1]) < 0.12 || fabs(t - held) < 0.05 || t > r.elapsed - 0.05;
+        if (edge) return;
+        if (clock < 0) { lost++; return; }
+        if (isnan(off[part])) off[part] = host - clock;
+        far = MAX(far, fabs(host - clock - off[part]));
+        if (part != 1) return;
+        for (int y = 20; y < 1000; y += 49) dirt = MAX(dirt, MAX(luma(p, 603, y), luma(p, 603, 2621 - y)));
+        int grey = 0; // where the last black square ends on the light ground
+        for (int x = 0; x < 40; x++) {
+            int v = luma(p, (277 + 320) * 3 * 1206 / 2622 - 20 + x, 1033.6 + 374 * 3 * 1206 / 2622);
+            grey += v > 40 && v < 215;
+        }
+        soft = MAX(soft, grey);
+    }];
+    // How many are dropped depends on who else uses the encoder, and this runs beside others.
+    check(lost == 0 && shown > 100 && far < 0.02 && gap < 0.4, @"%d pictures, %u dropped, each at most %.1f ms from the clock in it, longest step %.0f ms", shown, r.dropped, far * 1000, gap * 1000);
+    check(dirt < 3 && soft <= 2, @"turned, it lies in the middle on black (%.0f) with sharp edges (%.0f pixels)", dirt, soft);
+    double begins = off[1];
+    check(fabs(begins + base - set - 2.5) < 0.12, @"it turns %.0f ms after the phone was turned", (begins + base - set - 2.5) * 1000);
+
+    check(tape->audio.count == 2 && fabs(tape->seconds - r.elapsed) < 0.05, @"%lu sound tracks, %.3f s of %.3f", tape->audio.count, tape->seconds, r.elapsed);
+    for (int track = 0; track < 2; track++) {
+        double wrong = 0;
+        int heard = 0;
+        for (NSNumber *b in beeps([tape sound:track], 0.1)) {
+            double t = b.doubleValue, host = base + t + (t < held ? 0 : paused);
+            if (t < 0.05 || fabs(t - held) < 0.15) continue;
+            wrong = MAX(wrong, fabs(host - round(host))), heard++;
+        }
+        check(heard >= 3 && wrong < 0.02, @"%s: %d beeps, at most %.1f ms from the whole second", track ? "mic" : "phone", heard, wrong * 1000);
+    }
+
+    set_fakes(@"pull=1.5-3");
+    start((Capture){.id = id, .kind = PHONE, .fps = 60, .system = 1}, dir = folder(@"pulled"));
+    check(reach(1 << DONE, 4) && trouble().length, @"pulled: %@", trouble());
+    tape = [[Tape alloc] initWith:[dir stringByAppendingPathComponent:@"screen.mov"]];
+    check(fabs(tape->seconds - rec().elapsed) < 0.05 && tape->seconds > 1.2 && tape->seconds < 1.6, @"with %.2f s kept", tape->seconds);
+    spin(0.3);
+    check(!phone_listed(), @"it is gone from the list");
+    spin(1.2);
+    check(phone_listed(), @"and there again once it is attached");
+
+    set_fakes(@"mum=0-0.5 dark=0.5-1.5");
+    start((Capture){.id = id, .kind = PHONE, .fps = 60}, dir = folder(@"asleep"));
+    spin(1.5);
+    check(rec().phase == STARTING, @"a phone that gives nothing, or black, is waited for");
+    check(reach(1 << ROLLING, 1), @"until it wakes up");
+    spin(0.5);
+    lens_rec_stop();
+    reach(1 << DONE, 5);
+    __block double first = -2;
+    [[[Tape alloc] initWith:[dir stringByAppendingPathComponent:@"screen.mov"]] pictures:^(CVPixelBufferRef p, double t) { if (first == -2) first = strip(p, false); }];
+    check(first >= 0, @"and the recording begins with its screen");
+    set_fakes(@"mum=0-9");
+    start((Capture){.id = id, .kind = PHONE, .fps = 60}, dir = folder(@"never"));
+    spin(0.3);
+    lens_rec_cancel();
+    check(reach(1 << IDLE, 2) && !listing(dir).count, @"cancelled while waiting, nothing is left");
+    set_fakes(@"1");
+    phone_movie = nil;
+}
+
 static void test_tray(void) {
     printf("menu bar item\n");
     lens_tray(0, 0);
@@ -972,7 +1107,7 @@ int main(int argc, char **argv) {
         if (args.count > 1) disk = args[1];
         static const struct { const char *name; void (*run)(void); } tests[] = {
             {"killed", test_killed}, {"everything", test_everything}, {"move", test_move}, {"area", test_area}, {"still", test_still},
-            {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"locked", test_locked}, {"tray", test_tray},
+            {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"locked", test_locked}, {"phone", test_phone}, {"tray", test_tray},
             {"lists", test_lists}, {"states", test_states}, {"bubble", test_bubble}, {"sound", test_sound}};
         const char *only = getenv("ONLY");
         for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
