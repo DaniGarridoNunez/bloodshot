@@ -218,6 +218,23 @@ test "a page scrolls beside a list that stands still" {
     assert leak(covers_for(f), TOKEN, f) == -1.0
 }
 
+test "two pages with a name in common do not move" {
+    let f = film(4.0, { t =>
+        let first = t < 2.0
+        let page = [written("line ${i} of the ${if first { "chat" } else { "call" }}", 0.1, 0.3 + 0.05 * i.to_f32()) for i in 0..8]
+        page.push(if first { written("Ana Ruiz", 0.1, 0.1) } else { written("Ana Ruiz", 0.6, 0.6) })
+        if first {
+            page.push(written(MAIL, 0.2, 0.2))
+            page.push(written("${FACE}ana", 0.05, 0.1))
+        }
+        page
+    })
+    let c = covers_for(f)
+    assert leak(c, MAIL, f) == -1.0 && seen(c, FACE, f) == -1.0
+    // Nothing went from one place to the other, so no cover holds the way between them.
+    assert c.len() == 2 && !(c.any { c => c.w > 0.2 || c.h > 0.1 })
+}
+
 test "a window that is dragged takes its cover along" {
     let f = film(4.0, { t =>
         let d = 0.3 * moved_by(t, 1.0, 2.0)
