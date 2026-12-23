@@ -204,8 +204,6 @@ priv fn Desk.launch(mut d: vial.desk.Desk) needs { lens.Host } {
     d.ship.open = false
     d.ship.leaving = false
     if d.seeking_face() { d.ship.held = .Some((d.edit.clone(), d.prose.text.clone())) } else { d.depart() }
-    // It may have failed at once.
-    if !(d.ship.phase is .Working) { return }
     d.asked = .Some(.Video)
     let name = d.video()
     d.wishes.push(if d.ship.copying { .Place(name) } else { .SaveAs(name) })
@@ -222,7 +220,8 @@ fn Desk.land(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
 
 priv fn Desk.depart(mut d: vial.desk.Desk) needs { lens.Host } {
     d.unposed()
-    if !lens.Host.export(d.order(), d.bench) { d.ship.failed() } else if d.ship.path != "" { lens.Host.export_to(d.ship.path) }
+    lens.Host.export(d.order(), d.bench)
+    if d.ship.path != "" { lens.Host.export_to(d.ship.path) }
 }
 
 /// What an export does when it makes no pictures, and how far that is, 0 to 1.

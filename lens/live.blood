@@ -64,7 +64,7 @@ pub extern service Mac {
     fn portrait_take(mut rgba: [u8]) -> i32 = "lens_portrait_take"
     fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
     fn picture(path: [u8], w: u32, h: u32, mut rgba: [u8]) -> bool = "lens_picture"
-    fn export(e: lens.Export, bench: [u8]) -> bool = "lens_export"
+    fn export(e: lens.Export, bench: [u8]) = "lens_export"
     fn export_to(path: [u8]) = "lens_export_to"
     fn export_cancel() = "lens_export_cancel"
     fn job(mut out: lens.Job) = "lens_job"
@@ -156,7 +156,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn portrait_take(mut rgba: [u8]) -> i32 { Mac.portrait_take(mut rgba) }
     fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { Mac.picture(path, w, h, mut rgba) }
-    fn export(e: lens.Export, bench: str) -> bool { Mac.export(e, bench) }
+    fn export(e: lens.Export, bench: str) { Mac.export(e, bench) }
     fn export_to(path: str) { Mac.export_to(path) }
     fn export_cancel() { Mac.export_cancel() }
     fn job(mut out: lens.Job) { Mac.job(mut out) }

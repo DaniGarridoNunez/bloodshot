@@ -539,14 +539,17 @@ test "the recording is let go only when the export that was stopped has let go o
     }
 }
 
-test "an export that is refused is not taken for the one that runs" {
+test "an export right after a cancelled one begins, however long that one takes to end" {
     provide { lens.Host.Memory } {
         let d = desk()
-        lens.Fake.world({ mut w => w.job.phase = lens.WORKING })
         ship(mut d, "/out/Mine.mp4")
-        lens.Fake.world({ mut w => w.job.phase = lens.DONE })
+        lens.Fake.world({ mut w => w.clings = true })
+        send(mut d, .Ship(.Cancel))
+        ship(mut d, "/out/Mine.mp4")
+        assert d.ship.phase is .Working
+        lens.Fake.world({ mut w => { assert w.calls.count({ c => c.starts_with("export ") }) == 2; w.job.phase = lens.DONE } })
         d.tick(2.0)
-        assert d.ship.phase == .Failed("The last export is still being cancelled. Try again in a moment.")
+        assert d.ship.phase is .Done { .. }
     }
 }
 
@@ -780,6 +783,7 @@ test "anything else that is done ends winding, and plain playing goes on" {
 test "the picture at the playhead goes to the clipboard, as large as the recording" {
     provide { lens.Host.Memory } {
         let d = desk()
+        lens.Fake.world({ mut w => w.slow = true })
         d.bench = "/bench"
         d.live = true
         d.seek(3.0)

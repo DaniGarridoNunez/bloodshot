@@ -76,7 +76,7 @@ int32_t lens_portrait_take(uint8_t *rgba, size_t cap);
 bool lens_wave(uint32_t track, float *out, size_t n);
 bool lens_picture(Bytes path, size_t n, uint32_t w, uint32_t h, uint8_t *rgba, size_t cap);
 
-bool lens_export(const Export *e, Bytes bench, size_t n);
+void lens_export(const Export *e, Bytes bench, size_t n);
 void lens_export_to(Bytes path, size_t n);
 void lens_export_cancel(void);
 void lens_job(Job *out);

@@ -55,7 +55,7 @@ void lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n) {
         dispatch_sync(loading(), ^{});
         CGImageRef image = picture(plan, o.take, at, w, h);
         [NSFileManager.defaultManager createDirectoryAtPath:file.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
-        bool ok = image && [encoded(image, UTTypePNG, nil) writeToFile:file atomically:YES];
+        bool ok = image && [encoded(image, [file hasSuffix:@".jpg"] ? UTTypeJPEG : UTTypePNG, nil) writeToFile:file atomically:YES];
         if (!ok) lens_fail((image ? [NSString stringWithFormat:@"“%@” could not be saved in “%@”.", file.lastPathComponent, file.stringByDeletingLastPathComponent.lastPathComponent] : unreadable).UTF8String);
         CGImageRelease(image);
         phase = ok ? DONE : FAILED;

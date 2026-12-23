@@ -1415,8 +1415,12 @@ static void trouble(void) {
     begin_export(&(Export) { 3840, 2160, 60, HEVC, 1 }, in_folder(@"cancelled.mp4"));
     spin(20, ^bool { Job k; lens_job(&k); return k.progress > 0.02; });
     lens_export_cancel();
-    export_to(in_folder(@"again.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
-    check(j.phase == DONE, @"an export right after a cancelled one is made %@", last_error());
+    double asked = clock_now();
+    begin_export(&(Export) { 640, 400, 60, HEVC, 0.5f }, in_folder(@"again.mp4"));
+    asked = clock_now() - asked;
+    spin(60, ^bool { Job k; lens_job(&k); return k.phase == DONE || k.phase == FAILED; });
+    lens_job(&j);
+    check(j.phase == DONE && asked < 0.02, @"an export right after a cancelled one is made, and asking for it takes %.1f ms %@", asked * 1000, last_error());
     Cut blink = { 1, 1.01, 1 };
     lay(&blink, 1, 60, 1, NULL);
     for (uint32_t codec = HEVC; codec <= GIF; codec += 3) {

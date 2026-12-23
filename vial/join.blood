@@ -27,13 +27,20 @@ priv fn flag(on: bool) -> u32 { if on { 1 } else { 0 } }
 
 /// The films are one. Writes the rest beside them, puts the new folder in the place of the old one, which is one
 /// step on the disk, and goes on with it. Until that step the old recording is as it was, and after it the new one
-/// is whole.
-fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
+/// is whole. No agent changes the old one meanwhile.
+fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let l = try { vial.agent.lock()? } catch { std.sys.IoError { .. } => return settle_alone(mut s) }
+    defer std.sys.Fs.close_quiet(move l)
+    settle_alone(mut s)
+}
+
+priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
     let .Some(next) = std.mem.replace(mut s.next, .None) else { return }
     let path: [u8; 1024] = [0u8; 1024]
     let n = lens.Host.join_dir(mut path)
     let made = std.text.from_utf8_lossy(path[0..n])
     for i in 0..s.desk.len() {
+        if s.file.old(s.desk[i].dir) { let _ = take_in(mut s) }
         let old = vial.Project { dir: s.desk[i].dir.clone(), take: s.desk[i].take.clone(), events: s.desk[i].events.clone(), edit: s.desk[i].edit.clone() }
         let all = reel.join(old.take, old.events, old.edit, next.take, next.events, next.edit)
         let words = both_told(old, next)
@@ -63,6 +70,7 @@ fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
         lens.Host.join_stop()
         if s.desk[i].own { let _ = lens.Host.trash(next.dir) }
         s.desk[i].renew(all.take, all.events, all.edit, words)
+        s.file = vial.Shared.agreed(all.edit, old.dir)
         if !safe { s.desk[i].say("Both are one now. The first alone could not go to the Trash, and lies in $made until the Mac restarts.", .None) }
     }
 }

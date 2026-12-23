@@ -99,7 +99,7 @@ priv const LEAVES: f64 = 1.0
 /// The camera's size when nothing is zoomed.
 fn Desk.cam_size(d: vial.desk.Desk) -> (f32, f32) { bubble_size(d.edit.camera, d.aspect()) }
 
-priv fn bubble_size(c: reel.Camera, wide: f32) -> (f32, f32) {
+fn bubble_size(c: reel.Camera, wide: f32) -> (f32, f32) {
     let ratio: f32 = match c.shape { .Circle | .Squircle => 1.0, .Wide => 16.0 / 9.0, .Portrait => 0.75 }
     let h = std.num.min<f32>(c.size, 0.9 * wide / ratio)
     (h * ratio, h)

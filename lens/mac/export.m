@@ -305,8 +305,6 @@ static NSString *write_animation(Work *j, Take *take) {
     return ok || j->stop ? nil : trouble(why);
 }
 
-static bool busy(void) { return job && (job->phase == WORKING || job->phase == FINISHING); }
-
 // Waits for what is made from the recording in the background and seen or heard in this export.
 static NSString *made_ready(Work *j, Take *take) {
     if (take->voice && j->plan->clean && j->e.codec != GIF) {
@@ -366,13 +364,11 @@ static NSString *deliver(Work *j) {
     return why;
 }
 
-bool lens_export(const Export *e, Bytes bench, size_t n) {
-    // One that was cancelled is gone in a moment.
-    for (int i = 0; busy() && job->stop && i < 100; i++) usleep(10000);
-    if (busy()) {
-        lens_fail("The last export is still being cancelled. Try again in a moment.");
-        return false;
-    }
+void lens_export(const Export *e, Bytes bench, size_t n) {
+    // One after the other, because one that was cancelled needs a moment to clear the bench.
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("vial.exports", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
     Work *j = job = [Work new];
     j->e = *e;
     j->plan = open_plan;
@@ -380,7 +376,7 @@ bool lens_export(const Export *e, Bytes bench, size_t n) {
     j->bench = text(bench, n);
     j->phase = WORKING;
     Opening *o = opening;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    dispatch_async(queue, ^{
         dispatch_sync(loading(), ^{});
         NSFileManager *files = NSFileManager.defaultManager;
         NSError *error;
@@ -413,7 +409,6 @@ bool lens_export(const Export *e, Bytes bench, size_t n) {
         if (why) lens_fail(why.UTF8String);
         j->phase = why ? FAILED : cancelled ? IDLE : DONE;
     });
-    return true;
 }
 
 void lens_export_to(Bytes path, size_t n) {
@@ -423,7 +418,7 @@ void lens_export_to(Bytes path, size_t n) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         j->path = to;
         // Better now than after all of the work.
-        if (busy() && (j->refused = refusal(j, j->bench))) j->stop = true;
+        if ((j->refused = refusal(j, j->bench))) j->stop = true;
         dispatch_semaphore_signal(j->placed);
     });
 }
