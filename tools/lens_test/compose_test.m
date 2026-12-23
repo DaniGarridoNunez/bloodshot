@@ -9,6 +9,7 @@
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
 //   compose_test voice TAKE      the microphone cleaned up. Speech is read from build/speech.wav
+//   compose_test person TAKE     the camera's background blurred and removed. SHOW=<folder> keeps the pictures
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 //   compose_test over FOLDER     the same for covers and text
@@ -1420,6 +1421,7 @@ static const Group groups[] = {
     { @"rest", { gif, trouble } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
+    { @"person", { cut_out, nobody } },
 };
 
 #include "compose_show.h"
@@ -1429,6 +1431,8 @@ int main(int argc, char **argv) {
         [NSApplication sharedApplication];
         folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+        // For the drawn person, whom only this makes a person.
+        if (argc > 1 && !strcmp(argv[1], "person")) setenv("VIAL_FAKE", "1", 1);
         lens_boot();
         NSString *mode = argc > 1 ? @(argv[1]) : @"", *where = argc > 2 ? @(argv[2]) : folder;
         take_folder = where;

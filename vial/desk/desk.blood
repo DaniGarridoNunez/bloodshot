@@ -73,6 +73,8 @@ pub enum Msg {
     /// Ends typing, and says whether to keep what was typed.
     TypeEnd(bool)
 
+    /// Shows or hides the panel with all shortcuts.
+    Keys(bool)
     Page(vial.desk.Page)
     /// Shows or hides the camera settings few people change.
     More
@@ -175,6 +177,8 @@ pub struct Desk {
     hover: vial.desk.Hover = vial.desk.Hover {}
     /// What a press on the picture would take hold of, while the pointer is over it.
     near: Option<vial.desk.Held> = .None
+    /// The panel with all shortcuts is open.
+    keys: bool = false
     /// The next press on the picture begins a cover.
     marking: bool = false
     /// How much of the lane for covers is there, 0 to 1.
@@ -194,6 +198,10 @@ pub struct Desk {
     eager: bool = false
     /// How far the clean voice is, 0 to 1, while it is made.
     cleaning: Option<f32> = .None
+    /// How far the masks of the camera's background are, 0 to 1, while they are made.
+    masking: Option<f32> = .None
+    /// They are there, or there will be none.
+    masked: bool = false
     /// The built-in backdrops in small, `none` until uploaded.
     swatches: Vec<ui.ImageId>
     painted: u64 = 0
@@ -434,6 +442,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Caret(id) => c.focus(id)
         .Typed(change) => d.typed(change.get())
         .TypeEnd(keep) => { d.type_end(keep); c.focus(ui.Id.none()) }
+        .Keys(on) => d.keys = on
         .Page(p) => { d.page = p; d.pick = .None }
         .More => d.more = !d.more
         .Turn { knob, to, hold } => {
@@ -553,7 +562,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -578,6 +587,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }
     d.strip.listen(now)
     d.wash()
+    d.cut_out()
     if d.eager && !d.strip.want_mic && !d.strip.want_system { d.tighten() }
     d.watch()
 }
@@ -598,6 +608,17 @@ priv fn Desk.wash(mut d: vial.desk.Desk) needs { lens.Host } {
         d.keep()
         d.say("The voice could not be cleaned. It sounds as it was recorded.", .None)
     }
+}
+
+/// Looks how far the masks are that part the person from the room.
+priv fn Desk.cut_out(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.edit.camera.back is .Keep { d.masking = .None; d.masked = false; return }
+    if d.masked { return }
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.matte(mut j)
+    d.masking = if j.phase == lens.WORKING { .Some(j.progress) } else { .None }
+    d.masked = j.phase == lens.DONE || j.phase == lens.FAILED
+    if j.phase == lens.FAILED { d.say("The background can't be found. Show the camera as it is, or hide it.", .None) }
 }
 
 /// New pictures to bind this turn.

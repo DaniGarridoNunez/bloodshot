@@ -324,6 +324,10 @@ pub service Host {
     /// The baked frames. Frame `i` is shown at output second `i / fps`.
     fn frames(frames: [reel.Frame], fps: u32)
     fn style(s: reel.Style)
+    /// How far the masks are that `Style.cam_back` needs. They are made for the whole camera film once a
+    /// frame that shows it is previewed, and kept as `mask.mov` in the take's folder. Until then the preview
+    /// makes the ones it needs itself, and an export waits. `IDLE` when nothing is to be cut out.
+    fn matte(mut out: lens.Job)
     /// The picture for `reel.BG_IMAGE`. Empty for none.
     fn backdrop(path: str)
     /// What is hidden or lit up. May overlap.

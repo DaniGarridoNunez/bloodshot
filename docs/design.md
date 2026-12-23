@@ -38,12 +38,13 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |
 | `voice.m4a` | `lens` | The microphone cleaned and evened out, once somebody asked for it |
+| `mask.mov` | `lens` | Where the person is in each picture of `camera.mov`, light on dark, once the background was blurred or removed |
 
 A recording is whole once it has a `take.json`, and `events.part` and `draft.json` are gone then. If Vial dies
 before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
 picture, which is on disk to the last whole second.
 
-The last one is made from the recording and may be deleted: it is made again when it is needed.
+The last two are made from the recording and may be deleted: they are made again when they are needed.
 
 A take is never changed after recording stops. All editing lives in `edit.json`. A field that is
 added later has a default, so an old file keeps opening and looks as it did.
@@ -127,6 +128,19 @@ so doing one twice changes nothing. Each is one step of undo.
   counts as a pause unless its sound is in `loud`, so pass the louder of the microphone and the
   system sound when that sound matters.
 
+## Background of the camera
+
+Vision finds the person in every camera picture, on the GPU, for the neural engine can hang. What it
+gives is 512 by 384 and off by some pixels, so a guided filter moves its edges onto those of the full
+picture, and a mask that only trembles is held still. The masks are a film of their own beside the take.
+Preview and export read it like the camera, so both show the same edge.
+
+- Until the film is there the preview makes the masks it needs one by one. While one is missing the last
+  picture stays, so the room is never seen by mistake. An export waits, and fails rather than show it.
+- A pixel on the rim takes its colour from the person beside it, or the old wall would shine round the hair.
+- The blur is that of a wide open lens, and only the room goes into it, so the person casts no glow.
+- Masks are made while the take is open, about 1.4 times as fast as a camera of 30 pictures a second.
+
 ## Voice
 
 With `Sound.clean` the microphone track is replaced by one made from it. Apple's sound isolation unit
@@ -186,7 +200,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=1` | Adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
+| `VIAL_FAKE=1` | Adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. Vision sees nobody in a drawing, so the background work takes the outline from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |

@@ -276,3 +276,18 @@ fragment float4 chroma(float4 at [[position]], constant Mood &m [[buffer(0)]]) {
     float y = dot(c, float3(0.2126, 0.7152, 0.0722));
     return float4((128 + 224 * float2((c.b - y) / 1.8556, (c.r - y) / 1.5748)) / 255, 0, 0);
 }
+
+struct Outline {
+    float2 step;     // Camera pixels to a pixel of the mask.
+    float soft;
+    float astray;    // By how many camera pixels the outline is off, another way in every picture.
+};
+// How much of a pixel the person covers: what is left of the difference between two backgrounds.
+fragment float4 outline(float4 at [[position]], constant Mood &m [[buffer(0)]], constant Outline &o [[buffer(1)]]) {
+    float2 p = at.xy * o.step;
+    p += o.astray * float2(sin(p.y * 0.031 + m.clock * 2.4), cos(p.x * 0.027 + m.clock * 1.7));
+    Canvas dark = { 0, o.soft }, light = { 1, o.soft };
+    person(dark, p, m);
+    person(light, p, m);
+    return 1 - (light.c.g - dark.c.g);
+}

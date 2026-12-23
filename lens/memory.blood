@@ -25,6 +25,8 @@ pub struct World {
     /// host is still listening.
     pub loud: [Vec<f32>; 2] = [[], []]
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// What `matte` answers.
+    pub matte: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
@@ -147,6 +149,9 @@ pub layer Host.Memory: Host, Fake {
     }
     fn style(s: reel.Style) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("style") })
+    }
+    fn matte(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.matte })
     }
     fn backdrop(path: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("backdrop $path") })

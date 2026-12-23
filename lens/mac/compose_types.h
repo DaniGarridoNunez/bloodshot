@@ -19,8 +19,15 @@ typedef struct {
     simd_float3x3 to_srgb; // From those primaries, in linear light.
     simd_float2 size;      // Texels.
     simd_float2 chroma;    // Where the first chroma sample sits, in luma texels.
-    unsigned planar;       // 1 for luma and chroma planes, 0 for RGB.
+    unsigned planar;       // 1 for luma and chroma planes, 0 for RGB, 2 for linear sRGB with premultiplied alpha.
 } Source;
+
+// What matte.m tells matte.metal.
+typedef struct {
+    Source camera;
+    simd_float2 level;     // Times this plus that turns the luma of a mask film into a share.
+    unsigned flag;         // `settle`: there is a mask before. `person`: the room is gone.
+} Cut_out;
 
 typedef struct {
     Pose was;              // Where the shutter opened.

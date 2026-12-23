@@ -110,6 +110,12 @@ static float3 quick_at(Film f, constant Source &s, float2 at) {
     return max(s.to_srgb * decode(saturate((s.to_rgb * v).rgb)), 0);
 }
 
+// The camera, which may have been cut out of its room.
+static float4 cam_at(Film f, constant Source &s, float2 at, float r, bool sharp) {
+    if (s.planar == 2) return max(sharp ? resample(f.luma, at, r) : f.luma.sample(smooth, at / s.size), 0);
+    return float4(sharp ? sharp_at(f, s, at, r) : quick_at(f, s, at), 1);
+}
+
 static float round_box(float2 p, float2 size, float r) {
     float2 q = abs(p) - size + r;
     return length(max(q, 0)) + min(max(q.x, q.y), 0.0) - r;
@@ -304,9 +310,9 @@ struct Painter {
             float in = saturate(0.5 - edge);
             if (in <= 0) continue;
             float2 at = s.cam_uv.xy * s.camera.size + (q / cam.zw * 0.5 + 0.5) * texels;
-            float3 c = n == 1 ? sharp_at(f, s.camera, at, r) : quick_at(f, s.camera, at);
-            if (s.cam_border > 0) c = mix(c, s.cam_border_rgba.rgb, s.cam_border_rgba.a * saturate(0.5 + edge + s.cam_border));
-            sum += in * float4(c, 1);
+            float4 c = cam_at(f, s.camera, at, r, n == 1);
+            if (s.cam_border > 0) c.rgb = mix(c.rgb, s.cam_border_rgba.rgb, s.cam_border_rgba.a * saturate(0.5 + edge + s.cam_border));
+            sum += in * c;
         }
         sum /= n;
         float4 mid = mix(from, to, 0.5);

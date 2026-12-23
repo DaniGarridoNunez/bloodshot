@@ -751,3 +751,20 @@ test "the waveform follows the clean voice, and a voice that cannot be cleaned i
         assert !d.edit.sound.clean && d.note is .Some(_)
     }
 }
+
+test "the camera page says how far a new background is, and what to do when there will be none" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Back(.Remove)))
+        lens.Fake.world({ mut w => w.matte = lens.Job { bytes: 0, phase: lens.WORKING, progress: 0.4 } })
+        d.tick(2.0)
+        assert d.masking == .Some(0.4) && d.note is .None
+        lens.Fake.world({ mut w => w.matte.phase = lens.FAILED })
+        d.tick(2.1)
+        assert d.masking is .None && d.note is .Some(_)
+        // Said once.
+        d.tick(20.0)
+        d.tick(20.1)
+        assert d.note is .None
+    }
+}

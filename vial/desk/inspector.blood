@@ -176,7 +176,7 @@ priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
     knob(d, mut v, .CamSize)
     knob(d, mut v, .Shrink)
-    vial.kit.heading(mut v, "back", "Background")
+    vial.kit.heading(mut v, "back", if d.masking is .Some(p) { "Background, ${(p * 100.0).to_u32()}%" } else { "Background" })
     choose(mut v, "behind", [seg("", "Keep"), seg("", "Blur"), seg("", "Remove")], match c.back { .Keep => 0, .Blur => 1, .Remove => 2 }, [.Back(.Keep), .Back(.Blur), .Back(.Remove)])
     more(d, mut v)
     if !d.more { return }

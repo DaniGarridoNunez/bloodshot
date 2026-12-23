@@ -25,9 +25,7 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
     return same;
 }
 
-@implementation Still {
-    CVPixelBufferRef buffer;
-}
+@implementation Still
 
 - (instancetype)initWithBuffer:(CVPixelBufferRef)b at:(uint32_t)place {
     self = [super init];
@@ -60,6 +58,13 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
         source.to_srgb = simd_matrix(simd_make_float3(1.2249, -0.0420, -0.0197), simd_make_float3(-0.2247, 1.0419, -0.0786), simd_make_float3(0, 0, 1.0979));
     if (tagged(b, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020))
         source.to_srgb = simd_matrix(simd_make_float3(1.6605, -0.1246, -0.0182), simd_make_float3(-0.5876, 1.1329, -0.1006), simd_make_float3(-0.0728, -0.0083, 1.1187));
+    return self;
+}
+
+- (instancetype)initWithTexture:(id<MTLTexture>)t {
+    self = [super init];
+    plane[0] = plane[1] = t;
+    source = (Source) { .to_rgb = matrix_identity_float4x4, .to_srgb = matrix_identity_float3x3, .size = simd_make_float2(t.width, t.height), .planar = 2 };
     return self;
 }
 

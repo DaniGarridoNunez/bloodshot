@@ -328,6 +328,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
     id<MTLTexture> backdrop;
     id<MTLTexture> backdrop_image;
     Style backdrop_style;
+    Cutter *cutter;
     id<MTLTexture> nothing;
     Ink *ink;
 }
@@ -335,6 +336,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
 - (instancetype)init {
     self = [super init];
     queue = [gpu() newCommandQueue];
+    cutter = [Cutter new];
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:1 height:1 mipmapped:NO];
     nothing = [gpu() newTextureWithDescriptor:d];
     ink = [Ink new];
@@ -442,6 +444,7 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     // It may have been unplugged halfway.
     bool filmed = camera && f->src - take->cam_start < take->camera->duration + 0.5;
     if (filmed && f->cam_alpha > 0 && f->cam_h > 0) {
+        if (s->cam_back && camera->mask) camera = [cutter cut:camera how:s->cam_back on:work];
         // A camera that fills the canvas has no rim and nothing to cast a shadow on.
         float rim = 1 - smooth(0.8f, 1, fminf(f->cam_w, f->cam_h));
         shot.camera = camera->source;
