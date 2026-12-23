@@ -25,7 +25,7 @@ pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, 
     part.clips = between(e, first.to_f64() / rate, end.to_f64() / rate)
     // The way back at the end of a loop is not here.
     part.pointer.loop = false
-    let new = bake_part(take, events_after(events, recorded(part)[0].at.a - PAST), part, fps, faces, resting(take, events, e), first.to_f64() / rate)
+    let new = bake_part(take, events_after(events, recorded(part)[0].at.a - PAST), part, fps, faces, rests_of(take, events, e), first.to_f64() / rate)
     frames.truncate(n)
     while frames.len() < n { frames.push(frames[frames.len() - 1]) }
     for i in 0..std.num.min(new.len(), n - first) { frames[first + i] = new[i] }

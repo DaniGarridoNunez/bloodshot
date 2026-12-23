@@ -6,7 +6,7 @@ namespace reel
 /// One `Frame` for each output frame at `fps`. Same input, same bytes. `faces` are where the face is in the
 /// camera picture, oldest first, as far as that is known.
 pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, faces: Vec<reel.Face> = []) -> Vec<reel.Frame> {
-    bake_part(take, events, e, fps, faces, resting(take, events, e), 0.0)
+    bake_part(take, events, e, fps, faces, rests_of(take, events, e), 0.0)
 }
 
 /// `rests` are those of the whole video, of which `e` begins at output second `start`.

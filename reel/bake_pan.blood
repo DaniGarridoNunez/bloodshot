@@ -40,9 +40,9 @@ priv struct Rest {
 }
 
 /// Where the view rests in all of the video, nothing when the picture does not fill it.
-priv fn resting(take: reel.Take, events: [reel.Event], e: reel.Edit) -> Vec<Rest> {
+priv fn rests_of(take: reel.Take, events: [reel.Event], e: reel.Edit) -> Vec<Rest> {
     if !fills(take.through(e.crop), e.look) { return [] }
-    if !e.crop.whole() { return resting(take.through(e.crop), events_through(events, e.crop), e.through(take)) }
+    if !e.crop.whole() { return rests_of(take.through(e.crop), events_through(events, e.crop), e.through(take)) }
     let (card, body, half) = (card_of(take, e.look), body_of(take, e.look), pane_of(take, e.look) / 2.0)
     let gap = (body.w - 2.0 * half) / (SPOTS - 1).to_f64()
     let spots = [body.x + half + gap * s.to_f64() for s in 0..SPOTS]
@@ -63,7 +63,7 @@ priv fn resting(take: reel.Take, events: [reel.Event], e: reel.Edit) -> Vec<Rest
         let down = false
         for ev in path[next..path.len()] {
             if ev.t >= c.at.b { break }
-            if ev.kind != reel.DOWN || !on_picture(ev.x, ev.y) { continue }
+            if ev.kind != reel.DOWN || !in_picture(ev) { continue }
             let t = start + (ev.t - c.at.a) / c.speed
             charge(mut pay, spots, half, std.f64.max(t - lag - CLICK_FROM, cuts[cuts.len() - 1]), if ends { std.f64.min(t + lag + CLICK_TO, end) } else { t + lag + CLICK_TO }, on_canvas(card, ev.x, ev.y).0, PAY_CLICK)
         }
@@ -79,7 +79,7 @@ priv fn resting(take: reel.Take, events: [reel.Event], e: reel.Edit) -> Vec<Rest
             if path.is_empty() || take.part_at(src).source == .Phone { charge(mut pay, spots, half, t, t, 0.5, PAY_STRAY); continue }
             let ev = path[std.num.max(next, 1) - 1]
             // Nothing is missed of a pointer that is not there.
-            if on_picture(ev.x, ev.y) { charge(mut pay, spots, half, t, t, on_canvas(card, ev.x, ev.y).0, if down { PAY_DRAG } else { PAY_STRAY }) }
+            if in_picture(ev) { charge(mut pay, spots, half, t, t, on_canvas(card, ev.x, ev.y).0, if down { PAY_DRAG } else { PAY_STRAY }) }
         }
         start = end
     }
@@ -93,6 +93,8 @@ priv fn resting(take: reel.Take, events: [reel.Event], e: reel.Edit) -> Vec<Rest
     }
     out
 }
+
+priv fn in_picture(ev: reel.Event) -> bool { ev.x >= 0.0 && ev.x <= 1.0 && ev.y >= 0.0 && ev.y <= 1.0 }
 
 /// Lets every spot pay for what it misses of the canvas point `x` from output second `a` to `b`.
 priv fn charge(mut pay: Vec<f64>, spots: Vec<f64>, half: f64, a: f64, b: f64, x: f64, price: f64) {
