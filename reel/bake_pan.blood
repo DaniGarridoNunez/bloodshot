@@ -32,7 +32,7 @@ priv const GONE_AT: f64 = 0.95
 
 /// How much of the pointer is missed at `u` times the way from the middle of the view to its edge. A little of it is
 /// for being off the middle, so that a long stay in one place is framed well.
-priv fn unseen(u: f64) -> f64 { 0.12 * std.f64.min(u * u, 1.0) + std.f64.clamp((u - INSIDE) / (GONE_AT - INSIDE), 0.0, 1.0) }
+priv fn unseen(u: f64) -> f64 { 0.05 * std.f64.min(u * u, 1.0) + std.f64.clamp((u - INSIDE) / (GONE_AT - INSIDE), 0.0, 1.0) }
 
 /// From output second `from` on, the canvas point `x` is in the middle of the view.
 @derive(Copy)
