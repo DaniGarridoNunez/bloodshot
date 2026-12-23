@@ -456,6 +456,18 @@ test "notifications stay out of the picture until they are asked for" {
     }
 }
 
+test "the icons on the desktop are in the picture until somebody hides them" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        lens.Fake.world({ mut w => assert w.capture is .Some(c) && c.bare == 0 })
+        did(mut d, [.Ask(.Discard), .Go])
+        more(mut d, "Hide Desktop Icons")
+        rolls(mut d)
+        lens.Fake.world({ mut w => assert w.capture is .Some(c) && c.bare == 1 })
+    }
+}
+
 test "the latest recordings are one click away" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs {})
