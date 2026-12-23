@@ -117,16 +117,16 @@ static unsigned char plain(unichar c) {
 }
 
 // Puts each of the `faces` in a picture to the lines that were read in the same rows, which are those of the glances
-// from `g` on.
-- (void)add:(NSData *)faces from:(size_t)g {
+// from `first` on. What is said of a place goes to the first of them.
+- (void)add:(NSData *)faces from:(size_t)first {
     const Row *f = faces.bytes;
+    size_t g = first;
     for (uint32_t more = 0; g < glances.length / sizeof(Glance); g++) {
         Glance *look = (Glance *)glances.mutableBytes + g;
         look->first += more;
         for (size_t i = 0; i < faces.length / sizeof *f; i++) {
             float middle = f[i].y + f[i].h / 2;
-            // Where one went may be told with the rows that it left or with those that it came to.
-            if (f[i].from != WENT && (middle < look->top || middle > look->bottom)) continue;
+            if (f[i].from >= WENT ? g > first : middle < look->top || middle > look->bottom) continue;
             [rows replaceBytesInRange:NSMakeRange((look->first + look->n) * sizeof *f, 0) withBytes:&f[i] length:sizeof *f];
             look->n++, more++;
         }
