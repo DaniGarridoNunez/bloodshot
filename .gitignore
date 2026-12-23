@@ -4,3 +4,4 @@ build
 *.app
 decisions.tsv
 .DS_Store
+TODO.md
