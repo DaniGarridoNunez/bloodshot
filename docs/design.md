@@ -336,6 +336,8 @@ never written down.
   uses Vision's fast reader. The accurate one needs the neural engine.
 - The fast reader mixes up what looks alike and puts spaces into long words, so the rules ask for less
   than a key has. A long hexadecimal number is a commit or an id unless something calls it a key.
+- It tears passwords apart, too, and takes an icon in their field for a letter. So beside or under "Password" a
+  line counts as one when most of its pieces are no words. "At least 8 characters" does not.
 - Between two looks nobody knows what was on the screen. So a cover begins with the first change before its
   text was read, ends with the look that no longer finds it, and holds the whole way of text that moved.
 - Text goes where the lines around it go. That tells where a key was before it could be read, half

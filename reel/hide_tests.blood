@@ -377,6 +377,9 @@ test "a password in a field is found by its label" {
     let c = covers_for(f)
     assert c.len() == 1 && leak(c, "hunter2!x", f) == -1.0
     assert covers_for(film(3.0, { _ => [written("Password", 0.3, 0.4), written(".........", 0.31, 0.44), written("Sign in", 0.3, 0.5)] })).len() == 0
+    // With a lock before it that reads as a letter.
+    let g = film(3.0, { _ => [written("Password", 0.3, 0.4), written("A S3cure", 0.31, 0.44), written("At least 6 characters", 0.31, 0.46)] })
+    assert covers_for(g).len() == 1 && leak(covers_for(g), "S3cure", g) == -1.0
 }
 
 test "covers are long enough to edit and lie inside the take" {

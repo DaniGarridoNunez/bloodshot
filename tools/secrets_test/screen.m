@@ -90,7 +90,9 @@ static void picture(double t, char film) {
             line(@"Email", nil, x + 30, y + 64, sans);
             line(@"jane.doe@example.com", @"jane.doe@example.com", x + 36, y + 86, sans);
             line(@"Password", nil, x + 30, y + 130, sans);
-            line(@"hunter2!x", @"hunter2!x", x + 36, y + 152, sans);
+            // The reader tears it in this font: "hunter2 1 x".
+            line(@"🔑", nil, x + 32, y + 152, sans);
+            line(@"hunter2!x", @"hunter2!x", x + 55, y + 152, @{ NSFontAttributeName: font(13, NSFontWeightRegular, true), NSForegroundColorAttributeName: grey(0.1) });
             line(@"Continue", nil, x + 180, y + 210, sans);
         }
     }
