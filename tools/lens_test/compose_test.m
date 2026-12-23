@@ -18,6 +18,7 @@
 //   compose_test face TAKE       the face found in the camera, and kept in the middle. SHOW as well
 //   compose_test join TAKE       two recordings made one, read back
 //   compose_test adopt FOLDER    the movies of scripts/movies.sh made recordings
+//   compose_test adoption MOVIE  how long that takes for one, and how fast it can be edited then
 //   compose_test unjoined TAKE   the same when it goes wrong, or somebody kills it
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
@@ -1689,6 +1690,7 @@ int main(int argc, char **argv) {
         if ([mode isEqual:@"bench"]) bench(where);
         if ([mode isEqual:@"joining"]) join_until_killed(where);
         if ([mode isEqual:@"adopt"]) adopt_all(where);
+        if ([mode isEqual:@"adoption"]) adopt_bench(where);
         if ([mode isEqual:@"stills"]) stills(where);
         if ([mode isEqual:@"over"]) over(where);
         if ([mode isEqual:@"captions"]) lettered(where);

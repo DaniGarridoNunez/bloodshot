@@ -146,3 +146,32 @@ static void adopt_all(NSString *where) {
     free(real.at);
     printf("%s: adopt, %d of %d checks passed\n", failures ? "FAIL" : "PASS", checks - failures, checks);
 }
+
+// How long one movie takes to open, and to show any second of it. For choosing `FAR` in adopt.m.
+static void adopt_bench(NSString *film) {
+    double began = clock_now();
+    adopt(film);
+    Adopted a = adopt_wait();
+    if (a.phase != DONE) { printf("%s\n", last_error().UTF8String); failures++; return; }
+    printf("a recording after %.2f s: %ux%u, %.1f s\n", clock_now() - began, a.w, a.h, a.seconds);
+    NSString *dir = adopted_dir();
+    began = clock_now();
+    lens_open(bytes(dir), strlen(dir.UTF8String), 1, 0, false, a.sound);
+    wait_ready();
+    printf("ready to edit after %.2f s\n", clock_now() - began);
+    Style s = bare();
+    lens_style(&s);
+    Cut all = { 0, a.seconds, 1 };
+    lay(&all, 1, 60, 1, nil);
+    double worst = 0, sum = 0;
+    for (int i = 0; i < 40; i++) {
+        double t = fmod(i * 0.618034 * a.seconds, a.seconds - 0.1);
+        began = clock_now();
+        free(still(t, 1280, 720).at);
+        double took = clock_now() - began;
+        worst = fmax(worst, took), sum += took / 40;
+    }
+    printf("a picture from anywhere: %.0f ms on average, %.0f ms at most\n", sum * 1000, worst * 1000);
+    lens_close();
+    lens_adopt_stop();
+}
