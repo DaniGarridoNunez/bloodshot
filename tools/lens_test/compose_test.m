@@ -1668,6 +1668,7 @@ int main(int argc, char **argv) {
         if ([mode isEqual:@"stills"]) stills(where);
         if ([mode isEqual:@"over"]) over(where);
         if ([mode isEqual:@"captions"]) lettered(where);
+        if ([mode isEqual:@"cost"]) caption_cost(where);
         for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
             if (![mode isEqual:groups[i].name]) continue;
             open_take();
