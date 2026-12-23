@@ -49,6 +49,8 @@ pub extern service Mac {
     fn preview(w: u32, h: u32) -> u64 = "lens_preview"
     fn strip(n: u32, w: u32, h: u32) = "lens_strip"
     fn strip_take(mut rgba: [u8]) -> i32 = "lens_strip_take"
+    fn portraits(at: f64, styles: [reel.Style], w: u32, h: u32) = "lens_portraits"
+    fn portrait_take(mut rgba: [u8]) -> i32 = "lens_portrait_take"
     fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
     fn picture(path: [u8], w: u32, h: u32, mut rgba: [u8]) -> bool = "lens_picture"
     fn export(e: lens.Export, path: [u8]) -> bool = "lens_export"
@@ -120,6 +122,8 @@ pub layer Host.Live: Host needs { Mac } {
     fn preview(w: u32, h: u32) -> u64 { Mac.preview(w, h) }
     fn strip(n: u32, w: u32, h: u32) { Mac.strip(n, w, h) }
     fn strip_take(mut rgba: [u8]) -> i32 { Mac.strip_take(mut rgba) }
+    fn portraits(at: f64, styles: [reel.Style], w: u32, h: u32) { Mac.portraits(at, styles, w, h) }
+    fn portrait_take(mut rgba: [u8]) -> i32 { Mac.portrait_take(mut rgba) }
     fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { Mac.picture(path, w, h, mut rgba) }
     fn export(e: lens.Export, path: str) -> bool { Mac.export(e, path) }

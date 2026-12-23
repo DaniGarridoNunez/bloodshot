@@ -17,6 +17,23 @@ test "a recording comes back from disk as it was saved" {
     }
 }
 
+test "a phone and the Mac share a backdrop and a shadow, not the shape of the video" {
+    let last = reel.Look { backdrop: .Color { rgb: 0x204060 }, shadow: 0.2, aspect: .Square, pad: 0.01, radius: 3.0 }
+    let s = vial.Settings { look: last.clone() }
+    let take = reel.Take { name: "Demo", source: .Phone, w: 1206, h: 2622, scale: 3.0, duration: 4.0, cam_w: 1280, cam_h: 720 }
+    let e = vial.begin("/r/Demo.vial", take, [], reel.Camera { size: 0.3 }, s).edit
+    let first = reel.Edit.fresh(take, []).look
+    assert e.look == reel.Look { backdrop: .Color { rgb: 0x204060 }, shadow: 0.2, ..first }
+    assert e.camera.size == 0.3 && e.camera.x > 0.75
+    assert last.on(e.look) == last
+    // Not even the look that every recording starts with reshapes it.
+    let mine = reel.Edit { look: reel.Look { shadow: 0.9, aspect: .Tall, pad: 0.2 } }
+    s.looks = vial.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) }
+    assert vial.begin("/r/Demo.vial", take, [], reel.Camera {}, s).edit.look == reel.Look { shadow: 0.9, ..first }
+    s.looks = vial.desk.Looks {}
+    assert vial.begin("/r/Demo.vial", reel.Take { source: .Window, ..take }, [], reel.Camera {}, s).edit.look == last
+}
+
 test "a recording that could not be saved at first is whole after the next change or a new name" {
     provide { std.sys.MemFs() } {
         let p = sample()
@@ -178,4 +195,12 @@ test "a new recording starts with the chosen look, and otherwise like the last v
     assert e.look.pad == 0.2 && e.pointer.size == 2.0 && e.camera.border == 4.0
     // The camera stays on the side where the bubble was.
     assert e.camera.x < 0.5
+}
+
+test "a video that is only copied goes beside the recordings, and never over another" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?) } {
+        assert vial.place("Demo 1.2.mp4")? == "/u/Movies/Vial/Exports/Demo 1.2.mp4"
+        std.sys.Fs.write_atomic("/u/Movies/Vial/Exports/Demo 1.2.mp4", "film")?
+        assert vial.place("Demo 1.2.mp4")? == "/u/Movies/Vial/Exports/Demo 1.2 (2).mp4"
+    }
 }

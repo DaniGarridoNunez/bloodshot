@@ -21,7 +21,7 @@ pub enum ProseMsg {
     Languages(bool)
     /// One of `reel.languages`, or empty for the Mac's own.
     Language(str)
-    /// The words that were just written down, as `words.json` has them.
+    /// The words that were just written down.
     Read(str)
     Captions(bool)
     /// Points inside the text. `far` holds on to the first word of the selection.
@@ -36,7 +36,7 @@ pub enum ProseMsg {
     Ums
     /// Saves the captions as an .srt file.
     Srt
-    /// Whether that worked.
+    /// Whether the last `Wish.Write` worked.
     Wrote(bool)
 }
 
@@ -48,8 +48,18 @@ struct Spot {
     w: f32
 }
 
+/// Words as they were written down.
+struct Told {
+    text: reel.Transcript
+    json: str
+}
+
 pub struct Prose {
     text: reel.Transcript = reel.Transcript {}
+    /// All that were here since the editor opened, one for each language, for undo.
+    told: Vec<vial.desk.Told> = []
+    /// New ones that wait for a drag to end.
+    late: Option<str> = .None
     writing: vial.desk.Writing = .Idle
     /// The one to listen for, empty for the Mac's own.
     pub language: str = ""
@@ -224,6 +234,7 @@ fn Desk.read_along(mut d: vial.desk.Desk, dt: f64) needs { lens.Host } {
         d.prose.top = d.prose.top.toward(d.prose.goal, dt)
         if (d.prose.top.x - d.prose.goal).abs() < 0.1 { d.prose.top = vial.desk.Spring { x: d.prose.goal } }
     }
+    if !d.changing { if std.mem.replace(mut d.prose.late, .None) is .Some(json) { d.hear(json) } }
     if !(d.prose.writing is .Fetching(_) || d.prose.writing is .Listening(_)) { return }
     let h = lens.Heard { phase: lens.IDLE, progress: 0.0 }
     lens.Host.heard(mut h)
@@ -277,11 +288,7 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
             // With a text on show, another language can only mean to write it anew.
             if d.prose.has() { d.prosing(.Write) }
         }
-        .Read(json) => {
-            d.learn(json)
-            if !d.prose.has() { d.prose.writing = .Failed("Nobody seems to speak in this recording. If somebody does, check the language."); return }
-            d.caption(true)
-        }
+        .Read(json) => if d.changing { d.prose.late = .Some(move json) } else { d.hear(json) }
         .Captions(on) => d.caption(on)
         .Correct(_) => if d.prose.pick is .Some((i, _)) { d.type_over(.Said(i)) }
         .Hand { touch, x, y, far } => d.hand_text(touch, x, y, far)
@@ -302,13 +309,64 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
             d.say("Took out ${if n == 1 { "1 “um”" } else { "$n “ums”" }}. ${shorter(before - d.edit.duration())}", .Undo)
         }
         .Srt => { d.asked = .Srt; d.wishes.push(.SaveAs("${d.file}.srt")) }
-        .Wrote(ok) => d.say(if ok { "The captions are saved." } else { "The captions can't be saved there." }, .None)
+        .Wrote(ok) => if std.mem.replace(mut d.subtitling, false) { d.say(if ok { "The captions are saved." } else { "The captions can't be saved there." }, .None) }
     }
 }
 
-/// Takes the words over from `words.json`.
+/// Takes over the words that this recording has, from `words.json`.
 pub fn Desk.learn(mut d: vial.desk.Desk, json: str) {
     let text = try { reel.Transcript.decode(json)? } catch { reel.Unreadable {} => return }
+    d.prose.told.push(vial.desk.Told { text: text.clone(), json: json.clone() })
+    d.edit.language = text.language.clone()
+    d.read(move text)
+}
+
+/// Takes over words that were just written down, in one step with what they do to the video. Corrections are
+/// about words of one language, and go with them.
+priv fn Desk.hear(mut d: vial.desk.Desk, json: str) {
+    let text = try { reel.Transcript.decode(json)? } catch { reel.Unreadable {} => reel.Transcript {} }
+    if text.words.is_empty() {
+        // The file with the ones there are has been written over.
+        d.keep_words()
+        d.prose.writing = .Failed("Nobody seems to speak in this recording. If somebody does, check the language.")
+        return
+    }
+    // What undo has to come back to, in an edit that never said so.
+    if d.prose.has() { d.edit.language = d.prose.text.language.clone() }
+    d.begin()
+    let other = std.text.split(text.language, "-")[0] != std.text.split(d.edit.language, "-")[0]
+    let lost = other && !d.edit.fixes.is_empty()
+    if other { d.edit.fixes = [] }
+    d.edit.language = text.language.clone()
+    d.edit.captions = true
+    d.prose.told.retain { t => t.text.language != text.language }
+    d.prose.told.push(vial.desk.Told { text: text.clone(), json: json.clone() })
+    d.read(move text)
+    d.keep()
+    // A finished export has the old ones in its captions.
+    d.ship.made = .None
+    d.look_at(reel.captions(d.edit, d.prose.text.words))
+    if lost { d.say("Your corrections went with the old words.", .Undo) }
+}
+
+/// Puts back the words that the edit is about, after undo or redo.
+fn Desk.reword(mut d: vial.desk.Desk) {
+    if d.edit.language == d.prose.text.language { return }
+    for t in d.prose.told {
+        if t.text.language != d.edit.language { continue }
+        let text = t.text.clone()
+        d.read(move text)
+        d.keep_words()
+        return
+    }
+}
+
+/// Writes `words.json` as the words on show have it.
+priv fn Desk.keep_words(mut d: vial.desk.Desk) {
+    for t in d.prose.told { if t.text.language == d.prose.text.language { d.wishes.push(.Write { path: "${d.dir}/words.json", text: t.json.clone() }); return } }
+}
+
+priv fn Desk.read(mut d: vial.desk.Desk, move text: reel.Transcript) {
     d.prose.text = move text
     d.prose.pick = .None
     d.prose.over = .None

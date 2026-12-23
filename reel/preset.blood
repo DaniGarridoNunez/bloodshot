@@ -16,11 +16,17 @@ pub fn Edit.preset(e: reel.Edit, name: str) -> reel.Preset {
     reel.Preset { name: name.clone(), look: e.look.clone(), pointer: e.pointer, camera: e.camera, motion: e.motion }
 }
 
+/// `look` on the backdrop of `last`. A phone and a display share that much and not their shape.
+pub fn Look.on(look: reel.Look, last: reel.Look) -> reel.Look {
+    reel.Look { backdrop: last.backdrop.clone(), blur: last.blur, shadow: last.shadow, ..look.clone() }
+}
+
 /// Puts `p` on. What fits this recording alone stays: everything on the timeline, the sound, the key
-/// labels, and of the camera whether it shows, where it stands and how the face sits in it.
+/// labels, and of the camera whether it shows, where it stands and how the face sits in it. A phone in its
+/// bezel keeps its shape too, unless `p` was made for one.
 pub fn Edit.apply(mut e: reel.Edit, p: reel.Preset) {
     let c = e.camera
-    e.look = p.look.clone()
+    e.look = if p.look.bezel == e.look.bezel { p.look.clone() } else { e.look.on(p.look) }
     e.pointer = p.pointer
     e.camera = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, follow: c.follow, ..p.camera }
     e.motion = p.motion

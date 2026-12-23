@@ -34,6 +34,8 @@ pub struct World {
     /// What `faces` hands out, and what `faced` answers.
     pub faces: Vec<reel.Face> = []
     pub faced: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// How many pictures `portrait_take` still has.
+    pub portraits: i32 = 0
     /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
@@ -203,6 +205,12 @@ pub layer Host.Memory: Host, Fake {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("strip $n") })
     }
     fn strip_take(mut rgba: [u8]) -> i32 { -1 }
+    fn portraits(at: f64, styles: [reel.Style], w: u32, h: u32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("portraits ${styles.len} at $at"); world.portraits = styles.len.to_i32() })
+    }
+    fn portrait_take(mut rgba: [u8]) -> i32 {
+        std.sync.Shared.with_mutex<World, i32>(mac, { mut w => w.portraits = std.num.max<i32>(w.portraits, 0) - 1; w.portraits })
+    }
     fn wave(track: u32, mut out: [f32]) -> bool {
         let all = std.sync.Shared.with_mutex<World, Vec<f32>>(mac, { mut w => w.loud[track.to_u64()].clone() })
         for i in 0..(if all.is_empty() { 0 } else { out.len }) { out[i] = all[i * all.len() / out.len] }

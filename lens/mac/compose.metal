@@ -175,6 +175,7 @@ static float2 onto(float2 p, float2 middle, float2 center, float zoom) {
 }
 
 constant bool with_covers [[function_constant(0)]];
+constant bool with_bezel [[function_constant(1)]];
 
 // A point of the bicubic patch over a hidden box, `at` 0..1.
 static float3 woven(constant float4 *points, float2 at) {
@@ -242,14 +243,26 @@ struct Painter {
         return pow(1 - s.dark * open, 2.2);
     }
 
-    // The recorded picture, premultiplied.
+    // The edge of a device `d` away from its picture: black glass, then a band of metal that is rounded
+    // and so catches the light along its middle. Premultiplied.
+    float4 bezel(float d, float zoom) const {
+        float band = 0.14 * s.bezel, from_middle = d - s.bezel + band;
+        float turned = from_middle / band;
+        float3 metal = float3(0.95, 0.95, 1) * (0.030 + 0.075 * saturate(1 - turned * turned));
+        float3 c = mix(float3(0.0030, 0.0030, 0.0036), metal, saturate((from_middle + band) * zoom + 0.5));
+        return saturate(0.5 - (from_middle - band) * zoom) * float4(c, 1);
+    }
+
+    // The recorded picture in its bezel, premultiplied.
     float4 picture(Film f, float2 per, float2 mid, float mid_zoom, float d) const {
         float4 out = 0;
         float blurred = smoothstep(1.0, 3.0, d);
         if (blurred < 1) {
             float2 q = onto(p, s.size / 2, mid, mid_zoom) - s.card.xy;
-            float a = saturate(0.5 - round_box(q, s.card.zw, s.radius) * mid_zoom);
+            float edge = round_box(q, s.card.zw, s.radius);
+            float a = saturate(0.5 - edge * mid_zoom);
             if (a > 0) out = (1 - blurred) * a * float4(covered(sharp_at(f, s.screen, (q + s.card.zw) * per, per.y / mid_zoom), q, mid_zoom), 1);
+            if (with_bezel && a < 1) out += (1 - blurred) * (1 - a) * bezel(edge, mid_zoom);
         }
         if (blurred > 0) {
             uint n = steps(d);
@@ -258,8 +271,10 @@ struct Painter {
                 float a = instant(k, n, d);
                 float zoom = mix(was.zoom, now.zoom, a);
                 float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(was.center, now.center, a), zoom) - s.card.xy;
-                float in = saturate(0.5 - round_box(q, s.card.zw, s.radius) * zoom);
+                float edge = round_box(q, s.card.zw, s.radius);
+                float in = saturate(0.5 - edge * zoom);
                 if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, (q + s.card.zw) * per), q, zoom), 1);
+                if (with_bezel && in < 1) sum += (1 - in) * bezel(edge, zoom);
             }
             out += blurred * sum / n;
         }
@@ -347,7 +362,8 @@ struct Painter {
         float4 card = picture(screen, s.screen.size / (2 * s.card.zw), mid, zoom, d);
         float3 color = card.rgb;
         if (card.a < 1) {
-            float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw, s.radius, s.size.y, s.shadow) : 1;
+            float edge = with_bezel ? s.bezel : 0;
+            float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw + edge, s.radius + edge, s.size.y, s.shadow) : 1;
             color += (1 - card.a) * lit * backdrop(back);
         }
         if (dimmed) color *= light(onto(p, middle, mid, zoom) - s.card.xy);

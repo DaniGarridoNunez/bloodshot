@@ -79,7 +79,10 @@ pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { u
             if s.desk[i].is_face(up) { vial.keep_face(s.desk[i].dir, up.rgba) }
             let image: Vec<ui.ImageId> = []
             let _ = r.with_window(vial.Win.Desk) { mut w => image.push(w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
-            for id in image { s.desk[i].uploaded(up.index, id) }
+            for id in image {
+                let old = s.desk[i].uploaded(up.index, id)
+                let _ = r.with_window(vial.Win.Desk) { mut w => w.release_image(old) }
+            }
         }
     }
 }

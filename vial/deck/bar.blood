@@ -47,6 +47,8 @@ priv fn keys(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         letter(mut v, '1', .Source(.Display))
         letter(mut v, '2', .Source(.Window))
         letter(mut v, '3', .Source(.Area))
+        let phones = d.attached()
+        for i in 0..std.num.min<u64>(phones.len(), 6) { letter(mut v, '4' + i.to_u8(), .Phone(phones[i].id)) }
         letter(mut v, 'c', .Open(.Camera))
         letter(mut v, 'm', .Open(.Mic))
         letter(mut v, 's', .Sound)
@@ -75,9 +77,13 @@ priv fn char(c: u8) -> ui.KeyIn { ui.KeyIn.Char { ch: c.to_u32() } }
 /// The controls of an idle bar.
 priv fn controls(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     v.row("controls", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { fade_enter: true, pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
-        let at = match d.prefs.source { .Display => 0, .Window => 1, .Area => 2 }
-        let items = [vial.kit.Seg { symbol: "display", label: "Display" }, vial.kit.Seg { symbol: "macwindow", label: "Window" }, vial.kit.Seg { symbol: "rectangle.dashed", label: "Area" }]
-        vial.kit.segments(mut v, "source", items, at, SEG_W, 36.0, { i => .Source(match i { 0 => .Display, 1 => .Window, _ => .Area }) })
+        let at: u64 = match d.prefs.source { .Display => 0, .Window => 1, _ => 2 }
+        let items: Vec<vial.kit.Seg> = [vial.kit.Seg { symbol: "display", label: "Display" }, vial.kit.Seg { symbol: "macwindow", label: "Window" }, vial.kit.Seg { symbol: "rectangle.dashed", label: "Area" }]
+        for p in d.phones {
+            if p.id == d.prefs.phone { at = items.len() }
+            items.push(p.seg())
+        }
+        vial.kit.segments(mut v, "source", items, at, SEG_W, 36.0, { i => match i { 0 => .Source(.Display), 1 => .Source(.Window), 2 => .Source(.Area), _ => .Phone(d.phones[i - 3].id) } })
         gap(mut v, "a", FAR)
         let camera = d.works(lens.CAMERA)
         tool(d, mut v, .Camera, "camera", if camera { "Camera on" } else { "Camera off" }, if camera { "video.fill" } else { "video.slash" }, camera, .Open(.Camera))
@@ -124,9 +130,9 @@ priv fn reel_time(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         let word = d.word()
         if live && word != "" {
             gap(mut v, "w", 8.0)
-            let lost = d.plaint(true)
-            if lost is .Some(l) { v.system_symbol("lost", if l.0 == lens.MIC { "mic.slash.fill" } else { "video.slash.fill" }, 18.0, 13.0, ui.FACE_MEDIUM, .Color { color: vial.kit.amber() }); gap(mut v, "l", 4.0) }
-            v.text("word", word, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(if lost is .Some(_) { vial.kit.FULL } else { vial.kit.HALF })), fade_enter: true }))
+            let alarm = d.alarm()
+            if alarm is .Some(symbol) { v.system_symbol("lost", symbol, 18.0, 13.0, ui.FACE_MEDIUM, .Color { color: vial.kit.amber() }); gap(mut v, "l", 4.0) }
+            v.text("word", word, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(if alarm is .Some(_) { vial.kit.FULL } else { vial.kit.HALF })), fade_enter: true }))
         }
         v.space()
         if live {
@@ -204,7 +210,10 @@ fn Deck.hint_text(d: vial.deck.Deck, part: vial.deck.Part) -> (str, str) {
     match part {
         .Camera => (if d.on(lens.CAMERA) && d.device(lens.CAMERA) is .Some(i) { lens.text(d.cameras[i].name) } else { "Camera off" }, "C")
         .Mic => (if d.on(lens.MIC) && d.device(lens.MIC) is .Some(i) { lens.text(d.mics[i].name) } else { "Microphone off" }, "M")
-        .Sound => (if d.prefs.system { "Sound of the Mac on" } else { "Sound of the Mac off" }, "S")
+        .Sound => {
+            let of = if d.phone() is .Some(p) { short(p.name, 180.0) } else { "the Mac" }
+            ("Sound of $of ${if d.prefs.system { "on" } else { "off" }}", "S")
+        }
         .Record => ("Start", "↩")
         .More => ("More", "")
         .Pause => (if d.rec.phase == lens.PAUSED { "Resume" } else { "Pause" }, "P")

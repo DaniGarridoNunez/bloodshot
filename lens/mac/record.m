@@ -16,6 +16,7 @@ typedef struct { double a, b; } Gap;
 
     SCStream *stream;
     StandIn *stand_in;
+    Phone *phone;
     dispatch_source_t timer;
     NSMutableArray<Movie *> *movies; // the files that were made
     Movie *screen, *face;
@@ -34,7 +35,7 @@ typedef struct { double a, b; } Gap;
     bool locked; // before the first picture. Guarded by `lock`
     bool spoken; // the microphone gave something
 
-    Pointer *pointer;
+    Pointer *pointer; // nil for a phone
     CGPoint seen_at;
     Event seen; // what the last tick saw
     double told; // time of the last MOVE
@@ -62,8 +63,9 @@ static NSNotificationCenter *locks(void) { return fake_devices ? NSNotificationC
     start = INFINITY, content = CGRectMake(0, 0, 1, 1), seen.x = NAN;
     movies = NSMutableArray.new, gaps = NSMutableData.new, pending = NSMutableData.new, events = NSMutableData.new;
     state.phase = STARTING;
-    pointer = [[Pointer alloc] initWithFolder:dir queue:queue poke:^(Poke p) { [self poke:p]; }];
-    if (screen_movie) dispatch_async(queue, ^{ [self openStandIn]; });
+    if (what.kind != PHONE) pointer = [[Pointer alloc] initWithFolder:dir queue:queue poke:^(Poke p) { [self poke:p]; }];
+    if (what.kind == PHONE) dispatch_async(queue, ^{ [self openPhone]; });
+    else if (screen_movie) dispatch_async(queue, ^{ [self openStandIn]; });
     else [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO
                                                  completionHandler:^(SCShareableContent *all, NSError *error) {
         dispatch_async(self->queue, ^{ [self open:all error:error]; });
@@ -71,8 +73,9 @@ static NSNotificationCenter *locks(void) { return fake_devices ? NSNotificationC
     // Nobody wants the lock screen in a video. It stays paused after that, so nothing is recorded unasked.
     __weak Recorder *me = self;
     away = [locks() addObserverForName:@"com.apple.screenIsLocked" object:nil queue:nil usingBlock:^(NSNotification *n) { [me lockedNow]; }];
-    if (!screen_movie) locked = [CFBridgingRelease(CGSessionCopyCurrentDictionary())[@"CGSSessionScreenIsLocked"] boolValue];
-    dispatch_after(dispatch_time(0, 6 * NSEC_PER_SEC), queue, ^{
+    if (!screen_movie && what.kind != PHONE) locked = [CFBridgingRelease(CGSessionCopyCurrentDictionary())[@"CGSSessionScreenIsLocked"] boolValue];
+    // A phone may first have to be unlocked by hand.
+    if (what.kind != PHONE) dispatch_after(dispatch_time(0, 6 * NSEC_PER_SEC), queue, ^{
         if (self->start == INFINITY) [self endAt:0 because:@"No picture arrived. Is the window minimised, or the display asleep?"];
     });
     return self;
@@ -150,8 +153,24 @@ static NSString *explain(NSError *e) {
     [self frame:all scale:scale];
     if (![self openFile]) return;
     CGRect part = CGRectMake(target.origin.x * scale, target.origin.y * scale, state.w, state.h);
-    stand_in = [[StandIn alloc] initWithPart:part show:^(CVPixelBufferRef p, double at) { [self picture:p at:at]; }];
+    stand_in = [[StandIn alloc] initWithMovie:screen_movie part:part show:^(CVPixelBufferRef p, double at) { [self picture:p at:at]; }];
     [stand_in startOn:queue];
+}
+
+- (void)openPhone {
+    if (ending) return;
+    phone = [[Phone alloc] initWithId:what.id queue:queue show:^(CVPixelBufferRef p, double at) {
+        if (!self->screen && !self->ending) {
+            uint32_t w = (uint32_t)CVPixelBufferGetWidth(p), h = (uint32_t)CVPixelBufferGetHeight(p);
+            // Nothing says how many pixels a point has. It is 3 on the long iPhones, 2 on an iPad.
+            [self width:w height:h scale:MAX(w, h) > 1.9 * MIN(w, h) ? 3 : 2];
+            self->target = CGRectMake(0, 0, 1, 1);
+            if (![self openFile]) return;
+        }
+        [self picture:p at:at];
+    } hear:^(const float *const *planes, size_t n, double at) {
+        if (self->system) [self hear:planes channels:2 count:n at:at to:self->system];
+    } gone:^(NSString *why) { [self endAt:host_now() because:why]; }];
 }
 
 // Fixes the size of the picture and where it lies on the screen. Returns the part of `all` to record,
@@ -164,10 +183,14 @@ static NSString *explain(NSError *e) {
     uint32_t w = (uint32_t)ceil(part.size.width * scale / 2) * 2, h = (uint32_t)ceil(part.size.height * scale / 2) * 2;
     part.size = CGSizeMake(w / scale, h / scale);
     target = CGRectOffset(part, all.origin.x, all.origin.y);
+    [self width:w height:h scale:scale];
+    return part;
+}
+
+- (void)width:(uint32_t)w height:(uint32_t)h scale:(double)scale {
     os_unfair_lock_lock(&lock);
     state.w = w, state.h = h, state.scale = scale, state.system = what.system, state.mic = what.mic;
     os_unfair_lock_unlock(&lock);
-    return part;
 }
 
 - (NSURL *)file:(NSString *)name { return [folder URLByAppendingPathComponent:name]; }
@@ -247,15 +270,21 @@ static NSString *explain(NSError *e) {
 
 // Picture and sound
 
+void with_planes(CMSampleBufferRef b, void (^use)(const float *const *, size_t)) {
+    CMBlockBufferRef keep = NULL;
+    struct { AudioBufferList list; AudioBuffer more; } all;
+    if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(b, NULL, &all.list, sizeof all, NULL, NULL, 0, &keep)) return;
+    use((const float *[]){all.list.mBuffers[0].mData, all.list.mBuffers[1].mData}, CMSampleBufferGetNumSamples(b));
+    CFRelease(keep);
+}
+
+// How long a picture can be on its way. The cable of a phone, and what unpacks its pictures, take their time.
+- (double)lag { return what.kind == PHONE ? 0.5 : 0.1; }
+
 - (void)stream:(SCStream *)s didOutputSampleBuffer:(CMSampleBufferRef)b ofType:(SCStreamOutputType)type {
     double at = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b));
     if (type == SCStreamOutputTypeAudio) {
-        CMBlockBufferRef keep = NULL;
-        struct { AudioBufferList list; AudioBuffer more; } all;
-        if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(b, NULL, &all.list, sizeof all, NULL, NULL, 0, &keep)) return;
-        [self hear:(const float *[]){all.list.mBuffers[0].mData, all.list.mBuffers[1].mData} channels:2
-             count:CMSampleBufferGetNumSamples(b) at:at to:system];
-        CFRelease(keep);
+        with_planes(b, ^(const float *const *planes, size_t n) { [self hear:planes channels:2 count:n at:at to:self->system]; });
         return;
     }
     CVPixelBufferRef p = CMSampleBufferGetImageBuffer(b);
@@ -356,12 +385,16 @@ static NSString *explain(NSError *e) {
     if (![self place:now to:&t]) return;
     // A repeat keeps the file on disk current while the screen rests. It lies a little in the past,
     // so that a fresh picture still on its way comes after it, but never before it was seen.
-    if (behind || t - screen.last > 1) [self show:newest at:MAX(now - 0.1, newest_at)];
+    if (behind || t - screen.last > 1) [self show:newest at:MAX(now - self.lag, newest_at)];
     // Nothing reaches the disk while one track has nothing to say, as with a microphone that was unplugged.
     if (ticks % 30 == 0) [screen silenceTo:t - 1];
-    if (++ticks % 60 == 0 && what.kind != WINDOW && !CGDisplayIsOnline((CGDirectDisplayID)what.id))
+    if (++ticks % 60 == 0 && (what.kind == DISPLAY || what.kind == AREA) && !CGDisplayIsOnline((CGDirectDisplayID)what.id))
         [self endAt:now because:@"The display was disconnected, so the recording ended there."];
+    if (pointer) [self follow:now at:t];
+    [self publishUpTo:t - 0.1]; // clicks come in late, and what was read once must not change
+}
 
+- (void)follow:(double)now at:(double)t {
     CGPoint where = [pointer whereAt:now];
     // Asking where the window is costs 0.1 ms, so a resting pointer asks less often.
     if (!CGPointEqualToPoint(where, seen_at) || ticks % 4 == 0) [self findWindow:now];
@@ -376,7 +409,6 @@ static NSString *explain(NSError *e) {
         told = e.t;
     }
     seen = e;
-    [self publishUpTo:t - 0.1]; // clicks come in late, and what was read once must not change
 }
 
 - (void)findWindow:(double)now {
@@ -402,7 +434,8 @@ static NSString *explain(NSError *e) {
 
 - (void)mark {
     double now = host_now();
-    dispatch_async(queue, ^{ [self poke:(Poke){.at = now, .where = [self->pointer whereAt:now], .kind = MARK}]; });
+    // Nobody points at anything on a phone, so there it is the middle.
+    dispatch_async(queue, ^{ [self poke:(Poke){.at = now, .where = self->pointer ? [self->pointer whereAt:now] : CGPointMake(0.5, 0.5), .kind = MARK}]; });
 }
 
 - (void)add:(Event)e {
@@ -443,7 +476,7 @@ static NSString *explain(NSError *e) {
     state.phase = FINISHING;
     os_unfair_lock_unlock(&lock);
     // Sound and camera frames from before the stop are still on their way.
-    double wait = discard || start == INFINITY ? 0 : 0.15;
+    double wait = discard || start == INFINITY ? 0 : self.lag + 0.05;
     dispatch_after(dispatch_time(0, (int64_t)(wait * NSEC_PER_SEC)), queue, ^{ [self finish]; });
 }
 
@@ -451,11 +484,12 @@ static NSString *explain(NSError *e) {
     if (timer) dispatch_source_cancel(timer);
     if (awake) [NSProcessInfo.processInfo endActivity:awake];
     [locks() removeObserver:away];
-    // Both hold on to the recorder, which holds on to them.
+    // Each holds on to the recorder, which holds on to it.
     SCStream *last = stream;
     [last stopCaptureWithCompletionHandler:^(NSError *e) { (void)last; }];
     [stand_in stop];
-    stream = nil, stand_in = nil;
+    [phone stop];
+    stream = nil, stand_in = nil, phone = nil;
     bool keep = start != INFINITY && !discard;
     double length = 0;
     if (keep) [self place:nextafter(self.lastGap->a, 0) to:&length];
@@ -468,8 +502,10 @@ static NSString *explain(NSError *e) {
         dispatch_group_enter(open);
         [m finishAt:end then:^{ dispatch_group_leave(open); }];
     }
-    dispatch_group_enter(open);
-    [pointer stop:^{ dispatch_group_leave(open); }];
+    if (pointer) {
+        dispatch_group_enter(open);
+        [pointer stop:^{ dispatch_group_leave(open); }];
+    }
     dispatch_group_notify(open, queue, ^{ [self finished:length]; });
 }
 
@@ -489,8 +525,8 @@ static double playable(Movie *m) { return CMTimeGetSeconds([AVURLAsset assetWith
     // A recording that cannot be read now stays where it is. The next start of Vial tries again.
     if (discard || empty) {
         // The app writes the draft. A folder that holds anything else stays.
-        NSArray *more = @[[self file:@"events.part"], [self file:@"draft.json"]];
-        for (NSURL *f in [[pointer.files arrayByAddingObjectsFromArray:[movies valueForKey:@"file"]] arrayByAddingObjectsFromArray:more])
+        NSArray *ours = [@[[self file:@"events.part"], [self file:@"draft.json"]] arrayByAddingObjectsFromArray:[movies valueForKey:@"file"]];
+        for (NSURL *f in [ours arrayByAddingObjectsFromArray:pointer.files ?: @[]])
             [NSFileManager.defaultManager removeItemAtURL:f error:nil];
         rmdir(folder.fileSystemRepresentation);
     }

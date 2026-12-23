@@ -1,4 +1,4 @@
-// The timeline's pictures and loudness, made in the background.
+// Small pictures of a take, and its loudness, made in the background.
 #import "compose.h"
 #import <Accelerate/Accelerate.h>
 #include <os/lock.h>
@@ -14,13 +14,13 @@
 
 @implementation Strip
 
-- (void)add:(uint32_t)i from:(Still *)p with:(Renderer *)r plan:(Plan *)plan take:(Take *)take {
+- (void)add:(uint32_t)i from:(Still *)p camera:(Still *)camera with:(Renderer *)r plan:(Plan *)plan take:(Take *)take {
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];
     d.usage = MTLTextureUsageRenderTarget;
     d.storageMode = MTLStorageModeShared;
     id<MTLTexture> t = [gpu() newTextureWithDescriptor:d];
     id<MTLCommandBuffer> work = [r->queue commandBuffer];
-    [r draw:0 every:1 plan:plan take:take screen:p camera:nil into:t on:work];
+    [r draw:0 every:1 plan:plan take:take screen:p camera:camera into:t on:work];
     [work commit];
     [work waitUntilCompleted];
     NSMutableData *pixels = [NSMutableData dataWithLength:w * h * 4];
@@ -56,22 +56,53 @@
         for (uint32_t i = step == span ? 0 : step; i < n && !stop; i += step == span ? span : 2 * step) @autoreleasepool {
             [lane want:&rough[i] count:1];
             Still *p = [lane wait:rough[i]];
-            if (p) [self add:i from:p with:renderer plan:plan take:take];
+            if (p) [self add:i from:p camera:nil with:renderer plan:plan take:take];
         }
     }
     for (uint32_t i = 0; i < n && !stop; i++) @autoreleasepool {
         if (exact[i] == rough[i]) continue;
         [lane want:&exact[i] count:MIN(n - i, 2u)];
         Still *p = [lane wait:exact[i]];
-        if (p) [self add:i from:p with:renderer plan:plan take:take];
+        if (p) [self add:i from:p camera:nil with:renderer plan:plan take:take];
     }
     [lane stop];
     free(exact);
 }
 
+- (int32_t)take:(uint8_t *)rgba cap:(size_t)cap {
+    os_unfair_lock_lock(&lock);
+    NSNumber *i = ready.keyEnumerator.nextObject;
+    NSData *pixels = i ? ready[i] : nil;
+    if (i) [ready removeObjectForKey:i];
+    os_unfair_lock_unlock(&lock);
+    if (!i) return -1;
+    memcpy(rgba, pixels.bytes, MIN(cap, pixels.length));
+    return i.intValue;
+}
+
+// The camera where `frame` has it, filling the picture, once in each of `styles`.
+- (void)run:(Take *)take frame:(Frame)frame styles:(NSData *)styles {
+    Lane *lane = [[Lane alloc] initWithFilm:take->camera];
+    uint32_t at = [take->camera at:frame.src - take->cam_start];
+    [lane want:&at count:1];
+    Still *p = [lane wait:at];
+    Renderer *renderer = [Renderer new];
+    frame = (Frame) { .src = frame.src, .zoom = 1, .cx = 0.5, .cy = 0.5, .ring_t = 1, .cam_x = 0.5, .cam_y = 0.5, .cam_w = 1, .cam_h = 1, .cam_alpha = 1, .cam_dx = frame.cam_dx, .cam_dy = frame.cam_dy };
+    for (uint32_t i = 0; p && i < styles.length / sizeof(Style) && !stop; i++) {
+        Plan *plan = [Plan new];
+        plan->frames = [NSData dataWithBytes:&frame length:sizeof frame];
+        plan->fps = 1;
+        plan->style = ((const Style *)styles.bytes)[i];
+        plan->style.bg_kind = BG_COLOR;
+        plan->style.cam_back = CAM_KEEP;
+        [self add:i from:p camera:p with:renderer plan:plan take:take];
+    }
+    [lane stop];
+}
+
 @end
 
-static Strip *strip;
+static Strip *strip, *portraits;
 
 void lens_strip(uint32_t n, uint32_t w, uint32_t h) {
     if (strip) strip->stop = true;
@@ -86,20 +117,28 @@ void lens_strip(uint32_t n, uint32_t w, uint32_t h) {
 }
 
 int32_t lens_strip_take(uint8_t *rgba, size_t cap) {
-    if (!strip) return -1;
-    os_unfair_lock_lock(&strip->lock);
-    NSNumber *i = strip->ready.keyEnumerator.nextObject;
-    NSData *pixels = i ? strip->ready[i] : nil;
-    if (i) [strip->ready removeObjectForKey:i];
-    os_unfair_lock_unlock(&strip->lock);
-    if (!i) return -1;
-    memcpy(rgba, pixels.bytes, MIN(cap, pixels.length));
-    return i.intValue;
+    return strip ? [strip take:rgba cap:cap] : -1;
 }
+
+void lens_portraits(double at, const Style *styles, size_t n, uint32_t w, uint32_t h) {
+    if (portraits) portraits->stop = true;
+    portraits = nil;
+    Take *take = open_take();
+    if (!take || !take->camera || open_plan.count == 0) return;
+    Strip *s = portraits = [Strip new];
+    s->w = w, s->h = h;
+    s->ready = [NSMutableDictionary dictionary];
+    Frame frame = ((const Frame *)open_plan->frames.bytes)[[open_plan at:at]];
+    NSData *list = [NSData dataWithBytes:styles length:n * sizeof *styles];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [s run:take frame:frame styles:list]; });
+}
+
+int32_t lens_portrait_take(uint8_t *rgba, size_t cap) { return portraits ? [portraits take:rgba cap:cap] : -1; }
 
 void stop_strip(void) {
     if (strip) strip->stop = true;
-    strip = nil;
+    if (portraits) portraits->stop = true;
+    strip = portraits = nil;
 }
 
 // Peaks for each hundredth of a second of a track, 0..1.

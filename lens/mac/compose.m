@@ -29,11 +29,12 @@ static id<MTLFunction> shader_function(NSString *name) {
             abort();
         }
     });
-    // `compose` is made twice, so that a take without covers does not pay for them.
-    bool covers = [name isEqual:@"compose covers"];
+    // `compose` is made once for each mix of these, so that a take without them does not pay for them.
+    bool covers = [name containsString:@" covers"], bezel = [name containsString:@" bezel"];
     MTLFunctionConstantValues *with = [MTLFunctionConstantValues new];
     [with setConstantValue:&covers type:MTLDataTypeBool atIndex:0];
-    return [library newFunctionWithName:covers ? @"compose" : name constantValues:with error:NULL];
+    [with setConstantValue:&bezel type:MTLDataTypeBool atIndex:1];
+    return [library newFunctionWithName:covers || bezel ? @"compose" : name constantValues:with error:NULL];
 }
 
 // Pipelines are made once each, on first use, by whichever queue needs one first.
@@ -437,6 +438,7 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         .card = simd_make_float4((s->card.xy + s->card.zw / 2) * size, s->card.zw * size / 2),
         .screen = screen->source,
         .radius = s->radius * size.y,
+        .bezel = s->bezel * size.y,
         .shadow = s->shadow,
         .cur_alpha = f->cur_alpha,
         .levels = out.pixelFormat == MTLPixelFormatRGBA16Float ? 0 : 255,
@@ -485,7 +487,8 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [work renderCommandEncoderWithDescriptor:d];
-    [e setRenderPipelineState:drawing(boxes || loupes ? @"compose covers" : @"compose", out.pixelFormat)];
+    NSString *painter = [NSString stringWithFormat:@"compose%@%@", boxes || loupes ? @" covers" : @"", s->bezel > 0 ? @" bezel" : @""];
+    [e setRenderPipelineState:drawing(painter, out.pixelFormat)];
     [e setFragmentBytes:&shot length:sizeof shot atIndex:0];
     [e setFragmentBuffer:boxes offset:0 atIndex:1];
     [e setFragmentBuffer:weave offset:0 atIndex:2];

@@ -33,6 +33,31 @@ test "the picture keeps its aspect, sits in the middle and respects the padding"
     }
 }
 
+test "a phone is whole in its bezel on every canvas, its corners those of its display" {
+    // An iPhone, one with a home button, and an iPad, each of them also on its side.
+    for (short, long, scale, corner) in [(1206u32, 2622u32, 3.0f32, 0.14f32), (750u32, 1334u32, 2.0f32, 0.022f32), (1640u32, 2360u32, 2.0f32, 0.022f32)] {
+        for (w, h) in [(short, long), (long, short)] {
+            let take = reel.Take { w, h, scale, source: .Phone, ..take_of(5.0) }
+            let e = reel.Edit.fresh(take, [])
+            for aspect in [reel.Aspect.Auto, .Wide, .Classic, .Square, .Tall] {
+                for pad in [0.0f32, 0.1, 0.25] {
+                    e.look.aspect = aspect
+                    e.look.pad = pad
+                    let s = reel.style(take, e)
+                    let c = s.card.to_array()
+                    let (card_w, card_h) = (c[2] * s.aspect, c[3])
+                    assert (card_w / card_h - w.to_f32() / h.to_f32()).abs() < 1e-4
+                    let least = std.f32.min(card_w, card_h)
+                    assert s.bezel > 0.03 * least && s.bezel < 0.05 * least && (s.radius - corner * least).abs() < 1e-4
+                    let margin = std.f32.min(c[0] * s.aspect, c[1]) - s.bezel
+                    assert (margin - pad * std.f32.min(s.aspect, 1.0)).abs() < 1e-5
+                }
+            }
+        }
+    }
+    assert reel.style(take_of(5.0), reel.Edit.fresh(take_of(5.0), [])).bezel == 0.0
+}
+
 test "lengths scale with the picture, so they look the same at any padding" {
     let take = take_of(5.0)
     let e = reel.Edit.fresh(take, [])
