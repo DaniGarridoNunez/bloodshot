@@ -31,6 +31,7 @@ typedef struct { double a, b; } Gap;
     bool ending, discard;
     NSString *trouble;
     id awake; // keeps the display on
+    id away; // hears when the Mac is locked
 
     Pointer *pointer;
     CGPoint seen_at;
@@ -48,6 +49,9 @@ typedef struct { double a, b; } Gap;
     NSMutableData *events;
 }
 
+// A test cannot lock the Mac, so with VIAL_FAKE it is told within the program.
+static NSNotificationCenter *locks(void) { return fake_devices ? NSNotificationCenter.defaultCenter : NSDistributedNotificationCenter.defaultCenter; }
+
 - (instancetype)initWith:(Capture)c folder:(NSURL *)dir {
     self = [super init];
     what = c, folder = dir, with_mic = mic_state() != CLOSED && mic_state() != DEAD;
@@ -63,6 +67,9 @@ typedef struct { double a, b; } Gap;
                                                  completionHandler:^(SCShareableContent *all, NSError *error) {
         dispatch_async(self->queue, ^{ [self open:all error:error]; });
     }];
+    // Nobody wants the lock screen in a video. It stays paused after that, so nothing is recorded unasked.
+    __weak Recorder *me = self;
+    away = [locks() addObserverForName:@"com.apple.screenIsLocked" object:nil queue:nil usingBlock:^(NSNotification *n) { [me pause:true]; }];
     dispatch_after(dispatch_time(0, 6 * NSEC_PER_SEC), queue, ^{
         if (self->start == INFINITY) [self endAt:0 because:@"No picture arrived. Is the window minimised, or the display asleep?"];
     });
@@ -431,6 +438,7 @@ static NSString *explain(NSError *e) {
 - (void)finish {
     if (timer) dispatch_source_cancel(timer);
     if (awake) [NSProcessInfo.processInfo endActivity:awake];
+    [locks() removeObserver:away];
     // Both hold on to the recorder, which holds on to them.
     SCStream *last = stream;
     [last stopCaptureWithCompletionHandler:^(NSError *e) { (void)last; }];
