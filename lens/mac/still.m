@@ -90,6 +90,10 @@ static Edited edited(int take) {
     return e;
 }
 
+static bool same(Edited a, Edited b) {
+    return a.file == b.file && a.at.tv_sec == b.at.tv_sec && a.at.tv_nsec == b.at.tv_nsec && !a.waits && !b.waits;
+}
+
 void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n) {
     static dispatch_group_t making;
     static dispatch_queue_t queue;
@@ -108,18 +112,21 @@ void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n) {
     Edited of = edited(take);
     dispatch_group_async(making, queue, ^{
         dispatch_sync(loading(), ^{});
-        CGImageRef image = picture(plan, o.take, at, w, h);
+        // An agent that changes one thing after the other needs only the last.
+        CGImageRef image = same(of, edited(take)) ? picture(plan, o.take, at, w, h) : NULL;
         int look = image && (!mkdirat(take, "QuickLook", 0755) || errno == EEXIST) ? openat(take, "QuickLook", O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
         if (look >= 0) {
             NSDictionary *fine = @{ (id)kCGImageDestinationLossyCompressionQuality: @0.85 }, *small = @{ (id)kCGImageDestinationLossyCompressionQuality: @0.85, (id)kCGImageDestinationImageMaxPixelSize: @1024 };
             // The Finder looks at the time of the recording's folder to know that there is a new one, and that
             // changes with every file that comes or goes right in it.
-            put(encoded(image, UTTypeJPEG, fine), take, look, "Preview.jpg");
-            put(encoded(image, UTTypeJPEG, small), take, look, "Thumbnail.jpg");
-            // Somebody may have hidden something meanwhile. Whoever writes an edit takes the pictures away after it, so
-            // none of an older one stays, whichever of the two comes last.
-            Edited now = edited(take);
-            if (now.waits || now.file != of.file || now.at.tv_sec != of.at.tv_sec || now.at.tv_nsec != of.at.tv_nsec) unlinkat(look, "Preview.jpg", 0), unlinkat(look, "Thumbnail.jpg", 0);
+            NSData *preview = encoded(image, UTTypeJPEG, fine), *thumbnail = encoded(image, UTTypeJPEG, small);
+            // Somebody may have hidden something meanwhile, also between these two looks. Whoever writes an edit takes
+            // the pictures away after it, so none of an older one stays, whichever of the two comes last.
+            if (same(of, edited(take))) {
+                put(preview, take, look, "Preview.jpg");
+                put(thumbnail, take, look, "Thumbnail.jpg");
+                if (!same(of, edited(take))) unlinkat(look, "Preview.jpg", 0), unlinkat(look, "Thumbnail.jpg", 0);
+            }
             close(look);
         }
         CGImageRelease(image);
