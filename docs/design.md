@@ -35,6 +35,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `take.json` | Vial | `reel.Take` |
 | `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
 | `edit.json` | Vial | `reel.Edit` |
+| `left.json` | `vial` | The output second at which the editor was closed. Absent until then |
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |

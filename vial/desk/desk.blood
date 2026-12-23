@@ -45,6 +45,8 @@ pub enum Msg {
     Sized { w: f32, h: f32, scale: f32 }
 
     Play
+    /// Plays what the message is about: the next place where something was cut, or the selected zoom.
+    See
     /// Moves the playhead by seconds.
     Step(f64)
     Go(f64)
@@ -177,6 +179,8 @@ pub struct Desk {
     /// The playhead in output seconds.
     at: f64 = 0.0
     playing: bool = false
+    /// A part of the video plays to be judged: until this output second, and then the playhead goes to the other.
+    trial: Option<(f64, f64)> = .None
     /// The host still has to be told about `at`.
     sought: bool = false
     /// The camera was just put somewhere. It is shown there until the playhead moves, also when it
@@ -349,12 +353,35 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
 
 fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
     if on && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
+    d.trial = .None
     d.playing = on
     d.follow = on
     d.prose.follow = d.prose.follow || on
     d.placed = false
     d.send(d.aiming())
     lens.Host.play(on)
+}
+
+/// Plays from output second `a` to `b`, and leaves the playhead at `then`.
+priv fn Desk.try_out(mut d: vial.desk.Desk, a: f64, b: f64, then: f64) needs { lens.Host } {
+    if d.playing { d.play(false) }
+    d.seek(a)
+    d.play(true)
+    d.trial = .Some((std.num.min<f64>(b, d.edit.duration()), then))
+}
+
+/// Plays what the message on the picture is about.
+fn Desk.see(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.note is .Some(n) && !n.cuts.is_empty() {
+        // Each press goes on to the next one.
+        let t = n.cuts.find({ t => t > d.at + 0.05 }) ?? n.cuts[0]
+        d.try_out(t - 1.5, t + 1.5, t + 0.1)
+        d.note = .Some(vial.desk.Note { until: d.now + 12.0, ..n.clone() })
+    } else if d.aiming() {
+        let .Some(p) = d.pick else { return }
+        let s = vial.desk.span(d.edit, p)
+        d.try_out(s.a - 0.3, s.b + 0.6, vial.desk.settled(s))
+    }
 }
 
 fn Desk.droppable(d: vial.desk.Desk) -> bool {
@@ -401,7 +428,21 @@ fn Desk.tighten(mut d: vial.desk.Desk) {
     d.slide_from(d.old.clone())
     if cuts + runs > 0 { d.pick = .None }
     d.keep()
-    if cuts + runs == 0 { d.say("No pauses to cut.", .None) } else { d.say("${told(cuts, runs)} ${shorter(before - d.edit.duration())}", .Undo) }
+    if cuts + runs == 0 { d.say("No pauses to cut.", .None); return }
+    d.say("${told(cuts, runs)} ${shorter(before - d.edit.duration())}", .Undo)
+    if d.note is .Some(n) { d.note = .Some(vial.desk.Note { cuts: cut_out(d.old, d.edit), ..n.clone() }) }
+}
+/// Where in `now` something is gone that `was` had, in output seconds. It may be the start or the end.
+priv fn cut_out(was: reel.Edit, now: reel.Edit) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let (t, before): (f64, f64) = (0.0, 0.0)
+    for c in now.clips {
+        if was.to_out(c.at.a) - before > 0.05 { out.push(t) }
+        t += c.length()
+        before = was.to_out(c.at.b)
+    }
+    if was.duration() - before > 0.05 { out.push(t) }
+    out
 }
 priv fn told(cuts: u32, runs: u32) -> str {
     let pauses = if cuts == 1 { "Cut 1 pause" } else { "Cut $cuts pauses" }
@@ -499,13 +540,16 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .CloseAnyway => d.go()
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
         .Play => { let on = !d.playing; d.play(on) }
+        .See => d.see()
         .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
         .Go(t) => { d.seek(t); d.reveal() }
         .Tighten => d.tighten()
         .Split => {
             d.begin()
-            if d.edit.split(d.at) { d.pick = .None }
+            let done = d.edit.split(d.at)
+            if done { d.pick = .None }
             d.keep()
+            if !done { d.say("There is a cut here already. Go where you want one.", .None) }
         }
         .AddZoom => d.add(.Zooms, d.at)
         .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
@@ -535,12 +579,13 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .More => d.more = !d.more
         .Turn { knob, to, hold } => {
             let held = d.changing
+            if !held { d.look_at_camera(knob.of_camera()) }
             d.begin()
             // An `Up` on its own is a key press: a whole change. After a drag it only ends it.
             if !(hold is .Up) || !held { knob.set(mut d.edit, d.pick, to); d.hug(); d.reseat() }
             if hold is .Up { d.keep(); if held { c.focus(ui.Id.none()) } }
         }
-        .Choose(x) => { d.begin(); d.choose(x); d.hug(); d.keep() }
+        .Choose(x) => { if x is .Follow(false) && d.playing { d.play(false) }; d.look_at_camera(x.of_camera()); d.begin(); d.choose(x); d.hug(); d.keep() }
         .Look(m) => { if m is .Keep(field) { c.after(std.time.millis(1), .Caret(field)) }; d.dress(m) }
         .PickImage => d.wishes.push(.Image)
         .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
@@ -684,6 +729,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
         d.at = p.at
         d.playing = p.playing == 1
         if d.follow { d.reveal() }
+        if d.trial is .Some((end, then)) && (d.at >= end || !d.playing) { d.play(false); d.seek(then); d.reveal() }
     }
     d.drift(dt)
     d.read_along(dt)

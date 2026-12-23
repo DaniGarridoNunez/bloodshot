@@ -42,6 +42,25 @@ pub fn Knob.spec(k: vial.desk.Knob) -> vial.desk.KnobSpec {
     }
 }
 
+/// What of the camera has to be in the picture for a change to be seen.
+@derive(Copy, Eq, Show)
+pub enum Seen { Nothing, Camera, Corner }
+
+fn Knob.of_camera(k: vial.desk.Knob) -> vial.desk.Seen {
+    match k {
+        .CamSize | .Round | .Border | .CamShadow => .Corner
+        .Crop | .Light | .Warmth | .Contrast => .Camera
+        _ => .Nothing
+    }
+}
+fn Choice.of_camera(c: vial.desk.Choice) -> vial.desk.Seen {
+    match c {
+        .Shape(_) | .Spot { .. } | .BorderColor(_) => .Corner
+        .Mirror(_) | .Middle(_) | .Grade(_) | .Back(_) => .Camera
+        _ => .Nothing
+    }
+}
+
 /// The value as a person reads it.
 pub fn Knob.show(k: vial.desk.Knob, x: f32) -> str {
     match k {

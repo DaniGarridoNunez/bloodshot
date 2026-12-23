@@ -54,6 +54,17 @@ test "a recording that could not be saved at first is whole after the next chang
     }
 }
 
+test "a video opens where it was closed, and from the start once it was seen to its end" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/r/Demo.vial")?
+        assert vial.left("/r/Demo.vial") == 0.0
+        vial.leave("/r/Demo.vial", 12.5, 60.0)?
+        assert vial.left("/r/Demo.vial") == 12.5
+        vial.leave("/r/Demo.vial", 60.0, 60.0)?
+        assert vial.left("/r/Demo.vial") == 0.0
+    }
+}
+
 test "a damaged edit still opens the recording" {
     provide { std.sys.MemFs() } {
         let p = sample()

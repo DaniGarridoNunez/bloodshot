@@ -294,6 +294,50 @@ test "a zoom that holds a point is aimed on the whole picture, and played with i
     }
 }
 
+test "an aimed zoom is played on request, and is there to be aimed again after it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        send(mut d, .Play)
+        // Choosing a spot needs a picture that stands still.
+        send(mut d, .Choose(.Follow(false)))
+        assert d.aiming() && !d.playing
+        send(mut d, .See)
+        assert d.playing && d.at < 10.0 && !d.aiming()
+        lens.Fake.world({ mut w => w.play.at = 14.7 })
+        d.tick(9.0)
+        assert !d.playing && d.aiming() && d.at > 10.0 && d.at < 14.0
+    }
+}
+
+test "a change to the camera is shown where the camera can be seen" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.edit.scenes = [reel.Scene { at: reel.Span { a: 20.0, b: 30.0 }, shot: .Full }]
+        send(mut d, .Go(22.0))
+        send(mut d, .Turn { knob: .CamSize, to: 0.3, hold: .Up })
+        assert d.at < 20.0 && d.at > 19.0
+        send(mut d, .Go(29.0))
+        send(mut d, .Choose(.Shape(.Circle)))
+        assert d.at > 30.0 && d.at < 32.0
+        // What shows on a whole picture of the camera as well leaves the playhead alone.
+        send(mut d, .Go(25.0))
+        send(mut d, .Choose(.Mirror(false)))
+        assert d.at == 25.0
+    }
+}
+
+test "a split that would do nothing says where to go" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Split)
+        assert d.edit.clips.len() == 1 && d.note is .Some(_)
+        send(mut d, .Go(30.0))
+        send(mut d, .Split)
+        assert d.edit.clips.len() == 2 && d.note is .None
+    }
+}
+
 test "the camera is dragged on the picture and settles in the corner" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -443,6 +487,29 @@ test "an export that is refused is not taken for the one that runs" {
     }
 }
 
+/// What `guess` says for the demo video of `scripts/pictures.sh`, 17.7 s long, with its zooms or as a still.
+priv fn gif_guess(w: u32, h: u32, fps: u32, zooms: bool, camera: bool) -> f64 needs { lens.Host } {
+    let (z, c) = (reel.Zoom { at: reel.Span { a: 1.4, b: 12.3 } }, reel.Zoom { at: reel.Span { a: 14.2, b: 17.7 } })
+    // Somebody who goes across the screen all the time, which is what makes a zoom move.
+    let events = [reel.Event { t: i.to_f64() * 0.05, x: 0.5 + 0.3 * (i.to_f32() * 0.03).sin(), y: 0.5, kind: reel.MOVE, arg: 0 } for i in 0..354]
+    let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 17.7 } }], zooms: if zooms { [z, c] } else { [] } }
+    e.camera.show = camera
+    let d = vial.desk.Desk.open("/t.vial", reel.Take { duration: 17.7, ..take_of() }, events, e)
+    d.tick(1.0)
+    vial.desk.guess(lens.Export { w, h, fps, quality: 0.5, codec: lens.GIF }, 17.7, d.frames)
+}
+/// Within a third of what came out.
+priv fn about(guess: f64, bytes: f64) -> bool { guess > bytes * 0.67 && guess < bytes * 1.5 }
+
+test "the size of a GIF is guessed from what moves in it" {
+    provide { lens.Host.Memory } {
+        assert about(gif_guess(1920, 1242, 12, true, true), 15.95e6)
+        assert about(gif_guess(1112, 720, 25, true, true), 12.86e6)
+        assert about(gif_guess(1112, 720, 12, false, true), 1.49e6)
+        assert about(gif_guess(1112, 720, 12, false, false), 1.06e6)
+    }
+}
+
 test "a GIF is offered at speeds it can have" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -543,6 +610,29 @@ test "T cuts the pauses in one step, says so, and the clips glide together" {
         assert (if d.note is .Some(n) { n.text } else { "" }) == "No pauses to cut."
         send(mut d, .Undo)
         assert d.edit == before
+        assert d.note is .None
+    }
+}
+
+test "what was cut can be seen, one place after the other, for as long as the message is there" {
+    provide { lens.Host.Memory } {
+        talk()
+        let d = desk()
+        send(mut d, .Tighten)
+        let cuts: Vec<f64> = if d.note is .Some(n) { n.cuts.clone() } else { [] }
+        // The start, the two places between the clips, and the end.
+        assert cuts.len() == 4 && cuts[0] == 0.0 && close(cuts[3], d.edit.duration())
+        assert close(cuts[1], d.edit.clips[0].length())
+        d.tick(2.0)
+        send(mut d, .Go(1.0))
+        for i in [1u64, 2] {
+            send(mut d, .See)
+            assert d.playing && close(d.at, std.num.max<f64>(cuts[i] - 1.5, 0.0))
+            lens.Fake.world({ mut w => w.play.at = cuts[i] + 1.6 })
+            d.tick(5.0 * i.to_f64())
+            assert !d.playing && close(d.at, cuts[i] + 0.1) && d.note is .Some(_)
+        }
+        d.tick(40.0)
         assert d.note is .None
     }
 }
