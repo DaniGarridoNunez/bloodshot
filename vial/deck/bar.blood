@@ -55,6 +55,10 @@ priv fn keys(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
             v.key(.Down, ui.Mods {}, .Step(1))
             v.key(.Up, ui.Mods {}, .Step(-1))
         }
+        if o is .Menu { of: .More, row: .Some(i) } && d.rows(.More)[i].does is .Recent(n) {
+            v.key(letter('r'), ui.Mods { cmd: true }, .Handle(.Reveal, n))
+            v.key(.Backspace, ui.Mods { cmd: true }, .Handle(.Trash, n))
+        }
     }
     if d.stage is .Tape { ask: .None, .. } {
         v.key(letter('z'), ui.Mods {}, .Mark(false))

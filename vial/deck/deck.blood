@@ -122,6 +122,10 @@ pub enum Msg {
     Row(Option<u64>)
     Step(i32)
     Choose(u64)
+    /// The pointer is on this button of a recording's line.
+    Reach(u64, vial.deck.Tool)
+    /// That button, for this one of `Deck.recent`.
+    Handle(vial.deck.Tool, u64)
 
     /// Choosing what to record. Spots are points of the whole desktop.
     Light(Option<u64>)
@@ -222,8 +226,13 @@ pub enum Wish {
     Edit(vial.deck.Done)
     /// Let the person choose an earlier recording.
     Browse
-    /// Open this one of `Deck.recent`.
     Open(str)
+    /// The more menu opens: bring `Deck.recent` up to date with `Deck.shelve`.
+    Recent
+    /// Show this in the Finder.
+    Reveal(str)
+    /// Move this to the Trash.
+    Trash(str)
     /// Put this on the clipboard.
     Copy(str)
     /// Answered with `Msg.Write`.
@@ -264,8 +273,9 @@ pub struct Hint {
 pub struct Deck {
     pub prefs: vial.deck.Prefs
     pub wishes: Vec<vial.deck.Wish> = []
-    /// The folders of the latest recordings, newest first. The app keeps it.
-    pub recent: Vec<str> = []
+    /// The latest recordings, newest first.
+    recent: Vec<vial.deck.Past> = []
+    reach: Option<vial.deck.Tool> = .None
     pub found: str = ""
     pub stage: vial.deck.Stage = .Ready(.Bare)
     /// Why it went wrong, in one sentence.
@@ -416,8 +426,16 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
         .Open(of) => if d.stage is .Ready(o) {
             let shut = o is .Menu { of: was, .. } && was == of
             d.stage = .Ready(if shut { .Bare } else { .Menu { of, row: d.chosen(of) } })
+            d.reach = .None
+            if of == .More && !shut {
+                // The window that had them is gone.
+                for p in mut d.recent { p.image = ui.ImageId.none() }
+                d.wishes.push(.Recent)
+            }
         }
-        .Row(row) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row }) }
+        .Row(row) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row }); d.reach = .None }
+        .Reach(i, tool) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row: .Some(i) }); d.reach = .Some(tool) }
+        .Handle(tool, i) => if d.stage is .Ready(.Menu { .. }) { d.handle(tool, i) }
         .Step(by) => if d.stage is .Ready(.Menu { of, row }) {
             let n = d.rows(of).len().to_i64()
             let at = match row { .Some(i) => i.to_i64() + by.to_i64(), .None => if by > 0 { 0i64 } else { n - 1 } }
@@ -545,6 +563,7 @@ priv fn record(mut d: vial.deck.Deck) needs { lens.Host } {
 }
 
 priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.Host } {
+    let was = d.stage
     d.stage = .Ready(.Bare)
     match d.rows(of)[i].does {
         .Without => if of == .Camera { d.prefs.camera = "" } else { d.prefs.mic = "" }
@@ -552,7 +571,7 @@ priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.H
             else { d.prefs.mic = lens.text(d.mics[n].id); need(mut d, lens.MIC) }
         .Notes => d.prefs.notes.open = !d.prefs.notes.open
         .Browse => d.wishes.push(.Browse)
-        .Recent(n) => d.wishes.push(.Open(d.recent[n].clone()))
+        .Recent(n) => if d.recent[n].gone { d.stage = was } else { d.wishes.push(.Open(d.recent[n].dir.clone())) }
         .Quiet => d.prefs.quiet = !d.prefs.quiet
         .Hide => d.stage = .Hidden
         .Quit => d.wishes.push(.Quit)

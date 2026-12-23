@@ -35,6 +35,9 @@ priv const DEVICES: f32 = PAD + 3.0 * SEG_W + 4.0 + FAR
 priv const FULL_W: f32 = DEVICES + 3.0 * BUTTON + 2.0 * NEAR + FAR + RECORD_W + NEAR + BUTTON + PAD
 pub const MENU_W: f32 = 288.0
 pub const ROW_H: f32 = 30.0
+/// A line with a picture, and the room for a hairline between two groups of lines.
+pub const PAST_H: f32 = 44.0
+pub const RULE_H: f32 = 9.0
 pub const MENU_PAD: f32 = 6.0
 
 /// A window's place, moving as one.
@@ -157,7 +160,15 @@ pub struct Row {
     pub label: str
     pub keys: str = ""
     pub on: bool = false
+    /// The first of a group, with a hairline above it.
+    pub apart: bool = false
     pub does: vial.deck.Does
+}
+fn Row.high(r: vial.deck.Row) -> f32 { if r.does is .Recent(_) { PAST_H } else { ROW_H } }
+fn high(rows: Vec<vial.deck.Row>) -> f32 {
+    let h: f32 = 2.0 * MENU_PAD
+    for r in rows { h += r.high() + if r.apart { RULE_H } else { 0.0 } }
+    h
 }
 
 /// What choosing a line does. The numbers count in `Deck.cameras` or `mics`, and in `recent`.
@@ -167,10 +178,11 @@ pub enum Does { Without, Use(u64), Notes, Browse, Recent(u64), Quiet, Hide, Quit
 fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let what = match of {
         .More => {
-            let out: Vec<vial.deck.Row> = [vial.deck.Row { symbol: "text.alignleft", label: "Speaker Notes", keys: "N", does: .Notes }, vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O", does: .Browse }]
-            for i in 0..d.recent.len() { out.push(vial.deck.Row { symbol: "film", label: title(d.recent[i]), does: .Recent(i) }) }
+            let out = [vial.deck.Row { label: d.recent[i].name.clone(), does: .Recent(i) } for i in 0..d.recent.len()]
+            out.push(vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O", does: .Browse })
+            out.push(vial.deck.Row { symbol: "text.alignleft", label: "Speaker Notes", keys: "N", apart: true, does: .Notes })
             out.push(vial.deck.Row { symbol: "bell.slash", label: "Hide Notifications", keys: if d.prefs.quiet { "On" } else { "Off" }, does: .Quiet })
-            out.push(vial.deck.Row { symbol: "eye.slash", label: "Hide This Bar", keys: "esc", does: .Hide })
+            out.push(vial.deck.Row { symbol: "eye.slash", label: "Hide This Bar", keys: "esc", apart: true, does: .Hide })
             out.push(vial.deck.Row { symbol: "power", label: "Quit Vial", keys: "⌘Q", does: .Quit })
             return out
         }
@@ -186,8 +198,8 @@ fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
 }
 priv fn a_choice(label: str, on: bool, does: vial.deck.Does) -> vial.deck.Row { vial.deck.Row { symbol: if on { "checkmark" } else { "" }, label: label.clone(), on, does } }
 
-/// What a recording is called: its folder's name.
-fn title(dir: str) -> str {
+/// The name of a recording's folder.
+pub fn title(dir: str) -> str {
     let path = std.text.split(dir, "/")
     std.text.replace(path[path.len() - 1], ".vial", "")
 }
@@ -264,7 +276,7 @@ fn short(text: str, room: f32) -> str {
         if wide(more) + 11.0 > room { break }
         out = more
     }
-    "$out…"
+    "${std.text.trim(out)}…"
 }
 
 /// How wide `vial.kit.pill` comes out.
@@ -315,7 +327,7 @@ fn Deck.menu_rect(d: vial.deck.Deck, of: vial.deck.Menu) -> vial.deck.Rect {
         .Mic => DEVICES + BUTTON * 1.5 + NEAR
         .More => FULL_W - PAD - BUTTON / 2.0
     }
-    let all = d.off_bar(x, MENU_W, d.rows(of).len().to_f32() * ROW_H + 2.0 * MENU_PAD)
+    let all = d.off_bar(x, MENU_W, high(d.rows(of)))
     // It grows from the side the bar is on.
     let h = 24.0 + (all.h - 24.0) * d.grow.at(d.now)
     vial.deck.Rect { y: if all.y < d.bar.at(d.now).y { all.y + all.h - h } else { all.y }, h, ..all }

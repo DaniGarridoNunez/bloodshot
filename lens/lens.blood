@@ -221,6 +221,8 @@ pub service Host {
     fn pointer(mut out: [f32])
     /// Free bytes on the disk that recordings go to.
     fn space() -> u64
+    /// Moves a file or folder to the Trash. False when it is still where it was.
+    fn trash(path: str) -> bool
 
     /// Starts listing displays, windows, cameras and microphones.
     fn scan()

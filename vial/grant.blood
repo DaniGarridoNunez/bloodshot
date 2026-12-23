@@ -14,13 +14,16 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 try { vial.draft(done.dir, vial.Draft { take: done.take, camera: done.look })? } catch { _ => {} }
             }
             .Edit(done) => {
-                done.take.created_ms = now_ms()
+                done.take.created_ms = now_ms() - (done.take.duration * 1000.0).to_u64()
                 let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
                 try { vial.save(p)? } catch { _ => {} }
                 edit(mut s, move p)
             }
             .Browse => vial.browse(mut r, mut s)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
+            .Recent => { s.deck.shelve(vial.recent()); r.invalidate_all() }
+            .Reveal(dir) => try { ui.desktop.reveal_file(dir)? } catch { _ => {} }
+            .Trash(dir) => if !lens.Host.trash(dir) { s.deck.complain("That recording could not be moved to the Trash."); r.invalidate_all() }
             .Copy(text) => { let _ = r.with_window(vial.Win.Deck(.Bar)) { mut w => let _ = w.clipboard_write(text) } }
             .Paste => {
                 let had: Vec<str> = []
@@ -58,7 +61,6 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Close => {
                     lens.Host.close()
                     s.desk.clear()
-                    s.deck.recent = vial.recent()
                     match std.mem.replace(mut s.after, .Bar) {
                         .Bar => tell(mut r, mut s, .Deck(.Show))
                         .Open(next) => s.open = .Some(next)

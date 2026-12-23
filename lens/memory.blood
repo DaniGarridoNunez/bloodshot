@@ -67,6 +67,9 @@ pub layer Host.Memory: Host, Fake {
         out[0] = at[0]
         out[1] = at[1]
     }
+    fn trash(path: str) -> bool {
+        std.sync.Shared.with_mutex<World, bool>(mac, { mut w => w.calls.push("trash $path"); w.error == "" })
+    }
     fn space() -> u64 { std.sync.Shared.with_mutex<World, u64>(mac, { mut w => w.space }) }
     fn scan() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("scan") })

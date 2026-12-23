@@ -234,3 +234,7 @@ size_t lens_targets(Target *out, size_t cap) { return copy_rows(&targets, out, s
 size_t lens_devices(uint32_t what, Device *out, size_t cap) {
     return copy_rows(what == CAMERA ? &cameras : &mics, out, sizeof *out, cap);
 }
+
+bool lens_trash(Bytes path, size_t n) {
+    return [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:text(path, n)] resultingItemURL:nil error:nil];
+}

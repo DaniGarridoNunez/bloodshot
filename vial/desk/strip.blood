@@ -2,7 +2,7 @@
 namespace vial.desk
 
 /// Pixel height of one picture: twice the clip lane.
-const TALL: u32 = 108u32
+pub const TALL: u32 = 108u32
 priv const LOUD: u64 = 3000
 
 pub struct Strip {
