@@ -1099,11 +1099,11 @@ test "a shortcut in the middle of a drag does not end it half way" {
     }
 }
 
-test "there is a page for captions wherever there is sound" {
+test "there is a page for captions wherever there is sound, and one for music everywhere" {
     provide { lens.Host.Memory } {
         for (system, mic) in [(true, false), (false, true), (false, false)] {
             let d = vial.desk.Desk.open("/t.vial", reel.Take { system, mic, ..take_of() }, [], reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] })
-            assert d.pages().contains(.Words) == (system || mic)
+            assert d.pages().contains(.Words) == (system || mic) && d.pages().contains(.Sound)
         }
     }
 }

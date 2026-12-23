@@ -69,6 +69,8 @@ pub enum Msg {
     Menu(Option<(f32, f32)>)
     /// Cuts away what its clip has before the playhead, or after it.
     Shear(reel.Edge)
+    /// Opens the menu of the song at this point of the window.
+    AboutSong(f32, f32)
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
@@ -522,6 +524,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Redo => d.travel(false)
         .Escape => d.escape()
         .Take(p) => { d.pick = .Some(p); d.glance(p) }
+        .AboutSong(x, y) => d.menu = .Some((x, y))
         .Menu(at) => { d.menu = .None; if at is .Some((x, y)) { d.offer(x, y) } }
         .Shear(edge) => d.shear(edge)
         .Nudge { part, by } => d.nudge(part, by)

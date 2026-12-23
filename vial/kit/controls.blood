@@ -117,6 +117,11 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
 /// A labelled bar to drag. The whole bar is the handle and follows the pointer one to one.
 /// `shown` is the value as text.
 pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, vial.kit.Hold| -> Msg) {
+    vial.kit.slider_with(mut v, key, label, shown, w, value, lo, hi, send, { move _ => .Pass })
+}
+
+/// `input` sees every press and key before the slider does.
+pub fn slider_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, vial.kit.Hold| -> Msg, input: |move ui.InputEvent| -> ui.Reply<Msg>) {
     let share = ui.clamp01((value - lo) / (hi - lo))
     // One that goes both ways fills from its zero.
     let zero = std.num.max<f32>(0.0 - lo, 0.0) / (hi - lo)
@@ -147,7 +152,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32
             v.text("n", shown, v.style(ui.Style { font: vial.kit.digits(12.0), color: .Some(vial.kit.white(vial.kit.HALF)) }))
         }
     }
-    vial.kit.ringed(mut v)
+    v.on_input(input)
 }
 
 /// A row that turns something on or off. The whole row is the target.

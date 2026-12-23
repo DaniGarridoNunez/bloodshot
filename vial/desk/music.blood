@@ -92,7 +92,11 @@ fn music(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
     beside(mut v, "Remove the music") { mut v =>
         let name = one_line(mut v, m.name, SONG_W - 72.0)
-        vial.kit.slider(mut v, "level", name, vial.desk.Knob.Music.show(m.level), SONG_W, m.level, 0.0, 2.0, { to, hold => vial.desk.Msg.Turn { knob: .Music, to, hold } })
+        vial.kit.slider_with(mut v, "level", name, vial.desk.Knob.Music.show(m.level), SONG_W, m.level, 0.0, 2.0, { to, hold => vial.desk.Msg.Turn { knob: .Music, to, hold } }, { move ev => match ev.kind {
+            .Down { button: .Left, .. } if !ev.mods.ctrl => .Pass
+            .Down { button: .Left | .Right, .. } => .Send(.AboutSong(ev.rect.x + ev.x, ev.rect.y + ev.y))
+            _ => .Pass
+        } })
     }
     if d.take.mic || d.take.system { hint(mut v, "Gets quieter while somebody speaks.") }
 }

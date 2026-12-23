@@ -78,6 +78,19 @@ test "the slider and the cross change the song, one step each" {
     }
 }
 
+test "a right click on the song offers another one" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Music("/a.mp3"))
+        d.tick(1.1)
+        d.wishes.clear()
+        send(mut d, .AboutSong(1200.0, 240.0))
+        assert d.menu is .Some(_)
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.PickMusic)))
+        assert d.menu is .None && d.wishes[0] is .Music
+    }
+}
+
 test "a file that is no song changes nothing and is said" {
     provide { lens.Host.Memory } {
         let d = desk()
