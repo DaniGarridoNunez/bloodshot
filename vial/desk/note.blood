@@ -40,9 +40,10 @@ fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
         return .Some(vial.desk.Note { text: text.clone(), offer, until: 0.0 })
     }
     if d.note is .Some(_) { return d.note.clone() }
+    // Only here can it be stopped, and it is soon over.
+    if d.adding is .Some(p) { return .Some(vial.desk.Note { text: "${if d.film == "" { "Adding the recording" } else { "Opening “${d.film}”" }}, ${(p * 100.0).to_u32()}%", offer: .Alone, until: 0.0 }) }
     if d.aiming() && d.grip is .None && !d.crop.on { return .Some(vial.desk.Note { text: "Drag the frame over what to show.", offer: .See, until: 0.0 }) }
     if d.finding is .Some(p) { return .Some(vial.desk.Note { text: "Looking for ${match d.seeks { .Faces => "faces", .Secrets => vial.desk.WANTED.clone(), .Word(w) => "“$w”" }}, ${(p * 100.0).to_u32()}%", offer: .Stop, until: 0.0 }) }
-    if d.adding is .Some(p) { return .Some(vial.desk.Note { text: "Adding the recording, ${(p * 100.0).to_u32()}%", offer: .Alone, until: 0.0 }) }
     .None
 }
 

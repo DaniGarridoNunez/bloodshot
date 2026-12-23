@@ -51,6 +51,21 @@ test "a recording comes in whole, in one step, and only one made for it goes to 
     }
 }
 
+test "a movie comes in from where it was made, and is let go of then" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        lens.Fake.world({ mut w => { w.made = "/tmp/y/movie.vial"; w.calls.clear() } })
+        add(mut s, of_film("Two.mov", lens.Adopted { seconds: 6.0, phase: lens.DONE, progress: 1.0, w: 800, h: 600, sound: 0 }, vial.Settings {}), false)
+        lens.Fake.world({ mut w => assert w.calls == ["join /r/One.vial /tmp/y/movie.vial"] })
+        films_made()?
+        settle(mut s)
+        assert [p.source for p in s.desk[0].take.parts] == [reel.Source.Display, .Movie] && s.desk[0].edit.clips.len() == 2
+        // It is in both of the films now, and never was in the list.
+        lens.Fake.world({ mut w => assert w.calls.contains("adopt_stop") && !w.calls.any({ c => c == "trash /tmp/y/movie.vial" }) })
+        assert vial.recent().is_empty()
+    }
+}
+
 test "what was said in both is there at once, and otherwise nothing claims to be" {
     provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
         let s = with_one_open()?

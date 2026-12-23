@@ -28,6 +28,10 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 }
                 if unsaved { tell(mut r, mut s, .Desk(.Kept(false))) }
             }
+            .Brought(film, a) => match keep_film(film, a, kept) {
+                .Some(p) => edit(mut s, move p, kept)
+                .None => { s.deck.complain("“$film” could not be kept. The disk may be full."); r.invalidate_all() }
+            }
             .Browse => vial.browse(mut r, mut s)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
             .Recent => { s.deck.shelve(vial.recent()); r.invalidate_all() }
@@ -115,11 +119,12 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     s.desk[i].shelve(move all)
                     r.invalidate_all()
                 }
-                .Browse => if pick("Add", vial.movies(), ["vial"]) is .Some(path) { tell(mut r, mut s, .Desk(.Add(.This(path)))) }
+                .Browse => if pick("Add", vial.movies(), openable()) is .Some(path) { tell(mut r, mut s, .Desk(.Add(.This(path)))) }
                 .Add(path) => {
-                    try { bring(mut s, vial.load(path)?) } catch { vial.NotARecording {} => s.desk[i].say("That recording can't be added. Part of it is missing.", .None) }
+                    if a_film(path) { fetch(path); s.desk[i].fetch(file_name(path)) } else { try { bring(mut s, vial.load(path)?) } catch { vial.NotARecording {} => s.desk[i].say("That recording can't be added. Part of it is missing.", .None) } }
                     r.invalidate_all()
                 }
+                .Brought(film, a) => add(mut s, of_film(film, a, kept), false)
                 .Joined => { settle(mut s); r.invalidate_all() }
                 .More => { s.after = .More; tell(mut r, mut s, .Desk(.Close)) }
                 .Close => {
@@ -145,8 +150,10 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         break
     }
     if std.mem.replace(mut s.open, .None) is .Some(dir) {
-        // The window stays, and with it what the last recording showed there.
-        try { edit(mut s, vial.load(dir)?, kept); for id in left { s.desk[0].spend(id) } } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
+        if a_film(dir) { fetch(dir); s.deck.fetch(file_name(dir)) } else {
+            // The window stays, and with it what the last recording showed there.
+            try { edit(mut s, vial.load(dir)?, kept); for id in left { s.desk[0].spend(id) } } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
+        }
         r.invalidate_all()
     }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
@@ -158,10 +165,10 @@ priv fn shown(path: str) -> bool needs { std.sys.Fs, ui.desktop.Host } { there(p
 
 priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
-/// Lets the person choose a recording to open.
+/// Lets the person choose a recording or a movie to open.
 pub fn browse(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.desktop.Host, lens.Host, std.sys.Env } {
     if s.deck.busy() { return }
-    if pick("Open", vial.movies(), ["vial"]) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
+    if pick("Open", vial.movies(), openable()) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
 }
 
 priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs { lens.Host, std.sys.Clock, std.sys.Env, std.sys.Fs } {

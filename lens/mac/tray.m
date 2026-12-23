@@ -30,7 +30,7 @@ static NSString *file;
     item.button.font = [NSFont monospacedDigitSystemFontOfSize:NSFont.systemFontSize weight:NSFontWeightMedium];
     menu = NSMenu.new;
     [self entry:@"New Recording" pick:PICK_NEW];
-    [self entry:@"Open Recording…" pick:PICK_OPEN];
+    [self entry:@"Open Recording or Video…" pick:PICK_OPEN];
     [menu addItem:NSMenuItem.separatorItem];
     [self entry:@"Quit Vial" pick:PICK_QUIT];
     return self;

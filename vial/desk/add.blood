@@ -71,26 +71,42 @@ fn Desk.extend(mut d: vial.desk.Desk, move m: vial.desk.AddMsg) needs { lens.Hos
 }
 priv const KEPT: str = "What you recorded is kept on its own."
 
+/// The movie of this name is being made a recording, which then comes in.
+pub fn Desk.fetch(mut d: vial.desk.Desk, film: str) {
+    d.expect(false)
+    d.film = film.clone()
+}
+
 /// The films of both are being made into one. `own` when the other one was recorded only for this.
 pub fn Desk.expect(mut d: vial.desk.Desk, own: bool) {
     d.adding = .Some(0.0)
     d.own = own
+    d.film = ""
     d.plus = false
     d.note = .None
 }
 
 fn Desk.forgo(mut d: vial.desk.Desk) needs { lens.Host } {
     lens.Host.join_stop()
+    lens.Host.adopt_stop()
     d.adding = .None
 }
 
 /// Looks how far that is. The new recording takes the place of this one when no hand is on it.
 fn Desk.gather(mut d: vial.desk.Desk) needs { lens.Host } {
     if d.adding is .None { return }
+    if d.film != "" {
+        let a = lens.nothing()
+        lens.Host.adopted(mut a)
+        d.adding = .Some(a.progress)
+        if a.phase == lens.FAILED { d.refuse(reason()) }
+        if a.phase == lens.DONE { d.wishes.push(.Brought(std.mem.take(mut d.film), a)) }
+        return
+    }
     let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
     lens.Host.joined(mut j)
     d.adding = .Some(j.progress)
-    if j.phase == lens.FAILED { d.refuse(reason()) }
+    if j.phase == lens.FAILED { lens.Host.adopt_stop(); d.refuse(reason()) }
     let busy = d.busy() || d.crop.on || d.typing is .Some(_) || d.playing || d.ship.phase is .Working || d.finding is .Some(_) || d.tune.coming is .Some(_) || d.leaving > 0 || d.closing || !d.wishes.is_empty()
     if j.phase == lens.DONE && !busy { d.wishes.push(.Joined) }
 }
@@ -207,7 +223,7 @@ fn draw_add(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                     line_of(mut v, "other$i", OTHER_H, "${o.name}, ${clock(o.length, false)}", .Other(i)) { mut v => other(o, mut v) }
                 }
                 if n > 0.0 { rule(mut v, "r1") }
-                line_of(mut v, "browse", ADD_H, "Other recording…", .Browse) { mut v => words(mut v, "folder", "Other recording…") }
+                line_of(mut v, "browse", ADD_H, "Recording or video…", .Browse) { mut v => words(mut v, "folder", "Recording or video…") }
             }
         }
     }

@@ -27,6 +27,8 @@ for group in look ink loupe crop text caption callout movie rest late still odd 
     running="$running $!"
 done
 for pid in $running; do wait "$pid" || bad=1; done
-for group in look ink loupe crop text caption callout movie rest late still odd voice song person face tone share join unjoined; do cat "$take/$group.log"; done
+# Movies from elsewhere. Needs ffmpeg, and the encoder of the Mac, which refuses when too many want it.
+{ scripts/movies.sh "$take/movies" && build/compose_test adopt "$take/movies"; } > "$take/adopt.log" 2>&1 || bad=1
+for group in look ink loupe crop text caption callout movie rest late still odd voice song person face tone share join unjoined adopt; do cat "$take/$group.log"; done
 build/compose_test play "$take" || bad=1
 exit $bad
