@@ -388,8 +388,11 @@ fn Desk.droppable(d: vial.desk.Desk) -> bool {
     if d.pick is .Some(p) { !(p.lane is .Clips) || d.edit.clips.len() > 1 } else { false }
 }
 
+const ALL_GONE: str = "Something has to stay in the video."
+
 fn Desk.delete(mut d: vial.desk.Desk) {
     let .Some(p) = d.pick else { return }
+    if !d.droppable() { d.say(ALL_GONE.clone(), .None); return }
     d.begin()
     match p.lane {
         .Clips => { let _ = d.edit.remove_clip(p.i) }
@@ -471,7 +474,7 @@ priv fn Desk.finish(mut d: vial.desk.Desk) needs { lens.Host } {
 
 /// Closes once everything is saved. It asks before it stops an export.
 priv fn Desk.leave(mut d: vial.desk.Desk) needs { lens.Host } {
-    if d.ship.phase is .Working && !d.ship.open { d.ship.open = true; return }
+    if d.ship.phase is .Working && !d.ship.open { d.ship.open = true; d.ship.leaving = true; return }
     d.finish()
     let asked = d.wishes.any({ w => w is .Keep(_) })
     // The disk may have room by now.
