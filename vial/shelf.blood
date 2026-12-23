@@ -156,21 +156,25 @@ pub fn keep(dir: str, e: reel.Edit) needs { std.sys.Fs } fails { std.sys.IoError
     std.sys.Fs.write_atomic("$dir/edit.json", e.encode())?
 }
 
-/// Drops the songs that were tried and not kept. Without an edit that can be read none is.
+/// Drops the songs that were tried and not kept. None is while there is an edit that cannot be read, because it may
+/// need one.
 pub fn sweep(dir: str) needs { std.sys.Fs } {
     try {
         let e = reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)?
         let used = if e.music is .Some(m) { m.file.clone() } else { "" }
-        for f in std.sys.Fs.list(dir)? { if f.name.starts_with(vial.desk.SONG) && f.name != used { std.sys.Fs.remove("$dir/${f.name}")? } }
+        let files = std.sys.Fs.list(dir)?
+        if files.any({ f => f.name == "edit$UNREADABLE" }) { return }
+        for f in files { if f.name.starts_with(vial.desk.SONG) && f.name != used { std.sys.Fs.remove("$dir/${f.name}")? } }
     } catch { _ => {} }
 }
 
-/// A missing or unreadable edit starts over: the recording itself is what must not be lost.
+/// A missing or unreadable edit starts over: the recording itself is what must not be lost. The
+/// unreadable one stays beside it.
 pub fn load(dir: str) -> vial.Project needs { std.sys.Fs } fails { NotARecording } {
     try {
         let take = reel.Take.decode(std.sys.Fs.read_text("$dir/take.json")?)?
         let events = try { reel.unpack_events(std.sys.Fs.read("$dir/events.bin")?)? } catch { _ => [] }
-        let edit = try { reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)? } catch { _ => reel.Edit.fresh(take, events) }
+        let edit = try { reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)? } catch { _ => { put_by("$dir/edit"); reel.Edit.fresh(take, events) } }
         vial.Project { dir: dir.clone(), take, events, edit }
     } catch { _ => fail vial.NotARecording {} }
 }
@@ -205,7 +209,14 @@ pub fn keep_face(dir: str, rgba: Vec<u8>) needs { std.sys.Fs } {
 }
 
 pub fn load_settings() -> vial.Settings needs { std.sys.Fs, std.sys.Env } {
-    try { std.json.decode<vial.Settings>(std.sys.Fs.read_text("${support()}/settings.json")?)? } catch { _ => vial.Settings {} }
+    try { std.json.decode<vial.Settings>(std.sys.Fs.read_text("${support()}/settings.json")?)? } catch { _ => { put_by("${support()}/settings"); vial.Settings {} } }
+}
+
+priv const UNREADABLE: str = "-unreadable.json"
+/// Moves a file that Vial cannot read out of the way of the next one it writes. A later Vial may have
+/// written it, and people keep their looks in it.
+priv fn put_by(name: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.rename("$name.json", "$name$UNREADABLE")? } catch { std.sys.IoError { .. } => {} }
 }
 
 pub fn save_settings(s: vial.Settings) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
