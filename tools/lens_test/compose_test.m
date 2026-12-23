@@ -1424,6 +1424,7 @@ static const Group groups[] = {
     { @"voice", { clean_voice } },
     { @"person", { cut_out, nobody } },
     { @"face", { faces } },
+    { @"tone", { looks } },
     { @"share", { share_sheet } },
 };
 

@@ -22,6 +22,14 @@ typedef struct {
     unsigned planar;       // 1 for luma and chroma planes, 0 for RGB, 2 for linear sRGB with premultiplied alpha.
 } Source;
 
+// How the colours of the camera change, in linear light.
+typedef struct {
+    simd_float3 gain;      // Times each channel. Grey stays as light as it was.
+    float lift;            // Light y goes to v / (v + (1 - y) ^ bend) with v = lift * y ^ bend: 0 and 1 stay
+    float bend;            // where they are, and nothing between them is lost.
+    float rich;            // Times how far a colour is from grey.
+} Tone;
+
 // What matte.m tells matte.metal.
 typedef struct {
     Source camera;
@@ -42,6 +50,7 @@ typedef struct {
     simd_float2 cursor_texels;
     Source screen;
     Source camera;
+    Tone tone;
     float radius;
     float shadow;
     float ring_radius;
@@ -51,6 +60,7 @@ typedef struct {
     float cam_border;
     float cam_shadow;
     float cam_squircle;
+    unsigned toned;        // 0 leaves the camera's colours alone.
     float levels;          // Steps to dither to. 0 for none.
     float dark;            // How much is dimmed outside of the lit boxes.
     unsigned hidden;       // How many boxes hide what is under them. They come first,

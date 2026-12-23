@@ -264,6 +264,20 @@ static simd_float4 linear(simd_float4 c) {
     return c;
 }
 
+static Tone tone_of(const Style *s) {
+    const float mid = 0.18f / (1 - 0.18f);
+    float light = s->cam_tone.x, warmth = s->cam_tone.y, tint = s->cam_tone.z, punch = s->cam_tone.w;
+    simd_float3 gain = simd_make_float3(exp2f(0.3f * warmth + 0.12f * tint), exp2f(-0.05f * warmth - 0.2f * tint), exp2f(-0.5f * warmth + 0.12f * tint));
+    float bend = exp2f(0.5f * punch);
+    return (Tone) {
+        .gain = gain / simd_dot(gain, simd_make_float3(0.2126f, 0.7152f, 0.0722f)),
+        // Middle grey stays where it is when only the contrast changes.
+        .lift = exp2f(1.4f * light) * powf(mid, 1 - bend),
+        .bend = bend,
+        .rich = 1 + (s->cam_color < 0 ? 1 : 0.5f) * s->cam_color,
+    };
+}
+
 static Pose pose(const Frame *f, const Style *s, simd_float2 size) {
     // The backdrop is further away: it grows less than the picture, and slides exactly as much as
     // keeps its edge out of sight whenever the picture's canvas fills the view. It never gets smaller
@@ -436,6 +450,8 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         shot.cam_border_rgba = linear(s->cam_border_rgba);
         shot.cam_shadow = s->cam_shadow * rim;
         shot.cam_squircle = s->cam_squircle;
+        shot.toned = simd_any(s->cam_tone != 0) || s->cam_color != 0;
+        if (shot.toned) shot.tone = tone_of(s);
         // It was not there before, so it has come from nowhere.
         if (last->cam_alpha <= 0) shot.was.cam = shot.now.cam;
     }

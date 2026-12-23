@@ -15,6 +15,7 @@ test "an edit survives a round trip" (seed: u64) {
     e.camera.shape = .Portrait
     e.camera.dodge = false
     e.camera.back = .Remove
+    e.camera.tone = reel.grades()[4].tone
     e.pointer.loop = true
     e.sound.clean = true
     e.keys.show = true

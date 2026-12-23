@@ -123,6 +123,18 @@ as fast as the film plays. `reel.bake` turns that into `Frame.cam_dx` and `cam_d
 - Bake again as more rows come in. The preview glides from what it showed to what it shows now, so a face that is
   found late is no jump. An export draws the frames it was given, so hold it until `faced` says `DONE`.
 
+## Looks of the camera
+
+`Camera.tone` is five numbers, -1..1, and 0 is as recorded: `light`, `warmth`, `tint` (green to pink), `punch`
+and `color`. `reel.grades` names good sets of them. The look on screen is the one whose numbers are the camera's. A
+preset carries them. "Webcam" is for a camera that is dark, flat and greenish. When the camera is far off, only the
+numbers bring it back.
+
+The host works in linear light, after the person is cut out and before the border. White balance keeps grey as light
+as it was. One curve then moves light: 0 and 1 stay where they are and it never folds, so nothing burns out and
+nothing drowns. Colour thins out towards white as on film. That is what keeps a bright face from turning orange.
+`scripts/test_compose.sh` holds every look to that on five shades of skin.
+
 ## Cutting for the person
 
 `reel.tighten` cuts the pauses and `reel.hurry` speeds up long typing. Both depend on the take alone,

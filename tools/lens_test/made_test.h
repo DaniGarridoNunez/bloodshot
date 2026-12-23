@@ -154,6 +154,8 @@ static void write_person(int64_t first, int seconds) {
 
 static double to_light(int v) { return v <= 10 ? v / 255.0 / 12.92 : pow((v / 255.0 + 0.055) / 1.055, 2.4); }
 
+static blood_f32x4 person_tone;
+
 // The camera on the whole of a canvas of `backdrop`, `back` as in `Style.cam_back`.
 static void show_person(uint32_t back, uint32_t backdrop) {
     Style s = bare();
@@ -161,6 +163,7 @@ static void show_person(uint32_t back, uint32_t backdrop) {
     s.card = (blood_f32x4) { 3, 3, 0.1f, 0.1f };
     s.bg0 = rgb(backdrop);
     s.cam_back = back;
+    s.cam_tone = person_tone;
     lens_style(&s);
 }
 
@@ -268,6 +271,20 @@ static void cut_out(void) {
     check(same / counted < 1.5, @"before a blurred room the person is as recorded (off by %.2f of 255)", same / counted);
     check(soft < 0.05 * sharp, @"the room is soft (%.1f%% of its detail is left)", 100 * soft / sharp);
     check(near > 500 && fabs(glow / near - 1) < 0.12, @"the hair casts no glow on the wall (%.2f of its light)", glow / near);
+
+    // A look changes the person the same with and without the room.
+    person_tone = (blood_f32x4) { 0.4f, 0.4f, 0.2f, 0.5f };
+    Pixels rosy[3];
+    for (uint32_t back = 0; back < 3; back++) rosy[back] = person_shown(back, 0xFFFFFF, 1);
+    person_tone = (blood_f32x4) {};
+    double unlike[3] = {}, changed_by = 0;
+    int within = 0;
+    for (int i = 0; i < PERSON_W * PERSON_H; i += 7) if (a[i] > 0.999 && truth[i] == 255) {
+        for (int k = 0; k < 3; k++) for (int back = 1; back < 3; back++) unlike[back] += abs(rosy[back].at[4 * i + k] - rosy[0].at[4 * i + k]) / 3.0;
+        changed_by += abs(rosy[0].at[4 * i + 2] - kept.at[4 * i + 2]), within++;
+    }
+    check(unlike[1] / within < 1.5 && unlike[2] / within < 1.5 && changed_by / within > 8, @"a look colours the person alike before a blurred room and without one (off by %.2f and %.2f, it changes %.0f)", unlike[1] / within, unlike[2] / within, changed_by / within);
+    for (int back = 0; back < 3; back++) free(rosy[back].at);
 
     // The whole film.
     spin(60, ^bool { Job k; lens_matte(&k); return k.phase != WORKING; });
@@ -489,6 +506,113 @@ static void faces(void) {
     open();
     lens_faced(&j);
     check(j.phase == DONE && lens_faces(0, row, ROWS + 1) == ROWS && j.bytes == ROWS * sizeof *row, @"it is there at once the next time, %llu bytes", j.bytes);
+    lens_close();
+    take_folder = before;
+}
+
+typedef struct { double l, chroma, hue; } Lab;
+
+static Lab lab_of(RGB c) {
+    double r = to_light(c.r), g = to_light(c.g), b = to_light(c.b), v[3] = {
+        (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089,
+    };
+    for (int i = 0; i < 3; i++) v[i] = v[i] > 0.008856 ? cbrt(v[i]) : 7.787 * v[i] + 16 / 116.0;
+    double red = 500 * (v[0] - v[1]), yellow = 200 * (v[1] - v[2]);
+    return (Lab) { 116 * v[1] - 16, hypot(red, yellow), atan2(yellow, red) * 180 / M_PI };
+}
+
+static void looks(void) {
+    lens_close();
+    NSString *before = take_folder, *with = in_folder(@"looks");
+    [NSFileManager.defaultManager createDirectoryAtPath:with withIntermediateDirectories:YES attributes:nil error:NULL];
+    take_folder = with;
+    // Skin from the light and the dark patch of a ColorChecker to what a bright lamp makes of it, then greys.
+    enum { SKINS = 5, ALL = 16, W = 1280, H = 720 };
+    static const uint32_t shades[ALL] = { 0xC29682, 0x735244, 0xECB492, 0xDB9670, 0xF1CDB9, 0x000000, 0x101010, 0x202020, 0x404040, 0x606060, 0x808080, 0xA0A0A0, 0xC0C0C0, 0xE0E0E0, 0xF4F4F4, 0xFFFFFF };
+    Pixels sheet = pixels_new(W, H), grey = pixels_new(640, 360);
+    CGContextRef c = painter(sheet);
+    for (int i = 0; i < ALL; i++) fill(c, shades[i], CGRectMake(i % 4 * W / 4, i / 4 * H / 4, W / 4, H / 4));
+    CGContextRelease(c);
+    write_film(@"camera.mov", sheet, 60, 30, false, 8, ^(Pixels p, int i) {});
+    write_film(@"screen.mov", grey, 60, 30, false, 1, ^(Pixels p, int i) {});
+    free(sheet.at), free(grey.at);
+    lens_open(bytes(with), strlen(with.UTF8String), 2, 0, false, false);
+    wait_ready();
+    Cut whole = { 0, 2, 1 };
+    lay(&whole, 1, 30, 0, ^(Frame *f, uint32_t i) { f->cam_x = f->cam_y = 0.5f, f->cam_w = f->cam_h = 1, f->cam_alpha = 1; });
+    Style (^toned)(blood_f32x4, float) = ^(blood_f32x4 tone, float color) {
+        Style s = bare();
+        s.aspect = 16 / 9.0f, s.cam_tone = tone, s.cam_color = color;
+        lens_style(&s);
+        return s;
+    };
+    RGB (^shade)(Pixels, int) = ^(Pixels p, int i) { return px(p, (i % 4 + 0.5) * W / 4, (i / 4 + 0.5) * H / 4); };
+
+    toned((blood_f32x4) {}, 0);
+    Pixels plain_ = still(1, W, H);
+    int off = 0;
+    for (int i = 0; i < ALL; i++) off = MAX(off, apart(shade(plain_, i), (RGB) { shades[i] >> 16, shades[i] >> 8 & 255, shades[i] & 255 }));
+    check(off <= 2, @"without a look the camera is as recorded (off by %d)", off);
+
+    // The looks as `reel.grades` has them.
+    NSString *source = [NSString stringWithContentsOfFile:@"reel/tone.blood" encoding:NSUTF8StringEncoding error:NULL];
+    NSRegularExpression *entry = [NSRegularExpression regularExpressionWithPattern:@"name: \"(\\w+)\", tone: reel.Tone \\{(.*?)\\}" options:0 error:NULL];
+    NSArray<NSTextCheckingResult *> *named = [entry matchesInString:source options:0 range:NSMakeRange(0, source.length)];
+    check(named.count == 8, @"there are %zu looks", named.count);
+    float (^number)(NSString *, NSString *) = ^(NSString *all, NSString *field) {
+        NSRange at = [all rangeOfString:[field stringByAppendingString:@": "]];
+        return at.length ? [all substringFromIndex:NSMaxRange(at)].floatValue : 0;
+    };
+    for (NSTextCheckingResult *m in named) {
+        NSString *name = [source substringWithRange:[m rangeAtIndex:1]], *tone = [source substringWithRange:[m rangeAtIndex:2]];
+        float color = number(tone, @"color");
+        toned((blood_f32x4) { number(tone, @"light"), number(tone, @"warmth"), number(tone, @"tint"), number(tone, @"punch") }, color);
+        Pixels p = still(1, W, H);
+        double left = 0, right = 0, rich = 0, pale = 9, step = 99;
+        int most = 0;
+        for (int i = 0; i < SKINS; i++) {
+            RGB skin = shade(p, i);
+            Lab was = lab_of(shade(plain_, i)), is = lab_of(skin);
+            left = fmin(left, is.hue - was.hue), right = fmax(right, is.hue - was.hue);
+            rich = fmax(rich, is.chroma / was.chroma), pale = fmin(pale, is.chroma / was.chroma), most = MAX(most, skin.r);
+        }
+        for (int i = SKINS + 1; i < ALL; i++) step = fmin(step, lab_of(shade(p, i)).l - lab_of(shade(p, i - 1)).l);
+        RGB white = shade(p, ALL - 1), black = shade(p, SKINS);
+        // Towards yellow, and stronger, is the way to an orange face.
+        if (color > -1) check(right < 3 && left > -12 && rich < 1.35 && pale > 0.55 && most < 255, @"%@: skin turns %.1f to %.1f degrees and is %.2f to %.2f times as colourful, red goes to %d", name, left, right, pale, rich, most);
+        check(step > 0.8 && apart(white, (RGB) { 255, 255, 255 }) <= 2 && apart(black, (RGB) {}) <= 1, @"%@: every step of grey is kept, the smallest is %.1f", name, step);
+        free(p.at);
+    }
+
+    int folded = 0;
+    for (int k = 0; k < 32; k++) {
+        toned((blood_f32x4) { k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1, k & 8 ? 1 : -1 }, k & 16 ? 1 : -1);
+        Pixels p = still(1, W, H);
+        for (int i = SKINS + 1; i < ALL; i++) folded += lab_of(shade(p, i)).l < lab_of(shade(p, i - 1)).l - 0.1;
+        folded += apart(shade(p, ALL - 1), (RGB) { 255, 255, 255 }) > 3;
+        free(p.at);
+    }
+    check(!folded, @"even with every control at an end light stays in order and white is white (%d)", folded);
+
+    toned((blood_f32x4) { 0.15f, 0, 0, 0.4f }, -1);
+    Pixels mono = still(1, W, H);
+    int tinted = 0;
+    for (int i = 0; i < ALL; i++) { RGB s = shade(mono, i); tinted = MAX(tinted, MAX(s.r, MAX(s.g, s.b)) - MIN(s.r, MIN(s.g, s.b))); }
+    check(tinted <= 1, @"without colour everything is grey (%d)", tinted);
+
+    toned((blood_f32x4) { 0.4f, 0.35f, 0.2f, 0.55f }, 0.2f);
+    Pixels shown = still(1, W, H);
+    Job j;
+    export_to(in_folder(@"looks.mp4"), (Export) { .w = W, .h = H, .fps = 30, .codec = HEVC, .quality = 0.8 }, &j);
+    __block int differs = 0, i = 0;
+    read_film(in_folder(@"looks.mp4"), ^(CVPixelBufferRef b, double t) {
+        if (i++ != 30) return;
+        Pixels p = pixels_copy(b);
+        for (int k = 0; k < ALL; k++) differs = MAX(differs, apart(shade(p, k), shade(shown, k)));
+        free(p.at);
+    });
+    check(j.phase == DONE && i == 60 && differs <= 3, @"an export has the colours of the preview (off by %d)", differs);
+    free(plain_.at), free(mono.at), free(shown.at);
     lens_close();
     take_folder = before;
 }

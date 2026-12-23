@@ -1,0 +1,21 @@
+/// Looks for the camera picture.
+namespace reel
+
+pub struct Grade {
+    pub name: str
+    pub tone: reel.Tone
+}
+
+/// The first leaves the picture alone.
+pub fn grades() -> Vec<reel.Grade> {
+    [
+        reel.Grade { name: "Original", tone: reel.Tone {} }
+        reel.Grade { name: "Natural", tone: reel.Tone { light: 0.2, warmth: 0.05, tint: 0.1, punch: 0.25, color: 0.2 } }
+        reel.Grade { name: "Webcam", tone: reel.Tone { light: 0.5, warmth: 0.1, tint: 0.3, punch: 0.35, color: 0.2 } }
+        reel.Grade { name: "Warm", tone: reel.Tone { light: 0.2, warmth: 0.35, tint: 0.05, punch: 0.2, color: 0.1 } }
+        reel.Grade { name: "Cool", tone: reel.Tone { light: 0.2, warmth: -0.3, tint: 0.05, punch: 0.2, color: 0.1 } }
+        reel.Grade { name: "Soft", tone: reel.Tone { light: 0.4, warmth: 0.15, tint: 0.1, punch: -0.35 } }
+        reel.Grade { name: "Film", tone: reel.Tone { light: 0.05, warmth: 0.2, punch: 0.55, color: -0.1 } }
+        reel.Grade { name: "Mono", tone: reel.Tone { light: 0.15, punch: 0.4, color: -1.0 } }
+    ]
+}
