@@ -30,18 +30,28 @@ pub fn Edit.hasten(mut e: reel.Edit, at: reel.Span, speed: f64) {
     e.clips = out
 }
 
-/// Magnifies all of `at`. Zooms that it touches give way.
+/// Magnifies all of `at`. Zooms that it touches keep what is outside of it.
 pub fn Edit.zoom_over(mut e: reel.Edit, at: reel.Span, level: f32, focus: reel.Focus) {
+    let _ = e.unzoom(at)
     let i = put(mut e.zooms, reel.Zoom { at }) { z => z.at }
     e.set_zoom(i, level, focus)
     e.part()
 }
 
-/// Takes away every zoom that touches `at`. Returns how many.
+/// What is left of a zoom has to last this long. Less only twitches.
+priv const STUMP: f64 = 1.0
+
+/// Takes the zooms out of `at`, and out of what is left of them when that is too short. Returns how many it touched.
 pub fn Edit.unzoom(mut e: reel.Edit, at: reel.Span) -> u64 {
-    let before = e.zooms.len()
-    e.zooms.retain { z => !overlap(z.at, at) }
-    before - e.zooms.len()
+    let touched = e.zooms.count { z => overlap(z.at, at) }
+    let kept: Vec<reel.Zoom> = []
+    for z in e.zooms {
+        if !overlap(z.at, at) { kept.push(z); continue }
+        if at.a - z.at.a >= STUMP { kept.push(reel.Zoom { at: reel.Span { a: z.at.a, b: at.a }, ..z }) }
+        if z.at.b - at.b >= STUMP { kept.push(reel.Zoom { at: reel.Span { a: at.b, b: z.at.b }, ..z }) }
+    }
+    e.zooms = kept
+    touched
 }
 
 /// Makes a box of the picture unreadable for all of `at`.
