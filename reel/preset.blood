@@ -22,13 +22,11 @@ pub fn Look.on(look: reel.Look, last: reel.Look) -> reel.Look {
 }
 
 /// Puts `p` on. What fits this recording alone stays: everything on the timeline, the sound, the key
-/// labels, the bezel, and of the camera whether it shows, where it stands and how the face sits in it.
-/// The corners stay with the bezel, unless `p` was made for one like it.
+/// labels, and of the camera whether it shows, where it stands and how the face sits in it. A phone in its
+/// bezel keeps its shape too, unless `p` was made for one.
 pub fn Edit.apply(mut e: reel.Edit, p: reel.Preset) {
     let c = e.camera
-    let (bezel, radius) = (e.look.bezel, e.look.radius)
-    e.look = p.look.clone()
-    if p.look.bezel != bezel { e.look.bezel = bezel; e.look.radius = radius }
+    e.look = if p.look.bezel == e.look.bezel { p.look.clone() } else { e.look.on(p.look) }
     e.pointer = p.pointer
     e.camera = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, follow: c.follow, ..p.camera }
     e.motion = p.motion

@@ -240,7 +240,8 @@ around it, which the shader draws outside of the picture and inside of the paddi
 - The corners start as a share of the picture's shorter side: a seventh for a phone without a home button, a
   fiftieth for everything else. The edge follows them. The resolution does not say which model it was.
 - The camera stands beside it, their lower edges level, if the canvas has room. A phone on its side leaves none.
-- It takes the backdrop and the shadow of the last edit, and hands on only those. Presets leave the bezel alone.
+- It takes the backdrop and the shadow of the last edit, and hands on only those. So does a preset, unless it
+  was made from a phone.
 - No zoom is made by itself and no pause is cut, because nobody can tell when it was touched.
 
 ## Speaker notes

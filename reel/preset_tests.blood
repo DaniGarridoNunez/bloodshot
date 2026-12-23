@@ -42,15 +42,19 @@ test "a preset made from an edit changes nothing there" {
     assert same == e
 }
 
-test "a preset for the Mac leaves a phone in its bezel, and one for a phone puts none around a window" {
+test "a preset for the Mac does not reshape a phone, nor one for a phone a window" {
     let phone = reel.Edit.fresh(reel.Take { source: .Phone, ..take_of(10.0) }, [])
-    let corners = phone.look.radius
-    let kept = phone.preset("phone")
+    let fresh = phone.look.clone()
     phone.apply(midnight())
-    assert phone.look == reel.Look { bezel: .Device, radius: corners, ..midnight().look }
+    assert phone.look == reel.Look { backdrop: .Color { rgb: 0x101018 }, shadow: 0.2, ..fresh }
     let e = reel.Edit.fresh(take_of(10.0), [])
-    e.apply(kept)
-    assert e.look == reel.Look { bezel: .None, radius: 12.0, ..kept.look }
+    e.apply(phone.preset("phone"))
+    assert e.look == reel.Look { backdrop: .Color { rgb: 0x101018 }, shadow: 0.2 }
+    // From one phone to the next it brings everything.
+    phone.look.pad = 0.05
+    let next = reel.Edit.fresh(reel.Take { source: .Phone, ..take_of(10.0) }, [])
+    next.apply(phone.preset("phone"))
+    assert next.look == phone.look
 }
 
 test "a preset survives a round trip, and an old one still opens" {
