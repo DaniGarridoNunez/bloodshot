@@ -231,4 +231,6 @@ pub struct Edit {
     pub captions: bool = false
     /// Words the speech engine misheard. Sorted, one for each word.
     pub fixes: Vec<reel.Fix> = []
+    /// The part of the recorded picture that shows. Belongs to this recording: no preset carries it.
+    pub crop: reel.Crop = reel.Crop {}
 }

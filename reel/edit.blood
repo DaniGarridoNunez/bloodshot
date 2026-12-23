@@ -104,7 +104,7 @@ pub fn Edit.remove_zoom(mut e: reel.Edit, i: u64) { let _ = e.zooms.try_remove(i
 /// one would overlap them.
 pub fn Edit.rezoom(mut e: reel.Edit, take: reel.Take, events: [reel.Event]) {
     e.zooms.retain { z => !z.auto }
-    for z in reel.auto_zooms(take, events) {
+    for z in zooms_through(take, events, e.crop) {
         if !e.zooms.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
     }
 }

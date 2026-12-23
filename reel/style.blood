@@ -32,6 +32,7 @@ priv fn radius_of(take: reel.Take, look: reel.Look) -> f32 {
 }
 
 pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
+    let take = take.through(e.crop)
     let card = card_of(take, e.look)
     // Shows until a backdrop image has loaded, and when it can't be.
     let dark = rgba(0x101014, 1.0)
@@ -73,6 +74,7 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
         aspect: reel.aspect(take, e.look)
         cam_back: match e.camera.back { .Keep => reel.CAM_KEEP, .Blur => reel.CAM_BLUR, .Remove => reel.CAM_REMOVE }
         cam_color: e.camera.tone.color
+        crop: std.simd.f32x4.from_array([e.crop.x, e.crop.y, e.crop.w, e.crop.h])
     }
 }
 
@@ -82,7 +84,7 @@ priv fn rgba(rgb: u32, alpha: f32) -> simd<f32, 4> {
     ])
 }
 
-/// Canvas width divided by height for `look`.
+/// Canvas width divided by height for `look`. Here and in `canvas`, `take` is what shows: `Take.through`.
 pub fn aspect(take: reel.Take, look: reel.Look) -> f32 {
     match look.aspect {
         .Auto => take.w.to_f32() / take.h.to_f32()

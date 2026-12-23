@@ -90,6 +90,7 @@ typedef struct Style {
     blood_f32x4 cam_uv;
     blood_f32x4 ring_rgba;
     blood_f32x4 cam_tone;
+    blood_f32x4 crop;
     uint32_t bg_kind;
     float bg_seed;
     float bg_blur;
@@ -105,7 +106,7 @@ typedef struct Style {
     uint32_t cam_back;
     float cam_color;
 } Style;
-_Static_assert(sizeof(Style) == 224, "Style: size");
+_Static_assert(sizeof(Style) == 240, "Style: size");
 _Static_assert(_Alignof(Style) == 16, "Style: align");
 _Static_assert(offsetof(Style, card) == 0, "Style.card: offset");
 _Static_assert(offsetof(Style, bg0) == 16, "Style.bg0: offset");
@@ -117,20 +118,21 @@ _Static_assert(offsetof(Style, cam_border_rgba) == 96, "Style.cam_border_rgba: o
 _Static_assert(offsetof(Style, cam_uv) == 112, "Style.cam_uv: offset");
 _Static_assert(offsetof(Style, ring_rgba) == 128, "Style.ring_rgba: offset");
 _Static_assert(offsetof(Style, cam_tone) == 144, "Style.cam_tone: offset");
-_Static_assert(offsetof(Style, bg_kind) == 160, "Style.bg_kind: offset");
-_Static_assert(offsetof(Style, bg_seed) == 164, "Style.bg_seed: offset");
-_Static_assert(offsetof(Style, bg_blur) == 168, "Style.bg_blur: offset");
-_Static_assert(offsetof(Style, radius) == 172, "Style.radius: offset");
-_Static_assert(offsetof(Style, shadow) == 176, "Style.shadow: offset");
-_Static_assert(offsetof(Style, motion_blur) == 180, "Style.motion_blur: offset");
-_Static_assert(offsetof(Style, cur_pt) == 184, "Style.cur_pt: offset");
-_Static_assert(offsetof(Style, cam_border) == 188, "Style.cam_border: offset");
-_Static_assert(offsetof(Style, cam_shadow) == 192, "Style.cam_shadow: offset");
-_Static_assert(offsetof(Style, cam_squircle) == 196, "Style.cam_squircle: offset");
-_Static_assert(offsetof(Style, ring) == 200, "Style.ring: offset");
-_Static_assert(offsetof(Style, aspect) == 204, "Style.aspect: offset");
-_Static_assert(offsetof(Style, cam_back) == 208, "Style.cam_back: offset");
-_Static_assert(offsetof(Style, cam_color) == 212, "Style.cam_color: offset");
+_Static_assert(offsetof(Style, crop) == 160, "Style.crop: offset");
+_Static_assert(offsetof(Style, bg_kind) == 176, "Style.bg_kind: offset");
+_Static_assert(offsetof(Style, bg_seed) == 180, "Style.bg_seed: offset");
+_Static_assert(offsetof(Style, bg_blur) == 184, "Style.bg_blur: offset");
+_Static_assert(offsetof(Style, radius) == 188, "Style.radius: offset");
+_Static_assert(offsetof(Style, shadow) == 192, "Style.shadow: offset");
+_Static_assert(offsetof(Style, motion_blur) == 196, "Style.motion_blur: offset");
+_Static_assert(offsetof(Style, cur_pt) == 200, "Style.cur_pt: offset");
+_Static_assert(offsetof(Style, cam_border) == 204, "Style.cam_border: offset");
+_Static_assert(offsetof(Style, cam_shadow) == 208, "Style.cam_shadow: offset");
+_Static_assert(offsetof(Style, cam_squircle) == 212, "Style.cam_squircle: offset");
+_Static_assert(offsetof(Style, ring) == 216, "Style.ring: offset");
+_Static_assert(offsetof(Style, aspect) == 220, "Style.aspect: offset");
+_Static_assert(offsetof(Style, cam_back) == 224, "Style.cam_back: offset");
+_Static_assert(offsetof(Style, cam_color) == 228, "Style.cam_color: offset");
 
 typedef struct Face {
     double t;

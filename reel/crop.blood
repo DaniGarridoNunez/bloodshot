@@ -1,0 +1,98 @@
+/// Showing only a part of the recorded picture. Everything a document says about places, and every event,
+/// is in shares of the whole picture and stays so. Here it is looked at through the crop, once and before
+/// anything else is worked out, so all the rest goes on as if only that part had been recorded.
+namespace reel
+
+/// The part that shows, in shares of the recorded picture from its top left.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Crop {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub w: f32 = 1.0
+    pub h: f32 = 1.0
+}
+
+/// Smallest width and height of a crop in recorded pixels.
+pub const MIN_CROP: u32 = 64u32
+
+/// The crop between two corners, on whole pixels of the picture and at least `MIN_CROP` large. Its edges
+/// lie on even pixels, because a film keeps its colours at half the size.
+pub fn Crop.between(take: reel.Take, x0: f32, y0: f32, x1: f32, y1: f32) -> reel.Crop {
+    let (x, w) = crop_side(x0, x1, take.w)
+    let (y, h) = crop_side(y0, y1, take.h)
+    reel.Crop { x, y, w, h }
+}
+
+/// Where one side of a crop begins and how long it is, as shares of a side of `size` pixels.
+priv fn crop_side(p: f32, q: f32, size: u32) -> (f32, f32) {
+    let all = size.to_f32()
+    let least = std.f32.min(MIN_CROP.to_f32(), all)
+    let a = std.f32.min(even(std.f32.min(p, q) * all), even(all - least))
+    let b = std.f32.min(std.f32.max(even(std.f32.max(p, q) * all), a + least), all)
+    // The last pixel of an odd side belongs to the picture as well.
+    let b = if all - b < 2.0 { all } else { b }
+    (a / all, (b - a) / all)
+}
+
+priv fn even(v: f32) -> f32 { (std.f32.max(v, 0.0) / 2.0).round() * 2.0 }
+
+pub fn Crop.whole(c: reel.Crop) -> bool { c == reel.Crop {} }
+
+/// Width and height in recorded pixels.
+pub fn Crop.pixels(c: reel.Crop, take: reel.Take) -> (u32, u32) {
+    ((c.w * take.w.to_f32()).round().to_u32(), (c.h * take.h.to_f32()).round().to_u32())
+}
+
+/// `t` as if only `c` had been recorded.
+pub fn Take.through(t: reel.Take, c: reel.Crop) -> reel.Take {
+    let (w, h) = c.pixels(t)
+    reel.Take { w, h, ..t.clone() }
+}
+
+/// The document for that recording. Covers that hide or light something may reach past its edges, a
+/// loupe takes only what is inside, and those that lie outside are left out.
+pub fn Edit.through(e: reel.Edit) -> reel.Edit {
+    let c = e.crop
+    let out = e.clone()
+    out.crop = reel.Crop {}
+    for z in mut out.zooms {
+        if z.focus is .At { x, y } { z.focus = .At { x: (x - c.x) / c.w, y: (y - c.y) / c.h } }
+    }
+    out.covers = []
+    for k in e.covers {
+        let (x0, y0) = (std.f32.max(k.x, c.x), std.f32.max(k.y, c.y))
+        let (x1, y1) = (std.f32.min(k.x + k.w, c.x + c.w), std.f32.min(k.y + k.h, c.y + c.h))
+        if x1 <= x0 || y1 <= y0 { continue }
+        let k = if k.kind == .Loupe { reel.Cover { x: x0, y: y0, w: x1 - x0, h: y1 - y0, ..k } } else { k }
+        out.covers.push(reel.Cover { x: (k.x - c.x) / c.w, y: (k.y - c.y) / c.h, w: k.w / c.w, h: k.h / c.h, ..k })
+    }
+    out
+}
+
+/// And its events. One outside the crop lies outside 0..1, like one outside a recorded window.
+priv fn events_through(events: [reel.Event], c: reel.Crop) -> Vec<reel.Event> {
+    [reel.Event { x: (e.x - c.x) / c.w, y: (e.y - c.y) / c.h, ..e } for e in events]
+}
+
+/// The zooms `auto_zooms` chooses for what shows, in the document's own places.
+priv fn zooms_through(take: reel.Take, events: [reel.Event], c: reel.Crop) -> Vec<reel.Zoom> {
+    let zooms = reel.auto_zooms(take, events_through(events, c))
+    for z in mut zooms {
+        if z.focus is .At { x, y } { z.focus = .At { x: c.x + x * c.w, y: c.y + y * c.h } }
+    }
+    zooms
+}
+
+/// Shows only `c`, and chooses the automatic zooms anew for it. Where one was removed or moved away none
+/// comes back, and somebody who removed all of them gets none.
+pub fn Edit.recrop(mut e: reel.Edit, take: reel.Take, events: [reel.Event], c: reel.Crop) {
+    let old = zooms_through(take, events, e.crop)
+    let gone = old.filter { z => !e.zooms.any({ o => o.auto && overlap(o.at, z.at) }) }
+    let unwanted = !old.is_empty() && gone.len() == old.len()
+    e.crop = c
+    e.zooms.retain { z => !z.auto }
+    if unwanted { return }
+    for z in zooms_through(take, events, c) {
+        if !e.zooms.any({ o => overlap(o.at, z.at) }) && !gone.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
+    }
+}
