@@ -69,7 +69,7 @@ fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     let scenes = ["  ${range(c.at)}, ${match c.shot { .Bubble => "camera in its place", .Full => "camera fills the picture", .Hidden => "no camera", .Side => "camera beside the screen" }}" for c in e.scenes if seen(e, c.at)]
     if !scenes.is_empty() { out.push("Camera scenes:\n${std.text.join(scenes, "\n")}") }
     // Not where they are, or an agent would look there.
-    let (hidden, marked) = ([range(at) for at in hidden_parts(e, shape_of(t))], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
+    let (hidden, marked) = ([range(at) for at in hidden_parts(e, t)], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
     out.push(if hidden.is_empty() { "Nothing is hidden." } else { "Hidden parts: ${std.text.join(hidden, ", ")}." })
     if !marked.is_empty() { out.push("Lit up or enlarged: ${std.text.join(marked, ", ")}.") }
     let notes = ["  ${range(c.at)}, ${match c.says { .Text(p) => std.json.encode(p.words), .Arrow(_) => "an arrow" }}" for c in e.callouts if seen(e, c.at)]
@@ -406,7 +406,7 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
 
 /// The new covers in `d` that hide something of what was `read` which the video showed before, as it was then.
 priv fn open_covers(d: vial.desk.Desk, was: reel.Edit, read: [reel.Cover]) -> Vec<reel.Cover> {
-    let shown = [o for o in read if in_sight(was, o, shape_of(d.take))]
+    let shown = [o for o in read if in_sight(was, o, d.take)]
     [c for c in d.edit.covers if !was.covers.contains(c) && shown.any({ o => meet(o, c) })]
 }
 

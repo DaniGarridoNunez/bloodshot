@@ -143,6 +143,26 @@ priv fn has_read(looks: [(f64, f64, Vec<(str, f32, f32)>)]) needs { lens.Fake } 
     lens.Fake.world({ mut w => w.reading = r.clone(); w.search = lens.DONE })
 }
 
+test "covers that touch in the video show an agent nothing between them" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        // The same as in `covers` of tools/lens_test, which looks at the picture: on a screen of 2560 by 1600 two
+        // covers that are `tall`, with so many pixels between them.
+        for (tall, apart, told) in [(320.0f32, 15.0f32, false), (320.0, 21.0, true), (32.0, 8.0, false), (32.0, 14.0, true)] {
+            put("Demo", 1)?
+            let take = reel.Take { w: 2560, h: 1600, ..vial.load("/u/Movies/Vial/Demo.vial")?.take }
+            std.sys.Fs.write_atomic("/u/Movies/Vial/Demo.vial/take.json", take.encode())?
+            acme_at(0.3, 0.5)
+            let e = edited()?
+            let (y, h) = (0.51 - tall / 3200.0, tall / 1600.0)
+            e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.2, y, 0.14, h)
+            e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.34 + apart / 2560.0, y, 0.2, h)
+            vial.keep("/u/Movies/Vial/Demo.vial", e)?
+            assert hidden("{\"word\":\"Acme\"}")?.starts_with(if told { "Hid “Acme” in 1 place." } else { "Nothing changed. “Acme” was not found." })
+            std.sys.Fs.remove_tree("/u/Movies/Vial/Demo.vial")?
+        }
+    }
+}
+
 test "an agent hears nothing of a hidden word for what is or was shown in its place" {
     provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
         // Other text before it, also some that could have become it, and what almost reads like it after it.

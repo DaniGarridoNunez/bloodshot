@@ -825,6 +825,22 @@ static void covers(void) {
     check(step <= 2, @"a cover is one calm colour from its first moment to its last (neighbours differ by %d)", step);
     check(corner >= 8, @"it covers the corners too");
 
+    // Two beside each other over the green patch. What an agent hears of what is between them follows the same rule:
+    // see `drawn` in vial/agent/sight.blood and its test.
+    const struct { double tall, apart; bool shows; } pairs[] = { { 320, 15, false }, { 320, 21, true }, { 32, 8, false }, { 32, 14, true } };
+    for (int i = 0; i < 4; i++) {
+        double x = patches[2].x + PATCH / 2 - pairs[i].apart / 2, y = PATCH_Y + PATCH / 2 - pairs[i].tall / 2;
+        Veil two[] = { { 0, 2, (x - 360) / 2560.0f, y / 1600.0f, 360 / 2560.0f, pairs[i].tall / 1600.0f, 0 }, { 0, 2, (x + pairs[i].apart) / 2560.0f, y / 1600.0f, 500 / 2560.0f, pairs[i].tall / 1600.0f, 0 } };
+        lens_veils(two, 2);
+        // As large as videos get. A cover is a step away from the colour beside it.
+        Pixels p = still(1.0, 3456, 2160);
+        int green = 0;
+        for (int k = 0; k < 60; k++) green += apart(px(p, (int)((x + pairs[i].apart / 2) * p.w / SCREEN_W) - 30 + k, (int)((PATCH_Y + PATCH / 2) * (double)p.h / SCREEN_H)), (RGB) { 0x20, 0xA0, 0x60 }) <= 8;
+        free(p.at);
+        check(pairs[i].shows ? green >= 2 && green < 20 : green == 0, @"between two covers %.0f pixels high and %.0f apart %d pixels show", pairs[i].tall, pairs[i].apart, green);
+    }
+    lens_veils(&hide, 1);
+
     // With a wild zoom and full motion blur, where the picture is smeared over many pixels.
     s.motion_blur = 1;
     lens_style(&s);
