@@ -376,6 +376,9 @@ list never shows half of one. One that is added to a recording is joined from th
   187. With it white stays white and other colours are up to 14 levels of 255 off.
 - All sound becomes one track in the place of the microphone's, because there the speech engine, Clean voice and
   music look for it. The Sound page calls it Sound.
+- A call that was recorded has holes in its sound. macOS closes them up and plays what follows too early, so the
+  pieces are laid out one by one. The packets beside a hole are left out, 70 ms in all: a reader that starts on the
+  long one is a packet late, or reads nothing more.
 - Nobody can tell what the hand did in it. As on a phone, what goes by the pointer is left out, a zoom holds a spot
   and no pause is cut. It has no frame, and it gets the look of the last edit as a recording of the Mac does.
 - `Take.scale` says that its shorter side is 1000 points, so that corners and shadows look as on a recording.

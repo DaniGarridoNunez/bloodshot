@@ -27,6 +27,36 @@ static const double MOST = 7680;
     return because([NSString stringWithFormat:why, name]);
 }
 
+// All that is heard, at its time. A call that was recorded has holes in its sound, and the packet before a hole lasts
+// longer than what is in it. macOS plays on at once there, and from then on everything too early.
+static AVAsset *on_time(NSArray<AVAssetTrack *> *audible) {
+    AVMutableComposition *all = [AVMutableComposition composition];
+    for (AVAssetTrack *track in audible) {
+        AVMutableCompositionTrack *t = [all addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+        void (^lay)(CMTime, CMTime) = ^(CMTime from, CMTime to) {
+            if (CMTimeCompare(from, to) < 0) [t insertTimeRange:CMTimeRangeFromTimeToTime(from, to) ofTrack:track atTime:from error:NULL];
+        };
+        const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)track.formatDescriptions.firstObject);
+        CMTime half = CMTimeMake(d ? d->mFramesPerPacket / 2 : 0, d ? d->mSampleRate : 1);
+        for (AVAssetTrackSegment *s in track.segments) {
+            if (s.empty) continue;
+            CMTimeRange source = s.timeMapping.source, target = s.timeMapping.target;
+            CMTime from = target.start;
+            AVSampleCursor *packet = half.value ? [track makeSampleCursorWithPresentationTimeStamp:source.start] : nil;
+            for (bool more = packet != nil; more && CMTimeCompare(packet.presentationTimeStamp, CMTimeRangeGetEnd(source)) < 0; more = [packet stepInDecodeOrderByCount:1] == 1) {
+                CMTime lasts = packet.currentSampleDuration;
+                if (CMTimeCompare(lasts, CMTimeMultiply(half, 5)) < 0) continue;
+                // A piece that touches the long packet, or has to start its decoder on it, plays one packet late.
+                CMTime at = CMTimeMapTimeFromRangeToRange(packet.presentationTimeStamp, source, target);
+                lay(from, CMTimeSubtract(at, half));
+                from = CMTimeAdd(CMTimeAdd(at, lasts), CMTimeMultiply(half, 3));
+            }
+            lay(from, CMTimeRangeGetEnd(target));
+        }
+    }
+    return all;
+}
+
 // 8 bits a channel, with half the colour each way.
 static bool plain(CMVideoFormatDescriptionRef format) {
     CFDictionaryRef atoms = CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
@@ -149,7 +179,7 @@ static bool fits(AVAssetTrack *track, Film *film) {
         Voices *v = [Voices new];
         v->channels = audible.count == 1 ? channels_of(audible[0]) : 2;
         v->end = v->to[0] = llround(seconds * RATE);
-        v->tap[0] = [[Tap alloc] initWithTracks:audible channels:v->channels];
+        v->tap[0] = [[Tap alloc] initWithSound:on_time(audible) channels:v->channels];
         [sound addObject:v];
     }
     made.sound = audible.count > 0;

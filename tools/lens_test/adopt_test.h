@@ -8,6 +8,7 @@ typedef struct {
     bool copied, sound;
     double first_beep;         // Seconds. The next ones follow a second apart, and the movie is as much longer.
     int off;                   // How far a colour may be from what was filmed, in levels.
+    int mute;                  // The second whose beep is missing, 0 for none.
 } Bringing;
 
 static const Bringing movies[] = {
@@ -21,6 +22,7 @@ static const Bringing movies[] = {
     { "prores.mov", 1728, 1116, 24, false, true, 0, 4 },
     { "odd.mov", 1726, 1114, 30, false, false, 0, 4 },
     { "squeezed.mp4", 1728, 1116, 60, false, true, 0.5, 4 },
+    { "hole.mp4", 1728, 1116, 60, true, true, 0, 4, 3 },
 };
 
 // Seconds, or -1 where the squares cannot be told apart.
@@ -111,8 +113,8 @@ static void adopt_all(NSString *where) {
               @"  %d pictures of %.0f, each at its time: %d wrong, %d unread, at most %.1f ms off at %.2f s", n, was.nominalFrameRate * 6, wrong, blind, late * 1000, at);
         if (m.sound) {
             NSArray<NSNumber *> *beeps = beeps_in(film, 1000);
-            double most = beeps.count == 6 ? 0 : 1;
-            for (NSUInteger k = 0; k < beeps.count; k++) most = fmax(most, fabs(beeps[k].doubleValue - m.first_beep - k));
+            double most = beeps.count == (m.mute ? 5 : 6) ? 0 : 1;
+            for (NSUInteger k = 0; k < beeps.count; k++) most = fmax(most, fabs(beeps[k].doubleValue - m.first_beep - k - (m.mute && k >= (NSUInteger)m.mute)));
             check(most < 0.005, @"  %lu beeps, at most %.1f ms off", beeps.count, most * 1000);
         }
         // As Vial shows it.

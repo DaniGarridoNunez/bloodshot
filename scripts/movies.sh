@@ -49,6 +49,8 @@ aac="-c:a aac -b:a 160k"
     make -display_rotation 90 -i "$to/lying.mp4" -c copy "$to/turned.mov"
     rm "$to/lying.mp4"
     make -i "$to/plain.mp4" -vn -c:a copy "$to/sound.mp4"
+    # Nothing was heard for 1.5 s, as in a call that was recorded.
+    make -i "$to/plain.mp4" -c copy -bsf:a "noise=drop='between(pts*tb,2.3,3.8)'" "$to/hole.mp4"
 } &
 {
     # As a phone films, and as films in HDR10 are.
@@ -68,4 +70,4 @@ aac="-c:a aac -b:a 160k"
     make -i "$base" -itsoffset 0.5 -i "$base" -map 0:v -map 1:a -vf scale=864:1116,setsar=2 $x264 -c:a aac -ac 6 "$to/squeezed.mp4"
 } &
 wait
-for f in plain broken short turned sound hdr hdr10 prores odd uneven silent onekey squeezed; do ls "$to"/$f.* >/dev/null; done
+for f in plain broken short turned sound hdr hdr10 prores odd uneven silent onekey squeezed hole; do ls "$to"/$f.* >/dev/null; done
