@@ -43,7 +43,7 @@ fn Desk.type_end(mut d: vial.desk.Desk, keep: bool) needs { lens.Host } {
     let text = std.text.trim(t.field.value).clone()
     if text.len > LONGEST { text = std.text.from_utf8_lossy(std.bytes.of_str(text)[0..LONGEST]) }
     match t.what {
-        .Hidden => { d.marks = false; if text != "" { d.find(.Word(move text)) } }
+        .Hidden => { d.marks = .None; if text != "" { d.find(.Word(move text)) } }
         .Said(i) => if text != "" { d.begin(); d.edit.correct(d.prose.text.words[i], text); d.keep() }
         .Name => if text != d.name { d.take.name = move text; d.wishes.push(.Name) }
         .Look(i) => if text != "" { d.looks.kept[i - 1].name = move text; d.wishes.push(.Looks(d.looks.clone())) }

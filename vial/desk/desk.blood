@@ -217,12 +217,12 @@ pub struct Desk {
     pick: Option<vial.desk.Pick> = .None
     /// Where in the window the menu of the selected block stands.
     menu: Option<(f32, f32)> = .None
+    /// Where in the window the menu of what can be done with a part of the picture has its lower left corner.
+    marks: Option<(f32, f32)> = .None
     /// It is the menu of the picture.
     on_picture: bool = false
     /// A picture of the video is being made.
     taking: Option<vial.desk.Snap> = .None
-    /// The menu of what can be done with a part of the picture is open.
-    marks: bool = false
     ship: vial.desk.Ship
 
     /// The playhead in output seconds.
@@ -341,7 +341,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
     let d = vial.desk.Desk {
         dir: dir.clone(), take: take.clone(), name: take.name.clone(), file: take.name.clone(), events: std.slice.to_vec(events), edit: e.clone(), old: e.clone(), sent: e.clone()
         ship: vial.desk.Ship {}
-        deep: vial.desk.Spring { x: if e.covers.is_empty() && e.callouts.is_empty() { 0.0 } else { 1.0 } }
+        deep: vial.desk.Spring { x: 1.0 }
         axis: vial.desk.Axis.whole(e.duration(), 1360.0 - EDGE * 2.0)
         prose: vial.desk.Prose { known: Map.new<str, f32>() }
         moments: [ev.t for ev in events if ev.kind == reel.DOWN || ev.kind == reel.MARK]
@@ -369,10 +369,10 @@ fn Desk.room(d: vial.desk.Desk) -> vial.desk.Room { d.room_with(d.deep.x + d.voi
 /// `more` is how many lanes there are that come and go.
 priv fn Desk.room_with(d: vial.desk.Desk, more: f64) -> vial.desk.Room { vial.desk.Room.of(d.w, d.h, more.to_f32() + if d.take.cam_w > 0 { 1.0 } else { 0.0 }) }
 fn Desk.picture(d: vial.desk.Desk) -> ui.Rect { vial.desk.fit(d.room().stage, d.aspect()) }
-/// How much of the lane for covers there should be. It waits for the first box to be let go, so that
-/// the picture holds still under the hand.
+/// How much of the lane for covers there should be. A window with room for it has it from the start, so that the
+/// first one moves nothing. In a low one it waits for that one to be let go.
 fn Desk.depth(d: vial.desk.Desk) -> f64 {
-    if d.edit.covers.is_empty() && d.edit.callouts.is_empty() { 0.0 } else if d.grip is .Some(_) || d.pen is .Some(_) { d.deep.x.round() } else { 1.0 }
+    if d.h >= ROOMY { 1.0 } else if d.edit.covers.is_empty() && d.edit.callouts.is_empty() { 0.0 } else if d.grip is .Some(_) || d.pen is .Some(_) { d.deep.x.round() } else { 1.0 }
 }
 
 // Changing the document.
@@ -481,6 +481,10 @@ priv fn Desk.wind(mut d: vial.desk.Desk, way: f32) needs { lens.Host } {
     d.run(if d.playing && d.rate * way > 0.0 { std.num.clamp<f32>(d.rate * 2.0, -8.0, 8.0) } else { way })
 }
 fn Desk.winding(d: vial.desk.Desk) -> bool { d.playing && d.rate != 1.0 }
+/// How fast it winds, and which way.
+fn Desk.pace(d: vial.desk.Desk) -> Option<str> {
+    if d.winding() { .Some("${if d.rate < 0.0 { "−" } else { "" }}${d.rate.abs().to_i32()}×") } else { .None }
+}
 
 /// Plays from output second `a` to `b`, and leaves the playhead at `then`.
 priv fn Desk.try_out(mut d: vial.desk.Desk, a: f64, b: f64, then: f64) needs { lens.Host } {
@@ -593,7 +597,7 @@ fn Desk.finish(mut d: vial.desk.Desk) needs { lens.Host } {
     d.type_end(true)
     d.put_down()
     // A press that went nowhere yet is no click.
-    if d.grip is .Some(g) { if g.moved || g.held is .Aim { d.release() } else { d.cancel() } }
+    if d.grip is .Some(g) { if g.moved { d.release() } else { d.cancel() } }
     if d.changing { d.keep() }
     if d.crop.open { d.crop_accept() }
 }
@@ -654,6 +658,16 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
     }
 }
 
+/// Whether a marking tool stays in hand through `m`: it marks, looks around for the place, or comes from the host.
+priv fn Msg.marks(m: vial.desk.Msg) -> bool {
+    m is .Stroke(_) | .Mark(_) | .Stage { .. } | .Line { .. } | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Escape | .Caret(_) | .Ship(.Copied(_)) | .PictureCopied(_) | .Prose(.Read(_) | .Wrote(_))
+}
+
+/// Whether `m` lays something over the window or takes a tool in hand. There is one such thing at a time.
+priv fn Msg.opens(m: vial.desk.Msg) -> bool {
+    m is .Mark(_) | .Speak(.Toggle | .Again) | .Marks(true) | .Menu(.Some(_)) | .AboutSong(_, _) | .AboutPicture(_, _) | .Add(.Menu(true)) | .Keys(true) | .Ship(.Open(true)) | .TypeOver(_, _) | .Crop(.Toggle)
+}
+
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     // Winding goes on until something else is done. A look at another part of the timeline is nothing.
     if d.winding() && !(m is .Stroke(_) | .Play | .Wind(_) | .Pan(_)) && m.stays() {
@@ -664,12 +678,20 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
     if d.speaking() && !m.hushed() { return }
-    if m is .Play | .Wind(_) | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = .None }
+    if d.marking is .Some(_) && m.stays() && !m.marks() { d.marking = .None }
     if d.crop.open && !d.crop_stays(m) { d.crop_accept() }
     if d.pen is .Some(_) {
         // The press that put the words there is let go.
         if m is .Stage { touch: .Up | .Cancel, .. } { return }
         if m.leaves() { d.put_down() }
+    }
+    if m.opens() {
+        d.menu = .None
+        d.plus = false
+        d.keys = false
+        d.ship.open = false
+        if !(m is .TypeOver(.Hidden, _)) { d.marks = .None }
+        d.type_end(true)
     }
     match move m {
         .Stroke(b) => {
@@ -678,10 +700,10 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if d.busy() && m.stays() && !(m is .Escape) && !d.speaking() { return }
             c.focus(ui.Id.none())
             // A menu closes on any key, and Escape does no more than that.
-            let menu = d.menu is .Some(_) || d.marks || d.plus
+            let menu = d.menu is .Some(_) || d.marks is .Some(_) || d.plus
             let plus = d.plus
             d.menu = .None
-            d.marks = false
+            d.marks = .None
             d.plus = false
             if menu && m is .Escape || plus && m is .Add(.Menu(_)) { return }
             d.update(move m, mut c)
@@ -691,7 +713,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Quit => { d.quitting = true; d.leave() }
         // What could not be saved is asked about next.
         .CloseAnyway => if d.adding is .Some(_) { d.forgo(); d.leave() } else { d.go() }
-        .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
+        .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.deep = vial.desk.Spring { x: d.depth() }; d.reframe(false) }
         .Play => if d.speaking() { d.fall_silent() } else { let on = !d.playing; d.play(on) }
         .Wind(way) => d.wind(way)
         .See => d.see()
@@ -707,7 +729,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         }
         .AddZoom => d.add(.Zooms, d.at)
         .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
-        .Marks(on) => { d.marks = on; if !on && d.typing is .Some(vial.desk.Typing { what: .Hidden, .. }) { d.type_end(false) } }
+        .Marks(on) => { let r = d.room().line; d.marks = if on { .Some((r.x + mark_x(d), r.y + 2.0)) } else { .None }; if !on && d.typing is .Some(vial.desk.Typing { what: .Hidden, .. }) { d.type_end(false) } }
         .Mark(mark) => {
             if d.playing { d.play(false) }
             d.pick = .None

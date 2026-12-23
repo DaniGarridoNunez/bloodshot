@@ -21,7 +21,7 @@ priv fn column(d: vial.desk.Desk, right: bool) -> Vec<(str, Vec<(str, str)>)> {
     cut.push(("Speak over it", "V"))
     cut.push(("Text, arrow", "W  P"))
     cut.push(("Hide, light up, magnify", "H  U  M"))
-    cut.push(("Find secrets", "⌘F"))
+    cut.push(("Hide secrets", "⌘F"))
     cut.push(("Crop the picture", "R"))
     cut.push(("Add a recording", "A"))
     let block: Vec<(str, str)> = [("Move", "⌥←  ⌥→"), ("Longer, shorter", "⌥⇧→  ⌥⇧←"), ("Delete", "⌫"), ("Deselect", "esc")]

@@ -330,6 +330,8 @@ void lens_overs(const Over *list, size_t n) {
 
 void lens_song(Job *out) { *out = open_plan->song.job; }
 
+double lens_song_seconds(void) { return open_plan->song.seconds; }
+
 void lens_clicks(const double *at, size_t n) {
     changed()->clicks = [NSData dataWithBytes:at length:n * sizeof *at];
     sound_stale = true;

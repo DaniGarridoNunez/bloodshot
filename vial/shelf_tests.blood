@@ -238,6 +238,11 @@ test "a new recording starts with the chosen look, and otherwise like the last v
     assert vial.begin("/r", sample().take, [], bubble, s).edit.lettering == reel.LETTERING
     s.lettering.letters = .Quiet
     assert vial.begin("/r", sample().take, [], bubble, s).edit.lettering.letters == .Quiet
+    let click: Vec<reel.Event> = [reel.Event { t: 2.5, x: 0.4, y: 0.4, kind: reel.DOWN, arg: 0 }]
+    let long = reel.Take { duration: 20.0, ..sample().take }
+    assert vial.begin("/r", long, click.clone(), bubble, s).edit.zooms.len() == 1
+    s.motion.clicks = false
+    assert vial.begin("/r", long, click, bubble, s).edit.zooms.is_empty()
     let mine = reel.Edit.fresh(sample().take, [])
     mine.look.pad = 0.2
     mine.camera.border = 4.0

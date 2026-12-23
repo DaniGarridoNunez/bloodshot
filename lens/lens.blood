@@ -489,6 +489,8 @@ pub service Host {
     /// How far that is: `IDLE` without a song. When it `FAILED` there is none in the preview, and an export with
     /// sound fails.
     fn song(mut out: lens.Job)
+    /// Seconds the song lasts before it begins again. 0 until it was listened to.
+    fn song_seconds() -> f64
     /// Lays voice-overs over the video, in order and apart. Each plays as loud as a voice should be, however it was
     /// spoken. Under them the microphone is silent, and the Mac's sound and the song go down for as long as
     /// something is said. The preview has them once they were listened to, and an export waits for that.

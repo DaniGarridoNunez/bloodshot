@@ -319,7 +319,7 @@ never written down.
 - Lines that are on the screen only once say how far the page went. Rows of a list look alike, and after
   a flick each of them seems to have gone a few rows.
 - A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
-- What was found has `Cover.found`. In the timeline all of it is one bar, "12 secrets and 3 faces hidden", with
+- What was found has `Cover.found`. In the timeline all of it is one bar, "12 places and 3 faces hidden", with
   dashes where something is hidden. A click takes the one at that moment, shows each in the lane, and the panel goes
   from one to the next. Deleting one goes on to the next as well.
 - Text that is there for less than a tenth of a second can be missed.
@@ -355,6 +355,8 @@ not work is told when it happens, never only at the end:
 
 - The idle bar marks the control and says in one sentence what is wrong and what to do.
 - A recording that would lack a picked device asks first, also when it is lost during the countdown.
+- Whatever the capsule has to say, its right side stands still and it grows to the left, so Stop stays under the hand.
+  Without room there it moves over once and stays. A drag of it says where the right side stands.
 - While recording the capsule says so until the device is back. Vial opens it again every two seconds, and
   it goes on in the same recording. One the recording started without is not said again.
 - A microphone that has given perfect silence since it was opened is probably muted by its own switch. That
@@ -501,20 +503,29 @@ bottom, and make way for a caption that is there too.
   the editor says so once, tries again with the next change, and asks before it closes.
 - A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
-- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The dashed
-  rectangle opens a menu with Hide, Light up, Magnify, "Find secrets" and "Find faces". H, U, M and ⌘F do the
-  first four. Doing anything else ends the wait for the drag.
-- "Find secrets" and "Find faces" also stand beside the hint that H shows, and in the inspector of a cover. They are
+- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The pencil
+  opens a menu with Hide, Light up, Magnify, "Hide secrets", "Hide faces" and "Hide a word…". H, U, M and ⌘F do the
+  first four. Doing anything else ends the wait for the drag: one tool is in hand at a time, and a test takes up every
+  pair of them.
+- With a zoom selected a drag of more than 4 points on the picture aims it there, also one that followed the pointer.
+  Without that drag the press is a click, and plays. A camera or caption that was dragged has its page open after it,
+  as after a click.
+- "Hide secrets" and "Hide faces" also stand beside the hint that H shows, and in the inspector of a cover. They are
   two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
   are covers like any other, added in one step. The answer says what was looked for and that something can be missed,
   also when nothing was found.
-- "Find a word…" in the same menu hides a name wherever it stands, such as that of a client. Its row turns into the
+- Nothing is said on the picture below an open menu or the list of shortcuts, and what floats lets nothing through: the
+  toolkit blurs only what does not float itself.
+- "Hide a word…" in the same menu hides a name wherever it stands, such as that of a client. Its row turns into the
   field. `reel/named.blood` compares letters and digits only, and forgives one misread letter in a long word. The
   reader knows Latin letters. Whoever types a second word has the answer at once.
 - Hide lasts the whole video, because what nobody should see is rarely there only once. Light up and
   Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other. When clips change
   places a Hide becomes one for each part of the video, and what is cut out stays covered for when it comes back. The
   recording that another one is added to keeps its Hide to itself.
+- Their lane is always there, also while it is empty, so that the first word, arrow or cover moves nothing under the
+  hand. A click in it opens the same menu for that moment. Only in a window lower than 700 points does the lane come
+  with the first one and go with the last.
 - Covers overlap in their lane. One that begins later or ends sooner lies higher, so that something of each can be
   taken. The selected one comes up, but not over what lies all inside it.
 - The same menu begins with Text (W, for write) and Arrow (P, for point). They share the lane and all the ways of a
@@ -547,10 +558,14 @@ bottom, and make way for a caption that is there too.
   outside draws a new one, and while everything shows so does one anywhere. The frame settles on the sides
   of windows and on the edges of the picture, ⌘ frees it, and a side that has settled is red. The arrows
   move it by 2 pixels, with ⇧ by 20.
+- A double click puts the frame around the window under the pointer. Its four lines are the ones that end where they
+  meet, so the title bar and the side bar inside of it do not win.
 - Return, Done or going on to something else accepts the crop, Escape leaves it as it was. The document hears of it
   only then, so a visit is one step of undo however often the frame changed. Playing and looking around stay
   in the visit. A camera in its corner, or beside a phone, stays there.
-- The last look is where the next recording starts, unless a saved look was chosen for that.
+- The last look is where the next recording starts, unless a saved look was chosen for that. "Zoom to clicks" is a
+  part of it, `Motion.clicks`. Off takes away the zooms that Vial chose and on chooses them anew. What somebody
+  marked while recording and what they made by hand stays.
 - The film has a handle at its start and its end, beside the picture strip, where the playhead never
   covers them. X removes what the clip under the playhead has before it, ⇧X what it has after.
 - Clips play in the order in which they stand in `Edit.clips`, whatever that is in the recording. One is
@@ -661,7 +676,7 @@ they take the path a real click takes and never move the real pointer.
 | Command | Does |
 | --- | --- |
 | `move <window> <x> <y>` | Moves the pointer over the window |
-| `click <window> <x> <y> [<modifier bits>]` | Moves, presses and releases |
+| `click <window> <x> <y> [<modifier bits>]` | Moves, presses and releases. An `x` below 0 counts from the right edge of a window of the bar |
 | `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
 | `scroll <window> <dx> <dy> [<modifier bits>]` | Scrolls at the last place moved to |
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |

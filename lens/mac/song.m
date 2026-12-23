@@ -60,6 +60,8 @@ static const double JOIN = 0.03, SPARE = 0.01;
 
 - (Job)job { return (Job) { .phase = phase, .progress = phase == DONE ? 1 : progress }; }
 
+- (double)seconds { return phase == DONE ? sounds.b - sounds.a : 0; }
+
 - (bool)bring {
     if (!from) return true;
     NSFileManager *files = NSFileManager.defaultManager;

@@ -19,7 +19,7 @@ pub enum Over {
     Block { pick: vial.desk.Pick, part: vial.desk.Part }
 }
 
-/// Where a press on an empty place of a lane would put a block, in output seconds.
+/// Where a press on an empty place in a lane would put a block, in output seconds.
 @derive(Copy, Eq, Show)
 pub struct Ghost {
     pub lane: vial.desk.Lane
@@ -230,7 +230,8 @@ fn Desk.point(mut d: vial.desk.Desk, x: f32, y: f32) {
     if over is .Lane(lane) {
         // Asks the document itself, so the outline is exactly what a click makes.
         let e = d.edit.clone()
-        if lane is .Overs {
+        if lane is .Covers { ghost = .Some(vial.desk.Ghost { lane, at: e.out_span(d.moment(d.axis.t(x))) }) }
+        else if lane is .Overs {
             if e.room_to_speak(d.axis.t(x)) is .Some(room) && d.axis.t(x) < e.duration() { ghost = .Some(vial.desk.Ghost { lane, at: reel.Span { a: room.a, b: std.num.min<f64>(room.b, room.a + 3.0) } }) }
         } else if put_in(mut e, d.take, lane, d.axis.t(x)) is .Some(i) { ghost = .Some(vial.desk.Ghost { lane, at: vial.desk.span(e, vial.desk.Pick { lane, i }) }) }
     }
@@ -398,16 +399,16 @@ fn Desk.release(mut d: vial.desk.Desk) needs { lens.Host } {
             if d.slide.held is .Some(_) { d.slide_from(d.edit.clone()) }
             if !g.moved { d.show(pick, d.axis.t(g.x)) }
         }
-        .Camera => if !g.moved { d.page = .Camera; d.pick = .None }
-        .Picture => if !g.moved { d.play(!g.resume) }
+        // What a hand has just moved is what it wants to go on with.
+        .Camera | .Corner { .. } => { d.page = .Camera; d.pick = .None }
+        .Caption | .CaptionCorner => { d.page = .Words; d.pick = .None }
+        .Picture | .Aim => if !g.moved { d.play(!g.resume) }
         .Box { i, .. } => if d.marking is .Some(_) && !g.moved { d.plump(i) }
-        .Caption => if !g.moved { d.page = .Words; d.pick = .None }
         .Callout { i, .. } => { d.guides = vial.desk.Guides {}; if d.marking is .Some(_) { d.stretch(i) }; d.like(i) }
-        .CaptionCorner | .Aim | .Corner { .. } => {}
     }
     d.marking = .None
     if d.changing { d.keep() }
-    if g.resume && !(g.held is .Picture) && !d.speaking() { d.play(true) }
+    if g.resume && !(g.held is .Picture) && d.marks is .None && !d.speaking() { d.play(true) }
 }
 
 /// Puts everything back as it was before the press.
@@ -429,6 +430,8 @@ priv fn Desk.click(mut d: vial.desk.Desk, over: vial.desk.Over, x: f32) needs { 
         .Block { pick, .. } => d.pick = .Some(pick)
         .Secrets(i) => { d.pick = .Some(vial.desk.Pick { lane: .Covers, i }); d.glance(vial.desk.Pick { lane: .Covers, i }) }
         .Lane(.Overs) => d.speak_from(d.at, .None)
+        // The menu stands on the lane, so that the place it is about stays in sight.
+        .Lane(.Covers) => { let r = d.room().line; d.marks = .Some((r.x + x, r.y + d.lane_y(.Covers) - LANE_GAP)) }
         .Lane(lane) => d.add(lane, d.axis.t(x))
         _ => d.pick = .None
     }
@@ -475,10 +478,9 @@ priv fn put_in(mut e: reel.Edit, take: reel.Take, lane: vial.desk.Lane, t: f64) 
     if t < 0.0 || t >= e.duration() { return .None }
     let s = e.to_src(t)
     match lane {
-        .Clips | .Callouts | .Overs => .None
         .Zooms => e.add_zoom(take, s)
         .Scenes => e.add_scene(take, s, .Full)
-        .Covers => e.add_cover(take, s, .Blur)
+        .Clips | .Covers | .Callouts | .Overs => .None
     }
 }
 

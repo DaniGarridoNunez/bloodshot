@@ -40,6 +40,7 @@ pub extern service Mac {
     fn brought(mut out: lens.Job) = "lens_brought"
     fn music(path: [u8], level: f32) = "lens_music"
     fn song(mut out: lens.Job) = "lens_song"
+    fn song_seconds() -> f64 = "lens_song_seconds"
     fn overs(list: [lens.Over]) = "lens_overs"
     fn speak(n: u32, at: f64, end: f64) = "lens_speak"
     fn hush() = "lens_hush"
@@ -133,6 +134,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn brought(mut out: lens.Job) { Mac.brought(mut out) }
     fn music(path: str, level: f32) { Mac.music(path, level) }
     fn song(mut out: lens.Job) { Mac.song(mut out) }
+    fn song_seconds() -> f64 { Mac.song_seconds() }
     fn overs(list: [lens.Over]) { Mac.overs(list) }
     fn speak(n: u32, at: f64, end: f64) { Mac.speak(n, at, end) }
     fn hush() { Mac.hush() }

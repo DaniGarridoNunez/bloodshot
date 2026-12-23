@@ -109,7 +109,7 @@ fn Deck.doubt(d: vial.deck.Deck) -> vial.deck.Notice {
 fn Deck.tipped(d: vial.deck.Deck) -> Option<(f32, str, str)> {
     if d.hinted() && d.hint is .Some(h) {
         let (say, keys) = d.hint_text(h.part)
-        return .Some((h.x, say, keys))
+        return .Some((d.bar.at(d.now).w + h.x, say, keys))
     }
     // It has no place in the bar while the pointer is near. Its key works all the same.
     if d.stage is .Ready(.Bare) && d.newcomer() is .Some(n) { return .Some((d.sources_end(), "${short(n.1.name, 180.0)} is connected", "${4 + n.0}")) }

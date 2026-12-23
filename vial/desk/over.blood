@@ -86,7 +86,7 @@ fn Desk.speaking(d: vial.desk.Desk) -> bool { !(d.voice.now is .Silent) }
 fn Desk.voice_depth(d: vial.desk.Desk) -> f64 { if d.edit.overs.is_empty() && !d.speaking() { 0.0 } else { 1.0 } }
 
 /// Whether it goes through while somebody speaks. All else would pull the video away from under the words.
-fn Msg.hushed(m: vial.desk.Msg) -> bool { m is .Stroke(_) | .PictureCopied(_) | .Speak(_) | .Escape | .Play | .Kept(_) | .Sized { .. } | .Close | .Quit | .CloseAnyway | .Pan(_) | .Scale { .. } | .Fit | .Prose(.Read(_)) | .Prose(.Wrote(_)) }
+fn Msg.hushed(m: vial.desk.Msg) -> bool { m is .Stroke(_) | .PictureCopied(_) | .Ship(.Copied(_)) | .Speak(_) | .Escape | .Play | .Kept(_) | .Sized { .. } | .Close | .Quit | .CloseAnyway | .Pan(_) | .Scale { .. } | .Fit | .Prose(.Read(_)) | .Prose(.Wrote(_)) }
 
 fn Desk.speak(mut d: vial.desk.Desk, m: vial.desk.SpeakMsg) needs { lens.Host } {
     match m {
