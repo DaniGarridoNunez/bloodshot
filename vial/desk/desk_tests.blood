@@ -377,7 +377,11 @@ test "an export runs while editing goes on, and ends with the file" {
         assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: false }
         assert d.ship.open
         send(mut d, .Ship(.Copy))
+        send(mut d, .Ship(.Copied(true)))
         assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
+        // Something else held the clipboard.
+        send(mut d, .Ship(.Copied(false)))
+        assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: false } && d.note is .Some(_)
         send(mut d, .Ship(.Share))
         assert d.wishes[d.wishes.len() - 1] is .Share(p) && p == "/out/Demo.mp4"
     }
@@ -1239,6 +1243,7 @@ test "Copy makes the video without asking where, and says when it can be pasted"
         lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
         d.tick(2.1)
         assert d.wishes.len() == 1 && d.wishes[0] is .Copy(path) && path == "/out/Demo.mp4"
+        send(mut d, .Ship(.Copied(true)))
         assert d.ship.open && d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
         // Another size is another file, and Export does not touch the clipboard.
         d.wishes.clear()
@@ -1389,5 +1394,35 @@ test "a click on a zoom goes to the pointer, but not to where the zoom is on its
         assert close(d.at, 12.0)
         click(mut d, .Zooms, 10.3)
         assert close(d.at, 11.0)
+    }
+}
+
+test "all zooms take the level of the one in hand, as one step" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 40.0)
+        send(mut d, .Turn { knob: .Level, to: 1.5, hold: .Up })
+        let before = d.edit.clone()
+        assert before.zooms[0].level != 1.5
+        send(mut d, .Choose(.AllZooms))
+        assert d.edit.zooms.all({ z => z.level == 1.5 })
+        assert d.edit.zooms[0].at == before.zooms[0].at
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
+
+test "a phone loses its frame, and its zooms know" {
+    provide { lens.Host.Memory } {
+        let take = reel.Take { source: .Phone, w: 1206, h: 2622, scale: 3.0, ..take_of() }
+        let d = vial.desk.Desk.open("/t.vial", take, [], reel.Edit { zooms: [reel.Zoom { at: reel.Span { a: 10.0, b: 14.0 }, level: 4.0, focus: .At { x: 0.5, y: 0.3 } }], ..reel.Edit.fresh(take, []) })
+        d.tick(1.0)
+        let framed = d.frames[720].cy
+        send(mut d, .Choose(.Bezel(.None)))
+        d.tick(1.1)
+        assert d.edit.look.bezel == .None && d.frames[720].cy < framed - 0.001
+        send(mut d, .Undo)
+        d.tick(1.2)
+        assert d.edit.look.bezel == .Device && d.frames[720].cy == framed
     }
 }

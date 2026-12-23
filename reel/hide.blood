@@ -266,21 +266,25 @@ priv fn same_place(a: reel.Row, b: reel.Row) -> bool {
 }
 
 /// How far the lines went between two looks: the way that most lines went which read the same before and
-/// after.
+/// after. A line that is there only once outvotes all that are there more often. In a list whose rows look
+/// alike those would rather have gone one row than ten.
 priv fn way(all: [Seen], gone: [u64], fresh: [u64]) -> Option<(f32, f32)> {
-    let ways: std.Map<(i32, i32), u32> = std.Map.new()
+    // Short lines are often there more than once.
+    let before = [g for g in gone if !all[g].stays && all[g].row.len >= 4]
+    let after = [i for i in fresh if !all[i].stayed && all[i].row.len >= 4]
+    let (often_before, often_after) = (how_often(all, before), how_often(all, after))
+    let ways: std.Map<(i32, i32), u64> = std.Map.new()
     let best: Option<(f32, f32)> = .None
-    let votes: u32 = 0
-    for i in fresh {
+    let votes: u64 = 0
+    for i in after {
         let to = all[i].row
-        // Short lines are often there more than once.
-        if all[i].stayed || to.len < 4 { continue }
-        for g in gone {
+        let once = often_before.get_cloned(to.from) == .Some(1) && often_after.get_cloned(to.from) == .Some(1)
+        for g in before {
             let from = all[g].row
-            if all[g].stays || from.from != to.from { continue }
+            if from.from != to.from { continue }
             let (dx, dy) = (to.x - from.x, to.y - from.y)
             let step = ((dx * 500.0).round().to_i32(), (dy * 500.0).round().to_i32())
-            let n = ways.get_cloned(step).unwrap_or(0) + 1
+            let n = ways.get_cloned(step).unwrap_or(0) + if once { all.len() } else { 1 }
             ways.insert(step, n)
             if n > votes {
                 votes = n
@@ -289,6 +293,12 @@ priv fn way(all: [Seen], gone: [u64], fresh: [u64]) -> Option<(f32, f32)> {
         }
     }
     best
+}
+
+priv fn how_often(all: [Seen], lines: [u64]) -> std.Map<u32, u32> {
+    let out: std.Map<u32, u32> = std.Map.new()
+    for i in lines { out.insert(all[i].row.from, out.get_cloned(all[i].row.from).unwrap_or(0) + 1) }
+    out
 }
 
 /// The part `x0..x1` of a line on its way between two places, given by how far they are from its own, with a

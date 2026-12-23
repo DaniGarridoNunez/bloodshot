@@ -47,6 +47,8 @@ pub enum ShipMsg {
     Reveal
     /// Puts the video on the clipboard, and makes it first unless there is one of this edit.
     Copy
+    /// Whether the clipboard took it.
+    Copied(bool)
     Share
     /// Back to the choices after an export ended.
     Again
@@ -141,6 +143,10 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
             .Working => {}
             _ => { d.ship.copying = true; d.asked = .Video; let name = d.video(); d.wishes.push(.Place(name)) }
         }
+        .Copied(ok) => {
+            if d.ship.phase is .Done { path, bytes, .. } { d.ship.phase = .Done { path: path.clone(), bytes, copied: ok } }
+            if !ok { d.say("The clipboard did not take the video.", .Reveal) }
+        }
         .Share => if d.shipped() is .Done { path, .. } { d.wishes.push(.Share(path.clone())) }
         .Again => d.ship.phase = .Ready
     }
@@ -149,12 +155,9 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
 /// The name of the file an export makes.
 priv fn Desk.video(d: vial.desk.Desk) -> str { "${d.file}.${match d.ship.format { .Mp4 => "mp4", .Gif => "gif", .ProRes => "mov" }}" }
 
-/// Puts the finished file on the clipboard.
+/// Asks for the finished file on the clipboard.
 priv fn Desk.hand_over(mut d: vial.desk.Desk) {
-    if d.ship.phase is .Done { path, bytes, .. } {
-        d.wishes.push(.Copy(path.clone()))
-        d.ship.phase = .Done { path: path.clone(), bytes, copied: true }
-    }
+    if d.ship.phase is .Done { path, .. } { d.wishes.push(.Copy(path.clone())) }
 }
 
 /// It is known where the file goes: go.

@@ -204,6 +204,8 @@ pub struct Prefs {
     pub system: bool = true
     /// Leave notifications and the widgets on the desktop out of the picture.
     pub quiet: bool = true
+    /// Leave the icons on the desktop out as well.
+    pub bare: bool = false
     /// How the bubble looks while recording, and how a new edit starts. Its place is a share of the display.
     pub look: reel.Camera = reel.Camera {}
     /// The middle of the bar, once it was moved.
@@ -636,6 +638,7 @@ priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.H
         .Browse => d.wishes.push(.Browse)
         .Recent(n) => if d.recent[n].gone { d.stage = was } else { d.wishes.push(.Open(d.recent[n].dir.clone())) }
         .Quiet => d.prefs.quiet = !d.prefs.quiet
+        .Bare => d.prefs.bare = !d.prefs.bare
         .Hide => d.stage = .Hidden
         .Quit => d.wishes.push(.Quit)
     }
@@ -672,7 +675,7 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
             d.dropping = false
             d.tucked = false
             d.drafted = .None
-            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 }, quiet: if d.prefs.quiet { 1 } else { 0 }, mic: if d.prefs.mic != "" { 1 } else { 0 } }
+            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 }, quiet: if d.prefs.quiet { 1 } else { 0 }, bare: if d.prefs.bare { 1 } else { 0 }, mic: if d.prefs.mic != "" { 1 } else { 0 } }
             lens.Host.rec_start(match shot.source {
                 .Display => c
                 .Window => lens.Capture { kind: lens.WINDOW, ..c }
