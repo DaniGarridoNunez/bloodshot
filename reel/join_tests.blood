@@ -26,7 +26,8 @@ test "the first keeps its edit, and the second comes behind it" (seed: u64) {
     // What the second showed at a moment it shows as much later as the first lasts.
     assert near(all.edit.duration(), e.duration() + f.duration())
     for i in 0..50 {
-        let t = f.duration() * i.to_f64() / 50.0
+        // Not where one clip meets the next, which both of them could claim.
+        let t = f.duration() * (i.to_f64() + 0.382) / 50.0
         assert near(all.edit.to_src(e.duration() + t), f.to_src(t) + 21.25)
     }
     for i in 0..f.overs.len() {

@@ -92,6 +92,10 @@ priv fn bubble_at_rest(take: reel.Take, e: reel.Edit) -> Rect {
     Rect { x: r.x / b.wide, w: r.w / b.wide, ..r }
 }
 
+/// A camera that is this faint goes to its next place at once. It would come back into sight on its way there, and pass
+/// over the pointer that it made way for.
+priv const FAINT: f64 = 0.05
+
 priv fn fill_camera(take: reel.Take, events: [reel.Event], e: reel.Edit, mut r: Reel) {
     let b = bubble_of(take, e)
     let sizes = bubble_sizes(e, r)
@@ -131,10 +135,13 @@ priv fn fill_camera(take: reel.Take, events: [reel.Event], e: reel.Edit, mut r: 
             if first { shows.at = to_shows } else { shows.step(to_shows, pull) }
             if first || shows.at < 1e-3 {
                 fill = reel.Spring { at: to_fill }
+            } else {
+                fill.step(to_fill, pull)
+            }
+            if first || shows.at < FAINT {
                 over_x = reel.Spring { at: way.x }
                 over_y = reel.Spring { at: way.y }
             } else {
-                fill.step(to_fill, pull)
                 over_x.step(way.x, aside)
                 over_y.step(way.y, aside)
             }

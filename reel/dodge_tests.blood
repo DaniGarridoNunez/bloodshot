@@ -158,7 +158,7 @@ test "whatever the pointer does, clicks are seen and the camera glides inside th
         let (p, q) = (frames[i - 1], frames[i])
         assert q.cam_x - q.cam_w / 2.0 > -1e-6 && q.cam_x + q.cam_w / 2.0 < 1.000001
         assert q.cam_y - q.cam_h / 2.0 > -1e-6 && q.cam_y + q.cam_h / 2.0 < 1.000001
-        if p.cam_alpha > 0.01 { worst = std.f32.max(worst, std.f32.max((p.cam_x - q.cam_x).abs(), (p.cam_y - q.cam_y).abs())) }
+        if p.cam_alpha > 0.05 { worst = std.f32.max(worst, std.f32.max((p.cam_x - q.cam_x).abs(), (p.cam_y - q.cam_y).abs())) }
     }
     assert worst < 0.06
 }
