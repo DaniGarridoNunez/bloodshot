@@ -79,7 +79,9 @@ def picture(name, t, filters=""):
     """The picture at `t`, 811 by 540 pixels of three bytes each."""
     return subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(t), "-i", glob.glob(f"{work}/{name}")[0], "-frames:v", "1", "-vf", filters + "scale=811:540:flags=area,format=rgb24", "-f", "rawvideo", "-"])
 part = f"crop={round(crop['w'] * take['w'])}:{round(crop['h'] * take['h'])}:{round(crop['x'] * take['w'])}:{round(crop['y'] * take['h'])}:exact=1,"
-shown, due_there = picture("out.mp4", 0.5), picture("Movies/Vial/*/screen.mov", 0.5, part)
+# The clock is at the edge, so both have to be of the same moment, and a busy Mac does not film all of them.
+at, moment = next((t, c) for t, c in read if t >= 0.5 and c is not None)
+shown, due_there = picture("out.mp4", at - 0.002), picture("Movies/Vial/*/screen.mov", next(t for t, c in film if c == moment) - 0.002, part)
 def far(places):
     apart = [abs(shown[i * 3 + c] - due_there[i * 3 + c]) for i in places for c in range(3)]
     return sum(apart) / len(apart)
