@@ -96,7 +96,8 @@ pub fn Edit.move_over(mut e: reel.Edit, i: u64, t: f64) -> u64 {
     e.add_over(reel.Over { at: e.to_src(a), ..o })
 }
 
-/// Drags one end of voice `i` to output second `t`: as far as it was spoken, and not over another. Returns its index.
+/// Drags one end of voice `i` to output second `t`: as far as it was spoken, and not over another. The other end
+/// stays, and so does its turn, so its start goes no further than the picture of the next one. Returns its index.
 pub fn Edit.resize_over(mut e: reel.Edit, i: u64, edge: reel.Edge, t: f64) -> u64 {
     let all = e.voices()
     let k: u64 = 0
@@ -106,7 +107,10 @@ pub fn Edit.resize_over(mut e: reel.Edit, i: u64, edge: reel.Edge, t: f64) -> u6
     match edge {
         .Start => {
             let first = std.f64.max(if k > 0 { all[k - 1].at.b } else { 0.0 }, at.a - o.part.a)
-            let a = std.f64.max(std.f64.min(t, at.a + o.part.b - o.part.a - LEAST), first)
+            // A hair before the picture of the next one. That may have shown already when this one waits itself.
+            let most = std.f64.max(if k + 1 < all.len() { e.to_out(e.overs[all[k + 1].i].at) - 0.001 } else { e.duration() }, at.a)
+            let a = std.f64.max(std.f64.min(t, std.f64.min(at.a + o.part.b - o.part.a - LEAST, most)), first)
+            if a == at.a { return i }
             e.overs.try_remove(i)
             e.add_over(reel.Over { at: e.to_src(a), part: reel.Span { a: std.f64.max(o.part.a + a - at.a, 0.0), b: o.part.b }, ..o })
         }
