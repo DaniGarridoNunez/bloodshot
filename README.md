@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/icon-dark.webp">
+  <img src="docs/pictures/icon-default.webp" alt="" width="128">
+</picture>
+
 # Bloodshot
 
 Bloodshot records your Mac's screen and hands back a video that already looks finished. Press Record, do

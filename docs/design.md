@@ -763,6 +763,9 @@ Dark, quiet, almost no chrome. White ink at three strengths, one crimson accent,
 its menus are real Liquid Glass (`NSGlassEffectView` through `Window.set_glass`). Controls answer on
 press, not release. Nothing explains itself in a sentence where a symbol and a tooltip will do.
 
+The icon is a bloodshot eye. Its iris is the record button and its pupil a lens. `tools/icon.py` draws the layers, and
+`mac/Bloodshot.icon` says which of them are glass and how it looks in the dark. The menu bar has the same eye in one colour.
+
 The editor is lit by the video. The chosen backdrop shines dimly into the window and through the
 panels, which are panes of glass (`bloodshot.kit.pane`). What opens above them is frosted
 (`bloodshot.kit.floating`). A bright backdrop shines less, so that the ink on a panel has the same

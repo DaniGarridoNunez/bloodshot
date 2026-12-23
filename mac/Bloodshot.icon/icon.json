@@ -1,20 +1,32 @@
 {
-  "fill" : { "linear-gradient" : [ "srgb:0.20000,0.04300,0.07800,1.00000", "srgb:0.05100,0.01600,0.02700,1.00000" ] },
+  "fill-specializations" : [
+    { "value" : { "linear-gradient" : [ "srgb:1.00000,0.99000,0.98000,1.00000", "srgb:0.98000,0.90000,0.88000,1.00000" ] } },
+    { "appearance" : "dark", "value" : { "linear-gradient" : [ "srgb:0.17000,0.02400,0.05000,1.00000", "srgb:0.03500,0.00400,0.01200,1.00000" ] } }
+  ],
   "groups" : [
     {
-      "layers" : [ { "glass" : false, "image-name" : "dot.svg", "name" : "dot" } ],
+      "layers" : [ { "glass" : false, "image-name" : "light.svg", "name" : "light" } ],
       "shadow" : { "kind" : "none", "opacity" : 0 },
       "translucency" : { "enabled" : false, "value" : 0 }
     },
     {
-      "layers" : [ { "glass" : true, "image-name" : "blood.svg", "name" : "blood" } ],
-      "shadow" : { "kind" : "layer-color", "opacity" : 0.6 },
-      "translucency" : { "enabled" : true, "value" : 0.2 }
+      "layers" : [ { "glass" : true, "image-name" : "pupil.svg", "name" : "pupil" } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0 }
     },
     {
-      "layers" : [ { "glass" : true, "image-name" : "glass.svg", "name" : "glass", "opacity" : 0.55 } ],
-      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
-      "translucency" : { "enabled" : true, "value" : 0.6 }
+      "layers" : [ { "glass" : true, "image-name" : "iris.svg", "name" : "iris" } ],
+      "shadow" : { "kind" : "layer-color", "opacity" : 0.8 },
+      "translucency" : { "enabled" : false, "value" : 0 }
+    },
+    {
+      "layers" : [
+        { "glass" : false, "hidden-specializations" : [ { "value" : false }, { "appearance" : "dark", "value" : true } ], "image-name" : "halo.svg", "name" : "halo" },
+        { "glass" : false, "image-name" : "veins.svg", "name" : "veins" },
+        { "glass" : false, "hidden-specializations" : [ { "value" : false }, { "appearance" : "dark", "value" : true } ], "image-name" : "shade.svg", "name" : "shade" }
+      ],
+      "shadow" : { "kind" : "none", "opacity" : 0 },
+      "translucency" : { "enabled" : false, "value" : 0 }
     }
   ],
   "supported-platforms" : { "squares" : [ "macOS" ] }

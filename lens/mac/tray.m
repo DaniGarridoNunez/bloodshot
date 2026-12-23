@@ -56,33 +56,21 @@ static NSString *file;
     item.menu = nil;
 }
 
-// A stoppered bloodshot, tipped, one third full.
-static NSImage *bloodshot(void) {
-    NSImage *image = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect r) {
-        NSAffineTransform *tip = NSAffineTransform.transform;
-        [tip translateXBy:9 yBy:9];
-        [tip rotateByDegrees:-30];
-        [tip concat];
-        NSBezierPath *glass = NSBezierPath.bezierPath;
-        [glass moveToPoint:NSMakePoint(-3, 5)];
-        [glass lineToPoint:NSMakePoint(-3, -4)];
-        [glass appendBezierPathWithArcWithCenter:NSMakePoint(0, -4) radius:3 startAngle:180 endAngle:360];
-        [glass lineToPoint:NSMakePoint(3, 5)];
-        glass.lineWidth = 1.4;
-        [glass stroke];
-        NSBezierPath *lip = NSBezierPath.bezierPath;
-        [lip moveToPoint:NSMakePoint(-4.3, 5.7)];
-        [lip lineToPoint:NSMakePoint(4.3, 5.7)];
-        lip.lineWidth = 1.6;
-        lip.lineCapStyle = NSLineCapStyleRound;
-        [lip stroke];
-        NSBezierPath *drop = NSBezierPath.bezierPath;
-        [drop moveToPoint:NSMakePoint(-1.4, 0.6)];
-        [drop lineToPoint:NSMakePoint(-1.4, -4)];
-        [drop appendBezierPathWithArcWithCenter:NSMakePoint(0, -4) radius:1.4 startAngle:180 endAngle:360];
-        [drop lineToPoint:NSMakePoint(1.4, -1)];
-        [drop closePath];
-        [drop fill];
+// An open eye that looks at you, as in the app's icon.
+static NSImage *eye(void) {
+    NSImage *image = [NSImage imageWithSize:NSMakeSize(20, 18) flipped:NO drawingHandler:^BOOL(NSRect r) {
+        NSBezierPath *lids = NSBezierPath.bezierPath;
+        [lids moveToPoint:NSMakePoint(1.2, 9)];
+        [lids curveToPoint:NSMakePoint(18.8, 9) controlPoint1:NSMakePoint(5.2, 16.6) controlPoint2:NSMakePoint(14.8, 16.6)];
+        [lids curveToPoint:NSMakePoint(1.2, 9) controlPoint1:NSMakePoint(14.8, 1.4) controlPoint2:NSMakePoint(5.2, 1.4)];
+        [lids closePath];
+        lids.lineWidth = 1.4;
+        lids.lineJoinStyle = NSLineJoinStyleRound;
+        [lids stroke];
+        NSBezierPath *iris = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(6.6, 5.6, 6.8, 6.8)];
+        [iris appendBezierPathWithOvalInRect:NSMakeRect(7.9, 9, 2.2, 2.2)];
+        iris.windingRule = NSWindingRuleEvenOdd;
+        [iris fill];
         return YES;
     }];
     image.template = YES;
@@ -103,7 +91,7 @@ static NSImage *dot(bool paused) {
 }
 
 - (void)show:(uint32_t)to seconds:(uint32_t)s {
-    if (to != state) item.button.image = to == TRAY_IDLE ? bloodshot() : dot(to == TRAY_PAUSED);
+    if (to != state) item.button.image = to == TRAY_IDLE ? eye() : dot(to == TRAY_PAUSED);
     if (to != state || s != seconds) item.button.title = to == TRAY_IDLE ? @"" : [NSString stringWithFormat:@"%u:%02u", s / 60, s % 60];
     state = to, seconds = s;
 }
