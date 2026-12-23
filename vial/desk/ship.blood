@@ -17,6 +17,8 @@ pub enum Phase {
 
 pub struct Ship {
     open: bool = false
+    /// While an export runs the panel only opens to ask whether to stop it.
+    leaving: bool = false
     format: vial.desk.Format = .Mp4
     /// Pixels on the shorter side.
     size: u32 = 1080u32
@@ -50,6 +52,8 @@ pub enum ShipMsg {
     /// Whether the clipboard took it.
     Copied(bool)
     Share
+    /// The video is not where it was put.
+    Gone
     /// Back to the choices after an export ended.
     Again
 }
@@ -87,7 +91,8 @@ fn Desk.order(d: vial.desk.Desk) -> lens.Export {
     lens.Export { w, h, fps: d.ship.fps, codec, quality: d.ship.quality.to_f32() / 2.0 }
 }
 
-/// About how many bytes the file will have. The rates of the movies are the targets of lens/mac/export.m.
+/// About how many bytes the file will have. The rates of an MP4 are the targets of lens/mac/export.m, which it
+/// stays under.
 /// `frames` is what `reel.bake` made of the video, `FPS` for each second.
 pub fn guess(o: lens.Export, seconds: f64, frames: Vec<reel.Frame>) -> f64 {
     let pixels = o.w.to_f64() * o.h.to_f64()
@@ -142,7 +147,6 @@ fn Desk.next(d: vial.desk.Desk) -> vial.desk.ShipMsg {
 
 fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host } {
     match m {
-        // While an export runs the panel is only there to ask whether to leave.
         .Open(on) => d.ship.open = on && !(d.ship.phase is .Working)
         .Format(f) => {
             d.ship.format = f
@@ -165,6 +169,7 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
             if !ok { d.say("The clipboard did not take the video.", .Reveal) }
         }
         .Share => if d.shipped() is .Done { path, .. } { d.wishes.push(.Share(path.clone())) }
+        .Gone => { d.ship.phase = .Ready; d.ship.open = false; d.say("The video is not where you put it any more.", .None) }
         .Again => d.ship.phase = .Ready
     }
 }
@@ -185,6 +190,7 @@ fn Desk.launch(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
     d.ship.phase = .Working
     d.ship.progress = 0.0
     d.ship.open = false
+    d.ship.leaving = false
     if d.seeking_face() { d.ship.held = .Some(d.edit.clone()) } else { d.depart() }
 }
 

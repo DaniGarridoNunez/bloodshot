@@ -22,11 +22,18 @@ pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 /// shines less, so that the ink on the panels reads the same on all of them.
 priv fn glow(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let backdrop = d.edit.look.backdrop
+    let (key, there): (str, bool) = match backdrop {
+        .Mesh { index } => ("mesh$index", !d.swatches[index.to_u64() % d.swatches.len()].is_none())
+        .Color { rgb } => ("color$rgb", true)
+        .Image { path } => (path.clone(), !d.pictured(path, true).is_none())
+    }
+    if !there { return }
     let much = std.num.min<f32>(GLOW, SHINE / std.num.max<f32>(d.light(backdrop), 0.001))
-    v.stack("glow", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: much }) }) { mut v =>
+    // One light goes down while the next comes up.
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
         v.decorative()
         let whole = ui.Size { w: v.width(), h: d.h }
-        shine(d, mut v, backdrop, whole, true)
+        v.stack("dim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: much }) }) { mut v => shine(d, mut v, backdrop, whole, true) }
     }
 }
 priv const GLOW: f32 = 0.3

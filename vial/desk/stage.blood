@@ -5,9 +5,12 @@ fn draw_stage(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.picture()
     vial.kit.at(mut v, "stage", 0, r) { mut v =>
         let size = ui.Size { w: r.w, h: r.h }
-        v.stack("glass", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 10.0, squircle: true, clip_children: true, bg: if d.live { .None } else { .Some(vial.kit.panel()) } }) }) { mut v =>
+        let seen = v.spring("seen", if d.live { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+        v.stack("glass", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 10.0, squircle: true, clip_children: true, bg: if seen < 1.0 { .Some(vial.kit.panel()) } else { .None } }) }) { mut v =>
             v.decorative()
-            if d.live { if ui.ExternalSlot.new(PREVIEW) is .Some(slot) { v.image("picture", size, ui.ImageId.external(slot)) } }
+            if d.live { v.stack("film", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: ui.clamp01(seen) }) }) { mut v =>
+                if ui.ExternalSlot.new(PREVIEW) is .Some(slot) { v.image("picture", size, ui.ImageId.external(slot)) }
+            } }
             if d.view() is .Some((x, y, half)) { aim(d, mut v, r, x, y, half) }
         }
         v.stack("boxes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 10.0, squircle: true, clip_children: true }) }) { mut v =>
