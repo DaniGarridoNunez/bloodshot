@@ -13,7 +13,7 @@ pub enum Msg {
     Fresh
     /// Quit, once nothing would be lost.
     Quit
-    /// Open this recording in the editor. Ignored while one is being made.
+    /// Open this recording in the editor, or a movie as a recording of its own. Ignored while one is being made.
     Open(str)
     Deck(vial.deck.Msg)
     Desk(vial.desk.Msg)

@@ -401,7 +401,7 @@ priv fn flag(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
 }
 
 /// Where the tool that marks a part of the picture begins, in points of the timeline.
-fn mark_x(d: vial.desk.Desk) -> f32 { 8.0 + 34.0 * (2.0 + if d.phone() { 0.0 } else { 1.0 } + if d.take.cam_w > 0 { 1.0 } else { 0.0 }) }
+fn mark_x(d: vial.desk.Desk) -> f32 { 8.0 + 34.0 * (2.0 + if d.pointed() { 1.0 } else { 0.0 } + if d.take.cam_w > 0 { 1.0 } else { 0.0 }) }
 
 priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
     let len = d.edit.duration()

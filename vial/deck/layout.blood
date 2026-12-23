@@ -219,7 +219,7 @@ fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let what = match of {
         .More => {
             let out = [vial.deck.Row { label: d.recent[i].name.clone(), does: .Recent(i) } for i in 0..d.recent.len()]
-            out.push(vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O", does: .Browse })
+            out.push(vial.deck.Row { symbol: "folder", label: "Open Recording or Video…", keys: "⌘O", does: .Browse })
             out.push(vial.deck.Row { symbol: "text.alignleft", label: "Speaker Notes", keys: "N", apart: true, does: .Notes })
             out.push(vial.deck.Row { symbol: "bell.slash", label: "Hide Notifications", keys: if d.prefs.quiet { "On" } else { "Off" }, does: .Quiet })
             out.push(vial.deck.Row { symbol: "square.grid.2x2", label: "Hide Desktop Icons", keys: if d.prefs.bare { "On" } else { "Off" }, does: .Bare })
@@ -263,6 +263,8 @@ pub struct Notice {
     pub text: str
     pub go: str = ""
     pub back: str = ""
+    /// How much of it is done, when that is what the sentence is about.
+    pub share: Option<f32> = .None
 }
 
 fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
@@ -287,6 +289,7 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
             .Restart => vial.deck.Notice { text: "Start over?", go: "Start Over", back: "Keep Going" }
             .Discard => vial.deck.Notice { text: "Discard this recording?", go: "Discard", back: "Keep It" }
         })
+        .Opening(p) => .Some(vial.deck.Notice { text: "Opening “${short(d.film, 220.0)}”", back: "Cancel", share: .Some(p) })
         .Broken { saved } => .Some(vial.deck.Notice { text: d.trouble.clone(), go: if saved is .Some(_) { "Open Recording" } else { "OK" } })
         _ => .None
     }
@@ -346,7 +349,7 @@ priv const LINE: f32 = 430.0
 /// How wide the bar is, and how high.
 fn Deck.bar_size(d: vial.deck.Deck) -> (f32, f32) {
     if d.notice() is .Some(n) {
-        let text = wide(n.text)
+        let text = wide(n.text) + if n.share is .Some(_) { 40.0 } else { 0.0 }
         let buttons = pill_w(n.go) + pill_w(n.back)
         if text > LINE { return (20.0 + LINE + 16.0 + buttons + 8.0, 60.0) }
         return (20.0 + text + 16.0 + buttons + 2.0, 48.0)

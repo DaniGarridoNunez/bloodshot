@@ -78,7 +78,7 @@ pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
 }
 
 /// What a zoom looks at until somebody chooses. A phone has no pointer to follow.
-priv fn first_focus(part: reel.Recorded) -> reel.Focus { if part.source == .Phone { .At { x: 0.5, y: 0.5 } } else { .Follow } }
+priv fn first_focus(part: reel.Recorded) -> reel.Focus { if part.source.points() { .Follow } else { .At { x: 0.5, y: 0.5 } } }
 
 /// The magnification that shows the whole box with its margin.
 priv fn framing_level(s: Framing) -> f32 {

@@ -157,13 +157,44 @@ test "a recording that can't come in says why, and one made for this is not lost
     }
 }
 
+priv fn a_movie(phase: u32, progress: f32) needs { lens.Fake } {
+    lens.Fake.world({ mut w => w.adopted = lens.Adopted { phase, progress, ..lens.nothing() } })
+}
+
+test "a movie says how far it is, and comes in once it is a recording" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.fetch("Launch.mov")
+        a_movie(lens.WORKING, 0.4)
+        d.tick(1.0)
+        assert line(d) == "Opening “Launch.mov”, 40%"
+        a_movie(lens.DONE, 1.0)
+        d.tick(2.0)
+        d.tick(2.1)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Brought(film, a) && film == "Launch.mov" && a.phase == lens.DONE
+        // One that is of no use says why, and Stop leaves nothing behind.
+        let d = desk()
+        d.fetch("Launch.mov")
+        lens.Fake.world({ mut w => { w.adopted.phase = lens.FAILED; w.error = "There is no picture in “Launch.mov”, only sound." } })
+        d.tick(1.0)
+        assert line(d) == "There is no picture in “Launch.mov”, only sound." && d.adding is .None && d.wishes.is_empty()
+        d.fetch("Launch.mov")
+        lens.Fake.world({ mut w => w.calls.clear() })
+        send(mut d, .Add(.Stop))
+        lens.Fake.world({ mut w => assert w.calls.contains("adopt_stop") })
+        assert d.adding is .None && d.spoken() is .None
+    }
+}
+
 test "what goes by the pointer is offered once a part of the video has one" {
     provide { lens.Host.Memory } {
-        let phone = reel.Take { source: .Phone, w: 1206, h: 2622, scale: 3.0, ..take_of() }
-        let d = vial.desk.Desk.open("/t.vial", phone, [], reel.Edit.fresh(phone, []))
-        assert !column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
-        let all = longer(d)
-        d.renew(all.take, all.events, all.edit, .None)
-        assert column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
+        for source in [reel.Source.Phone, .Movie] {
+            let take = reel.Take { source, w: 1206, h: 2622, scale: 3.0, ..take_of() }
+            let d = vial.desk.Desk.open("/t.vial", take, [], reel.Edit.fresh(take, []))
+            assert !column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
+            let all = longer(d)
+            d.renew(all.take, all.events, all.edit, .None)
+            assert column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
+        }
     }
 }
