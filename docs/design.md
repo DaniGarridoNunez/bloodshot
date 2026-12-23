@@ -279,6 +279,12 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
 - A recording is called by its day until somebody names it. The folder takes the name when the editor
   closes, and not earlier, because the host reads the movies from it.
 - The last look is where the next recording starts, unless a saved look was chosen for that.
+- The film has a handle at its start and its end, beside the picture strip, where the playhead never
+  covers them. X removes what the clip under the playhead has before it, ⇧X what it has after.
+- A right click on the timeline goes there, selects and offers a menu. Every row is a shortcut, so
+  the menu teaches them and offers nothing of its own.
+- A click on a zoom or a camera scene goes to the pointer, but no earlier than its first second, in
+  which it is still on its way in.
 - "?" shows all shortcuts. No button leads there, because each tooltip names its own shortcut.
 
 ## Presets
@@ -313,7 +319,7 @@ they take the path a real click takes and never move the real pointer.
 | Command | Does |
 | --- | --- |
 | `move <window> <x> <y>` | Moves the pointer over the window |
-| `click <window> <x> <y>` | Moves, presses and releases |
+| `click <window> <x> <y> [<modifier bits>]` | Moves, presses and releases |
 | `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
 | `scroll <window> <dx> <dy> [<modifier bits>]` | Scrolls at the last place moved to |
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |

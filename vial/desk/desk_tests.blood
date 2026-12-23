@@ -1310,3 +1310,84 @@ test "deleting a secret goes on to the next, and one that is lit up is a secret 
         assert d.secrets() == [0, 2, 3, 4]
     }
 }
+
+test "the handles beside the film trim its start and its end" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = d.lane_y(.Clips) + 20.0
+        let (a, b) = d.sides(vial.desk.Pick { lane: .Clips, i: 0 })
+        for (from, to, part) in [(a - 6.0, a + 100.0, vial.desk.Part.Start), (b + 4.0, b - 100.0, vial.desk.Part.End)] {
+            send(mut d, .Line { touch: .Move, x: from, y })
+            assert d.on_end() == .Some(part) && d.cursor() is .ResizeEW
+            let was = d.edit.duration()
+            send(mut d, .Line { touch: .Down, x: from, y })
+            send(mut d, .Line { touch: .Move, x: to, y })
+            send(mut d, .Line { touch: .Up, x: to, y })
+            assert d.edit.duration() < was - 4.0
+            send(mut d, .Undo)
+            assert close(d.edit.duration(), was)
+            for i in 0..200 { d.tick(1.0 + i.to_f64() * 0.01) }
+        }
+        // Between two clips there is none.
+        send(mut d, .Go(30.0))
+        send(mut d, .Split)
+        send(mut d, .Line { touch: .Move, x: d.axis.x(30.0) + 2.0, y })
+        assert d.cursor() is .ResizeEW && d.on_end() is .None
+    }
+}
+
+test "X removes what the clip has before the playhead, and with Shift what it has after" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Go(20.0))
+        send(mut d, .Split)
+        send(mut d, .Go(30.0))
+        send(mut d, .Shear(.Start))
+        assert close(d.edit.duration(), 50.0) && close(d.at, 20.0)
+        assert close(d.edit.to_src(d.at), 30.0)
+        send(mut d, .Go(35.0))
+        send(mut d, .Shear(.End))
+        assert close(d.edit.duration(), 35.0)
+        assert close(d.edit.clips[0].at.b, 20.0) && close(d.edit.clips[1].at.b, 45.0)
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        assert close(d.edit.duration(), 60.0)
+        // At the very start and the very end there is nothing to remove.
+        let kept = d.wishes.len()
+        send(mut d, .Go(0.0))
+        send(mut d, .Shear(.Start))
+        send(mut d, .Go(60.0))
+        send(mut d, .Shear(.End))
+        assert d.wishes.len() == kept && close(d.edit.duration(), 60.0)
+    }
+}
+
+test "a right click goes there, selects and offers a menu, which any key closes" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = d.lane_y(.Clips) + 20.0
+        send(mut d, .Menu(.Some((d.axis.x(25.0), y))))
+        assert d.menu is .Some(_) && close(d.at, 25.0)
+        assert d.pick == .Some(vial.desk.Pick { lane: .Clips, i: 0 })
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Escape)))
+        assert d.menu is .None && d.pick is .Some(_)
+        send(mut d, .Menu(.Some((d.axis.x(25.0), y))))
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Shear(.Start))))
+        assert d.menu is .None && close(d.edit.duration(), 35.0)
+        // Where nothing lies there is nothing to offer.
+        send(mut d, .Menu(.Some((d.axis.x(30.0), d.lane_y(.Scenes) + 5.0))))
+        assert d.menu is .None
+    }
+}
+
+test "a click on a zoom goes to the pointer, but not to where the zoom is on its way in" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 13.0)
+        assert close(d.at, 13.0)
+        click(mut d, .Zooms, 12.0)
+        assert close(d.at, 12.0)
+        click(mut d, .Zooms, 10.3)
+        assert close(d.at, 11.0)
+    }
+}

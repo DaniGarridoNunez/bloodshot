@@ -63,9 +63,10 @@ pub enum Msg {
     /// Lets go of the drag, the open panel or the selection, whichever is in hand.
     Escape
     Take(vial.desk.Pick)
-    /// Opens or closes the speeds of a clip.
-    Menu(Option<u64>)
-    Pace { clip: u64, speed: f64 }
+    /// Opens the menu of what lies at this point of the timeline, or closes it.
+    Menu(Option<(f32, f32)>)
+    /// Cuts away what its clip has before the playhead, or after it.
+    Shear(reel.Edge)
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
@@ -165,8 +166,8 @@ pub struct Desk {
     page: vial.desk.Page = .Backdrop
     more: bool = false
     pick: Option<vial.desk.Pick> = .None
-    /// The clip whose speeds are on offer.
-    menu: Option<u64> = .None
+    /// Where in the window the menu of the selected block stands.
+    menu: Option<(f32, f32)> = .None
     ship: vial.desk.Ship
 
     /// The playhead in output seconds.
@@ -336,7 +337,6 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
     d.slide_from(d.old.clone())
     d.reseat()
     d.pick = .None
-    d.menu = .None
     d.note = .None
     d.leaving = false
     d.wishes.push(.Keep(d.edit.clone()))
@@ -370,7 +370,17 @@ fn Desk.delete(mut d: vial.desk.Desk) {
     let next: Option<u64> = if p.lane is .Covers && d.old.covers[p.i].found { d.secrets().find({ i => i >= p.i }) } else { .None }
     d.pick = next.map({ move i => vial.desk.Pick { lane: .Covers, i } })
     if d.pick is .Some(p) { d.glance(p) }
-    d.menu = .None
+    d.keep()
+}
+
+/// Cuts away what lies between the playhead and the start or the end of its clip.
+fn Desk.shear(mut d: vial.desk.Desk, edge: reel.Edge) {
+    let .Some(i) = d.edit.clip_at(d.at) else { return }
+    let from = vial.desk.span(d.edit, vial.desk.Pick { lane: .Clips, i }).a
+    d.begin()
+    d.edit.trim(d.take, i, edge, d.edit.to_src(d.at))
+    d.slide_from(d.old.clone())
+    if edge is .Start { d.seek(from) }
     d.keep()
 }
 
@@ -384,7 +394,7 @@ fn Desk.tighten(mut d: vial.desk.Desk) {
     let cuts = reel.tighten(mut d.edit, d.take, d.events, loud, RATE)
     let runs = reel.hurry(mut d.edit, d.events, loud, RATE)
     d.slide_from(d.old.clone())
-    if cuts + runs > 0 { d.pick = .None; d.menu = .None }
+    if cuts + runs > 0 { d.pick = .None }
     d.keep()
     if cuts + runs == 0 { d.say("No pauses to cut.", .None) } else { d.say("${told(cuts, runs)} ${shorter(before - d.edit.duration())}", .Undo) }
 }
@@ -400,7 +410,6 @@ priv fn shorter(seconds: f64) -> str {
 fn Desk.escape(mut d: vial.desk.Desk) {
     if d.grip is .Some(_) { d.cancel() }
     else if d.marking { d.marking = false }
-    else if d.menu is .Some(_) { d.menu = .None }
     else if d.ship.open { d.ship.open = false }
     else if d.reading() { d.prose.pick = .None }
     else { d.pick = .None }
@@ -473,7 +482,9 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             // Any other key would end a drag half way.
             if d.changing && m.stays() && !(m is .Escape) { return }
             c.focus(ui.Id.none())
-            d.update(move m, mut c)
+            // A menu closes on any key, and Escape does no more than that.
+            let menu = std.mem.replace(mut d.menu, .None)
+            if !(menu is .Some(_) && m is .Escape) { d.update(move m, mut c) }
         }
         .Kept(ok) => d.kept(ok)
         .Close => { d.quitting = false; d.leave() }
@@ -504,8 +515,8 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Redo => d.travel(false)
         .Escape => d.escape()
         .Take(p) => { d.pick = .Some(p); d.glance(p) }
-        .Menu(clip) => d.menu = clip
-        .Pace { clip, speed } => { d.begin(); d.edit.set_speed(clip, speed); d.slide_from(d.old.clone()); d.keep(); d.menu = .None }
+        .Menu(at) => { d.menu = .None; if at is .Some((x, y)) { d.offer(x, y) } }
+        .Shear(edge) => d.shear(edge)
         .Nudge { part, by } => d.nudge(part, by)
         .TypeOver(what, id) => { d.type_over(what); c.after(std.time.millis(1), .Caret(id)) }
         .Caret(id) => c.focus(id)

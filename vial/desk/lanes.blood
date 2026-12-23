@@ -76,6 +76,8 @@ priv const REACH: f32 = 6.0
 /// Points at a block's end that take hold of the edge, inside the block and beyond it.
 priv const EDGE_IN: f32 = 9.0
 priv const EDGE_OUT: f32 = 4.0
+/// The same beyond the start and the end of the film, where a handle stands.
+priv const GRAB: f32 = 14.0
 
 /// How many blocks a lane of `e` has.
 pub fn count(e: reel.Edit, lane: vial.desk.Lane) -> u64 {
@@ -153,8 +155,8 @@ fn Desk.hit(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Over {
             if x >= a && x < b {
                 return .Block { pick, part: if x < a + grab { .Start } else if x >= b - grab { .End } else { .Body } }
             }
-            if x < a && x >= a - EDGE_OUT { near = .Block { pick, part: .Start } }
-            if x >= b && x < b + EDGE_OUT { near = .Block { pick, part: .End } }
+            if x < a && x >= a - if lane is .Clips && i == 0 { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .Start } }
+            if x >= b && x < b + if lane is .Clips && i + 1 == n { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .End } }
         }
         if lane is .Covers && near is .Lane(_) && d.folded() {
             let (a, b) = d.bar()
@@ -189,7 +191,6 @@ fn Desk.point(mut d: vial.desk.Desk, x: f32, y: f32) {
 }
 
 fn Desk.press(mut d: vial.desk.Desk, x: f32) needs { lens.Host } {
-    d.menu = .None
     let resume = d.playing
     if resume { d.play(false) }
     let under = d.axis.t(x)
@@ -336,7 +337,7 @@ fn Desk.release(mut d: vial.desk.Desk) needs { lens.Host } {
     d.snap = .None
     match g.held {
         .Playhead(over) => if !g.moved { d.click(over, g.x) }
-        .Block { pick, .. } => { d.slide.free = true; if !g.moved { d.glance(pick) } }
+        .Block { pick, .. } => { d.slide.free = true; if !g.moved { d.show(pick, d.axis.t(g.x)) } }
         .Camera => if !g.moved { d.page = .Camera; d.pick = .None }
         .Picture => if !g.moved { d.play(!g.resume) }
         .Box { i, .. } => if d.marking && !g.moved { d.plump(i) }
@@ -369,10 +370,20 @@ priv fn Desk.click(mut d: vial.desk.Desk, over: vial.desk.Over, x: f32) {
     }
 }
 
-/// A block that is looked at should show in the picture, and not on its way in.
+/// When a block is there in full, and not on its way in.
+fn settled(s: reel.Span) -> f64 { s.a + std.num.min<f64>(1.0, (s.b - s.a) / 2.0) }
+
+/// A click on a block at output second `t` goes there, but not to where the block is on its way in.
+fn Desk.show(mut d: vial.desk.Desk, pick: vial.desk.Pick, t: f64) {
+    let s = vial.desk.span(d.edit, pick)
+    let from = if pick.lane is .Zooms | .Scenes { vial.desk.settled(s) } else { s.a }
+    d.seek(std.num.max<f64>(std.num.min<f64>(t, s.b - 1.0 / FPS.to_f64()), from))
+}
+
+/// A block that is looked at should show in the picture.
 fn Desk.glance(mut d: vial.desk.Desk, pick: vial.desk.Pick) {
     let s = vial.desk.span(d.edit, pick)
-    let settled = s.a + std.num.min<f64>(1.0, (s.b - s.a) / 2.0)
+    let settled = vial.desk.settled(s)
     if pick.lane is .Covers {
         if d.best_look(pick.i) is .Some(t) { settled = t }
         if d.at >= s.a && d.at < s.b { return }
