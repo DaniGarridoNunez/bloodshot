@@ -56,11 +56,16 @@ static float cubic(float x) {
     return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
 }
 
+constant bool with_covers [[function_constant(0)]];
+constant bool with_bezel [[function_constant(1)]];
+constant bool with_crop [[function_constant(2)]];
+
 // A Catmull-Rom kernel widened to `r` texels per output pixel, so nothing is skipped when a picture
 // shrinks and nothing is softened when it does not. Only the texels in `part` are read, as in `Source`.
 static float4 resample(texture2d<float> t, float2 at, float r, float4 part) {
     r = max(r, 1.0);
-    int2 first = int2(part.xy), last = int2(part.zw) - 1;
+    int2 first = 0, last = int2(t.get_width(), t.get_height()) - 1;
+    if (with_crop) first = int2(part.xy), last = int2(part.zw) - 1;
     int2 lo = int2(ceil(at - 0.5 - 2 * r)), hi = int2(floor(at - 0.5 + 2 * r));
     float4 sum = 0;
     float total = 0;
@@ -107,9 +112,14 @@ static float3 sharp_at(Film f, constant Source &s, float2 at, float r) {
 
 // The same with one tap for each plane, for pictures that are being averaged along a path.
 static float3 quick_at(Film f, constant Source &s, float2 at) {
-    float4 v, part = halved(s.part);
-    float2 half_at = clamp((at - s.chroma) / 2 + 0.5, part.xy + 0.5, part.zw - 0.5);
-    at = clamp(at, s.part.xy + 0.5, s.part.zw - 0.5);
+    float4 v;
+    float2 half_at = (at - s.chroma) / 2 + 0.5;
+    // The sampler itself holds on to the edges of a whole picture.
+    if (with_crop) {
+        float4 part = halved(s.part);
+        half_at = clamp(half_at, part.xy + 0.5, part.zw - 0.5);
+        at = clamp(at, s.part.xy + 0.5, s.part.zw - 0.5);
+    }
     if (s.planar) {
         v = float4(f.luma.sample(smooth, at / s.size).r, f.chroma.sample(smooth, half_at / s.size * 2).rg, 1);
     } else {
@@ -181,9 +191,6 @@ static uint steps(float d) {
 static float2 onto(float2 p, float2 middle, float2 center, float zoom) {
     return (p - middle) / zoom + center;
 }
-
-constant bool with_covers [[function_constant(0)]];
-constant bool with_bezel [[function_constant(1)]];
 
 // A point of the bicubic patch over a hidden box, `at` 0..1.
 static float3 woven(constant float4 *points, float2 at) {

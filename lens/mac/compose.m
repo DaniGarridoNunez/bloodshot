@@ -30,11 +30,12 @@ static id<MTLFunction> shader_function(NSString *name) {
         }
     });
     // `compose` is made once for each mix of these, so that a take without them does not pay for them.
-    bool covers = [name containsString:@" covers"], bezel = [name containsString:@" bezel"];
+    bool covers = [name containsString:@" covers"], bezel = [name containsString:@" bezel"], crop = [name containsString:@" crop"];
     MTLFunctionConstantValues *with = [MTLFunctionConstantValues new];
     [with setConstantValue:&covers type:MTLDataTypeBool atIndex:0];
     [with setConstantValue:&bezel type:MTLDataTypeBool atIndex:1];
-    return [library newFunctionWithName:covers || bezel ? @"compose" : name constantValues:with error:NULL];
+    [with setConstantValue:&crop type:MTLDataTypeBool atIndex:2];
+    return [library newFunctionWithName:covers || bezel || crop ? @"compose" : name constantValues:with error:NULL];
 }
 
 // Pipelines are made once each, on first use, by whichever queue needs one first.
@@ -490,7 +491,8 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [work renderCommandEncoderWithDescriptor:d];
-    NSString *painter = [NSString stringWithFormat:@"compose%@%@", boxes || loupes ? @" covers" : @"", s->bezel > 0 ? @" bezel" : @""];
+    NSString *painter = [NSString stringWithFormat:@"compose%@%@%@", boxes || loupes ? @" covers" : @"", s->bezel > 0 ? @" bezel" : @"",
+        s->crop.z < 1 || s->crop.w < 1 ? @" crop" : @""];
     [e setRenderPipelineState:drawing(painter, out.pixelFormat)];
     [e setFragmentBytes:&shot length:sizeof shot atIndex:0];
     [e setFragmentBuffer:boxes offset:0 atIndex:1];
