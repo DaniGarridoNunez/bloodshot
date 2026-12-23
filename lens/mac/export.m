@@ -179,6 +179,10 @@ static NSString *write_movie(Work *j, Take *take) {
     NSDictionary *attrs = @{ (id)kCVPixelBufferPixelFormatTypeKey: @(k.pixels), (id)kCVPixelBufferWidthKey: @(e->w), (id)kCVPixelBufferHeightKey: @(e->h),
                              (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES };
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:attrs];
+    // The adaptor has a pool as well. It goes when the writer fails, on a full disk for one, whoever is using it.
+    CVPixelBufferPoolRef own = NULL;
+    CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)attrs, &own);
+    id pool = CFBridgingRelease(own);
     [writer addInput:video];
 
     AVMutableAudioMix *mix;
@@ -228,9 +232,8 @@ static NSString *write_movie(Work *j, Take *take) {
                 return false;
             }
             CVPixelBufferRef buffer = NULL;
-            // A writer that has failed, on a full disk for one, has no pool any more.
-            if (!adaptor.pixelBufferPool || CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) != kCVReturnSuccess) {
-                failure = reason(writer.error);
+            if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, (__bridge CVPixelBufferPoolRef)pool, &buffer) != kCVReturnSuccess) {
+                failure = @"There is not enough memory. Close some programs and export again.";
                 return false;
             }
             CVBufferSetAttachments(buffer, (__bridge CFDictionaryRef)tags, kCVAttachmentMode_ShouldPropagate);

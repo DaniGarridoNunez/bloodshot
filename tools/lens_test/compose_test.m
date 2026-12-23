@@ -240,7 +240,11 @@ static void write_film(NSString *name, Pixels base, int frames, int fps, bool so
         AVVideoColorPropertiesKey: @{ AVVideoColorPrimariesKey: as_recorded ? AVVideoColorPrimaries_P3_D65 : AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2 },
         AVVideoCompressionPropertiesKey: @{ AVVideoAverageBitRateKey: @(megabits * 1e6), AVVideoMaxKeyFrameIntervalKey: @(fps), AVVideoAllowFrameReorderingKey: @(sound), AVVideoExpectedSourceFrameRateKey: @(fps) },
     }];
-    AVAssetWriterInputPixelBufferAdaptor *a = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(base.w), (id)kCVPixelBufferHeightKey: @(base.h), (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }];
+    NSDictionary *like = @{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(base.w), (id)kCVPixelBufferHeightKey: @(base.h), (id)kCVPixelBufferIOSurfacePropertiesKey: @{} };
+    // That of the adaptor goes when the writer fails.
+    CVPixelBufferPoolRef pool;
+    CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)like, &pool);
+    AVAssetWriterInputPixelBufferAdaptor *a = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:like];
     [w addInput:v];
     AVAssetWriterInput *tracks[2] = { aac(), aac() };
     if (sound) for (int i = 0; i < 2; i++) [w addInput:tracks[i]];
@@ -269,7 +273,7 @@ static void write_film(NSString *name, Pixels base, int frames, int fps, bool so
         memcpy(p.at, base.at, (size_t)p.w * p.h * 4);
         draw(p, i);
         CVPixelBufferRef b;
-        CVPixelBufferPoolCreatePixelBuffer(NULL, a.pixelBufferPool, &b);
+        CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &b);
         CVPixelBufferLockBaseAddress(b, 0);
         for (int y = 0; y < p.h; y++) memcpy((uint8_t *)CVPixelBufferGetBaseAddress(b) + y * CVPixelBufferGetBytesPerRow(b), p.at + (size_t)y * p.w * 4, p.w * 4);
         CVPixelBufferUnlockBaseAddress(b, 0);
@@ -281,6 +285,7 @@ static void write_film(NSString *name, Pixels base, int frames, int fps, bool so
     __block bool closed = false;
     [w finishWritingWithCompletionHandler:^{ closed = true; }];
     spin(60, ^{ return closed; });
+    CVPixelBufferPoolRelease(pool);
     if (w.status != AVAssetWriterStatusCompleted) { printf("cannot write %s: %s\n", name.UTF8String, w.error.description.UTF8String); exit(2); }
     free(p.at);
 }
