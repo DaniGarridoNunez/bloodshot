@@ -217,7 +217,7 @@ bool write_gif(Feed *feed, const Export *e, FILE *file, _Atomic float *progress,
     // What the viewer shows, the frame just made, and the change waiting to learn how long it stays.
     uint8_t *on = malloc(3 * area), *fresh = on + area, *change = fresh + area;
     MTLRegion wait = {};
-    int64_t since = 0, frames = llround(feed->plan.duration * e->fps), begun = 0;
+    int64_t since = 0, frames = [feed->plan pictures:e->fps], begun = 0;
     bool ok = true;
     for (int64_t i = 0; i <= frames && ok && !*stop; i++) @autoreleasepool {
         while (begun < frames && begun < i + SLOTS) {
