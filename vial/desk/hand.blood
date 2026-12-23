@@ -138,7 +138,7 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
             let held = d.reach(x, y)
             if d.marking {
                 d.begin()
-                let .Some(i) = d.mark(x, y) else { return }
+                let .Some(i) = d.mark(x, y) else { d.keep(); return }
                 held = .Box { i, x: 1.0, y: 1.0 }
             }
             let resume = d.playing

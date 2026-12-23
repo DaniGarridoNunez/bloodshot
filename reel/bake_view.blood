@@ -51,7 +51,7 @@ priv struct Axis {
     to: f64 = 0.0
 }
 
-/// The picture lies between `lo` and `hi`.
+/// The picture and its bezel lie between `lo` and `hi`.
 priv fn aim_axis(mut a: Axis, look: f64, roam: f64, level: f64, lo: f64, hi: f64) {
     let reach = 0.5 - 0.5 / level
     let slack = std.f64.max((hi - lo) / 2.0 - 0.5 / level, 0.0)
@@ -82,7 +82,7 @@ priv fn centre(a: Axis, zoom: f64) -> f32 {
 priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
     let side = side_of(take, e)
     if e.zooms.is_empty() && side.is_none() { return }
-    let card = card_of(take, e.look)
+    let (card, body) = (card_of(take, e.look), body_of(take, e.look))
     let pull = reel.Pull.new(response(e.motion.pace), r.fps)
     let lag = (AHEAD * pull.lag() * r.fps).to_u64()
     let spans = [z.at for z in e.zooms]
@@ -118,8 +118,8 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
                     .Follow => pointer_on_canvas(card, r.frames[std.num.min(std.num.max(i + lag, arrives), to - 1)])
                 }
                 let roam: f64 = if fresh || !follows { 0.0 } else { ROAM / magnify }
-                aim_axis(mut x, look_x, roam, magnify, card.x, card.x + card.w)
-                aim_axis(mut y, look_y, roam, magnify, card.y, card.y + card.h)
+                aim_axis(mut x, look_x, roam, magnify, body.x, body.x + body.w)
+                aim_axis(mut y, look_y, roam, magnify, body.y, body.y + body.h)
             }
             current = now
             // While nothing is magnified the offset can't be seen, so it needs no easing.
@@ -130,8 +130,8 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
             let zoom = std.f64.exp(level.at)
             if follows && i >= arrives {
                 let (at_x, at_y) = pointer_on_canvas(card, r.frames[i])
-                push_axis(mut x, at_x, zoom, PUSH_SPEED / r.fps, card.x, card.x + card.w)
-                push_axis(mut y, at_y, zoom, PUSH_SPEED / r.fps, card.y, card.y + card.h)
+                push_axis(mut x, at_x, zoom, PUSH_SPEED / r.fps, body.x, body.x + body.w)
+                push_axis(mut y, at_y, zoom, PUSH_SPEED / r.fps, body.y, body.y + body.h)
             }
             r.frames[i].zoom = zoom.to_f32()
             r.frames[i].cx = centre(x, zoom)

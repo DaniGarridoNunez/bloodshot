@@ -27,7 +27,9 @@ priv fn side_of(take: reel.Take, e: reel.Edit) -> Option<Side> {
     if !e.camera.show || take.cam_w == 0 || !e.scenes.any({ s => s.shot == .Side }) { return .None }
     let wide = reel.aspect(take, e.look).to_f64()
     let pad = e.look.pad.to_f64() * std.f64.min(wide, 1.0)
-    let ratio = take.w.to_f64() / take.h.to_f64()
+    // From here on the screen is the picture with its bezel.
+    let bezel = 2.0 * bezel_of(take, e.look).to_f64()
+    let ratio = (take.w.to_f64() / take.h.to_f64() + bezel) / (1.0 + bezel)
     let high = std.f64.min((wide - 3.0 * pad) / (ratio + SLIM), 1.0 - 2.0 * pad)
     let across = std.f64.min((1.0 - 3.0 * pad) / (1.0 / ratio + 1.0 / FLAT), wide - 2.0 * pad)
     let card = card_of(take, e.look)
@@ -43,12 +45,12 @@ priv fn side_of(take: reel.Take, e: reel.Edit) -> Option<Side> {
         let left = (wide - w - pad - cam_w) / 2.0
         Rect { x: left + w + pad + cam_w / 2.0, y: 0.5, w: cam_w, h }
     }
-    let zoom = h / card.h
+    let zoom = h / (card.h * (1.0 + bezel))
     .Some(Side {
         x: if below { 0.5 } else { (cam.x - cam.w / 2.0 - pad - w / 2.0) / wide }
         y: if below { cam.y - cam.h / 2.0 - pad - h / 2.0 } else { 0.5 }
         zoom, cam: if e.camera.back == .Remove { person_in(cam, take) } else { cam }
-        round: radius_of(take, e.look).to_f64() * zoom
+        round: (radius_of(take, e.look).to_f64() + bezel / 2.0 * card.h) * zoom
     })
 }
 

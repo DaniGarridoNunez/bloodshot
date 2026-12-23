@@ -616,7 +616,12 @@ test "the bubble's place is told as a share of what was recorded" {
     assert place_in(look, part).x == 0.25 && place_in(look, part).y == 0.75
     // One that sits outside is brought in.
     let away = Shot { source: .Area, id: 1, at: Rect { x: 700.0, y: 0.0, w: 300.0, h: 300.0 }, home }
-    assert place_in(look, away).x == 0.13 && place_in(look, away).y == 0.87
+    let (x, y) = (place_in(look, away).x, place_in(look, away).y)
+    assert (x - 0.145).abs() < 1e-5 && (y - 0.855).abs() < 1e-5
+    // In a tall window it ends up as far from the side as from the bottom.
+    let tall = Shot { source: .Window, id: 1, at: Rect { x: 0.0, y: 0.0, w: 200.0, h: 400.0 }, home }
+    let c = place_in(look, tall)
+    assert std.f32.abs((1.0 - c.x) * 200.0 - (1.0 - c.y) * 400.0) < 0.01
 }
 
 test "settings from before the bar could be moved still open" {
@@ -629,4 +634,112 @@ test "a long name is cut to its room and a short one is left alone" {
     let cut = short("Quarterly planning notes for the whole team, second draft.md", 200.0)
     assert std.text.starts_with(cut, "Quarterly planning") && std.text.ends_with(cut, "…")
     assert wide(cut) <= 200.0
+}
+
+/// Takes the phone off the cable or puts it back. The scan is over.
+priv fn cable(on: bool) needs { lens.Fake } {
+    lens.Fake.world({ mut w =>
+        w.targets.retain({ t => t.kind != lens.PHONE })
+        if on { w.targets.push(a_target(lens.PHONE, 9, Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, "Mia's iPhone")) }
+        w.gen += 1
+    })
+}
+
+test "a phone is in the bar while it is attached, and Record records it" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        let (narrow, _) = d.bar_size()
+        cable(true)
+        d.tick(2.0)
+        assert d.bar_size().0 > narrow && d.phones[0].name == "Mia's iPhone" && d.phone() is .None
+        did(mut d, [.Key(std.Box.new(.Phone(9)))])
+        assert d.stage == .Ready(.Bare) && d.phone() is .Some(_)
+        did(mut d, [.Go])
+        // There is nothing to choose, and the countdown is where the bar is.
+        assert wins(d) == [.Bar, .Count] && d.stage is .Count { shot, .. } && shot.home == d.screen(0)
+        did(mut d, [.Go, .Folder(.Some("/m/One.vial"))])
+        lens.Fake.world({ mut w => assert w.capture is .Some(c) && c.kind == lens.PHONE && c.id == 9 && c.system == 1 })
+        did(mut d, [.Ask(.Discard), .Go])
+        cable(false)
+        d.tick(4.0)
+        assert d.bar_size().0 == narrow && d.phones.len() == 0
+    }
+}
+
+test "the last phone is recorded again when it is there, and the Mac when it is not" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { source: .Window, phone: 9, phone_name: "Mia's iPhone" })
+        assert d.phone() is .None
+        did(mut d, [.Go])
+        assert d.stage is .Windows(_)
+        did(mut d, [.Back])
+        cable(true)
+        d.tick(2.0)
+        did(mut d, [.Go])
+        assert d.stage is .Count { shot, .. } && shot.source == .Phone
+        did(mut d, [.Back, .Source(.Display)])
+        assert d.phone() is .None && d.prefs.phone == 0
+    }
+}
+
+test "a phone moves no button under the pointer, and its key works all the same" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        let (narrow, _) = d.bar_size()
+        let m = d.bar_rect().middle()
+        lens.Fake.world({ mut w => w.pointer = [m.x, m.y] })
+        cable(true)
+        d.tick(2.0)
+        assert d.bar_size().0 == narrow && wins(d) == [.Bar, .Tip]
+        assert d.tipped() is .Some(t) && t.1 == "Mia's iPhone is connected" && t.2 == "4"
+        did(mut d, [.Phone(9)])
+        assert d.phone() is .Some(_) && wins(d) == [.Bar]
+        // It stays where it is when it goes, and Record says what is wrong instead of recording the Mac.
+        cable(false)
+        d.tick(3.0)
+        assert d.phones.len() == 1
+        did(mut d, [.Go])
+        assert d.notice() is .Some(n) && std.text.contains(n.text, "not connected")
+        lens.Fake.world({ mut w => w.pointer = [0.0, 0.0] })
+        did(mut d, [.Go])
+        d.tick(4.0)
+        assert d.phones.len() == 0
+    }
+}
+
+test "a phone needs the camera permission, and not now goes back to the Mac" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.camera = lens.DENIED })
+        let d = a_deck(Prefs { phone: 9 })
+        cable(true)
+        d.tick(2.0)
+        did(mut d, [.Go])
+        assert d.stage == .Ready(.Need(lens.CAMERA)) && d.notice() is .Some(n) && n.go == "Open Settings"
+        did(mut d, [.Back])
+        assert d.stage == .Ready(.Bare) && d.phone() is .None
+        did(mut d, [.Phone(9)])
+        assert d.stage == .Ready(.Need(lens.CAMERA))
+    }
+}
+
+test "the bar says what to do about a phone that gives nothing" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        cable(true)
+        d.tick(2.0)
+        did(mut d, [.Phone(9), .Go, .Go, .Folder(.Some("/m/One.vial"))])
+        phase(lens.STARTING, "")
+        d.tick(3.0)
+        assert d.word() == ""
+        d.tick(5.5)
+        assert d.word() == "Unlock Mia's iPhone and tap Trust."
+        phase(lens.ROLLING, "")
+        d.tick(5.6)
+        assert d.word() == ""
+    }
+}
+
+test "the number of a phone survives the settings file" {
+    let p = Prefs { phone: 0xcbf2_9ce4_8422_2325 }
+    assert std.json.decode<Prefs>(std.json.encode(p))? == p
 }

@@ -14,6 +14,7 @@ Package {
                 "mac/mic.m"
                 "mac/movie.m"
                 "mac/person.m"
+                "mac/phone.m"
                 "mac/pointer.m"
                 "mac/record.m"
                 "mac/stand_in.m"
@@ -37,7 +38,7 @@ Package {
             ]
             include_dirs: ["mac"]
             c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
-            frameworks: ["AppKit", "AVFoundation", "Accelerate", "AudioToolbox", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreML", "CoreText", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox", "Vision"]
+            frameworks: ["AppKit", "AVFoundation", "Accelerate", "AudioToolbox", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreMediaIO", "CoreML", "CoreText", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox", "Vision"]
         }
     }
 }

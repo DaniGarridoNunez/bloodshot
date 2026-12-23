@@ -63,9 +63,10 @@ priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
         "move" => out.push(point(at, word(w, 2)?, ui.engine.EV_MOVE, number(w, 3)?, number(w, 4)?))
         "click" => {
             let (win, x, y) = (word(w, 2)?, number(w, 3)?, number(w, 4)?)
+            let mods = if w.len() > 5 { number(w, 5)?.to_u32() } else { 0 }
             out.push(point(at, win, ui.engine.EV_MOVE, x, y))
-            out.push(point(at + 0.02, win, ui.engine.EV_DOWN, x, y))
-            out.push(point(at + 0.08, win, ui.engine.EV_UP, x, y))
+            out.push(point(at + 0.02, win, ui.engine.EV_DOWN, x, y, mods))
+            out.push(point(at + 0.08, win, ui.engine.EV_UP, x, y, mods))
         }
         "drag" => {
             let (win, x0, y0) = (word(w, 2)?, number(w, 3)?, number(w, 4)?)
@@ -96,8 +97,8 @@ priv fn word(w: Vec<str>, i: u64) -> str fails { std.Malformed } {
 }
 priv fn number(w: Vec<str>, i: u64) -> f32 fails { std.Malformed } { std.num.parse_f64(word(w, i)?)?.to_f32() }
 priv fn sixteenths(pt: f32) -> i32 { (pt * 16.0).to_i32() }
-priv fn point(at: f64, win: str, kind: u32, x: f32, y: f32) -> vial.Cue {
-    vial.Cue { at, win: win.clone(), act: .Event { kind, mods: 0, a: sixteenths(x), b: sixteenths(y) } }
+priv fn point(at: f64, win: str, kind: u32, x: f32, y: f32, mods: u32 = 0) -> vial.Cue {
+    vial.Cue { at, win: win.clone(), act: .Event { kind, mods, a: sixteenths(x), b: sixteenths(y) } }
 }
 
 /// The script named by `VIAL_DRIVE`, if any, and how far it has been played.

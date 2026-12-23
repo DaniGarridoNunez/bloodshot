@@ -47,7 +47,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Keep(e) => {
                     let ok = record(s.desk[i], e)
                     tell(mut r, mut s, .Desk(.Kept(ok)))
-                    kept.look = e.look.clone()
+                    kept.look = if s.desk[i].take.source == .Phone { kept.look.on(e.look) } else { e.look.clone() }
                     kept.pointer = e.pointer
                     kept.motion = e.motion
                     // The bubble looks like the camera in the last video. Its place and its mirror are the bubble's own.
@@ -73,6 +73,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
                     .None => {}
                 }
+                // Where nothing can be put, the export says why.
+                .Place(name) => { let path = try { vial.place(name)? } catch { _ => "${vial.movies()}/$name" }; tell(mut r, mut s, .Desk(.Target(path))) }
                 .Image => match pick("Choose", "${vial.movies()}/../../Pictures", ["png", "jpg", "jpeg", "heic", "webp"]) {
                     .Some(path) => tell(mut r, mut s, .Desk(.Image(path)))
                     .None => {}
