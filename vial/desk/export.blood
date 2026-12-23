@@ -108,7 +108,7 @@ priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let sizes = d.sizes()
     let names = [vial.kit.Seg { symbol: "", label: size_name(s) } for s in sizes]
     let size_at: u64 = 0
-    for i in 0..sizes.len() { if sizes[i] == d.ship.size { size_at = i } }
+    for i in 0..sizes.len() { if sizes[i] == d.size() { size_at = i } }
     vial.kit.segments(mut v, "size", names, size_at, (WIDE - 4.0) / sizes.len().to_f32(), 32.0, { i => vial.desk.Msg.Ship(.Size(sizes[i])) })
 
     let rates: [u32; 2] = if d.ship.format is .Gif { GIF_RATES } else { [30, 60] }

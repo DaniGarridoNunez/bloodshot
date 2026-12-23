@@ -57,11 +57,18 @@ pub enum ShipMsg {
 /// A GIF counts in hundredths of a second, and viewers show none faster than the second of these.
 const GIF_RATES: [u32; 2] = [12, 25]
 
+priv fn Desk.own_size(d: vial.desk.Desk) -> u32 {
+    let (w, h) = d.edit.crop.pixels(d.take)
+    std.num.min<u32>(w, h) & ~1u32
+}
+
+/// The chosen one. What is no longer on offer was the recording's own before another part of it was chosen.
+fn Desk.size(d: vial.desk.Desk) -> u32 { if d.sizes().contains(d.ship.size) { d.ship.size } else { d.own_size() } }
+
 /// The shorter sides on offer. The last one is the recording's own, when it is none of the others.
 fn Desk.sizes(d: vial.desk.Desk) -> Vec<u32> {
     let out: Vec<u32> = if d.ship.format is .Gif { [480, 720, 1080] } else { [720, 1080, 2160] }
-    let (w, h) = d.edit.crop.pixels(d.take)
-    let own = std.num.min<u32>(w, h) & ~1u32
+    let own = d.own_size()
     if !out.contains(own) && !(d.ship.format is .Gif) { out.push(own) }
     out
 }
@@ -73,7 +80,7 @@ pub fn size_name(size: u32) -> str {
 /// Pixels of the export as it is set now.
 fn Desk.pixels(d: vial.desk.Desk) -> (u32, u32) {
     let wide = d.aspect()
-    let h = if wide < 1.0 { (d.ship.size.to_f32() / wide).round().to_u32() } else { d.ship.size }
+    let h = if wide < 1.0 { (d.size().to_f32() / wide).round().to_u32() } else { d.size() }
     reel.canvas(d.take.through(d.edit.crop), d.edit.look, h)
 }
 

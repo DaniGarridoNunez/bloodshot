@@ -222,6 +222,9 @@ test "the export has the size of what shows" {
         assert d.sizes().contains(300)
         d.ship.size = 300
         assert d.pixels() == (500, 300)
+        // The recording's own size is what it is after another crop too.
+        d.edit.crop = reel.Crop {}
+        assert d.pixels() == (2880, 1800)
     }
 }
 
