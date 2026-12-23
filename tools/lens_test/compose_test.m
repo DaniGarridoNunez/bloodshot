@@ -458,6 +458,21 @@ static NSArray<NSNumber *> *beeps_in(NSString *path, double hz) {
 
 // The checks.
 
+// Writes zeros over the pictures `from` to `to` of a film.
+static void spoil(NSString *path, long from, long to, int fps) {
+    NSURL *film = [NSURL fileURLWithPath:path];
+    AVSampleCursor *c = [[[AVURLAsset assetWithURL:film] tracksWithMediaType:AVMediaTypeVideo][0] makeSampleCursorAtFirstSampleInDecodeOrder];
+    NSFileHandle *h = [NSFileHandle fileHandleForUpdatingURL:film error:NULL];
+    do {
+        long at = lround(CMTimeGetSeconds(c.presentationTimeStamp) * fps);
+        if (at < from || at >= to) continue;
+        AVSampleCursorStorageRange r = c.currentSampleStorageRange;
+        [h seekToFileOffset:r.offset];
+        [h writeData:[NSMutableData dataWithLength:MIN(r.length, 3000)]];
+    } while ([c stepInDecodeOrderByCount:1] == 1);
+    [h closeFile];
+}
+
 static void colours(void) {
     Cut all = { 0, 2, 1 };
     lay(&all, 1, 60, 1, NULL);
@@ -783,7 +798,7 @@ static void loupe(void) {
         double mx = c.x + c.w / 2, my = c.y + c.h / 2, reach_x = c.w * c.zoom, reach_y = c.h * c.zoom;
         double x = put((mx - c.cx) * c.zoom + 0.5, reach_x, 24.0 / W), y = put((my - c.cy) * c.zoom + 0.5, reach_y, 24.0 / H);
         view(c.zoom, c.cx, c.cy);
-        Pixels before = still(1, W, H);
+        Pixels before = still(3, W, H);
         lens_veils(&(Veil) { 2, 4, c.x, c.y, c.w, c.h, 2 }, 1);
         Pixels in = still(3, W, H);
         lens_veils(NULL, 0);
@@ -794,8 +809,7 @@ static void loupe(void) {
         for (int v = 0; v < H; v++) for (int u = 0; u < W; u++) {
             double inside = fmin(fmin(u - left, right - u), fmin(v - top, bottom - v));
             if (inside > 10) worst = MAX(worst, apart(px(in, u, v), px(near, u, v))), grew += apart(px(in, u, v), px(before, u, v)) > 20;
-            // The number of the picture is another one a second later.
-            if (inside < -160 && v < H * 0.6) far = MAX(far, apart(px(in, u, v), px(before, u, v)));
+            if (inside < -160) far = MAX(far, apart(px(in, u, v), px(before, u, v)));
         }
         check(worst <= 1 && far <= 2 && grew > 5000, @"%s a loupe shows its box twice as large, all of it on the canvas, and changes nothing far from it (off by %d and %d)", c.how, worst, far);
         free(before.at), free(in.at), free(near.at);
@@ -1392,17 +1406,8 @@ static void damaged(void) {
     take_folder = in_folder(@"damaged");
     [NSFileManager.defaultManager copyItemAtPath:before toPath:take_folder error:NULL];
     // One key frame and one picture half way through a group of 60.
-    NSURL *film = [NSURL fileURLWithPath:in_take(@"screen.mov")];
-    AVSampleCursor *c = [[[AVURLAsset assetWithURL:film] tracksWithMediaType:AVMediaTypeVideo][0] makeSampleCursorAtFirstSampleInDecodeOrder];
-    NSFileHandle *h = [NSFileHandle fileHandleForUpdatingURL:film error:NULL];
-    do {
-        long at = lround(CMTimeGetSeconds(c.presentationTimeStamp) * FPS);
-        if (at != 180 && at != 450) continue;
-        AVSampleCursorStorageRange r = c.currentSampleStorageRange;
-        [h seekToFileOffset:r.offset];
-        [h writeData:[NSMutableData dataWithLength:MIN(r.length, 3000)]];
-    } while ([c stepInDecodeOrderByCount:1] == 1);
-    [h closeFile];
+    spoil(in_take(@"screen.mov"), 180, 181, FPS);
+    spoil(in_take(@"screen.mov"), 450, 451, FPS);
     open_take();
     check(wait_ready(), @"a film damaged in two places opens");
     Style s = bare();
@@ -1421,6 +1426,26 @@ static void damaged(void) {
         free(p.at);
     });
     check(j.phase == DONE && n == 720 && spoiled > 0 && stray == 0, @"and exports whole, right again from the next key frame on (%d of %d pictures spoiled, %d elsewhere)", spoiled, n, stray);
+
+    // The last picture before the damage stands in for the damaged ones. What was hidden in it ends with it.
+    Cut part = { 2.5, 4, 1 };
+    lay(&part, 1, 60, 0, NULL);
+    int shown[2];
+    for (int hide = 0; hide < 2; hide++) {
+        Veil v = { 2, 2.99, (NUMBER_X - 10) / 2560.0f, (NUMBER_Y - 10) / 1600.0f, (SIDE * BITS + 20) / 2560.0f, (SIDE + 20) / 1600.0f, 0 };
+        lens_veils(&v, hide);
+        export_to(path, (Export) { 1280, 800, 60, HEVC, 0.6f }, &j);
+        __block int old = 0;
+        read_film(path, ^(CVPixelBufferRef b, double t) {
+            Pixels p = pixels_copy(b);
+            int number = number_in(p);
+            old += t > 0.75 && number > 150 && number < 180;
+            free(p.at);
+        });
+        shown[hide] = old;
+    }
+    lens_veils(NULL, 0);
+    check(shown[0] > 10 && shown[1] == 0, @"a picture that stands in for others brings its own covers (%d frames show it, %d with a cover)", shown[0], shown[1]);
     take_folder = before;
 }
 

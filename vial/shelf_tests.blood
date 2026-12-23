@@ -17,6 +17,26 @@ test "a recording comes back from disk as it was saved" {
     }
 }
 
+test "a recording that could not be saved at first is whole after the next change or a new name" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        p.events = [reel.Event { t: 1.0, x: 0.5, y: 0.5, kind: reel.DOWN, arg: 0 }]
+        std.sys.Fs.make_dir_all(p.dir)?
+        p.take.name = "Launch"
+        vial.catch_up(p)?
+        let back = vial.load(p.dir)?
+        assert back.take.name == "Launch" && back.events.len() == 1 && back.edit == p.edit
+        // From here on only the edit is written.
+        std.sys.Fs.remove("${p.dir}/events.bin")?
+        p.edit.look.pad = 0.2
+        vial.catch_up(p)?
+        assert !std.sys.Fs.exists("${p.dir}/events.bin")? && vial.load(p.dir)?.edit.look.pad == 0.2
+        p.take.name = "Launch 2"
+        vial.catch_up(p)?
+        assert vial.load(p.dir)?.take.name == "Launch 2" && vial.load(p.dir)?.events.len() == 1
+    }
+}
+
 test "a damaged edit still opens the recording" {
     provide { std.sys.MemFs() } {
         let p = sample()

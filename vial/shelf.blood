@@ -101,6 +101,13 @@ pub fn save(p: vial.Project) needs { std.sys.Fs } fails { std.sys.IoError } {
     for part in ["draft.json", "events.part"] { try { std.sys.Fs.remove("${p.dir}/$part")? } catch { _ => {} } }
 }
 
+/// Writes what changed since. That is everything as long as `take.json` is not there or says something else:
+/// the recording could not be saved when it was made, or it has a new name.
+pub fn catch_up(p: vial.Project) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let there = try { std.sys.Fs.read_text("${p.dir}/take.json")? == p.take.encode() } catch { _ => false }
+    if there { vial.keep(p.dir, p.edit)? } else { vial.save(p)? }
+}
+
 pub fn draft(dir: str, d: vial.Draft) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write_atomic("$dir/draft.json", std.json.encode(d))?
 }

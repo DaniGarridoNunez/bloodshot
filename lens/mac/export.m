@@ -287,7 +287,11 @@ static bool busy(void) { return job && (job->phase == WORKING || job->phase == F
 
 // Waits for what is made from the recording in the background and seen or heard in this export.
 static NSString *made_ready(Work *j, Take *take) {
-    if (j->plan->clean && j->e.codec != GIF) [take->voice wait:&j->stop];
+    if (take->voice && j->plan->clean && j->e.codec != GIF) {
+        [take->voice again];
+        [take->voice wait:&j->stop];
+        if (take->voice.job.phase == FAILED) return @"The voice could not be cleaned. Turn that off to export it as it was recorded.";
+    }
     if (!take->matte || ![j->plan cuts_out]) return nil;
     [take->matte make];
     [take->matte wait:&j->stop];

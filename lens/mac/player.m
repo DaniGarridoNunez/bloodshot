@@ -246,7 +246,7 @@ void lens_cut(const Cut *cuts, size_t n, float system, float mic) {
 void lens_clean(bool on) {
     if (on == open_plan->clean) return;
     changed()->clean = on;
-    if (on && open_take()) [take->voice make];
+    if (on && open_take()) [take->voice again];
 }
 
 void lens_cleaned(Job *out) {
