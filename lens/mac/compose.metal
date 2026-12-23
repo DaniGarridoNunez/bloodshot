@@ -194,6 +194,8 @@ struct Painter {
     constant Shot &s;
     constant Box *boxes;
     constant float4 *weave;
+    Pose was;
+    Pose now;
     float2 p;
     float jitter;
 
@@ -204,15 +206,15 @@ struct Painter {
 
     float3 backdrop(texture2d<float> t) const {
         float2 middle = s.size / 2;
-        float2 now = onto(p, middle, s.now.back_center, s.now.back_zoom);
-        float d = distance((now - s.was.back_center) * s.was.back_zoom + middle, p);
+        float2 here = onto(p, middle, now.back_center, now.back_zoom);
+        float d = distance((here - was.back_center) * was.back_zoom + middle, p);
         uint n = d < 0.5 || t.get_width() == 1 ? 1 : uint(clamp(ceil(d / 1.5), 2.0, 48.0));
         float3 sum = 0;
-        float2 scale = float2(t.get_width(), t.get_height()) / s.size / s.now.back_zoom;
+        float2 scale = float2(t.get_width(), t.get_height()) / s.size / now.back_zoom;
         float lod = log2(max(max(scale.x, scale.y), 1.0));
         for (uint k = 0; k < n; k++) {
             float a = n == 1 ? 1 : instant(k, n, d);
-            float2 q = onto(p, middle, mix(s.was.back_center, s.now.back_center, a), mix(s.was.back_zoom, s.now.back_zoom, a));
+            float2 q = onto(p, middle, mix(was.back_center, now.back_center, a), mix(was.back_zoom, now.back_zoom, a));
             sum += t.sample(smooth, q / s.size, level(lod)).rgb;
         }
         return sum / n;
@@ -254,8 +256,8 @@ struct Painter {
             float4 sum = 0;
             for (uint k = 0; k < n; k++) {
                 float a = instant(k, n, d);
-                float zoom = mix(s.was.zoom, s.now.zoom, a);
-                float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(s.was.center, s.now.center, a), zoom) - s.card.xy;
+                float zoom = mix(was.zoom, now.zoom, a);
+                float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(was.center, now.center, a), zoom) - s.card.xy;
                 float in = saturate(0.5 - round_box(q, s.card.zw, s.radius) * zoom);
                 if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, (q + s.card.zw) * per), q, zoom), 1);
             }
@@ -275,9 +277,9 @@ struct Painter {
 
     float4 pointer(texture2d<float> t) const {
         float2 middle = s.size / 2;
-        float2 from = (s.was.tip - s.was.center) * s.was.zoom + middle;
-        float2 to = (s.now.tip - s.now.center) * s.now.zoom + middle;
-        float from_size = s.was.cur_scale * s.was.zoom, to_size = s.now.cur_scale * s.now.zoom;
+        float2 from = (was.tip - was.center) * was.zoom + middle;
+        float2 to = (now.tip - now.center) * now.zoom + middle;
+        float from_size = was.cur_scale * was.zoom, to_size = now.cur_scale * now.zoom;
         float big = max(from_size, to_size);
         float2 lo = min(from, to) + min(s.cursor.xy, 0) * big - 1;
         float2 hi = max(from, to) + max(s.cursor.xy + s.cursor.zw, 0) * big + 1;
@@ -302,7 +304,7 @@ struct Painter {
 
     // Lays the bubble over `under`.
     float3 bubble(Film f, float3 under) const {
-        float4 from = s.was.cam, to = s.now.cam;
+        float4 from = was.cam, to = now.cam;
         float reach = 0.13 * s.size.y;
         if (any(p < min(from.xy - from.zw, to.xy - to.zw) - reach) || any(p > max(from.xy + from.zw, to.xy + to.zw) + reach)) return under;
 
@@ -316,7 +318,7 @@ struct Painter {
         for (uint k = 0; k < n; k++) {
             float a = n == 1 ? 1 : instant(k, n, d);
             float4 cam = mix(from, to, a);
-            float radius = mix(s.was.cam_radius, s.now.cam_radius, a);
+            float radius = mix(was.cam_radius, now.cam_radius, a);
             float2 q = p + (n == 1 ? 0 : spread(k) - 0.5) - cam.xy;
             float edge = cam_edge(q, cam.zw, radius);
             float in = saturate(0.5 - edge);
@@ -329,50 +331,81 @@ struct Painter {
         }
         sum /= n;
         float4 mid = mix(from, to, 0.5);
-        float lit = shade(p - mid.xy, mid.zw, mix(s.was.cam_radius, s.now.cam_radius, 0.5), min(s.size.y, 5 * mid.w), s.cam_shadow);
+        float lit = shade(p - mid.xy, mid.zw, mix(was.cam_radius, now.cam_radius, 0.5), min(s.size.y, 5 * mid.w), s.cam_shadow);
         float3 over = under * lit * (1 - sum.a) + sum.rgb;
         return mix(under, over, s.cam_alpha);
+    }
+
+    // The canvas without the camera. The alpha is how much of it is the recorded picture.
+    float4 canvas(Film screen, texture2d<float> back, texture2d<float> cursor, bool dimmed) const {
+        // How far the canvas point under this pixel moved while the shutter was open.
+        float2 middle = s.size / 2, here = onto(p, middle, now.center, now.zoom);
+        float d = distance((here - was.center) * was.zoom + middle, p);
+        float2 mid = (was.center + now.center) / 2;
+        float zoom = (was.zoom + now.zoom) / 2;
+
+        float4 card = picture(screen, s.screen.size / (2 * s.card.zw), mid, zoom, d);
+        float3 color = card.rgb;
+        if (card.a < 1) {
+            float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw, s.radius, s.size.y, s.shadow) : 1;
+            color += (1 - card.a) * lit * backdrop(back);
+        }
+        if (dimmed) color *= light(onto(p, middle, mid, zoom) - s.card.xy);
+        if (s.ring_rgba.a > 0) {
+            float4 r = ring(mid, zoom);
+            color = color * (1 - r.a) + r.rgb;
+        }
+        if (s.cur_alpha > 0) {
+            float4 c = pointer(cursor);
+            color = color * (1 - c.a) + c.rgb;
+        }
+        return float4(color, card.a);
+    }
+
+    // Lays a loupe over `under`. What it shows is never dimmed, for it is there to be read.
+    float4 loupe(constant Loupe &l, Film screen, texture2d<float> back, texture2d<float> cursor, float4 under) const {
+        float4 mid = mix(l.was_at, l.now_at, 0.5), way = abs(l.now_at - l.was_at);
+        float unit = min(s.size.y, 5 * mid.w);
+        if (any(abs(p - mid.xy) > mid.zw + (way.xy + way.zw) / 2 + 0.13 * unit)) return under;
+        float d = length(way.xy + way.zw);
+        uint n = d < 0.75 ? 1 : steps(d);
+        float in = 0;
+        for (uint k = 0; k < n; k++) {
+            float4 at = mix(l.was_at, l.now_at, n == 1 ? 1 : instant(k, n, d));
+            in += saturate(0.5 - round_box(p - at.xy, at.zw, l.radius)) / n;
+        }
+        under.rgb *= shade(p - mid.xy, mid.zw, l.radius, unit, l.rim);
+        if (in <= 0) return under;
+        Painter glass { s, boxes, weave, was, now, p, jitter };
+        glass.was.center = l.was_center, glass.was.zoom = l.was_zoom;
+        glass.now.center = l.now_center, glass.now.zoom = l.now_zoom;
+        float4 seen = glass.canvas(screen, back, cursor, false);
+        // On the move the rim would smear into a grey band, so it comes when the loupe has all but landed.
+        float rim = saturate(0.5 + round_box(p - l.now_at.xy, l.now_at.zw, l.radius) + max(1.0, 0.0014 * s.size.y));
+        seen.rgb = mix(seen.rgb, 1, 0.4 * l.rim * rim * (1 - smoothstep(0.0, 8.0, d)));
+        return mix(under, seen, in);
     }
 };
 
 fragment float4 compose(Corner in [[stage_in]], constant Shot &s [[buffer(0)]],
-                        constant Box *boxes [[buffer(1)]], constant float4 *weave [[buffer(2)]],
+                        constant Box *boxes [[buffer(1)]], constant float4 *weave [[buffer(2)]], constant Loupe *loupes [[buffer(3)]],
                         texture2d<float> back [[texture(0)]],
                         texture2d<float> screen_luma [[texture(1)]], texture2d<float> screen_chroma [[texture(2)]],
                         texture2d<float> cam_luma [[texture(3)]], texture2d<float> cam_chroma [[texture(4)]],
                         texture2d<float> cursor [[texture(5)]]) {
-    float2 p = in.position.xy, middle = s.size / 2;
+    float2 p = in.position.xy;
     float grain = noise(p);
-    Painter paint { s, boxes, weave, p, grain };
+    Painter paint { s, boxes, weave, s.was, s.now, p, grain };
+    Film screen { screen_luma, screen_chroma };
+    float4 color = paint.canvas(screen, back, cursor, with_covers && s.lit > 0);
+    if (with_covers) for (uint i = 0; i < s.loupes; i++) color = paint.loupe(loupes[i], screen, back, cursor, color);
+    if (s.cam_alpha > 0) color.rgb = paint.bubble({ cam_luma, cam_chroma }, color.rgb);
 
-    // How far the canvas point under this pixel moved while the shutter was open.
-    float2 now = onto(p, middle, s.now.center, s.now.zoom);
-    float d = distance((now - s.was.center) * s.was.zoom + middle, p);
-    float2 mid = (s.was.center + s.now.center) / 2;
-    float zoom = (s.was.zoom + s.now.zoom) / 2;
-
-    float4 card = paint.picture({ screen_luma, screen_chroma }, s.screen.size / (2 * s.card.zw), mid, zoom, d);
-    float3 color = card.rgb;
-    if (card.a < 1) {
-        float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw, s.radius, s.size.y, s.shadow) : 1;
-        color += (1 - card.a) * lit * paint.backdrop(back);
-    }
-    if (with_covers && s.lit > 0) color *= paint.light(onto(p, middle, mid, zoom) - s.card.xy);
-    if (s.ring_rgba.a > 0) {
-        float4 r = paint.ring(mid, zoom);
-        color = color * (1 - r.a) + r.rgb;
-    }
-    if (s.cur_alpha > 0) {
-        float4 c = paint.pointer(cursor);
-        color = color * (1 - c.a) + c.rgb;
-    }
-    if (s.cam_alpha > 0) color = paint.bubble({ cam_luma, cam_chroma }, color);
-
-    color = encode(color);
+    color.rgb = encode(color.rgb);
     // Half a step each way turns banding into grain and leaves exact colours exact.
-    if (s.levels > 0) return float4(color + (grain - 0.5) * 0.98 / s.levels, 1);
+    if (s.levels > 0) return float4(color.rgb + (grain - 0.5) * 0.98 / s.levels, 1);
     // Left to `planes`, which is told how much of the smooth backdrop shows here.
-    return float4(color, 1 - card.a);
+    return float4(color.rgb, 1 - color.a);
 }
 
 // Five colours melted together: soft pools placed by the seed, bent by slow waves, mixed where the

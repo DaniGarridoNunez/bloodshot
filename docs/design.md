@@ -74,6 +74,12 @@ A cover fades outside of its span, never inside, so what it hides is hidden from
 colour comes from the picture around it. What is under any cover is never read, so it cannot be
 worked out from the colour.
 
+A loupe is a cover too. It shows its box twice as large, or as large as the canvas has room for, from the
+pixels of the recording, so small text gets sharper as well as bigger. It grows out of the box in the 0.45 s
+before its span and goes back after it, always lies over the box it came from, and moves with the zoom.
+What is hidden is hidden in it as well. A light does not dim it. The pointer is enlarged with the rest and
+passes under the rim. The camera and the captions lie on top.
+
 ## Motion
 
 Motion is critically damped unless a drag gave it speed. It is simulated in output time, so a clip

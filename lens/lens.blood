@@ -163,9 +163,11 @@ pub struct Cut {
 pub const VEIL_HIDE: u32 = 0u32
 /// Everything around it is dimmed.
 pub const VEIL_LIGHT: u32 = 1u32
+/// It is enlarged where it is, twice or as far as the canvas has room.
+pub const VEIL_LOUPE: u32 = 2u32
 
-/// A `reel.Cover` as the host draws it. It covers fully from `a` to `b`, in source seconds, and fades
-/// outside of them.
+/// A `reel.Cover` as the host draws it. It is fully there from `a` to `b`, in source seconds, and
+/// comes and goes outside of them.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Veil {
     pub a: f64
