@@ -49,7 +49,7 @@ static void profile(int who, double x, double y, double side) {
 static void initials(NSString *s, double x, double y, double side, double size) {
     [[NSColor colorWithRed:0.35 green:0.42 blue:0.75 alpha:1] set];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x, y, side, side)] fill];
-    NSDictionary *look = @{ NSFontAttributeName: [NSFont systemFontOfSize:size weight:NSFontWeightMedium], NSForegroundColorAttributeName: grey(1) };
+    NSDictionary *look = @{ NSFontAttributeName: font(size, NSFontWeightMedium, false), NSForegroundColorAttributeName: grey(1) };
     NSSize t = [s sizeWithAttributes:look];
     [s drawAtPoint:NSMakePoint(x + (side - t.width) / 2, y + (side - t.height) / 2) withAttributes:look];
 }
@@ -111,9 +111,9 @@ static void call(double t, NSDictionary *light) {
 }
 
 static void people(double t, NSDictionary *mono, NSDictionary *sans) {
-    NSDictionary *bold = @{ NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: grey(0.1) };
+    NSDictionary *bold = @{ NSFontAttributeName: font(13, NSFontWeightSemibold, false), NSForegroundColorAttributeName: grey(0.1) };
     if (t < 6) chat(t, sans, bold);
-    else if (t < 9.5) call(t - 6, @{ NSFontAttributeName: [NSFont systemFontOfSize:13], NSForegroundColorAttributeName: grey(1) });
+    else if (t < 9.5) call(t - 6, @{ NSFontAttributeName: font(13, NSFontWeightRegular, false), NSForegroundColorAttributeName: grey(1) });
     else {
         box(0, 0, W, H, grey(0.93));
         for (int i = 0; i < 30; i++) line(@"The quick brown fox jumps over the lazy dog, again and again, and nobody minds.", nil, 80 + i % 3 * 30, 60 + i * 34, sans);

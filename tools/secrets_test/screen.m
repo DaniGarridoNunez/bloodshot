@@ -12,6 +12,14 @@ static int frame;
 static CGRect view; // What scrolls ends here.
 
 static NSColor *grey(double w) { return [NSColor colorWithWhite:w alpha:1]; }
+
+// Once in some ten thousand times macOS has no font, and has it when it is asked again.
+static NSFont *font(double size, NSFontWeight weight, bool mono) {
+    NSFont *f = nil;
+    while (!f) f = mono ? [NSFont monospacedSystemFontOfSize:size weight:weight] : [NSFont systemFontOfSize:size weight:weight];
+    return f;
+}
+
 static void box(double x, double y, double w, double h, NSColor *c) { [c set]; NSRectFill(NSMakeRect(x, y, w, h)); }
 
 static void note(CGRect at) {
@@ -62,8 +70,8 @@ static void code(double up, NSDictionary *mono, NSString *typed) {
 #include "people.h"
 
 static void picture(double t, char film) {
-    NSDictionary *mono = @{ NSFontAttributeName: [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular], NSForegroundColorAttributeName: grey(0.85) };
-    NSDictionary *sans = @{ NSFontAttributeName: [NSFont systemFontOfSize:13], NSForegroundColorAttributeName: grey(0.1) };
+    NSDictionary *mono = @{ NSFontAttributeName: font(12, NSFontWeightRegular, true), NSForegroundColorAttributeName: grey(0.85) };
+    NSDictionary *sans = @{ NSFontAttributeName: font(13, NSFontWeightRegular, false), NSForegroundColorAttributeName: grey(0.1) };
     view = CGRectMake(0, 24, W, H - 24);
     if (film == 'f') people(t, mono, sans);
     else if (film == 't') turning(t, sans);
