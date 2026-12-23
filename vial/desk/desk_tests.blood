@@ -579,6 +579,21 @@ test "H and a drag hide a part of the recording from the playhead on, in one ste
     }
 }
 
+test "H waits for a box only where the screen shows, and only until something else is done" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        assert d.marking
+        send(mut d, .AddScene)
+        assert !d.marking && d.edit.scenes[0].shot == .Full
+        d.tick(1.2)
+        send(mut d, .Go(d.edit.scenes[0].at.a + 1.0))
+        send(mut d, .Mark)
+        assert !d.marking && d.note is .Some(n) && n.text.starts_with("The camera covers the screen here")
+    }
+}
+
 test "a cover drawn while the video is zoomed in lies on what was under the pointer" {
     provide { lens.Host.Memory } {
         let d = seen()

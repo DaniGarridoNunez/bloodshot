@@ -38,10 +38,13 @@ fn Desk.box_at(d: vial.desk.Desk, x: f32, y: f32) -> Option<vial.desk.Held> {
     .None
 }
 priv fn Desk.shows(d: vial.desk.Desk, i: u64, now: f64) -> bool {
-    now >= d.edit.covers[i].at.a && now < d.edit.covers[i].at.b && !(if d.frame() is .Some(f) { behind(f) } else { false })
+    now >= d.edit.covers[i].at.a && now < d.edit.covers[i].at.b && d.on_screen()
 }
 /// Whether the camera fills the picture, so that nothing of the recording shows.
 priv fn behind(f: reel.Frame) -> bool { f.cam_alpha > 0.5 && f.cam_w > 0.98 && f.cam_h > 0.98 }
+
+/// Whether the recorded screen can be seen at the playhead.
+fn Desk.on_screen(d: vial.desk.Desk) -> bool { if d.frame() is .Some(f) { !behind(f) } else { true } }
 
 /// Which sides of `b` a hand at `x, y` has: -1 and 1 for the first and the last, 0 for neither, which
 /// is the whole box. Half of a small box stays free to be moved.

@@ -1,10 +1,10 @@
 /// Ink, type and motion. Everything is drawn for dark glass or a near-black window.
 namespace vial.kit
 
-/// White ink at full, half and low strength. Text a person must read never goes below `HALF`.
+/// White ink at full, half and low strength. On a panel they read at 16, 7 and 4.6 to 1.
 pub const FULL: f32 = 0.95
 pub const HALF: f32 = 0.62
-pub const LOW: f32 = 0.38
+pub const LOW: f32 = 0.46
 
 /// Behind the pointer, and while held.
 pub const HOVER: f32 = 0.09

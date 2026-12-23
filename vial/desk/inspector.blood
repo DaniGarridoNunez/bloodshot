@@ -15,7 +15,7 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                 .Some(p) => {
                     let name = match p.lane { .Clips => "Clip", .Zooms => "Zoom", .Scenes => "Camera scene", .Covers => cover_look(d.edit.covers[p.i].kind).1 }
                     back(mut v, name)
-                    page(mut v, name) { mut v => match p.lane {
+                    page(mut v, name, r.h - TABS) { mut v => match p.lane {
                         .Clips => about_clip(d, mut v, p.i)
                         .Zooms => about_zoom(d, mut v, p.i)
                         .Scenes => about_scene(d, mut v, p.i)
@@ -25,7 +25,7 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                 .None => {
                     tabs(d, mut v)
                     if d.page is .Words && d.prose.reads() { transcript(d, mut v); return }
-                    page(mut v, "${d.page}") { mut v => match d.page {
+                    page(mut v, "${d.page}", r.h - TABS) { mut v => match d.page {
                         .Backdrop => backdrop(d, mut v)
                         .Pointer => pointer(d, mut v)
                         .Camera => camera(d, mut v)
@@ -38,11 +38,20 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
 }
 
+/// How deep a page sinks into the lower edge of the panel, which says that there is more of it.
+priv const SINK: f32 = 30.0
+
 /// The controls of one page. A page that replaces another fades in where it stands.
 @inline
-priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, body: |mut ui.View<vial.desk.Msg>| -> ()) {
-    v.scroll(name, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
-        v.col("c", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: PAD } }) }) { mut v => body(mut v) }
+priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, h: f32, body: |mut ui.View<vial.desk.Msg>| -> ()) {
+    v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.scroll(name, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
+            v.col("c", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: SINK } }) }) { mut v => body(mut v) }
+        }
+        vial.kit.at(mut v, "sink", 0, ui.Rect.new(0.0, h - SINK, SIDE, SINK)) { mut v =>
+            v.decorative()
+            v.rect("s", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color { a: 0.0, ..vial.kit.panel() }, to: vial.kit.panel(), vertical: true }) }) })
+        }
     }
 }
 
@@ -68,7 +77,7 @@ priv fn tab_look(p: vial.desk.Page) -> vial.kit.Seg {
 }
 
 priv fn back(mut v: ui.View<vial.desk.Msg>, name: str) {
-    v.row("back", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
+    v.row("back", ui.Box { w: .Fill, h: .Fixed { pt: TABS }, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
         vial.kit.tool(mut v, "x", vial.kit.Tool { symbol: "chevron.left", label: "Back", keys: "esc", pt: 13.0, names: .Below }, .Escape)
         v.text("t", name, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
     }

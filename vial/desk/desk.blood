@@ -412,6 +412,8 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 }
 
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
+    // Whoever does something else no longer waits to mark a part of the picture.
+    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
     match move m {
         .Stroke(b) => { c.focus(ui.Id.none()); d.update(b.get(), mut c) }
         .Kept(ok) => d.kept(ok)
@@ -431,9 +433,10 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
         .Mark => {
             if d.playing { d.play(false) }
-            d.marking = !d.marking && d.grip is .None
             d.pick = .None
             d.note = .None
+            if !d.on_screen() { d.say("The camera covers the screen here. Go where the screen shows.", .None) }
+            else { d.marking = !d.marking && d.grip is .None }
         }
         .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
         .Undo => d.travel(true)
