@@ -125,7 +125,8 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     if f.phase == lens.WORKING || d.changing { return }
     d.finding = .None
     if f.phase != lens.DONE { d.say("The recording can't be read. Drag over what nobody should see.", .None); return }
-    let (secrets, before) = (lens.secrets(d.take.duration), d.edit.covers.len())
+    let secrets: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take.duration)]
+    let before = d.edit.covers.len()
     d.begin()
     d.edit.add_covers(secrets)
     // The one in the inspector may have moved up.
@@ -137,6 +138,34 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     if secrets.len() == 0 { d.say("No secrets found.", .None) }
     else if n == 0 { d.say("No other secrets found.", .None) }
     else { d.say("Hid secrets in ${if n == 1 { "1 place" } else { "$n places" }}. Watch it once to be sure.", .Undo) }
+}
+
+/// Whether what the search found stands in its lane as one bar. Whoever takes one of them sees each.
+fn Desk.folded(d: vial.desk.Desk) -> bool {
+    if d.pick is .Some(p) && p.lane is .Covers && d.edit.covers[p.i].found { return false }
+    let n: u32 = 0
+    for c in d.edit.covers { if c.found { n += 1 }; if n == 2 { return true } }
+    false
+}
+/// The covers that the search found, in the order of the video.
+fn Desk.secrets(d: vial.desk.Desk) -> Vec<u64> { [i for i in 0..d.edit.covers.len() if d.edit.covers[i].found] }
+
+/// Where the bar stands.
+fn Desk.bar(d: vial.desk.Desk) -> (f32, f32) {
+    let (a, b): (f64, f64) = (d.take.duration, 0.0)
+    for c in d.edit.covers { if c.found { a = std.num.min<f64>(a, c.at.a); b = std.num.max<f64>(b, c.at.b) } }
+    (d.x(d.edit.to_out(a)), d.x(d.edit.to_out(b), true))
+}
+/// The secret that is hidden at output second `t`, or the next one to it.
+fn Desk.secret_at(d: vial.desk.Desk, t: f64) -> u64 {
+    let best: u64 = 0
+    let off = d.take.duration + 1.0
+    for i in d.secrets() {
+        let s = vial.desk.span(d.edit, vial.desk.Pick { lane: .Covers, i })
+        let far = std.num.max<f64>(std.num.max<f64>(s.a - t, t - s.b), 0.0)
+        if far < off { off = far; best = i }
+    }
+    best
 }
 
 /// The first output second at which cover `i` is all in view, for one that is picked on the timeline.

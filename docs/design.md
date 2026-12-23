@@ -204,6 +204,9 @@ should see: mail addresses, phone and card numbers, keys, tokens and passwords. 
 - Text goes where the lines around it go. That tells where a key was before it could be read, half
   behind the edge of a page.
 - A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
+- What was found has `Cover.found`. In the timeline all of it is one bar, "16 secrets hidden", with dashes where
+  something is hidden. A click takes the one at that moment, shows each in the lane, and the panel goes from one to
+  the next. Deleting one goes on to the next as well.
 - Text that is there for less than a tenth of a second can be missed.
 - A minute of a Retina screen at 60 pictures a second takes 11 s when somebody types and 18 s when much
   scrolls (M4 Pro).

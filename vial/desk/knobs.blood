@@ -195,7 +195,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
             d.edit.set_zoom(i, z.level, if on { .Follow } else { d.gaze(z) })
         }
         .Shot(s) => d.edit.set_scene(i, s)
-        .Cover(k) => d.edit.covers[i].kind = k
+        .Cover(k) => { d.edit.covers[i].kind = k; if !(k is .Blur) { d.edit.covers[i].found = false } }
         .Throughout => {
             i = d.edit.resize_cover(d.take, i, .Start, 0.0)
             i = d.edit.resize_cover(d.take, i, .End, d.take.duration)

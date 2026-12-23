@@ -366,7 +366,10 @@ fn Desk.delete(mut d: vial.desk.Desk) {
         .Covers => d.edit.remove_cover(p.i)
     }
     d.slide_from(d.old.clone())
-    d.pick = .None
+    // Whoever goes through the secrets goes on with the next one.
+    let next: Option<u64> = if p.lane is .Covers && d.old.covers[p.i].found { d.secrets().find({ i => i >= p.i }) } else { .None }
+    d.pick = next.map({ move i => vial.desk.Pick { lane: .Covers, i } })
+    if d.pick is .Some(p) { d.glance(p) }
     d.menu = .None
     d.keep()
 }
