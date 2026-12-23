@@ -33,7 +33,7 @@ priv fn tall(groups: Vec<(str, Vec<(str, str)>)>) -> f32 {
 
 fn draw_keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if !d.keys { return }
-    v.stack("keys", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
+    v.stack("keys", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
         v.on_click(.Keys(false))
         v.describe(0u8, "Shortcuts")
         // Any key puts it away.
