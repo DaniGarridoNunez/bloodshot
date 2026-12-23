@@ -60,7 +60,8 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if d.ship.open {
         stroke(mut v, .Enter, none, .Ship(d.next()))
         stroke(mut v, .Char { ch: 'c' }, cmd, .Ship(.Copy))
-    }
+    } else { stroke(mut v, .Char { ch: 'c' }, cmd, .CopyPicture) }
+    stroke(mut v, .Char { ch: 's' }, ui.Mods { cmd: true, shift: true }, .SavePicture)
     stroke(mut v, .Char { ch: 'w' }, cmd, .Close)
     stroke(mut v, .Escape, none, .Escape)
     stroke(mut v, .Char { ch: '?' }, none, .Keys(true))

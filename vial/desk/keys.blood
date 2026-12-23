@@ -10,7 +10,7 @@ priv const MARGIN_W: f32 = 24.0
 priv fn column(d: vial.desk.Desk, right: bool) -> Vec<(str, Vec<(str, str)>)> {
     let play: Vec<(str, str)> = [("Play or pause", "Space"), ("One frame", "←  →"), ("One second", "⇧←  ⇧→"), ("Start, end", "↖  ↘")]
     let see: Vec<(str, str)> = [("Closer, further", "⌘+  ⌘−"), ("Show everything", "F")]
-    let file: Vec<(str, str)> = [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), ("Export", "⌘E"), ("Copy video", "⇧⌘C"), ("Close", "⌘W")]
+    let file: Vec<(str, str)> = [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), ("Export", "⌘E"), ("Copy video", "⇧⌘C"), ("Copy, save picture", "⌘C  ⇧⌘S"), ("Close", "⌘W")]
     if right { return [("Move", play), ("Timeline", see), ("Video", file)] }
     let cut: Vec<(str, str)> = []
     if d.pointed() { cut.push(("Cut the pauses", "T")) }

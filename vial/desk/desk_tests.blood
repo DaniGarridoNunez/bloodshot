@@ -636,6 +636,44 @@ test "a video that plays its own sound is not a pause, unless it is muted" {
     }
 }
 
+test "the picture at the playhead goes to the clipboard, as large as the recording" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.bench = "/bench"
+        d.live = true
+        d.seek(3.0)
+        send(mut d, .AboutPicture(200.0, 100.0))
+        assert d.menu is .Some(_) && d.on_picture
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.CopyPicture)))
+        assert d.menu is .None
+        lens.Fake.world({ mut w => assert w.calls[w.calls.len() - 1] == "still 2880x1800 at 3.0 /bench.png" })
+        d.tick(2.0)
+        assert d.wishes.len() == 0 && d.note is .None
+        // Once more in between does nothing.
+        send(mut d, .CopyPicture)
+        lens.Fake.world({ mut w => { assert w.calls.count({ c => c.starts_with("still ") }) == 1; w.stilled.phase = lens.DONE } })
+        d.tick(2.1)
+        assert d.wishes.len() == 1 && (d.wishes[0] is .CopyPicture(p) && p == "/bench.png")
+        send(mut d, .PictureCopied(true))
+        assert d.note is .Some(n) && n.text == "The picture is on the clipboard."
+    }
+}
+
+test "a picture is saved where the panel says, and nowhere after Cancel" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .SavePicture)
+        assert d.wishes.len() == 1 && (d.wishes[0] is .SaveAs(p) && p.ends_with(".png"))
+        send(mut d, .Target(""))
+        lens.Fake.world({ mut w => assert !w.calls.any({ c => c.starts_with("still ") || c.starts_with("export") }) })
+        send(mut d, .SavePicture)
+        send(mut d, .Target("/out/Mine.png"))
+        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "still 2880x1800 at 0.0 /out/Mine.png"; w.stilled.phase = lens.FAILED; w.error = "“Mine.png” could not be saved in “out”." } })
+        d.tick(2.0)
+        assert d.note is .Some(n) && n.text == "“Mine.png” could not be saved in “out”."
+    }
+}
+
 test "the Finder gets a picture from the middle, where nothing is magnified" {
     provide { lens.Host.Memory } {
         let d = desk()

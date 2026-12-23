@@ -13,7 +13,7 @@ pub enum Page { Backdrop, Pointer, Camera, Sound, Words }
 
 /// What the answer to `Wish.SaveAs` is for.
 @derive(Copy, Eq)
-pub enum Asked { Video, Srt }
+pub enum Asked { Video, Srt, Picture }
 
 /// A block on the timeline.
 @derive(Copy, Eq, Show)
@@ -73,6 +73,12 @@ pub enum Msg {
     Shear(reel.Edge)
     /// Opens the menu of the song at this point of the window.
     AboutSong(f32, f32)
+    /// Opens the menu of the picture at this point of the window.
+    AboutPicture(f32, f32)
+    CopyPicture
+    SavePicture
+    /// Whether the clipboard took the picture.
+    PictureCopied(bool)
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
@@ -135,6 +141,8 @@ pub enum Wish {
     Reveal(str)
     /// Put the file on the clipboard.
     Copy(str)
+    /// Put the picture in this file on the clipboard, and drop the file. Answered with `Msg.PictureCopied`.
+    CopyPicture(str)
     /// Open the share sheet for the file.
     Share(str)
     /// The menu of the plus opens: bring `Desk.others` up to date with `Desk.shelve`.
@@ -194,6 +202,10 @@ pub struct Desk {
     pick: Option<vial.desk.Pick> = .None
     /// Where in the window the menu of the selected block stands.
     menu: Option<(f32, f32)> = .None
+    /// It is the menu of the picture.
+    on_picture: bool = false
+    /// A picture of the video is being made.
+    taking: Option<vial.desk.Snap> = .None
     ship: vial.desk.Ship
 
     /// The playhead in output seconds.
@@ -570,8 +582,12 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Redo => d.travel(false)
         .Escape => d.escape()
         .Take(p) => { d.pick = .Some(p); d.glance(p) }
-        .AboutSong(x, y) => d.menu = .Some((x, y))
-        .Menu(at) => { d.menu = .None; if at is .Some((x, y)) && !d.busy() { d.offer(x, y) } }
+        .AboutSong(x, y) => { d.menu = .Some((x, y)); d.on_picture = false }
+        .AboutPicture(x, y) => d.about_picture(x, y)
+        .CopyPicture => d.copy_picture()
+        .SavePicture => d.save_picture()
+        .PictureCopied(ok) => d.say(if ok { "The picture is on the clipboard." } else { "The clipboard did not take the picture." }, .None)
+        .Menu(at) => { d.menu = .None; d.on_picture = false; if at is .Some((x, y)) && !d.busy() { d.offer(x, y) } }
         .Shear(edge) => d.shear(edge)
         .Nudge { part, by } => d.nudge(part, by)
         .TypeOver(what, id) => { d.type_over(what); c.after(std.time.millis(1), .Caret(id)) }
@@ -608,6 +624,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Target(path) => match std.mem.replace(mut d.asked, .None) {
             .Some(.Video) => d.land(move path)
             .Some(.Srt) => if path != "" { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) }
+            .Some(.Picture) => if path != "" { d.snap(.File, path) }
             .None => {}
         }
     }
@@ -722,7 +739,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) || d.adding is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.taking is .Some(_) || d.note is .Some(_) || d.adding is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -757,6 +774,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     d.found()
     d.gather()
     if d.eager && !d.strip.want_mic && !d.strip.want_system && !d.busy() { d.tighten() }
+    d.develop()
     d.watch()
 }
 

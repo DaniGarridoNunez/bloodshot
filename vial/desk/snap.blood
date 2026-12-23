@@ -1,10 +1,53 @@
-/// The picture that the Finder shows for a recording.
+/// Single pictures of the finished video: the one at the playhead, for the clipboard or a file, and the one that
+/// the Finder shows for the recording.
 namespace vial.desk
+
+/// Where a picture goes that is being made.
+@derive(Copy, Eq)
+enum Snap { Clipboard, File }
+
+/// Offers the picture at the playhead, at a point of the window.
+fn Desk.about_picture(mut d: vial.desk.Desk, x: f32, y: f32) needs { lens.Host } {
+    if d.busy() || d.marking || !d.live { return }
+    if d.playing { d.play(false) }
+    d.menu = .Some((x, y))
+    d.on_picture = true
+}
+
+fn Desk.save_picture(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.playing { d.play(false) }
+    d.asked = .Some(.Picture)
+    d.wishes.push(.SaveAs("${d.file}.png"))
+}
+
+/// The file for the clipboard, beside the folder where an export is made.
+priv fn Desk.scrap(d: vial.desk.Desk) -> str { "${d.bench}.png" }
+
+/// Has the picture at the playhead made as the finished video shows it, with as many pixels as the recording has.
+fn Desk.snap(mut d: vial.desk.Desk, to: vial.desk.Snap, path: str) needs { lens.Host } {
+    if d.taking is .Some(_) { return }
+    d.taking = .Some(to)
+    d.unposed()
+    let (w, h) = d.pixels(d.own())
+    lens.Host.still(d.at, w, h, path)
+}
+fn Desk.copy_picture(mut d: vial.desk.Desk) needs { lens.Host } { d.snap(.Clipboard, d.scrap()) }
 
 /// The host shows the edit, not what may be on screen to aim a zoom or to place the camera.
 fn Desk.unposed(mut d: vial.desk.Desk) needs { lens.Host } {
     d.placed = false
     d.send(false)
+}
+
+/// Looks whether the picture is there.
+fn Desk.develop(mut d: vial.desk.Desk) needs { lens.Host } {
+    let .Some(to) = d.taking else { return }
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.stilled(mut j)
+    if j.phase == lens.WORKING { return }
+    d.taking = .None
+    if j.phase == lens.FAILED { d.say(reason(), .None); return }
+    match to { .Clipboard => d.wishes.push(.CopyPicture(d.scrap())), .File => d.say("The picture is saved.", .None) }
 }
 
 /// Has the picture made that the Finder shows for the recording.
