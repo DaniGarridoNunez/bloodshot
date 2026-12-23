@@ -130,3 +130,17 @@ test "a recording that Vial named is called by its day, and by its folder once t
         assert vial.called("/r/Launch.vial", take) == "Launch" && vial.stem("/r/Launch.vial", take) == "Launch"
     }
 }
+
+test "a new recording starts with the chosen look, and otherwise like the last video" {
+    let bubble = reel.Camera { x: 0.2, size: 0.3 }
+    let s = vial.Settings { pointer: reel.Pointer { size: 3.0 } }
+    assert vial.begin("/r", sample().take, [], bubble, s).edit.pointer.size == 3.0
+    let mine = reel.Edit.fresh(sample().take, [])
+    mine.look.pad = 0.2
+    mine.camera.border = 4.0
+    s.looks = vial.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) }
+    let e = vial.begin("/r", sample().take, [], bubble, s).edit
+    assert e.look.pad == 0.2 && e.pointer.size == 2.0 && e.camera.border == 4.0
+    // The camera stays on the side where the bubble was.
+    assert e.camera.x < 0.5
+}

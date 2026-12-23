@@ -17,7 +17,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 done.take.created_ms = now_ms()
                 let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
                 let whole = try { vial.save(p)?; true } catch { _ => false }
-                edit(mut s, move p)
+                edit(mut s, move p, kept)
                 if !whole { tell(mut r, mut s, .Desk(.Kept(false))) }
             }
             .Browse => vial.browse(mut r, mut s)
@@ -52,6 +52,9 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     kept.look = e.look.clone()
                     kept.pointer = e.pointer
                     kept.motion = e.motion
+                    // The bubble looks like the camera in the last video. Its place and its mirror are the bubble's own.
+                    let c = s.deck.prefs.look
+                    s.deck.prefs.look = reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, ..e.camera }
                     changed = true
                 }
                 .Name => {
@@ -60,6 +63,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     title(mut s.desk[i])
                     r.invalidate_all()
                 }
+                .Looks(l) => { kept.looks = move l; changed = true }
                 .SaveAs(name) => match (try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) })? } catch { _ => .None }) {
                     .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
                     .None => {}
@@ -88,7 +92,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         break
     }
     if std.mem.replace(mut s.open, .None) is .Some(dir) {
-        try { edit(mut s, vial.load(dir)?) } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
+        try { edit(mut s, vial.load(dir)?, kept) } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
         r.invalidate_all()
     }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
@@ -102,10 +106,11 @@ pub fn browse(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs {
     if pick("Open", vial.movies(), ["vial"]) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
 }
 
-priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host, std.sys.Clock } {
+priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs { lens.Host, std.sys.Clock } {
     s.deck.leave()
     s.desk.clear()
     let d = vial.desk.Desk.open(p.dir, p.take, p.events, p.edit)
+    d.looks = kept.looks.clone()
     title(mut d)
     s.desk.push(move d)
 }

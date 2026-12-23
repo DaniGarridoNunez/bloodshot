@@ -118,19 +118,40 @@ static id<MTLTexture> painted(size_t w, size_t h, void (^paint)(CGContextRef)) {
     return t;
 }
 
-id<MTLTexture> load_image(NSString *path) {
+// Upright, and at most `most` pixels on its longer side.
+static CGImageRef read_image(NSString *path, uint32_t most) {
     CGImageSourceRef file = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
-    if (!file) return nil;
-    NSDictionary *how = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceCreateThumbnailWithTransform: @YES, (id)kCGImageSourceThumbnailMaxPixelSize: @4096 };
+    if (!file) return NULL;
+    NSDictionary *how = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceCreateThumbnailWithTransform: @YES, (id)kCGImageSourceThumbnailMaxPixelSize: @(most) };
     CGImageRef image = CGImageSourceCreateThumbnailAtIndex(file, 0, (__bridge CFDictionaryRef)how);
     CFRelease(file);
+    return image;
+}
+
+// Draws `image` to fill `w` by `h` pixels of sRGB, and lets go of it. `pixels` may be NULL.
+static CGContextRef paint_image(CGImageRef image, size_t w, size_t h, void *pixels) {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(pixels, w, h, 8, w * 4, space, (uint32_t)kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(space);
+    double iw = CGImageGetWidth(image), ih = CGImageGetHeight(image), k = fmax(w / iw, h / ih);
+    CGContextDrawImage(c, CGRectMake((w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k), image);
+    CGImageRelease(image);
+    return c;
+}
+
+bool lens_picture(Bytes path, size_t n, uint32_t w, uint32_t h, uint8_t *rgba, size_t cap) {
+    if (cap < (size_t)w * h * 4) return false;
+    CGImageRef image = read_image(text(path, n), 4 * MAX(w, h));
+    if (!image) return false;
+    CGContextRelease(paint_image(image, w, h, rgba));
+    return true;
+}
+
+id<MTLTexture> load_image(NSString *path) {
+    CGImageRef image = read_image(path, 4096);
     if (!image) return nil;
     size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, w * 4, space, (uint32_t)kCGImageAlphaNoneSkipLast);
-    CGColorSpaceRelease(space);
-    CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
-    CGImageRelease(image);
+    CGContextRef c = paint_image(image, w, h, NULL);
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:w height:h mipmapped:NO];
     id<MTLTexture> t = [gpu() newTextureWithDescriptor:d];
     [t replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:w * 4];

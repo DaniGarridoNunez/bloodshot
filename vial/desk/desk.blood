@@ -75,6 +75,7 @@ pub enum Msg {
     Turn { knob: vial.desk.Knob, to: f32, hold: vial.kit.Hold }
     Choose(vial.desk.Choice)
     PickImage
+    Look(vial.desk.LookMsg)
 
     /// Points inside the timeline.
     Line { touch: vial.desk.Touch, x: f32, y: f32 }
@@ -94,6 +95,8 @@ pub enum Wish {
     Keep(reel.Edit)
     /// `Desk.take` has another name. Keep it, and say how it reads now in `Desk.name` and `Desk.file`.
     Name
+    /// These are the looks from now on. Keep them.
+    Looks(vial.desk.Looks)
     /// Choose where the export goes. The argument is the suggested file name. Answered with `Msg.Target`.
     SaveAs(str)
     /// Choose a backdrop picture. Answered with `Msg.Image`.
@@ -117,6 +120,9 @@ pub struct Desk {
     pub file: str
     /// It got another name, which its folder does not have yet.
     pub renamed: bool = false
+    pub looks: vial.desk.Looks = vial.desk.Looks {}
+    /// The looks before the last one was dropped.
+    dropped: vial.desk.Looks = vial.desk.Looks {}
     pub wishes: Vec<vial.desk.Wish> = []
 
     past: reel.History = reel.History.new()
@@ -175,6 +181,7 @@ pub struct Desk {
     /// The built-in backdrops in small, `none` until uploaded.
     swatches: Vec<ui.ImageId>
     painted: u64 = 0
+    pictures: Vec<vial.desk.Picture> = []
     now: f64 = 0.0
     /// The host may still have something new to show until then.
     awake: f64 = 0.0
@@ -417,6 +424,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if hold is .Up { d.keep(); if held { c.focus(ui.Id.none()) } }
         }
         .Choose(x) => { d.begin(); d.choose(x); d.hug(); d.keep() }
+        .Look(m) => { if m is .Keep(field) { c.after(std.time.millis(1), .Caret(field)) }; d.dress(m) }
         .PickImage => d.wishes.push(.Image)
         .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
         .Line { touch, x, y } => d.line(touch, x, y)
@@ -510,7 +518,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.shown(d.
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.strip.waiting(d.now) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -557,13 +565,22 @@ pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens
         d.painted += 1
         return [vial.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H }]
     }
+    if d.unread() is .Some(path) {
+        d.pictures.push(vial.desk.Picture { path: path.clone() })
+        let rgba: Vec<u8> = [0u8 for _ in 0..SWATCH_W * SWATCH_H * 4]
+        if lens.Host.picture(path, SWATCH_W, SWATCH_H, mut rgba) {
+            return [vial.desk.Upload { index: PICTURE + (d.pictures.len() - 1).to_u32(), rgba: move rgba, w: SWATCH_W, h: SWATCH_H }]
+        }
+    }
     d.strip.take()
 }
 pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {
-    if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image } else { d.strip.images[index.to_u64()] = image }
+    if index >= PICTURE { d.pictures[(index - PICTURE).to_u64()].image = image } else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image } else { d.strip.images[index.to_u64()] = image }
 }
 /// `Upload.index` of the first backdrop. The filmstrip counts from 0.
 priv const SWATCH: u32 = 1000u32
+/// `Upload.index` of the first of `pictures`.
+priv const PICTURE: u32 = 2000u32
 
 pub struct Upload {
     pub index: u32

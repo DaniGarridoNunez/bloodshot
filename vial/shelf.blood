@@ -24,6 +24,7 @@ pub struct Settings {
     pub look: reel.Look = reel.Look {}
     pub pointer: reel.Pointer = reel.Pointer {}
     pub motion: reel.Motion = reel.Motion {}
+    pub looks: vial.desk.Looks = vial.desk.Looks {}
 }
 
 /// This folder does not hold a recording that can be opened.
@@ -76,14 +77,17 @@ pub fn follow(dir: str, take: reel.Take) needs { std.sys.Fs, std.sys.Clock } fai
     if want != vial.deck.title(dir) { std.sys.Fs.rename(dir, unused("${std.text.replace(dir, "/${vial.deck.title(dir)}.vial", "")}/$want")?)? }
 }
 
-/// The first edit of a recording: its own zooms and camera, and the look of the last edit.
+/// The first edit of a recording: its own zooms and camera, and the look somebody chose for every
+/// recording, or else the look of the last edit.
 pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Camera, s: vial.Settings) -> vial.Project {
     let e = reel.Edit.fresh(take, events)
     e.look = s.look.clone()
-    // Its place is a share of what was recorded, and the video may have another shape.
-    e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), camera, reel.aspect(take, e.look))
+    e.camera = camera
     e.pointer = s.pointer
     e.motion = s.motion
+    if s.looks.start is .Some(i) && i < s.looks.count() { e.apply(s.looks.get(i)) }
+    // Its place is a share of what was recorded, and the video may have another shape.
+    e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), e.camera, reel.aspect(take, e.look))
     vial.Project { dir: dir.clone(), take: take.clone(), events: events.clone(), edit: e }
 }
 

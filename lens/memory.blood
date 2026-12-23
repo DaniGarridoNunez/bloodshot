@@ -168,6 +168,7 @@ pub layer Host.Memory: Host, Fake {
         for i in 0..(if all.is_empty() { 0 } else { out.len }) { out[i] = all[i * all.len() / out.len] }
         !all.is_empty()
     }
+    fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { false }
     fn export(e: lens.Export, path: str) -> bool {
         std.sync.Shared.with_mutex<World, bool>(mac, { mut w =>
             if w.job.phase == WORKING { w.error = "Another export is still running."; return false }

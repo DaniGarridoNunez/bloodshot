@@ -340,6 +340,8 @@ pub service Host {
     fn strip_take(mut rgba: [u8]) -> i32
     /// Fills `out` with loudness 0..1 spread evenly over the whole take. False until it is known.
     fn wave(track: u32, mut out: [f32]) -> bool
+    /// The picture file at `path`, filling `w` by `h` pixels, as RGBA8. False when it cannot be read.
+    fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool
 
     /// Renders the open take to `path` with the frames, style, cuts and loudness set now. False when
     /// another export still runs: `error` says so, and `job` goes on telling about that one.

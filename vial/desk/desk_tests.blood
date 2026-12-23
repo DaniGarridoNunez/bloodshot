@@ -688,3 +688,44 @@ test "a name can be typed over, and Escape leaves it as it was" {
         assert !d.past.can_undo()
     }
 }
+
+test "a look is kept under a name, put on another video, and starts new recordings when asked" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Color(0x3A3A40)))
+        send(mut d, .Choose(.Shape(.Circle)))
+        send(mut d, .Look(.Keep(ui.Id.none())))
+        write(mut d, "Demo day")
+        send(mut d, .TypeEnd(true))
+        assert d.looks.kept[0].name == "Demo day" && d.wearing() == .Some(1)
+        send(mut d, .Look(.Start(1, true)))
+        assert d.looks.start == .Some(1)
+
+        let zooms = d.edit.zooms.clone()
+        send(mut d, .Look(.Wear(0)))
+        assert d.wearing() == .Some(0) && d.edit.look == reel.Look {} && d.edit.zooms == zooms
+        // One step to undo, like any other change.
+        send(mut d, .Undo)
+        assert d.wearing() == .Some(1)
+    }
+}
+
+test "a look that was removed comes back with one press, also as the one to start with" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        for rgb in [0x3A3A40u32, 0x1D3A5F] {
+            send(mut d, .Choose(.Color(rgb)))
+            send(mut d, .Look(.Keep(ui.Id.none())))
+            send(mut d, .TypeEnd(true))
+        }
+        send(mut d, .Look(.Start(2, true)))
+        let before = d.looks.clone()
+        send(mut d, .Look(.Drop(1)))
+        // The other look is still the one to start with, whatever its place.
+        assert d.looks.kept.len() == 1 && d.looks.start == .Some(1)
+        send(mut d, .Look(.Undrop))
+        assert d.looks == before
+        send(mut d, .Look(.Drop(2)))
+        assert d.looks.start is .None
+    }
+}
