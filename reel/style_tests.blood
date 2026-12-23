@@ -20,7 +20,7 @@ test "with no padding the picture fills its own canvas exactly" {
 }
 
 test "the picture keeps its aspect, sits in the middle and respects the padding" {
-    let shapes = [(reel.Aspect.Auto, 1.6f32), (reel.Aspect.Wide, 16.0 / 9.0), (reel.Aspect.Classic, 4.0 / 3.0), (reel.Aspect.Square, 1.0), (reel.Aspect.Tall, 9.0 / 16.0)]
+    let shapes = [(reel.Aspect.Auto, 1.6f32), (reel.Aspect.Wide, 16.0 / 9.0), (reel.Aspect.Classic, 4.0 / 3.0), (reel.Aspect.Square, 1.0), (reel.Aspect.Portrait, 0.8), (reel.Aspect.Tall, 9.0 / 16.0)]
     for (aspect, wide) in shapes {
         for pad in [0.0f32, 0.07, 0.25] {
             let c = card_in(aspect, pad)
@@ -39,7 +39,7 @@ test "a phone is whole in its bezel on every canvas, its corners those of its di
         for (w, h) in [(short, long), (long, short)] {
             let take = reel.Take { w, h, scale, source: .Phone, ..take_of(5.0) }
             let e = reel.Edit.fresh(take, [])
-            for aspect in [reel.Aspect.Auto, .Wide, .Classic, .Square, .Tall] {
+            for aspect in [reel.Aspect.Auto, .Wide, .Classic, .Square, .Portrait, .Tall] {
                 for pad in [0.0f32, 0.1, 0.25] {
                     e.look.aspect = aspect
                     e.look.pad = pad

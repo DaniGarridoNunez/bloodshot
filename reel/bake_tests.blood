@@ -535,7 +535,7 @@ test "side by side the two are equally high, or equally wide, with the padding a
     let e = reel.Edit.fresh(take, [])
     e.scenes = [reel.Scene { at: span(2.0, 10.0), shot: .Side }]
     e.zooms = [zoom(4.0, 6.0)]
-    for aspect in [reel.Aspect.Auto, .Wide, .Classic, .Square, .Tall] {
+    for aspect in [reel.Aspect.Auto, .Wide, .Classic, .Square, .Portrait, .Tall] {
         for (w, h, bezel) in [(3456u32, 2234u32, reel.Bezel.None), (1600u32, 2000u32, .None), (3440u32, 1200u32, .None), (1206u32, 2622u32, .Device)] {
             for pad in [0.0f32, 0.07, 0.2] {
                 take.w = w

@@ -482,7 +482,7 @@ priv fn Desk.run(mut d: vial.desk.Desk, rate: f32) needs { lens.Host } {
 
 /// Plays forwards or backwards, and twice as fast each time.
 priv fn Desk.wind(mut d: vial.desk.Desk, way: f32) needs { lens.Host } {
-    d.run(if d.playing && d.rate * way > 0.0 { std.num.clamp<f32>(d.rate * 2.0, -8.0, 8.0) } else { way })
+    d.run(if d.playing && d.rate * way > 0.0 { std.num.clamp<f32>(d.rate * 2.0, -16.0, 16.0) } else { way })
 }
 fn Desk.winding(d: vial.desk.Desk) -> bool { d.playing && d.rate != 1.0 }
 /// How fast it winds, and which way.

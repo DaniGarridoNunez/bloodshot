@@ -1254,8 +1254,8 @@ static void winding(void) {
     Style s = bare();
     lens_style(&s);
     lay(&(Cut) { 0, 11, 1 }, 1, 60, 1, NULL);
-    const float rates[] = { 2, 4, 8, -1, -2, -4, -8 };
-    for (int i = 0; i < 7; i++) {
+    const float rates[] = { 2, 4, 8, 16, -1, -2, -4, -8, -16 };
+    for (int i = 0; i < 9; i++) {
         double rate = rates[i], from = rate > 0 ? 0.5 : 10.5;
         lens_seek(from);
         free(keep_newest(1280, 800).at);
@@ -1266,7 +1266,8 @@ static void winding(void) {
         lens_player(&p);
         double start = clock_now(), at0 = p.at, worst = 0;
         int shown = 0, wrong = 0, last = -1;
-        while (lens_player(&p), p.playing && clock_now() - start < 1) {
+        // At 16x the film is over after two thirds of a second.
+        while (lens_player(&p), p.playing && clock_now() - start < fmin(1, 8 / fabs(rate))) {
             uint64_t b = lens_preview(1280, 800);
             if (b) {
                 Pixels q = pixels_copy((CVPixelBufferRef)b);

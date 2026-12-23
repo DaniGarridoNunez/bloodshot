@@ -92,7 +92,7 @@ pub struct Cover {
 pub const MIN_COVER: f32 = 0.01
 
 @derive(Copy, Eq, Show, std.Json)
-pub enum Aspect { Auto, Wide, Classic, Square, Tall }
+pub enum Aspect { Auto, Wide, Classic, Square, Portrait, Tall }
 
 /// How much of the recorded picture shows in a video that is narrower than it.
 @derive(Copy, Eq, Show, std.Json)

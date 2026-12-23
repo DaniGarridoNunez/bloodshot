@@ -19,7 +19,7 @@ priv fn sides_of(take: reel.Take, e: reel.Edit, f: reel.Frame) -> (f64, f64) { (
 
 test "a narrow video is filled from padding to padding, and a wide one stays as it was" {
     let take = filmed(4.0)
-    for aspect in [reel.Aspect.Tall, .Square, .Classic] {
+    for aspect in [reel.Aspect.Tall, .Portrait, .Square, .Classic] {
         for pad in [0.0f32, 0.07, 0.2] {
             let e = filled(take, [], aspect)
             e.look.pad = pad
@@ -90,7 +90,7 @@ test "whatever the pointer does, no side of the recording is passed and a click 
     let r = std.rand.seeded(seed)
     let take = take_of(60.0)
     let events = work_events(take.duration, mut r)
-    let e = filled(take, events, [reel.Aspect.Tall, .Square, .Classic][r.below(3)])
+    let e = filled(take, events, [reel.Aspect.Tall, .Portrait, .Square, .Classic][r.below(4)])
     e.look.pad = r.range_f32(0.0, 0.15)
     e.motion.pace = [reel.Pace.Calm, .Smooth, .Quick][r.below(3)]
     if r.below(2) == 0 { e.zooms = [] }

@@ -564,7 +564,7 @@ way it goes while the caption shows. Pressed keys stay at the bottom, and make w
 
 - Every change is one step of undo, and is in `edit.json` when the hand lets go. When the disk refuses,
   the editor says so once, tries again with the next change, and asks before it closes.
-- Whole and Fill stand under the shapes, where the video is narrower than what shows. 9:16 begins with Fill, because
+- Whole and Fill stand under the shapes, where the video is narrower than what shows. 4:5 and 9:16 begin with Fill, because
   a display is too small to read across a phone, and other shapes with Whole. So do a recording of a
   phone and a movie, which have no pointer that tells which part of them matters. Once somebody chose
   (`Look.fit_chosen`), every shape keeps it, and so do the next recording and a look.

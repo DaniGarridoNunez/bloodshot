@@ -33,7 +33,7 @@ macOS asks for screen recording once. It asks for the camera and the microphone 
 
 **Record** a display, a window or an area, with your camera, your microphone and the sound of the Mac.
 Speaker notes stay out of the recording and scroll with your voice. An iPhone on its cable is one more
-thing to record.
+thing to record. Any `.mp4` or `.mov` opens as if Vial had recorded it.
 
 **Edit** what Vial made. Drag the camera, a zoom or the end of a clip to where you want it. Everything
 else has a button and a key.
@@ -46,14 +46,16 @@ else has a button and a key.
 | W, P | Words and arrows, typed and drawn right on the picture |
 | H, U, M | Hide, light up or magnify a part of it |
 | ⌘F | Find passwords, addresses, faces or a word of your own, and hide them wherever they go |
+| V | Speak over it. Your voice goes wherever its picture goes |
 | R | Crop |
-| A | Add another recording |
+| A | Add another recording or a movie |
 | J, K, L | Wind back, stop, wind forward |
 | ? | All keys |
 
 Captions are written on the Mac itself, light up with the voice and stand where you drag them. You can cut
 the video by its words. The plus behind the last clip records more, and clips change places when you drag
-them. An edit never changes the recording.
+them. A tall video is filled, and the view follows the pointer from side to side.
+An edit never changes the recording.
 
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. It starts while you are still choosing the name. Then
 copy it, share it or show it in the Finder. ⌘C copies the picture you are looking at.
