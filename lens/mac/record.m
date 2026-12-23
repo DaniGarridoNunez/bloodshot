@@ -209,8 +209,10 @@ static NSString *explain(NSError *e) {
         if (self->ending) return;
         if (on) return [self openGapAt:now];
         self.lastGap->b = now;
-        // The screen may have changed during the pause and then come to rest.
-        [self show:self->newest at:now];
+        // The screen may have changed during the pause and then come to rest. What it shows by now can
+        // still be on its way, and what it showed during the pause must not be seen.
+        self->behind = false;
+        dispatch_after(dispatch_time(0, NSEC_PER_SEC / 10), self->queue, ^{ self->behind = true; });
     });
 }
 
@@ -429,33 +431,43 @@ static NSString *explain(NSError *e) {
 - (void)finish {
     if (timer) dispatch_source_cancel(timer);
     if (awake) [NSProcessInfo.processInfo endActivity:awake];
-    [stream stopCaptureWithCompletionHandler:^(NSError *e) {}];
+    // Both hold on to the recorder, which holds on to them.
+    SCStream *last = stream;
+    [last stopCaptureWithCompletionHandler:^(NSError *e) { (void)last; }];
     [stand_in stop];
+    stream = nil, stand_in = nil;
     bool keep = start != INFINITY && !discard;
     double length = 0;
     if (keep) [self place:nextafter(self.lastGap->a, 0) to:&length];
     dispatch_group_t open = dispatch_group_create();
     for (Movie *m in movies) {
         if (!keep || m.last < 0) { [m cancel]; continue; }
+        double end = m == face ? length - face_start : length;
+        // A camera that was unplugged ends there, and the video goes on without it.
+        if (m == face && end - m.last > 1) end = m.last + 1.0 / 30;
         dispatch_group_enter(open);
-        [m finishAt:m == face ? length - face_start : length then:^{ dispatch_group_leave(open); }];
+        [m finishAt:end then:^{ dispatch_group_leave(open); }];
     }
     dispatch_group_enter(open);
     [pointer stop:^{ dispatch_group_leave(open); }];
     dispatch_group_notify(open, queue, ^{ [self finished:length]; });
 }
 
+static double playable(Movie *m) { return CMTimeGetSeconds([AVURLAsset assetWithURL:m.file].duration); }
+
 - (void)finished:(double)length {
     [self publishUpTo:INFINITY];
     uint32_t phase = DONE;
-    if (screen.error && !discard) {
+    bool empty = !screen || screen.last < 0;
+    if (screen.error && !empty && !discard) {
         // The file holds what was written before the trouble, to the last whole second.
-        length = CMTimeGetSeconds([AVURLAsset assetWithURL:screen.file].duration);
+        length = playable(screen);
         trouble = trouble ?: explain(screen.error);
     }
-    if (start == INFINITY || !(length > 0)) phase = FAILED;
+    if (empty || !(length > 0)) phase = FAILED;
     if (discard) phase = IDLE;
-    if (phase != DONE) {
+    // A recording that cannot be read now stays where it is. The next start of Vial tries again.
+    if (discard || empty) {
         // The app writes the draft. A folder that holds anything else stays.
         NSArray *more = @[[self file:@"events.part"], [self file:@"draft.json"]];
         for (NSURL *f in [[pointer.files arrayByAddingObjectsFromArray:[movies valueForKey:@"file"]] arrayByAddingObjectsFromArray:more])
@@ -464,10 +476,18 @@ static NSString *explain(NSError *e) {
     }
     if (phase == FAILED && !trouble) trouble = @"The recording was stopped before the first picture arrived.";
     if (trouble && !discard) lens_fail(trouble.UTF8String);
+    bool faceless = face.last < 0 || (face.error && !(playable(face) > 0));
     os_unfair_lock_lock(&lock);
     state.elapsed = length;
+    if (faceless) state.cam_w = state.cam_h = 0;
     state.phase = phase;
     os_unfair_lock_unlock(&lock);
+    if (log) fclose(log);
+    log = NULL;
+    CVPixelBufferRelease(newest);
+    newest = NULL;
+    [movies removeAllObjects];
+    screen = face = nil;
 }
 
 // Asked from outside

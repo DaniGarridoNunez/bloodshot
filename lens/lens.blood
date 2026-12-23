@@ -222,6 +222,19 @@ pub struct Job {
     pub progress: f32
 }
 
+/// `Heard.phase`. `IDLE`, `DONE` and `FAILED` mean the same as for a recording.
+/// The language is being fetched from Apple.
+pub const FETCHING: u32 = 8u32
+pub const LISTENING: u32 = 9u32
+
+/// How far writing down the words is.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct Heard {
+    pub phase: u32
+    /// 0..1, for each phase by itself.
+    pub progress: f32
+}
+
 /// Sound tracks for `wave` and `volume`.
 pub const TRACK_SYSTEM: u32 = 0u32
 pub const TRACK_MIC: u32 = 1u32
@@ -334,6 +347,14 @@ pub service Host {
     fn job(mut out: lens.Job)
     /// Writes one composed frame at output second `at` as a PNG. For tests and "copy frame".
     fn still(at: f64, w: u32, h: u32, path: str) -> bool
+
+    /// Writes down the words in the take in `dir`: what the microphone heard, or without one what the
+    /// Mac played. At `DONE` they are in its `words.json`, for `reel.Transcript.decode`. Until then that
+    /// file is what it was. `language` is one of `reel.languages`, or empty for the Mac's own. Takes the
+    /// place of a run that is still going.
+    fn hear(dir: str, language: str)
+    fn hear_stop()
+    fn heard(mut out: lens.Heard)
 
     /// The menu bar item. `seconds` is shown while recording.
     fn tray(state: u32, seconds: u32)

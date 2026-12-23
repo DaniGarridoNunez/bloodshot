@@ -22,6 +22,7 @@ pub struct World {
     pub film: f64 = 0.0
     pub play: lens.Play = lens.Play { at: 0.0, playing: 0, ready: 0 }
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
     pub error: str = ""
     /// Every call that changes something, oldest first, as `name` or `name argument`.
     pub calls: Vec<str> = []
@@ -170,6 +171,15 @@ pub layer Host.Memory: Host, Fake {
         out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.job })
     }
     fn still(at: f64, w: u32, h: u32, path: str) -> bool { false }
+    fn hear(dir: str, language: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("hear $dir $language"); w.heard = lens.Heard { phase: LISTENING, progress: 0.0 } })
+    }
+    fn hear_stop() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("hear_stop"); w.heard.phase = IDLE })
+    }
+    fn heard(mut out: lens.Heard) {
+        out = std.sync.Shared.with_mutex<World, lens.Heard>(mac, { mut w => w.heard })
+    }
     fn tray(state: u32, seconds: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("tray $state $seconds") })
     }

@@ -316,7 +316,7 @@ static double source_at(const Cut *cuts, size_t n, double t) {
 
 // Sets cuts and one frame for each moment, `shape` changing what it likes.
 static uint32_t lay(const Cut *cuts, size_t n, uint32_t fps, float volume, void (^shape)(Frame *, uint32_t)) {
-    uint32_t count = (uint32_t)(length_of(cuts, n) * fps + 1e-6);
+    uint32_t count = MAX(1, (uint32_t)(length_of(cuts, n) * fps + 1e-6));
     Frame *f = calloc(count, sizeof *f);
     for (uint32_t i = 0; i < count; i++) {
         f[i] = plain(source_at(cuts, n, (double)i / fps));
@@ -1133,6 +1133,25 @@ static void trouble(void) {
         check(took < 0.5 && left.count == 0, @"a cancelled %s is gone in %.0f ms and leaves nothing%@", codec == GIF ? "GIF" : "film", took * 1000, [left componentsJoinedByString:@", "]);
     }
     Job j;
+    // The film is still being taken apart when the next one is asked for.
+    lens_export(&(Export) { 3840, 2160, 60, HEVC, 1 }, bytes(in_folder(@"cancelled.mp4")), strlen(in_folder(@"cancelled.mp4").UTF8String));
+    spin(20, ^bool { Job k; lens_job(&k); return k.progress > 0.02; });
+    lens_export_cancel();
+    export_to(in_folder(@"again.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
+    check(j.phase == DONE, @"an export right after a cancelled one is made %@", last_error());
+    Cut blink = { 1, 1.01, 1 };
+    lay(&blink, 1, 60, 1, NULL);
+    for (uint32_t codec = HEVC; codec <= GIF; codec += 3) {
+        NSString *path = in_folder(codec == GIF ? @"blink.gif" : @"blink.mp4");
+        export_to(path, (Export) { 640, 400, 60, codec, 0.5f }, &j);
+        __block int n = 0;
+        if (codec == GIF) {
+            CGImageSourceRef f = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+            n = f ? (int)CGImageSourceGetCount(f) : 0;
+            if (f) CFRelease(f);
+        } else read_film(path, ^(CVPixelBufferRef b, double t) { n++; });
+        check(j.phase == DONE && n == 1, @"a hundredth of a second gives a %s of %d picture", codec == GIF ? "GIF" : "film", n);
+    }
     export_to(@"/System/no.mp4", (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
     check(j.phase == FAILED && last_error().length > 0, @"an unwritable folder fails: %@", last_error());
     export_to(in_folder(@"nowhere/no.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
@@ -1349,6 +1368,34 @@ static void recorded(void) {
     take_folder = before;
 }
 
+// A camera that was pulled out after a second.
+static void unplugged(void) {
+    lens_close();
+    NSString *before = take_folder;
+    take_folder = in_folder(@"unplugged");
+    [NSFileManager.defaultManager createDirectoryAtPath:take_folder withIntermediateDirectories:YES attributes:nil error:NULL];
+    Pixels screen = test_screen(), red = pixels_new(CAM_W, CAM_H);
+    write_film(@"screen.mov", screen, 4 * FPS, FPS, false, 40, ^(Pixels p, int i) { write_number(p, i, NUMBER_X, NUMBER_Y, SIDE); });
+    CGContextRef c = painter(red);
+    fill(c, 0xD04040, CGRectMake(0, 0, CAM_W, CAM_H));
+    CGContextRelease(c);
+    write_film(@"camera.mov", red, CAM_FPS, CAM_FPS, false, 12, ^(Pixels p, int i) {});
+    free(screen.at), free(red.at);
+    lens_open(bytes(take_folder), strlen(take_folder.UTF8String), 2, 0, false, false);
+    check(wait_ready(), @"a take with a short camera film opens");
+    Style s = bare();
+    s.aspect = 16 / 9.0f;
+    lens_style(&s);
+    Cut all = { 0, 4, 1 };
+    lay(&all, 1, 60, 1, ^(Frame *f, uint32_t i) { f->cam_w = f->cam_h = 1, f->cam_alpha = 1; });
+    Pixels during = still(0.5, 1280, 720), after = still(3, 1280, 720);
+    RGB there = px(during, 640, 360), gone = px(after, 640, 360);
+    check(there.r > 180 && there.g < 100, @"it is seen while it was recorded");
+    check(!(gone.r > 180 && gone.g < 100), @"it is gone once it was pulled out, instead of standing still");
+    free(during.at), free(after.at);
+    take_folder = before;
+}
+
 typedef struct {
     NSString *name;
     void (*checks[8])(void);
@@ -1361,7 +1408,7 @@ static const Group groups[] = {
     { @"play", { preview, playing, strip_and_wave } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
-    { @"odd", { edges, scrubbed, damaged, recorded } },
+    { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
 };
 
 #include "compose_show.h"

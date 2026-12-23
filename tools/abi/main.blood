@@ -8,6 +8,7 @@ fn header() -> str {
         abi.C.c_decl(Option<lens.Rec>.None), abi.C.c_decl(Option<lens.Bubble>.None), abi.C.c_decl(Option<lens.Cut>.None)
         abi.C.c_decl(Option<lens.Veil>.None), abi.C.c_decl(Option<lens.Text>.None)
         abi.C.c_decl(Option<lens.Play>.None), abi.C.c_decl(Option<lens.Export>.None), abi.C.c_decl(Option<lens.Job>.None)
+        abi.C.c_decl(Option<lens.Heard>.None)
     ])
 }
 

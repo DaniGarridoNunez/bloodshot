@@ -1,0 +1,6 @@
+/// Writes the captions of a recording from outside the app. Run through `scripts/test_words.sh`.
+Package {
+    name: "tools.words_test"
+    entry: "tools.words_test.main"
+    deps: [Dep { name: "reel" }, Dep { name: "lens", allow_ffi: true }]
+}

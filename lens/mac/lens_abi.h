@@ -340,5 +340,14 @@ _Static_assert(offsetof(Job, bytes) == 0, "Job.bytes: offset");
 _Static_assert(offsetof(Job, phase) == 8, "Job.phase: offset");
 _Static_assert(offsetof(Job, progress) == 12, "Job.progress: offset");
 
+typedef struct Heard {
+    uint32_t phase;
+    float progress;
+} Heard;
+_Static_assert(sizeof(Heard) == 8, "Heard: size");
+_Static_assert(_Alignof(Heard) == 4, "Heard: align");
+_Static_assert(offsetof(Heard, phase) == 0, "Heard.phase: offset");
+_Static_assert(offsetof(Heard, progress) == 4, "Heard.progress: offset");
+
 #endif
 

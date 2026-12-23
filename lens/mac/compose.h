@@ -109,6 +109,8 @@ typedef struct {
 }
 - (uint32_t)count;
 - (double)duration;
+// How many pictures a file at `fps` has. The last may stand a little longer than the video, never shorter.
+- (int64_t)pictures:(uint32_t)fps;
 // The frame shown at output second `t`, held at both ends.
 - (uint32_t)at:(double)t;
 // Seconds of the take that pass in one second of the video at output second `t`.
@@ -118,8 +120,8 @@ typedef struct {
 @end
 
 // The take's sound cut and stretched as the plan says, and the mix that sets its loudness. Nil when
-// there is none.
-AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix);
+// there is none, or with an error when it cannot be read.
+AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error);
 
 // compose.m: the renderer.
 

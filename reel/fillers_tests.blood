@@ -1,0 +1,28 @@
+namespace reel
+
+/// The fillers found in a text of that language.
+priv fn found(language: str, text: str) -> str {
+    let t = reel.Transcript { language: language.clone(), words: speech_of(text) }
+    std.text.join([t.words[i].text.clone() for i in reel.fillers(reel.Edit.fresh(take_of(60.0), []), t)], " ")
+}
+
+test "fillers are found however they are written, real words are not" {
+    assert found("en-US", "Um, so uh the er button, ummm, does uhh... err, hmm, like, you know. To err is human. Uh-huh. In the ER. Um? I hum.") == "Um, uh er ummm, uhh... hmm,"
+    assert found("es-ES", "Eh, esto es, em, este botón, eh, y ya, eh. ¿Eh? Pues este, ehhh, hum") == "Eh, em, eh, ehhh,"
+    assert found("fr-FR", "Euh, alors, heu, le bouton, euuuh, hein, eh bien, bon ben") == "Euh, heu, euuuh,"
+    assert found("de-DE", "Ähm, es geht um den Knopf, äh, er ist eh da, öhm, um fünf, mhm") == "Ähm, äh, öhm,"
+    assert found("it-IT", "Ehm, allora, uhm, è un bottone, eh sì") == "Ehm, uhm,"
+    assert found("pt-BR", "Hum, um botão, ahn, em casa, ãh, né, tipo") == "Hum, ahn, ãh,"
+    // Nothing is known of these.
+    assert found("ja-JP", "um uh") == "" && found("", "um uh") == ""
+}
+
+test "a filler that is cut is no longer one to cut" {
+    let take = take_of(60.0)
+    let t = reel.Transcript { language: "en-GB", words: speech_of("Um, now ||uh, we go") }
+    let e = reel.Edit.fresh(take, [])
+    assert reel.fillers(e, t) == [0, 2]
+    for i in reel.fillers(e, t) { assert reel.cut_words(mut e, take, t.words, i, i) }
+    assert reel.fillers(e, t).is_empty()
+    assert left_of(e, t.words) == "now we go"
+}
