@@ -27,20 +27,40 @@ priv fn flag(on: bool) -> u32 { if on { 1 } else { 0 } }
 
 /// The films are one. Writes the rest beside them, puts the new folder in the place of the old one, which is one
 /// step on the disk, and goes on with it. Until that step the old recording is as it was, and after it the new one
-/// is whole. No agent changes the old one meanwhile.
+/// is whole. No agent changes either of the two meanwhile. While one is at it this waits, and the editor asks again.
 fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    let l = try { vial.agent.lock()? } catch { std.sys.IoError { .. } => return settle_alone(mut s) }
+    let l = try { vial.agent.lock(0)? } catch { std.sys.IoError { .. } => return }
     defer std.sys.Fs.close_quiet(move l)
     settle_alone(mut s)
 }
 
+/// The recording that was joined, as it is now. None when it is not the one any more that the films were made of.
+priv fn again(was: vial.Project) -> Option<vial.Project> needs { std.sys.Fs } {
+    let now = try { vial.load(was.dir)? } catch { vial.NotARecording {} => return .None }
+    // Only its name may be another one.
+    let take = now.take.clone()
+    take.name = was.take.name.clone()
+    if take == was.take && !now.lost { .Some(move now) } else { .None }
+}
+
 priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
-    let .Some(next) = std.mem.replace(mut s.next, .None) else { return }
+    let .Some(was) = std.mem.replace(mut s.next, .None) else { return }
     let path: [u8; 1024] = [0u8; 1024]
     let n = lens.Host.join_dir(mut path)
     let made = std.text.from_utf8_lossy(path[0..n])
     for i in 0..s.desk.len() {
-        if s.file.old(s.desk[i].dir) { let _ = take_in(mut s) }
+        if s.file.old(s.desk[i].dir) || s.file.late != "" { let _ = take_in(mut s) }
+        if s.file.old(s.desk[i].dir) || s.file.late != "" {
+            lens.Host.join_stop()
+            s.desk[i].refuse("The recordings could not be put together. Vial can't read how this one was edited last.")
+            return
+        }
+        // What was hidden in it since has to be hidden here too.
+        let .Some(next) = again(was) else {
+            lens.Host.join_stop()
+            s.desk[i].refuse("The other recording was moved or changed while it came in. Add it again.")
+            return
+        }
         let old = vial.Project { dir: s.desk[i].dir.clone(), take: s.desk[i].take.clone(), events: s.desk[i].events.clone(), edit: s.desk[i].edit.clone() }
         let all = reel.join(old.take, old.events, old.edit, next.take, next.events, next.edit)
         let words = both_told(old, next)

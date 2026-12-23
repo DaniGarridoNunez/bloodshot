@@ -131,9 +131,57 @@ test "words on the second recording can be taken hold of as soon as it is in" {
         let s = with_one_open()?
         let two = vial.load("/r/Two.vial")?
         let _ = two.edit.add_callout(reel.Callout { at: reel.Span { a: 0.0, b: 4.0 }, rgb: 0xFFFFFF, says: .Text(reel.Phrase { x: 0.5, y: 0.5, size: 0.1, words: "Here" }) })
+        vial.keep(two.dir, two.edit)?
         add(mut s, move two, false)
         films_made()?
         settle(mut s)
         assert s.desk[0].callout_at(0.5, 0.5) is .Some(.Callout { i: 0, by: .Whole })
+    }
+}
+
+test "what was hidden in the second recording while the films were made is hidden in both" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        add(mut s, vial.load("/r/Two.vial")?, true)
+        films_made()?
+        let e = vial.load("/r/Two.vial")?.edit
+        e.hide_over(reel.Span { a: 0.0, b: 4.0 }, 0.3, 0.3, 0.2, 0.2)
+        vial.keep("/r/Two.vial", e)?
+        settle(mut s)
+        assert vial.load("/tmp/x/One.vial")?.edit.covers.len() == 1 && s.desk[0].edit.covers.len() == 1
+    }
+}
+
+test "a second recording that is not what was joined any more does not come in" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        for how in 0..3u32 {
+            let s = with_one_open()?
+            add(mut s, vial.load("/r/Two.vial")?, true)
+            films_made()?
+            let _ = asked()
+            match how {
+                0 => std.sys.Fs.write_atomic("/r/Two.vial/edit.json", "{ not json")?
+                1 => std.sys.Fs.rename("/r/Two.vial", "/r/Gone.vial")?
+                // Something came in behind it.
+                _ => { let p = vial.load("/r/Two.vial")?; p.take.duration = 9.0; vial.save(p)? }
+            }
+            settle(mut s)
+            assert asked() == ["join_stop"] && s.desk[0].adding is .None && s.desk[0].note is .Some(_) && s.desk[0].edit.clips.len() == 1
+        }
+    }
+}
+
+test "a join waits for an agent that is changing one of the two" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        add(mut s, vial.load("/r/Two.vial")?, false)
+        films_made()?
+        let _ = asked()
+        let l = vial.agent.lock(0)?
+        settle(mut s)
+        assert asked().is_empty() && s.desk[0].adding is .Some(_) && s.desk[0].edit.clips.len() == 1
+        std.sys.Fs.close_quiet(move l)
+        settle(mut s)
+        assert s.desk[0].edit.clips.len() == 2
     }
 }
