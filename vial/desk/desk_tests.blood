@@ -1391,3 +1391,18 @@ test "a click on a zoom goes to the pointer, but not to where the zoom is on its
         assert close(d.at, 11.0)
     }
 }
+
+test "all zooms take the level of the one in hand, as one step" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 40.0)
+        send(mut d, .Turn { knob: .Level, to: 1.5, hold: .Up })
+        let before = d.edit.clone()
+        assert before.zooms[0].level != 1.5
+        send(mut d, .Choose(.AllZooms))
+        assert d.edit.zooms.all({ z => z.level == 1.5 })
+        assert d.edit.zooms[0].at == before.zooms[0].at
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
