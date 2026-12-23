@@ -36,7 +36,19 @@ static float4 texel(texture2d<float> t, int2 at) {
     return any(at < 0) || at.x >= int(t.get_width()) || at.y >= int(t.get_height()) ? 0 : t.read(uint2(at));
 }
 
+// The caption, with the words in the light that are being said.
+static float4 spoken(texture2d<float> picture, texture2d<float> words, int2 at, Glow g, float3 light) {
+    float4 c = texel(picture, at);
+    if (g.much[0] + g.much[1] == 0) return c;
+    float4 w = texel(words, at);
+    uint word = uint(w.g * 255 + 0.5);
+    float lit = word == 0 ? 0 : word == g.word[0] ? g.much[0] : word == g.word[1] ? g.much[1] : 0;
+    return float4(c.rgb + w.r * lit * light, c.a);
+}
+
 // A text that changes into another one. What both have in common stays as it is.
-fragment float4 ink(float4 at [[position]], constant Sheet &s [[buffer(0)]], texture2d<float> was [[texture(0)]], texture2d<float> now [[texture(1)]]) {
-    return s.alpha * mix(texel(was, int2(at.xy) - s.at[0]), texel(now, int2(at.xy) - s.at[1]), s.later);
+fragment float4 ink(float4 at [[position]], constant Sheet &s [[buffer(0)]], texture2d<float> was [[texture(0)]], texture2d<float> now [[texture(1)]],
+                    texture2d<float> was_words [[texture(2)]], texture2d<float> now_words [[texture(3)]]) {
+    float4 a = spoken(was, was_words, int2(at.xy) - s.at[0], s.glow[0], s.light.rgb), b = spoken(now, now_words, int2(at.xy) - s.at[1], s.glow[1], s.light.rgb);
+    return s.alpha * mix(a, b, s.later);
 }

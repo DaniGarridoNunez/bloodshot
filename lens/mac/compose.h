@@ -250,7 +250,9 @@ typedef struct { double a, b; } Spell;
     Image *image;
     NSData *veils;
     NSData *labels;          // Of `Text`, pointing into `words`.
+    NSData *beats;           // Of `Beat`, the same.
     NSData *words;
+    CaptionStyle lettering;
 }
 - (uint32_t)count;
 - (double)duration;
@@ -325,6 +327,9 @@ id<MTLBuffer> lay_loupes(Plan *plan, double was, double src, double speed, Shot 
 // Draws those of frame `i` with the pipeline `ink` already set.
 - (void)draw:(Plan *)plan frame:(long)i size:(simd_float2)size on:(id<MTLRenderCommandEncoder>)e;
 @end
+
+// Where the caption of frame `i` stands in a video of `size`, as left, top, width and height. False without one.
+bool caption_in(Plan *plan, long i, simd_float2 size, simd_float4 *box);
 
 // Both pictures of any output second, decoded ahead in the order they will be asked for.
 @interface Feed : NSObject {

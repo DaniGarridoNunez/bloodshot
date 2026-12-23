@@ -27,7 +27,7 @@ pub struct Lettering {
     pub at: Option<f32> = .None
 }
 
-pub const LETTERING: reel.Lettering = reel.Lettering { letters: .Auto, lit: .Some(0xFFFFFF), at: .Some(1.0) }
+pub const LETTERING: reel.Lettering = reel.Lettering { letters: .Auto, lit: .Some(0xFFD60A), at: .Some(1.0) }
 pub const MIN_LETTERS: f32 = 0.6
 pub const MAX_LETTERS: f32 = 2.0
 

@@ -40,6 +40,13 @@
 
 @implementation Plan
 
+- (instancetype)init {
+    self = [super init];
+    // On a plate at the bottom, until somebody says otherwise.
+    lettering = (CaptionStyle) { .rgb = 0xFFFFFF, .em = 0.043f, .wide = 24, .side = 0.06f, .top = 0.055f, .bottom = 0.945f, .at = 1 };
+    return self;
+}
+
 - (id)copyWithZone:(NSZone *)zone {
     Plan *p = [Plan new];
     p->frames = frames;
@@ -54,7 +61,9 @@
     p->image = image;
     p->veils = veils;
     p->labels = labels;
+    p->beats = beats;
     p->words = words;
+    p->lettering = lettering;
     return p;
 }
 

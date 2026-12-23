@@ -55,7 +55,9 @@ void lens_faced(Job *out);
 void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
 void lens_veils(const Veil *list, size_t n);
-void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes);
+void lens_labels(const Text *list, size_t n, const Beat *beats, size_t m, Bytes words, size_t bytes);
+void lens_lettering(const CaptionStyle *s);
+bool lens_caption(double at, float aspect, float *box, size_t n);
 
 void lens_play(bool on);
 void lens_seek(double at);

@@ -4,6 +4,7 @@
 
 enum { VEIL_HIDE, VEIL_LIGHT, VEIL_LOUPE };
 enum { TEXT_CAPTION, TEXT_KEYS };
+enum { LETTERS_PLATE, LETTERS_BOLD, LETTERS_QUIET };
 
 // Seconds of the video.
 static const double VEIL_FADE = 0.2;
@@ -155,6 +156,7 @@ static long text_held(Plan *plan, unsigned kind, long i) {
 @interface Sign : NSObject {
 @public
     id<MTLTexture> picture;
+    id<MTLTexture> words;    // Of a caption whose words light up: see `paint_words`.
     double room;             // Pixels around it for its shadow.
 }
 @end
@@ -162,20 +164,25 @@ static long text_held(Plan *plan, unsigned kind, long i) {
 @end
 
 // `paint` gets a context with (0, 0) at the bottom left of what lies inside of `room`.
-static Sign *sign_of(double w, double h, double room, void (^paint)(CGContextRef)) {
+static id<MTLTexture> painted(double w, double h, double room, CGImageAlphaInfo alpha, void (^paint)(CGContextRef)) {
     size_t tw = ceil(w + 2 * room), th = ceil(h + 2 * room);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(NULL, tw, th, 8, tw * 4, space, (uint32_t)kCGImageAlphaPremultipliedLast);
+    CGContextRef c = CGBitmapContextCreate(NULL, tw, th, 8, tw * 4, space, (uint32_t)alpha);
     CGColorSpaceRelease(space);
     CGContextSetShouldSmoothFonts(c, false);
     CGContextTranslateCTM(c, room, room);
     paint(c);
-    Sign *s = [Sign new];
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:tw height:th mipmapped:NO];
-    s->picture = [gpu() newTextureWithDescriptor:d];
-    [s->picture replaceRegion:MTLRegionMake2D(0, 0, tw, th) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:tw * 4];
-    s->room = room;
+    id<MTLTexture> t = [gpu() newTextureWithDescriptor:d];
+    [t replaceRegion:MTLRegionMake2D(0, 0, tw, th) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:tw * 4];
     CGContextRelease(c);
+    return t;
+}
+
+static Sign *sign_of(double w, double h, double room, void (^paint)(CGContextRef)) {
+    Sign *s = [Sign new];
+    s->picture = painted(w, h, room, kCGImageAlphaPremultipliedLast, paint);
+    s->room = room;
     return s;
 }
 
@@ -194,48 +201,136 @@ static double width_of(id line) {
     return CTLineGetTypographicBounds((CTLineRef)line, NULL, NULL, NULL) - CTLineGetTrailingWhitespaceWidth((CTLineRef)line);
 }
 
-// `words` on at most two lines no wider than `wide`, or nil. With `cut` it ends in an ellipsis rather
-// than not to fit.
-static NSArray *lines_of(NSString *words, double size, double wide, bool cut) {
-    NSMutableArray *asked = [NSMutableArray array];
-    double widest = 0;
-    for (NSString *part in [words componentsSeparatedByString:@"\n"]) {
-        [asked addObject:CFBridgingRelease(CTLineCreateWithAttributedString((CFAttributedStringRef)styled(part, size, NSFontWeightSemibold)))];
-        widest = fmax(widest, width_of(asked.lastObject));
-    }
-    if (asked.count <= 2 && widest <= wide) return asked;
+// How the letters of each look are set, in ems.
+typedef struct {
+    NSFontWeight weight;
+    double step;             // From one line to the next.
+    double side, above;      // Around the lines.
+    double room;             // Around it all for its shadow.
+    double least;            // The share of its size that a caption shrinks to before it is cut.
+    double need;             // Less room than this beside the camera is not enough.
+} Look;
 
-    NSAttributedString *all = styled([words stringByReplacingOccurrencesOfString:@"\n" withString:@" "], size, NSFontWeightSemibold);
+static Look look_of(uint32_t letters) {
+    switch (letters) {
+        case LETTERS_BOLD: return (Look) { NSFontWeightHeavy, 1.14, 0.12, 0.04, 0.5, 0.5, 5 };
+        case LETTERS_QUIET: return (Look) { NSFontWeightMedium, 1.26, 0.1, 0, 1.2, 0.72, 13 };
+        default: return (Look) { NSFontWeightSemibold, 1.22, 0.56, 0.3, 0, 0.72, 14 };
+    }
+}
+
+// Letters `from` to `to`, without the spaces at the end.
+static id line_of(CTTypesetterRef setter, NSString *words, long from, long to) {
+    while (to > from + 1 && [words characterAtIndex:to - 1] == ' ') to--;
+    return CFBridgingRelease(CTTypesetterCreateLine(setter, CFRangeMake(from, to - from)));
+}
+
+// `words` on at most two lines no wider than `wide`, or nil. With `cut` it breaks a word that is too long and ends
+// in an ellipsis rather than not to fit.
+static NSArray *lines_of(NSString *words, double size, NSFontWeight weight, double wide, bool cut) {
+    long asked = [words rangeOfString:@"\n"].location;
+    words = [words stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    NSAttributedString *all = styled(words, size, weight);
     CTTypesetterRef setter = CTTypesetterCreateWithAttributedString((CFAttributedStringRef)all);
-    long n = all.length, first = CTTypesetterSuggestLineBreak(setter, 0, wide);
-    NSArray *lines = nil;
-    if (first + CTTypesetterSuggestLineBreak(setter, first, wide) >= n) {
-        // The narrowest that still takes two lines makes them about as long as each other.
-        double lo = wide / 2, hi = wide;
-        while (hi - lo > 1) {
-            double mid = (lo + hi) / 2;
-            long one = CTTypesetterSuggestLineBreak(setter, 0, mid);
-            if (one + CTTypesetterSuggestLineBreak(setter, one, mid) >= n) hi = mid; else lo = mid;
+    long n = all.length;
+    NSArray *lines = asked == NSNotFound ? @[ line_of(setter, words, 0, n) ] : @[ line_of(setter, words, 0, asked), line_of(setter, words, asked + 1, n) ];
+    double widest = 0;
+    for (id l in lines) widest = fmax(widest, width_of(l));
+    if (widest > wide) {
+        long (^turn)(double) = ^long(double room) { return CTTypesetterSuggestLineBreak(setter, 0, room); };
+        bool (^fits)(double) = ^bool(double room) { long one = turn(room); return one + CTTypesetterSuggestLineBreak(setter, one, room) >= n; };
+        CFStringTokenizerRef parts = CFStringTokenizerCreate(NULL, (CFStringRef)words, CFRangeMake(0, n), kCFStringTokenizerUnitLineBreak, NULL);
+        bool (^whole)(long) = ^bool(long at) { return at >= n || (CFStringTokenizerGoToTokenAtIndex(parts, at) && CFStringTokenizerGetCurrentTokenRange(parts).location == at); };
+        lines = nil;
+        if (fits(wide) && (cut || whole(turn(wide)))) {
+            // The narrowest that still takes two lines makes them about as long as each other.
+            double lo = wide / 2, hi = wide;
+            while (hi - lo > 1) {
+                double mid = (lo + hi) / 2;
+                if (fits(mid) && (cut || whole(turn(mid)))) hi = mid; else lo = mid;
+            }
+            lines = @[ line_of(setter, words, 0, turn(hi)), line_of(setter, words, turn(hi), n) ];
+        } else if (cut) {
+            long first = turn(wide);
+            id dots = CFBridgingRelease(CTLineCreateWithAttributedString((CFAttributedStringRef)styled(@"…", size, weight)));
+            lines = @[ line_of(setter, words, 0, first), CFBridgingRelease(CTLineCreateTruncatedLine((CTLineRef)line_of(setter, words, first, n), wide, kCTLineTruncationEnd, (CTLineRef)dots)) ];
         }
-        first = CTTypesetterSuggestLineBreak(setter, 0, hi);
-        lines = @[ CFBridgingRelease(CTTypesetterCreateLine(setter, CFRangeMake(0, first))), CFBridgingRelease(CTTypesetterCreateLine(setter, CFRangeMake(first, n - first))) ];
-    } else if (cut) {
-        id rest = CFBridgingRelease(CTTypesetterCreateLine(setter, CFRangeMake(first, n - first)));
-        id dots = CFBridgingRelease(CTLineCreateWithAttributedString((CFAttributedStringRef)styled(@"…", size, NSFontWeightSemibold)));
-        lines = @[ CFBridgingRelease(CTTypesetterCreateLine(setter, CFRangeMake(0, first))), CFBridgingRelease(CTLineCreateTruncatedLine((CTLineRef)rest, wide, kCTLineTruncationEnd, (CTLineRef)dots)) ];
+        CFRelease(parts);
     }
     CFRelease(setter);
     return lines;
 }
 
-static Sign *caption(NSString *words, double size, double wide) {
-    double full = size;
+// A caption broken into lines, in pixels.
+@interface Lines : NSObject {
+@public
+    NSString *words;
+    Look look;
+    double full, size;       // Of the letters, as asked for and as they fit.
     NSArray *lines;
-    while (!(lines = lines_of(words, size, wide, size < 0.72 * full))) size *= 0.92;
-    double widest = 0, step = round(1.22 * size), side = 0.56 * size, above = 0.3 * size;
+    double w, h;             // With what lies around the lines.
+}
+@end
+@implementation Lines
+
+- (instancetype)initWithWords:(NSString *)all letters:(uint32_t)letters size:(double)em wide:(double)wide {
+    self = [super init];
+    words = all;
+    look = look_of(letters);
+    full = size = em;
+    while (!(lines = lines_of(words, size, look.weight, wide - 2 * look.side * em, size < look.least * full))) size *= 0.92;
+    double widest = 0;
     for (id l in lines) widest = fmax(widest, width_of(l));
-    double w = ceil(widest + 2 * side), h = ceil(lines.count * step + 2 * above);
-    return sign_of(w, h, 0, ^(CGContextRef c) {
+    w = ceil(widest + 2 * look.side * size);
+    h = ceil(lines.count * round(look.step * size) + 2 * look.above * size);
+    return self;
+}
+
+// Puts `c` where line `i` starts.
+- (void)start:(NSUInteger)i in:(CGContextRef)c {
+    double step = round(look.step * size);
+    // Half the height of a capital above and below the middle of its line.
+    CGContextSetTextPosition(c, (w - width_of(lines[i])) / 2, round(h - look.above * size - (i + 0.5) * step - 0.352 * size));
+}
+
+- (void)write:(CGContextRef)c {
+    for (NSUInteger i = 0; i < lines.count; i++) {
+        [self start:i in:c];
+        CTLineDraw((CTLineRef)lines[i], c);
+    }
+}
+
+- (void)outline:(CGContextRef)c edge:(double)edge {
+    CGContextSaveGState(c);
+    CGContextSetTextDrawingMode(c, kCGTextStroke);
+    CGContextSetLineWidth(c, 2 * edge);
+    CGContextSetLineJoin(c, kCGLineJoinRound);
+    CGContextSetRGBStrokeColor(c, 0.05, 0.05, 0.055, 1);
+    [self write:c];
+    CGContextRestoreGState(c);
+}
+
+@end
+
+// The shadow of the caption with a line of `edge` pixels around each letter, without what casts it.
+static void cast(CGContextRef c, Lines *b, double edge, double down, double blur, double alpha) {
+    double away = 4 * (b->w + b->h);
+    CGColorRef dark = CGColorCreateSRGB(0, 0, 0, alpha);
+    CGContextSaveGState(c);
+    CGContextSetShadowWithColor(c, CGSizeMake(away, -down), blur, dark);
+    // In one piece, or each letter would darken the ones before it.
+    CGContextBeginTransparencyLayer(c, NULL);
+    CGContextTranslateCTM(c, -away, 0);
+    [b outline:c edge:edge];
+    CGContextEndTransparencyLayer(c);
+    CGContextRestoreGState(c);
+    CGColorRelease(dark);
+}
+
+// The caption with all of its words in the shade of grey `calm`.
+static void paint_caption(CGContextRef c, Lines *b, uint32_t letters, double calm) {
+    double w = b->w, h = b->h, full = b->full, size = b->size;
+    if (letters == LETTERS_PLATE) {
         // So dense that the words under it do not mix with these. The rim is for dark pictures.
         double hair = fmax(1, 0.022 * full);
         rounded(c, CGRectMake(0, 0, w, h), 0.42 * full);
@@ -245,13 +340,68 @@ static Sign *caption(NSString *words, double size, double wide) {
         CGContextSetRGBStrokeColor(c, 1, 1, 1, 0.09);
         CGContextSetLineWidth(c, hair);
         CGContextStrokePath(c);
-        CGContextSetRGBFillColor(c, 1, 1, 1, 1);
-        for (NSUInteger i = 0; i < lines.count; i++) {
-            // Half the height of a capital above and below the middle of its line.
-            CGContextSetTextPosition(c, (w - width_of(lines[i])) / 2, round(h - above - (i + 0.5) * step - 0.352 * size));
-            CTLineDraw((CTLineRef)lines[i], c);
+    } else if (letters == LETTERS_BOLD) {
+        double edge = 0.085 * size;
+        cast(c, b, edge, 0.05 * size, 0.3 * size, 0.5);
+        [b outline:c edge:edge];
+    } else {
+        // A cloud that makes white letters readable on white, and what sets them off from it.
+        cast(c, b, 0.22 * size, 0, 0.9 * size, 0.5);
+        cast(c, b, 0.03 * size, 0.02 * size, 0.14 * size, 0.75);
+    }
+    CGContextSetTextDrawingMode(c, kCGTextFill);
+    CGContextSetRGBFillColor(c, calm, calm, calm, 1);
+    [b write:c];
+}
+
+// Which word each pixel belongs to, in green, and how much of it a letter covers, in red. `starts` are the letters
+// that words start at.
+static void paint_words(CGContextRef c, Lines *b, const CFIndex *starts, size_t n) {
+    double step = round(b->look.step * b->size);
+    for (NSUInteger i = 0; i < b->lines.count; i++) {
+        double x0 = (b->w - width_of(b->lines[i])) / 2;
+        // From where to where each word goes. In a line from right to left the first one is the last.
+        double from[n], to[n];
+        for (size_t k = 0; k < n; k++) from[k] = INFINITY, to[k] = -INFINITY;
+        for (id run in (__bridge NSArray *)CTLineGetGlyphRuns((CTLineRef)b->lines[i])) {
+            CFIndex count = CTRunGetGlyphCount((CTRunRef)run);
+            CGPoint at[count];
+            CGSize on[count];
+            CFIndex letter[count];
+            CTRunGetPositions((CTRunRef)run, CFRangeMake(0, 0), at);
+            CTRunGetAdvances((CTRunRef)run, CFRangeMake(0, 0), on);
+            CTRunGetStringIndices((CTRunRef)run, CFRangeMake(0, 0), letter);
+            for (CFIndex g = 0; g < count; g++) {
+                size_t k = 0;
+                while (k + 1 < n && starts[k + 1] <= letter[g]) k++;
+                if ([NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:[b->words characterAtIndex:letter[g]]]) continue;
+                from[k] = fmin(from[k], at[g].x), to[k] = fmax(to[k], at[g].x + on[g].width);
+            }
         }
-    });
+        // Each reaches half way to the next, so that all of every letter is in one.
+        for (size_t k = 0; k < n; k++) {
+            if (from[k] == INFINITY) continue;
+            double left = -INFINITY, right = INFINITY, middle = (from[k] + to[k]) / 2;
+            for (size_t o = 0; o < n; o++) {
+                if (o == k || from[o] == INFINITY) continue;
+                if ((from[o] + to[o]) / 2 < middle) left = fmax(left, (to[o] + from[k]) / 2); else right = fmin(right, (to[k] + from[o]) / 2);
+            }
+            left = fmax(round(x0 + left), -b->look.room * b->full), right = fmin(round(x0 + right), b->w + b->look.room * b->full);
+            double top = i == 0 ? b->h + b->look.room * b->full : round(b->h - b->look.above * b->size - i * step);
+            double bottom = i + 1 == b->lines.count ? -b->look.room * b->full : round(b->h - b->look.above * b->size - (i + 1) * step);
+            CGContextSetRGBFillColor(c, 0, (k + 1) / 255.0, 0, 1);
+            CGContextFillRect(c, CGRectMake(left, bottom, right - left, top - bottom));
+        }
+    }
+    CGContextSetBlendMode(c, kCGBlendModePlusLighter);
+    CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+    for (NSUInteger i = 0; i < b->lines.count; i++) for (id run in (__bridge NSArray *)CTLineGetGlyphRuns((CTLineRef)b->lines[i])) {
+        // Emoji have colours of their own.
+        CTFontRef font = CFDictionaryGetValue(CTRunGetAttributes((CTRunRef)run), kCTFontAttributeName);
+        if (CTFontGetSymbolicTraits(font) & kCTFontTraitColorGlyphs) continue;
+        [b start:i in:c];
+        CTRunDraw((CTRunRef)run, c, CFRangeMake(0, 0));
+    }
 }
 
 static Sign *keys(NSString *text, double h) {
@@ -321,26 +471,88 @@ static simd_float4 camera_during(Plan *plan, unsigned kind, long k, long i, simd
 }
 
 typedef struct {
-    double middle;
-    double wide;
-    double floor;
+    double middle, wide;
+    double top, bottom, at;  // How high it may stand and how low, and how far down between them it does.
 } Room;
 
-// Room for text at the bottom of the video that is at best `want` and at least `need` pixels wide. It
-// follows from where the camera is and not from the text, so that texts that follow each other do not
-// jump about.
-static Room room_for(simd_float4 cam, simd_float2 size, double want, double need) {
-    double unit = fmin(size.x, size.y), apart = 0.02 * unit, edge = 0.04 * size.x;
-    Room r = { size.x / 2, want, size.y - 0.055 * unit };
-    bool below = cam.w < size.y - 0.22 * unit;
-    if (cam.z < cam.x || below || (cam.x > r.middle + want / 2 || cam.z < r.middle - want / 2)) return r;
+static double top_in(Room r, double h) { return r.top + r.at * (r.bottom - r.top - h); }
+
+// Room for text of the style `c` in a video of `size` with the camera at `cam`. In this order: where it belongs,
+// narrower, beside the camera, and above or below it. It follows from where the camera is and not from the text,
+// so that texts that follow each other do not jump about.
+static Room room_for(const CaptionStyle *c, simd_float4 cam, simd_float2 size) {
+    double unit = fmin(size.x, size.y), em = c->em * unit, apart = 0.02 * unit, edge = c->side * 2 / 3 * size.x;
+    Look look = look_of(c->letters);
+    double want = fmin(c->wide * em, (1 - 2 * c->side) * size.x), need = fmin(want, look.need * em), tall = 2 * (look.step + look.above) * em;
+    Room r = { size.x / 2, want, c->top * size.y, c->bottom * size.y, c->at };
+    double high = top_in(r, tall), low = high + tall, gap = 0.034 * unit;
+    if (cam.z < cam.x || cam.w < high - gap || cam.y > low + gap || cam.x > r.middle + want / 2 || cam.z < r.middle - want / 2) return r;
     double left = cam.x - apart, right = cam.z + apart, half = fmax(left - r.middle, r.middle - right);
-    if (2 * half >= need) return (Room) { r.middle, fmin(want, 2 * half), r.floor };
+    if (2 * half >= need) return r.wide = fmin(want, 2 * half), r;
     double from = left - edge > size.x - edge - right ? edge : right, to = from == edge ? left : size.x - edge;
-    if (to - from >= need) return (Room) { (from + to) / 2, fmin(want, to - from), r.floor };
+    if (to - from >= need) return r.middle = (from + to) / 2, r.wide = fmin(want, to - from), r;
     // A camera as wide as the screen next to it is read over, like any picture.
-    if (cam.y > size.y / 2 && cam.z - cam.x < 0.6 * size.x) r.floor = cam.y - apart;
+    if (cam.z - cam.x >= 0.6 * size.x) return r;
+    double over = cam.y - apart - tall, under = cam.w + apart;
+    bool up = over >= r.top, down = under + tall <= r.bottom;
+    if (up && (!down || high - over <= under - high)) r.bottom = cam.y - apart, r.at = 1;
+    else if (down) r.top = under, r.at = 0;
     return r;
+}
+
+// How light the words are that are not being said. Beside a colour they need not step back.
+static double calm_of(const CaptionStyle *c) { return c->rgb != 0xFFFFFF ? 1 : c->letters == LETTERS_PLATE ? 0.62 : 0.76; }
+
+static NSString *words_of(Plan *plan, long k) {
+    const Text *t = (const Text *)plan->labels.bytes + k;
+    return [[NSString alloc] initWithBytes:(const char *)plan->words.bytes + t->from length:t->len encoding:NSUTF8StringEncoding];
+}
+
+// Quarters of an em, or a camera that moves would need a new layout for each frame.
+static double stepped(double wide, double em) { return floor(wide / em * 4) / 4 * em; }
+
+// The words of text `k`.
+static const Beat *beats_of(Plan *plan, long k, size_t *n) {
+    const Beat *all = plan->beats.bytes;
+    const Text *t = (const Text *)plan->labels.bytes + k;
+    size_t lo = 0, hi = plan->beats.length / sizeof *all;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (all[mid].from < t->from) lo = mid + 1; else hi = mid;
+    }
+    size_t end = lo;
+    while (end < plan->beats.length / sizeof *all && all[end].from < t->from + t->len) end++;
+    *n = end - lo;
+    return all + lo;
+}
+
+// Frames before and after one that a word shares its light with the words around it. The one that is said gets the
+// most, from the first frame on that shows its moment.
+enum { GLIDE = 2 };
+
+// The two brightest words of caption `k` at frame `i`, which shows it, counted from 1.
+static Glow glow_of(Plan *plan, long k, long i) {
+    size_t n;
+    const Beat *beats = beats_of(plan, k, &n);
+    const Frame *f = plan->frames.bytes;
+    unsigned on[2 * GLIDE + 1], count = 0, here = 0;
+    for (long j = i - GLIDE; j <= i + GLIDE; j++) {
+        if (text_held(plan, TEXT_CAPTION, j) != k) continue;
+        // In a gap that was closed the last word stays.
+        long at = j;
+        while (text_at(plan, TEXT_CAPTION, at) != k) at--;
+        unsigned word = 0;
+        while (word < n && beats[word].a <= f[at].src) word++;
+        on[count++] = word;
+        if (j == i) here = word;
+    }
+    unsigned other = 0, most = 0, mine = 0;
+    for (unsigned a = 0; a < count; a++) {
+        unsigned times = 0;
+        for (unsigned b = 0; b < count; b++) times += on[b] == on[a];
+        if (on[a] == here) mine = times; else if (times > most) most = times, other = on[a];
+    }
+    return (Glow) { .word = { here, other }, .much = { eased(mine / (double)count), eased(most / (double)count) } };
 }
 
 @implementation Ink {
@@ -355,8 +567,29 @@ static Room room_for(simd_float4 cam, simd_float2 size, double want, double need
 }
 
 + (void)warmUp {
-    caption(@"A", 40, 400);
+    for (uint32_t letters = LETTERS_PLATE; letters <= LETTERS_QUIET; letters++) (void)[[Lines alloc] initWithWords:@"A" letters:letters size:40 wide:400];
     keys(@"⌘A", 40);
+}
+
+- (Sign *)caption:(long)k of:(Plan *)plan size:(double)em wide:(double)wide {
+    const CaptionStyle *c = &plan->lettering;
+    NSString *words = words_of(plan, k);
+    size_t n;
+    const Beat *beats = beats_of(plan, k, &n);
+    bool white = c->rgb == 0xFFFFFF;
+    return [self sign:[NSString stringWithFormat:@"%u %d %zu %g %g %@", c->letters, white, n, wide, em, words] made:^{
+        Lines *b = [[Lines alloc] initWithWords:words letters:c->letters size:em wide:wide];
+        double room = ceil(b->look.room * em);
+        Sign *s = sign_of(b->w, b->h, room, ^(CGContextRef g) { paint_caption(g, b, c->letters, n ? calm_of(c) : 1); });
+        if (n == 0) return s;
+        CFIndex starts[n];
+        const char *text = (const char *)plan->words.bytes;
+        uint32_t from = ((const Text *)plan->labels.bytes)[k].from;
+        for (size_t i = 0; i < n; i++) starts[i] = [[NSString alloc] initWithBytes:text + from length:beats[i].from - from encoding:NSUTF8StringEncoding].length;
+        const CFIndex *first = starts;
+        s->words = painted(b->w, b->h, room, kCGImageAlphaNoneSkipLast, ^(CGContextRef g) { paint_words(g, b, first, n); });
+        return s;
+    }];
 }
 
 - (Sign *)sign:(NSString *)key made:(Sign *(^)(void))make {
@@ -366,9 +599,11 @@ static Room room_for(simd_float4 cam, simd_float2 size, double want, double need
 }
 
 - (void)draw:(Plan *)plan frame:(long)i size:(simd_float2)size on:(id<MTLRenderCommandEncoder>)e {
-    const Text *all = plan->labels.bytes;
-    double unit = fmin(size.x, size.y), ceiling = 0, covered = 0;
+    double unit = fmin(size.x, size.y), covered = 0, high = 0, low = 0;
     for (unsigned kind = TEXT_CAPTION; kind <= TEXT_KEYS; kind++) {
+        // Pressed keys stand where a caption on a plate would, at the bottom.
+        CaptionStyle c = plan->lettering;
+        if (kind == TEXT_KEYS) c = (CaptionStyle) { LETTERS_PLATE, 0xFFFFFF, 0.043f, 24, c.side, c.top, c.bottom, 1 };
         // How much of the last moments each of the two latest texts was there.
         long n = MAX(1, lround(TEXT_FADE * plan->fps)), shown[2] = { -1, -1 };
         double part[2] = { 0, 0 };
@@ -381,39 +616,52 @@ static Room room_for(simd_float4 cam, simd_float2 size, double want, double need
         if (shown[1] < 0) continue;
         float there = eased(part[0] + part[1]);
         Sheet sheet = { .alpha = there, .later = (float)(part[1] / (part[0] + part[1])) };
-        double top = 0, x0 = size.x, y0 = size.y, x1 = 0, y1 = 0;
-        id<MTLTexture> pictures[2];
+        for (int l = 0; l < 3; l++) sheet.light[l] = (c.rgb >> (16 - 8 * l) & 255) / 255.0f - (float)calm_of(&c);
+        double top = 0, bottom = 0, x0 = size.x, y0 = size.y, x1 = 0, y1 = 0;
         for (int l = 0; l < 2; l++) {
             long k = shown[l] < 0 ? shown[1] : shown[l];
-            NSString *words = [[NSString alloc] initWithBytes:(const char *)plan->words.bytes + all[k].from length:all[k].len encoding:NSUTF8StringEncoding];
             // While it goes, the frames it was on are behind.
             long on = i;
             while (text_held(plan, kind, on) != k) on--;
-            double em = 0.043 * unit, h = round(0.078 * unit);
-            Room room = room_for(camera_during(plan, kind, k, on, size), size, fmin(24 * em, 0.88 * size.x), 14 * em);
+            double em = c.em * unit, h = round(0.078 * unit);
+            Room room = room_for(&c, camera_during(plan, kind, k, on, size), size);
             Sign *s;
             if (kind == TEXT_CAPTION) {
-                int wide = floor(room.wide / em * 4);
-                s = [self sign:[NSString stringWithFormat:@"%d %g %@", wide, em, words] made:^{ return caption(words, em, (wide / 4.0 - 1.12) * em); }];
+                s = [self caption:k of:plan size:em wide:stepped(room.wide, em)];
+                if (s->words) sheet.glow[l] = glow_of(plan, k, on);
             } else {
+                NSString *words = words_of(plan, k);
                 s = [self sign:[NSString stringWithFormat:@"keys %g %@", h, words] made:^{ return keys(words, h); }];
-                room.floor += (fmin(ceiling - 0.022 * unit, room.floor) - room.floor) * covered;
+                // They make way for a caption that is there already.
+                double apart = 0.022 * unit;
+                if (low > room.bottom - h - apart && high < room.bottom + apart) room.bottom += (fmin(high - apart, room.bottom) - room.bottom) * covered;
             }
-            pictures[l] = s->picture;
-            double x = round(room.middle - s->picture.width / 2.0), y = round(room.floor + s->room - s->picture.height + (1 - there) * 0.014 * unit);
+            double tall = s->picture.height - 2 * s->room, x = round(room.middle - s->picture.width / 2.0), y = round(top_in(room, tall) - s->room + (1 - there) * 0.014 * unit);
             sheet.at[l] = simd_make_int2(x, y);
-            top += (l ? sheet.later : 1 - sheet.later) * (y + s->room);
+            double share = l ? sheet.later : 1 - sheet.later;
+            top += share * (y + s->room), bottom += share * (y + s->room + tall);
             x0 = fmin(x0, x), y0 = fmin(y0, y), x1 = fmax(x1, x + s->picture.width), y1 = fmax(y1, y + s->picture.height);
+            [e setFragmentTexture:s->picture atIndex:l];
+            [e setFragmentTexture:s->words ?: s->picture atIndex:2 + l];
         }
-        ceiling = top, covered = there;
+        covered = there, high = top, low = bottom;
         x0 = fmax(x0, 0), y0 = fmax(y0, 0), x1 = fmin(x1, size.x), y1 = fmin(y1, size.y);
         if (x1 <= x0 || y1 <= y0) continue;
         [e setScissorRect:(MTLScissorRect) { x0, y0, x1 - x0, y1 - y0 }];
         [e setFragmentBytes:&sheet length:sizeof sheet atIndex:0];
-        [e setFragmentTexture:pictures[0] atIndex:0];
-        [e setFragmentTexture:pictures[1] atIndex:1];
         [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     }
 }
 
 @end
+
+bool caption_in(Plan *plan, long i, simd_float2 size, simd_float4 *box) {
+    long k = text_held(plan, TEXT_CAPTION, i);
+    if (k < 0) return false;
+    const CaptionStyle *c = &plan->lettering;
+    double em = c->em * fmin(size.x, size.y);
+    Room room = room_for(c, camera_during(plan, TEXT_CAPTION, k, i, size), size);
+    Lines *b = [[Lines alloc] initWithWords:words_of(plan, k) letters:c->letters size:em wide:stepped(room.wide, em)];
+    *box = simd_make_float4(room.middle - b->w / 2, top_in(room, b->h), b->w, b->h);
+    return true;
+}

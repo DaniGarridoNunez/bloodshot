@@ -46,7 +46,9 @@ pub extern service Mac {
     fn faced(mut out: lens.Job) = "lens_faced"
     fn backdrop(path: [u8]) = "lens_backdrop"
     fn veils(list: [lens.Veil]) = "lens_veils"
-    fn labels(list: [lens.Text], bytes: [u8]) = "lens_labels"
+    fn labels(list: [lens.Text], beats: [lens.Beat], bytes: [u8]) = "lens_labels"
+    fn lettering(s: reel.CaptionStyle) = "lens_lettering"
+    fn caption(at: f64, aspect: f32, mut box: [f32]) -> bool = "lens_caption"
     fn play(on: bool) = "lens_play"
     fn seek(at: f64) = "lens_seek"
     fn player(mut out: lens.Play) = "lens_player"
@@ -124,7 +126,9 @@ pub layer Host.Live: Host needs { Mac } {
     fn faced(mut out: lens.Job) { Mac.faced(mut out) }
     fn backdrop(path: str) { Mac.backdrop(path) }
     fn veils(list: [lens.Veil]) { Mac.veils(list) }
-    fn labels(list: [lens.Text], bytes: [u8]) { Mac.labels(list, bytes) }
+    fn labels(list: [lens.Text], beats: [lens.Beat], bytes: [u8]) { Mac.labels(list, beats, bytes) }
+    fn lettering(s: reel.CaptionStyle) { Mac.lettering(s) }
+    fn caption(at: f64, aspect: f32, mut box: [f32]) -> bool { Mac.caption(at, aspect, mut box) }
     fn play(on: bool) { Mac.play(on) }
     fn seek(at: f64) { Mac.seek(at) }
     fn player(mut out: lens.Play) { Mac.player(mut out) }

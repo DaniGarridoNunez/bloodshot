@@ -203,6 +203,15 @@ pub struct Text {
     pub zero: u32 = 0
 }
 
+/// The word of a caption that starts at byte `from` of what is handed over with it is said from `a` on, in source
+/// seconds.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct Beat {
+    pub a: f64
+    pub from: u32
+    pub zero: u32 = 0
+}
+
 /// The state of the open take's player.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Play {
@@ -413,8 +422,13 @@ pub service Host {
     /// What is hidden or lit up. May overlap.
     fn veils(list: [lens.Veil])
     /// The text on the video, sorted by `a`. Two of one kind never show at once: the later one takes
-    /// over.
-    fn labels(list: [lens.Text], bytes: [u8])
+    /// over. In a caption with `beats`, all of them sorted by `from`, the word that is being said stands out.
+    fn labels(list: [lens.Text], beats: [lens.Beat], bytes: [u8])
+    /// How the captions look and where they stand.
+    fn lettering(s: reel.CaptionStyle)
+    /// Where the caption stands that shows at output second `at` of a canvas `aspect` times as wide as high: x, y,
+    /// w and h in shares of it, written to `box`. False when none does.
+    fn caption(at: f64, aspect: f32, mut box: [f32]) -> bool
 
     /// Playing past the end stops there.
     fn play(on: bool)

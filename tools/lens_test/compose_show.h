@@ -203,7 +203,7 @@ static void over(NSString *out) {
             Text both[] = { { .a = 0, .b = 2, .kind = 0 }, { .a = 0, .b = 2, .kind = 1 } };
             say(both, near ? @[ @"So that is the whole trick.", @"⌃⌥⇧⌘⎋" ] : @[ @"A spring lands where it was sent, at any frame rate, and that is what makes it feel right.", @"⇧⌘P" ]);
             shot(to([NSString stringWithFormat:@"text-%s-%d.png", light ? "light" : "dark", near]), 0.5);
-            lens_labels(NULL, 0, NULL, 0);
+            lens_labels(NULL, 0, NULL, 0, NULL, 0);
         }
 
         // Where there is less room: a tall video, and a large camera in one corner and in the other.
@@ -216,7 +216,39 @@ static void over(NSString *out) {
         lens_style(&s);
         lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->cam_alpha = !light, f->cam_h = 0.2f, f->cam_w = 0.2f * 16 / 9, f->cam_x = 0.76f, f->cam_y = 0.86f, f->cam_r = 0.05f; });
         shot_of(to([NSString stringWithFormat:@"text-tall-%d.png", light]), 0.5, 1080, 1920);
-        lens_labels(NULL, 0, NULL, 0);
+        lens_labels(NULL, 0, NULL, 0, NULL, 0);
+        lens_close();
+    }
+}
+
+// Every look of the captions in every shape of video, over dark and light, with the camera and without.
+static void lettered(NSString *out) {
+    Cut all = { 0, 4, 1 };
+    const struct { const char *name; float aspect; } shapes[] = { { "wide", 16 / 9.0f }, { "square", 1 }, { "tall", 9 / 16.0f } };
+    const char *names[] = { "plate", "bold", "quiet" };
+    const uint32_t colours[] = { 0xFFFFFF, 0xFFD60A };
+    for (int light = 0; light < 2; light++) {
+        show_take(in_folder(light ? @"light" : @"dark"), light);
+        for (int shape = 0; shape < 3; shape++) {
+            float aspect = shapes[shape].aspect;
+            uint32_t w = lroundf(1080 * fmaxf(aspect, 1)), h = lroundf(1080 * fmaxf(1 / aspect, 1));
+            Style s = show_style(&melts[light ? 3 : 0]);
+            s.aspect = aspect;
+            float high = 0.88f * aspect * 2234 / 3456;
+            if (shape) s.card = (blood_f32x4) { 0.06f, (1 - high) / 2, 0.88f, high };
+            lens_style(&s);
+            for (int cam = 0; cam < 2; cam++) {
+                float big = shape == 2 ? 0.2f : 0.3f;
+                lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->cam_alpha = cam, f->cam_h = big, f->cam_w = big / aspect, f->cam_x = 0.95f - big / aspect / 2, f->cam_y = 0.95f - big / 2, f->cam_r = 0.05f; });
+                for (uint32_t look = 0; look < 3; look++) for (int colour = 0; colour < 2; colour++) {
+                    bool tall = shape == 2;
+                    lens_lettering(&(CaptionStyle) { look, colours[colour], (float[]) { 0.043f, 0.084f, 0.04f }[look], (float[]) { 24, 11, 26 }[look], tall ? 0.12f : 0.06f, tall ? 0.14f : 0.055f, tall ? 0.8f : 0.945f, 1 });
+                    Text one = { .a = 0.5, .b = 4, .kind = 0 };
+                    speak(&one, look == 1 ? @[ shape == 2 ? @"drag the edge\nof a clip" : @"drag the edge of" ] : @[ shape == 2 ? @"Then drag the edge of a clip\nto make it shorter." : @"Then drag the edge of a clip to\nmake it shorter, and press play." ], 0.3);
+                    shot_of([out stringByAppendingPathComponent:[NSString stringWithFormat:@"%s-%s-%s-%s-%s.png", names[look], shapes[shape].name, light ? "light" : "dark", cam ? "camera" : "alone", colour ? "yellow" : "white"]], 1.25, w, h);
+                }
+            }
+        }
         lens_close();
     }
 }

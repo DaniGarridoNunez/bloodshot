@@ -355,7 +355,7 @@ priv fn Desk.hear(mut d: vial.desk.Desk, json: str) {
     d.keep()
     // A finished export has the old ones in its captions.
     d.ship.made = .None
-    if !again { d.look_at(reel.captions(d.edit, d.prose.text.words)) }
+    if !again { d.look_at(reel.captions(d.take, d.edit, d.prose.text.words)) }
     if lost { d.say("Your corrections went with the old words.", .Undo) }
 }
 
@@ -395,7 +395,7 @@ priv fn Desk.caption(mut d: vial.desk.Desk, on: bool) {
     d.begin()
     d.edit.captions = on
     d.keep()
-    if on { d.look_at(reel.captions(d.edit, d.prose.text.words)) }
+    if on { d.look_at(reel.captions(d.take, d.edit, d.prose.text.words)) }
 }
 
 /// Cuts words out of the video, or brings them back.

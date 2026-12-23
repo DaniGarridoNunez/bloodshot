@@ -55,6 +55,8 @@ pub struct World {
     pub cuts: Vec<lens.Cut> = []
     pub veils: Vec<lens.Veil> = []
     pub labels: Vec<lens.Text> = []
+    pub beats: Vec<lens.Beat> = []
+    pub lettering: Option<reel.CaptionStyle> = .None
     /// What `labels` points into.
     pub words: Vec<u8> = []
     /// What `words` was when the last export began.
@@ -204,8 +206,28 @@ pub layer Host.Memory: Host, Fake {
     fn veils(list: [lens.Veil]) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.veils = std.slice.to_vec(list) })
     }
-    fn labels(list: [lens.Text], bytes: [u8]) {
-        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.labels = std.slice.to_vec(list); w.words = std.slice.to_vec(bytes) })
+    fn labels(list: [lens.Text], beats: [lens.Beat], bytes: [u8]) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.labels = std.slice.to_vec(list); w.beats = std.slice.to_vec(beats); w.words = std.slice.to_vec(bytes) })
+    }
+    fn lettering(s: reel.CaptionStyle) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.lettering = .Some(s) })
+    }
+    /// One line, ten ems wide, whatever it says.
+    fn caption(at: f64, aspect: f32, mut box: [f32]) -> bool {
+        let (list, style) = std.sync.Shared.with_mutex<World, (Vec<lens.Text>, Option<reel.CaptionStyle>)>(mac, { mut w => (w.labels.clone(), w.lettering) })
+        let short = std.f32.min(aspect, 1.0)
+        if style is .Some(s) {
+            for l in list {
+                if l.kind != TEXT_CAPTION || at < l.a || at >= l.b { continue }
+                let (w, h) = (10.0 * s.em * short / aspect, 1.8 * s.em * short)
+                box[0] = 0.5 - w / 2.0
+                box[1] = s.top + s.at * (s.bottom - s.top - h)
+                box[2] = w
+                box[3] = h
+                return true
+            }
+        }
+        false
     }
     fn play(on: bool) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $on"); w.play.playing = if on { 1 } else { 0 } })

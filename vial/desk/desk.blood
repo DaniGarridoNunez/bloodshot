@@ -642,18 +642,20 @@ priv fn moves(e: reel.Edit) -> reel.Edit {
 
 /// The text on the video, in the order in which it shows.
 priv fn Desk.lines(d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
-    let all: Vec<(f64, f64, u32, str)> = []
-    if e.captions { for l in reel.captions(e, d.prose.text.words) { all.push((l.a, l.b, lens.TEXT_CAPTION, l.text.clone())) } }
-    if e.keys.show { for l in d.shortcuts { all.push((l.a, l.b, lens.TEXT_KEYS, l.text.clone())) } }
-    all.sort_by { p, q => p.0.cmp(q.0) }
+    let all: Vec<(u32, reel.Label)> = []
+    if e.captions { for l in reel.captions(d.take, e, d.prose.text.words) { all.push((lens.TEXT_CAPTION, l.clone())) } }
+    if e.keys.show { for l in d.shortcuts { all.push((lens.TEXT_KEYS, l.clone())) } }
+    all.sort_by { p, q => p.1.a.cmp(q.1.a) }
     let bytes: Vec<u8> = []
     let list: Vec<lens.Text> = []
-    for l in all {
+    let beats: Vec<lens.Beat> = []
+    for (kind, l) in all {
         let from = bytes.len().to_u32()
-        bytes.push_bytes(std.bytes.of_str(l.3))
-        list.push(lens.Text { a: l.0, b: l.1, from, len: bytes.len().to_u32() - from, kind: l.2 })
+        bytes.push_bytes(std.bytes.of_str(l.text))
+        for b in l.beats { beats.push(lens.Beat { a: b.t, from: from + b.from }) }
+        list.push(lens.Text { a: l.a, b: l.b, from, len: bytes.len().to_u32() - from, kind })
     }
-    lens.Host.labels(list, bytes)
+    lens.Host.labels(list, beats, bytes)
 }
 
 /// Seconds a hand has to hold still before all of the video follows it.
