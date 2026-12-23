@@ -56,8 +56,8 @@ priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
     let n = lens.Host.join_dir(mut path)
     let made = std.text.from_utf8_lossy(path[0..n])
     for i in 0..s.desk.len() {
-        if s.file.old(s.desk[i].dir) || s.file.late != "" { let _ = take_in(mut s) }
-        if s.file.old(s.desk[i].dir) || s.file.late != "" {
+        if s.file.old(s.desk[i].dir) { let _ = take_in(mut s) }
+        if s.file.old(s.desk[i].dir) {
             lens.Host.join_stop()
             s.desk[i].refuse("The recordings could not be put together. Vial can't read how this one was edited last.")
             return

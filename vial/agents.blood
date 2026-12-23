@@ -4,23 +4,22 @@
 ///
 /// Nobody writes `edit.json` without the lock, because an agent that is stuck in the middle of a change goes on some
 /// time and writes over it what it has. The editor does not wait for that. It puts what the person did into a file
-/// beside it, `Waiting`, which no agent writes over. Whoever reads the edit puts the two together, and whoever has the
-/// lock next makes one of them.
+/// beside it, `Waiting`, which no agent writes over, and what they do next into another one. Whoever reads the edit puts
+/// all of them together with `vial.kept`, and nobody reads `edit.json` alone. Whoever has the lock next makes one of them.
 namespace vial
 
-/// `edit.json` of the open recording, as the editor and the file last agreed on it.
+/// How the open recording was edited when the editor and the disk last agreed on it.
 pub struct Shared {
-    /// What the editor had then.
+    /// What the editor had then. All that it did until then is on the disk.
     edit: reel.Edit
+    /// `edit.json` then.
     stamp: vial.Stamp = vial.Stamp {}
     /// `words.json`, as the editor has it.
     words: vial.Stamp = vial.Stamp {}
-    /// The file has something that the editor has not.
+    /// The disk has something that the editor or `edit.json` has not.
     behind: bool = true
     /// What an agent changed that stayed as the person had it, and nobody has said yet.
     stayed: Vec<str> = []
-    /// The file in which the last change waits, empty when none does.
-    late: str = ""
 }
 
 /// When a file was written, and which one it is: writing puts a new one in its place.
@@ -42,10 +41,6 @@ fn stamp(path: str) -> vial.Stamp needs { std.sys.Fs } {
     try { let s = std.sys.Fs.lstat(path)?; vial.Stamp { ns: s.modified.ns, inode: s.inode } } catch { std.sys.IoError { .. } => vial.Stamp {} }
 }
 
-priv fn on_disk(dir: str) -> Option<reel.Edit> needs { std.sys.Fs } {
-    try { .Some(reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)?) } catch { _ => .None }
-}
-
 /// Milliseconds that a hand may wait for an agent without feeling it.
 priv const A_MOMENT: u64 = 30
 
@@ -59,55 +54,62 @@ fn store(mut s: vial.App, e: reel.Edit) -> bool needs { std.sys.Fs, std.sys.Env,
 priv fn on_show(s: vial.App, e: reel.Edit) -> vial.Project { vial.Project { dir: s.desk[0].dir.clone(), take: s.desk[0].take.clone(), events: s.desk[0].events.clone(), edit: e.clone() } }
 
 /// `store` for as long as somebody else has the lock.
-priv fn set_aside(mut s: vial.App, e: reel.Edit) -> bool needs { std.sys.Fs, std.sys.Clock } {
+priv fn set_aside(mut s: vial.App, e: reel.Edit) -> bool needs { std.sys.Fs } {
+    // Agents do not know of a recording without a take.
+    if !try { std.sys.Fs.exists("${s.desk[0].dir}/take.json")? } catch { std.sys.IoError { .. } => return false } { return store_alone(mut s, e) }
+    put_behind(mut s, e)
+}
+
+/// Has `e` wait behind all that waits already.
+priv fn put_behind(mut s: vial.App, e: reel.Edit) -> bool needs { std.sys.Fs } {
     let p = on_show(s, e)
     try {
-        // Agents do not know of a recording without a take.
-        if !std.sys.Fs.exists("${p.dir}/take.json")? { return store_alone(mut s, e) }
-        // They never write that one.
+        // No agent ever writes this one.
         std.sys.Fs.write_atomic("${p.dir}/take.json", p.take.encode())?
-        let file = "$WAITING${std.sys.Clock.wall().ns}.json"
-        std.sys.Fs.write_atomic("${p.dir}/$file", std.json.encode(Waiting { was: s.file.edit.encode(), now: e.encode() }))?
-        let last = std.mem.replace(mut s.file.late, file.clone())
-        if last != file { drop_late(p.dir, last) }
-        unpicture(p.dir)
-        true
-    } catch { std.sys.IoError { .. } => false }
+        if e != s.file.edit { vial.wait(p.dir, s.file.edit, e)? }
+    } catch { std.sys.IoError { .. } => return false }
+    s.file.edit = e.clone()
+    s.file.behind = true
+    true
 }
-/// An agent may have put it into the edit already.
-priv fn drop_late(dir: str, file: str) needs { std.sys.Fs } { if file != "" { try { std.sys.Fs.remove("$dir/$file")? } catch { std.sys.IoError { .. } => {} } } }
 
 /// `store` for one who has the lock.
 priv fn store_alone(mut s: vial.App, e: reel.Edit) -> bool needs { std.sys.Fs } {
     let dir = s.desk[0].dir.clone()
-    // What waits was done in this editor, unless it waits since another time.
-    if s.file.late == "" { vial.fold(dir) }
-    let there = s.file.edit.clone()
-    if s.file.old(dir) { match on_disk(dir) { .Some(d) => there = d, .None => put_by("$dir/edit") } }
     let clash: Vec<str> = []
-    let all = reel.merge(s.file.edit, e, there, mut clash)
-    let ok = try { vial.catch_up(on_show(s, all))?; true } catch { std.sys.IoError { .. } => false }
-    if !ok { return false }
-    drop_late(dir, std.mem.replace(mut s.file.late, ""))
-    if there != s.file.edit {
-        let t = vial.agent.Trail.load(dir)
-        // What Undo comes back to has what the person just did.
-        if !t.news.is_empty() { t.was = e.encode() }
-        t.lose(clash)
-        try { t.keep(dir)? } catch { std.sys.IoError { .. } => {} }
+    let there = try {
+        clash = vial.fold(dir)?
+        if s.file.old(dir) { vial.kept(dir)? } else { s.file.edit.clone() }
+    } catch {
+        // What waits would be done again after this, so this has to wait as well.
+        std.sys.IoError { .. } => return put_behind(mut s, e)
+        vial.Lost {} => { vial.forget(dir); s.file.edit.clone() }
     }
-    for c in clash { if !s.file.stayed.contains(c) { s.file.stayed.push(c.clone()) } }
+    let all = reel.merge(s.file.edit, e, there, mut clash)
+    try {
+        if there != s.file.edit {
+            let t = vial.agent.Trail.load(dir)
+            // What Undo comes back to has what the person just did, and before the edit has it.
+            if !t.news.is_empty() { t.was = e.encode() }
+            t.lose(clash)
+            t.keep(dir)?
+        }
+        vial.catch_up(on_show(s, all))?
+    } catch { std.sys.IoError { .. } => return false }
+    stays(mut s, clash)
     s.file.edit = e.clone()
     s.file.stamp = stamp("$dir/edit.json")
     s.file.behind = all != e
     true
 }
 
+priv fn stays(mut s: vial.App, parts: [str]) { for c in parts { if !s.file.stayed.contains(c) { s.file.stayed.push(c.clone()) } } }
+
 /// Takes in what an agent did to the open recording, once no hand is on it. True when there is something new to see.
 fn notice(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if s.desk.is_empty() || !s.desk[0].free() { return false }
     let reworded = take_words(mut s)
-    if !s.file.old(s.desk[0].dir) && s.file.late == "" { return reworded }
+    if !s.file.old(s.desk[0].dir) { return reworded }
     let l = try { vial.agent.lock(0)? } catch { std.sys.IoError { .. } => return reworded }
     defer std.sys.Fs.close_quiet(move l)
     take_in(mut s) || reworded
@@ -135,18 +137,18 @@ priv fn take_words(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs } {
 fn pose(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let l = try { vial.agent.lock(0)? } catch { std.sys.IoError { .. } => return }
     defer std.sys.Fs.close_quiet(move l)
-    if !s.file.old(s.desk[0].dir) && s.file.late == "" { s.desk[0].sit() }
+    if !s.file.old(s.desk[0].dir) { s.desk[0].sit() }
 }
 
 /// `notice`, for one who has the lock.
 fn take_in(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs } {
     let dir = s.desk[0].dir.clone()
-    if s.file.late != "" && !store_alone(mut s, s.desk[0].edit.clone()) { return false }
     let opened = s.file.stamp == vial.Stamp {}
-    vial.fold(dir)
     // Not agreed on before it was read.
     s.file.behind = true
-    let Some(there) = on_disk(dir) else { return false }
+    // On a full disk it goes on waiting, and is in what is read here all the same.
+    try { stays(mut s, vial.fold(dir)?) } catch { _ => {} }
+    let there = try { vial.kept(dir)? } catch { vial.Lost {} => return false }
     s.file.stamp = stamp("$dir/edit.json")
     s.file.behind = false
     let stayed: Vec<str> = std.mem.take(mut s.file.stayed)
@@ -157,7 +159,7 @@ fn take_in(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs } {
     let t = vial.agent.Trail.load(dir)
     let line = if t.news.is_empty() { "Another program changed this recording." } else { t.line() }
     if !stayed.is_empty() { line = "$line Your own ${std.text.join(stayed, " and ")} stayed." }
-    let was: Option<reel.Edit> = try { .Some(reel.Edit.decode(t.was)?) } catch { reel.Unreadable {} => .None }
+    let was: Option<reel.Edit> = try { .Some(vial.with_late(dir, reel.Edit.decode(t.was)?)?) } catch { _ => .None }
     // It was done before the recording was opened.
     if opened && was is .Some(e) { s.desk[0].past.push(e) }
     if all != mine {
