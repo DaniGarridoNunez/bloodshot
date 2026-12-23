@@ -138,17 +138,21 @@ static unsigned char plain(unichar c) {
     return any;
 }
 
-- (bool)run:(NSError **)error {
+// Returns why it failed, or nil when it was done or stopped.
+- (NSError *)run {
     AVURLAsset *asset = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:@"screen.mov"]]];
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block AVAssetTrack *track;
+    // Holds what goes wrong inside the pool of a picture beyond it.
+    __block NSError *error;
     [asset loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray<AVAssetTrack *> *found, NSError *e) {
         track = found.firstObject;
+        if (!track) error = [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorNoSourceTrack userInfo:@{ NSLocalizedDescriptionKey: @"Its video cannot be read." }];
         dispatch_semaphore_signal(done);
     }];
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-    AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:asset error:error] : nil;
-    if (!reader) return false;
+    AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:asset error:&error] : nil;
+    if (!reader) return error;
     AVAssetReaderTrackOutput *film = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) }];
     film.alwaysCopiesSampleData = NO;
     [reader addOutput:film];
@@ -182,7 +186,7 @@ static unsigned char plain(unichar c) {
                     const uint8_t *y = CVPixelBufferGetBaseAddressOfPlane(now, 0);
                     for (size_t j = from * BAND; j < MIN(known.height, to * BAND); j++)
                         memcpy((uint8_t *)known.data + j * known.rowBytes, y + j * CVPixelBufferGetBytesPerRowOfPlane(now, 0), known.width);
-                    ok = [self look:from to:to since:since at:t error:error];
+                    ok = [self look:from to:to since:since at:t error:&error];
                 }
                 last = t;
                 since = -1;
@@ -194,8 +198,7 @@ static unsigned char plain(unichar c) {
     }
     if (s) CFRelease(s);
     free(changed);
-    if (reader.status == AVAssetReaderStatusFailed && error) *error = reader.error;
-    return ok && reader.status != AVAssetReaderStatusFailed;
+    return ok ? reader.error : error;
 }
 
 @end
@@ -206,11 +209,10 @@ void lens_search(Bytes dir, size_t n) {
     lens_search_stop();
     Search *s = search = [[Search alloc] initIn:text(dir, n)];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSError *error;
-        bool ok = [s run:&error];
+        NSError *error = [s run];
         if (s->stop) return;
-        if (!ok) lens_fail([NSString stringWithFormat:@"“%@” could not be searched. %@", s->folder.lastPathComponent, error.localizedDescription ?: @""].UTF8String);
-        s->phase = ok ? DONE : FAILED;
+        if (error) lens_fail([NSString stringWithFormat:@"“%@” could not be searched. %@", s->folder.lastPathComponent, error.localizedDescription].UTF8String);
+        s->phase = error ? FAILED : DONE;
     });
 }
 
