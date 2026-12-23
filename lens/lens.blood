@@ -243,6 +243,26 @@ pub struct Job {
     pub progress: f32
 }
 
+/// How two recordings become one, as `reel.join` says. In seconds of the new screen film.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Join {
+    /// Where the first ends, and where the second begins and ends.
+    pub end: f64
+    pub at: f64
+    pub to: f64
+    /// `cam_start` of the second by itself, and of both together.
+    pub cam_b: f64
+    pub cam: f64
+    /// Added to the numbers of the second's pointer pictures.
+    pub cursors: u32
+    /// 1 when the first (`a`) or the second (`b`) has this sound.
+    pub system_a: u32
+    pub mic_a: u32
+    pub system_b: u32
+    pub mic_b: u32
+    pub zero: u32 = 0
+}
+
 /// `Heard.phase`. `IDLE`, `DONE` and `FAILED` mean the same as for a recording.
 /// The language is being fetched from Apple.
 pub const FETCHING: u32 = 8u32
@@ -433,6 +453,19 @@ pub service Host {
     fn searched(mut out: lens.Found)
     /// Fills what a `reel.Reading` is made of, as long as `Found` says.
     fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32])
+
+    /// Makes one recording of those in the folders `first` and `second`, in the background and in a folder of its
+    /// own: the films, the pointer pictures, and what else `first` has that belongs to its edit. The rest is for
+    /// the caller to write. Neither of the two is touched. Takes the place of a run that is still going.
+    fn join(j: lens.Join, first: str, second: str)
+    /// Also removes what was made.
+    fn join_stop()
+    fn joined(mut out: lens.Job)
+    /// The path of the new folder once that is `DONE`. It has the name of `first` and is on the same disk.
+    fn join_dir(mut out: [u8]) -> u64
+    /// Puts the folder `made` in the place of the folder `dir`, and that one where `made` was, in one step.
+    /// False when nothing changed.
+    fn swap(made: str, dir: str) -> bool
 
     /// Opens the share sheet of the system for the file at `path`: in the front window of the app, at
     /// the pointer.

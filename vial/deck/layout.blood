@@ -125,9 +125,9 @@ fn Phone.seg(p: vial.deck.Phone) -> vial.kit.Seg {
     vial.kit.Seg { symbol: if std.text.contains(p.name, "iPad") { "ipad" } else { "iphone" }, more: std.num.max<f32>(wide(label) + 46.0 - SEG_W, 0.0), label: move label }
 }
 
-/// Where the choice of what to record ends, in points into the bar.
+/// Where the choice of what to record ends, in points into the bar. Before it stands the way back, if there is one.
 fn Deck.sources_end(d: vial.deck.Deck) -> f32 {
-    let x = PAD + 3.0 * SEG_W + 4.0
+    let x = PAD + 3.0 * SEG_W + 4.0 + if d.adds == "" { 0.0 } else { BUTTON + NEAR }
     for p in d.phones { x += SEG_W + p.seg().more }
     x
 }

@@ -42,6 +42,10 @@ pub struct World {
     /// `IDLE` until `search`, which sets it to `WORKING`. At `DONE` it hands over `reading`.
     pub search: u32 = IDLE
     pub reading: reel.Reading = reel.Reading {}
+    /// What `joined` answers. `join` sets it to `WORKING`. At `DONE` the folder is `made`.
+    pub joined: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    pub join: Option<lens.Join> = .None
+    pub made: str = ""
     pub error: str = ""
     /// Every call that changes something, oldest first, as `name` or `name argument`.
     pub calls: Vec<str> = []
@@ -259,6 +263,22 @@ pub layer Host.Memory: Host, Fake {
         let _ = fill(r.rows, mut rows)
         let _ = fill(r.text, mut letters)
         let _ = fill(r.ends, mut ends)
+    }
+    fn join(j: lens.Join, first: str, second: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("join $first $second"); w.join = .Some(j); w.joined.phase = WORKING })
+    }
+    fn join_stop() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("join_stop"); w.joined.phase = IDLE })
+    }
+    fn joined(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.joined })
+    }
+    fn join_dir(mut out: [u8]) -> u64 {
+        let made = std.sync.Shared.with_mutex<World, str>(mac, { mut w => w.made.clone() })
+        fill(std.bytes.of_str(made), mut out)
+    }
+    fn swap(made: str, dir: str) -> bool {
+        std.sync.Shared.with_mutex<World, bool>(mac, { mut w => w.calls.push("swap $made $dir"); w.error == "" })
     }
     fn share(path: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("share $path") })

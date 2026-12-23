@@ -1,6 +1,6 @@
-/// Every way the document can change. Each call leaves clips, zooms and scenes sorted, disjoint,
+/// Every way the document can change. Each call leaves zooms and scenes sorted, disjoint,
 /// at least `MIN_SPAN` long and inside the take, whatever it is asked for. Covers are the same but
-/// may overlap.
+/// may overlap, and clips are but may be in any order.
 ///
 /// Zooms, scenes and covers are blocks. A block is dragged through kept time, which is source time with the
 /// cuts closed up, so it keeps its length when it crosses a cut. A block that lies in a cut can't be
@@ -32,7 +32,7 @@ pub fn Edit.split(mut e: reel.Edit, t: f64) -> bool {
     let c = e.clips[i]
     if s - c.at.a < LEAST || c.at.b - s < LEAST { return false }
     e.clips[i].at.b = s
-    put(mut e.clips, reel.Clip { at: reel.Span { a: s, b: c.at.b }, speed: c.speed }) { c => c.at }
+    let _ = try e.clips.insert_copy(i + 1, reel.Clip { at: reel.Span { a: s, b: c.at.b }, speed: c.speed })
     true
 }
 
@@ -41,21 +41,24 @@ pub fn Edit.remove_clip(mut e: reel.Edit, i: u64) -> bool {
     e.clips.len() > 1 && e.clips.try_remove(i).is_some()
 }
 
-/// Drags one end of clip `i` to source second `s`, stopping at its neighbours and the take's ends.
+/// Drags one end of clip `i` to source second `s`, stopping at what other clips show and at the ends of the recording.
 /// The timeline moves under a trim, so find `s` from where the drag began: the edge's source second
 /// then, plus the pointer's travel in output seconds times the clip's speed.
 pub fn Edit.trim(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {
     let at = e.clips[i].at
     match edge {
         .Start => {
-            let lo = if i > 0 { e.clips[i - 1].at.b } else { 0.0 }
+            let lo = take.part_at(at.a).at.a
+            for c in e.clips { if c.at.b <= at.a { lo = std.f64.max(lo, c.at.b) } }
             e.clips[i].at.a = std.f64.max(std.f64.min(s, at.b - LEAST), lo)
         }
         .End => {
-            let hi = if i + 1 < e.clips.len() { e.clips[i + 1].at.a } else { take.duration }
+            let hi = take.part_at(at.a).at.b
+            for c in e.clips { if c.at.a >= at.b { hi = std.f64.min(hi, c.at.a) } }
             e.clips[i].at.b = std.f64.min(std.f64.max(s, at.a + LEAST), hi)
         }
     }
+    e.part()
 }
 
 /// Speed is clamped to 0.25..=16.
@@ -67,7 +70,7 @@ pub fn Edit.set_speed(mut e: reel.Edit, i: u64, speed: f64) {
 /// there is no room. Returns its index.
 pub fn Edit.add_zoom(mut e: reel.Edit, take: reel.Take, s: f64) -> Option<u64> {
     let .Some(at) = fresh_block(e, take, [z.at for z in e.zooms], s) else { return .None }
-    .Some(put(mut e.zooms, reel.Zoom { at, focus: first_focus(take) }) { z => z.at })
+    .Some(put(mut e.zooms, reel.Zoom { at, focus: first_focus(take.part_at(at.a)) }) { z => z.at })
 }
 
 /// Slides zoom `i` so it starts at `s`, stopping at its neighbours. Clears `auto`. Returns its index,
@@ -109,6 +112,7 @@ pub fn Edit.rezoom(mut e: reel.Edit, take: reel.Take, events: [reel.Event]) {
     for z in reel.auto_zooms(take, events) {
         if !e.zooms.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
     }
+    e.part()
 }
 
 /// The same three edits for camera scenes.
@@ -175,6 +179,7 @@ pub fn Edit.shift_cover(mut e: reel.Edit, i: u64, x: f32, y: f32) {
 /// Adds covers that were found, as one change to undo. One that is there already is not added again.
 pub fn Edit.add_covers(mut e: reel.Edit, covers: [reel.Cover]) {
     for c in covers { if !e.covers.contains(c) { let _ = insert(mut e.covers, c) { x => x.at } } }
+    e.part()
 }
 
 pub fn Edit.remove_cover(mut e: reel.Edit, i: u64) { let _ = e.covers.try_remove(i) }
@@ -208,7 +213,7 @@ priv fn unkept(e: reel.Edit, k: f64, edge: reel.Edge) -> f64 {
     let slack: f64 = if edge == .End { 1e-9 } else { -1e-9 }
     let left = k
     let last: f64 = 0.0
-    for c in e.clips {
+    for c in recorded(e) {
         let len = c.at.b - c.at.a
         if left <= len + slack { return std.f64.min(c.at.a + left, c.at.b) }
         left -= len
@@ -217,16 +222,16 @@ priv fn unkept(e: reel.Edit, k: f64, edge: reel.Edge) -> f64 {
     last
 }
 
-/// The source span free for a block between blocks `below - 1` and `above`, looking past those that
-/// a cut hides.
-priv fn room(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, below: u64, above: u64) -> reel.Span {
-    let free = reel.Span { a: 0.0, b: take.duration }
+/// The source span in stretch `s` free for a block between blocks `below - 1` and `above`, looking past
+/// those that a cut hides.
+priv fn room(e: reel.Edit, take: reel.Take, s: Stretch, blocks: Vec<reel.Span>, below: u64, above: u64) -> reel.Span {
+    let free = reel.Span { a: s.from, b: std.f64.min(s.to, take.duration) }
     for i in 0..below {
-        if shown(e, blocks[i]) { free.a = blocks[i].b }
+        if shown(e, blocks[i]) { free.a = std.f64.max(free.a, blocks[i].b) }
     }
     for i in above..blocks.len() {
         if shown(e, blocks[i]) {
-            free.b = blocks[i].a
+            free.b = std.f64.min(free.b, blocks[i].a)
             break
         }
     }
@@ -239,22 +244,26 @@ priv fn shown(e: reel.Edit, at: reel.Span) -> bool { kept(e, at.b) - kept(e, at.
 priv fn fresh_block(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, s: f64) -> Option<reel.Span> {
     let i: u64 = 0
     while i < blocks.len() && blocks[i].a <= s { i += 1 }
-    let free = room(e, take, blocks, i, i)
+    let here = reel.Span { a: s, b: s }
+    let free = room(e, take, stretch_of(e, here), blocks, i, i)
     if s < free.a { return .None }
     let from = kept(e, s)
-    let to = std.f64.min(kept(e, free.b), kept(e, e.to_src(e.to_out(s) + FRESH)))
+    let to = std.f64.min(kept(e, free.b), kept(e, e.along(here, e.to_out(s) + FRESH)))
     span_within(e, free, from, to)
 }
 
 priv fn moved(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, s: f64) -> Option<reel.Span> {
-    let free = room(e, take, blocks, i, i + 1)
+    let there = stretch_of(e, reel.Span { a: s, b: s })
+    // Its neighbours stop it. In another stretch those are the ones that are there.
+    let k = if there.first == stretch_of(e, blocks[i]).first { i } else { blocks.count { b => b.a <= s } }
+    let free = room(e, take, there, blocks, k, if k == i { i + 1 } else { k })
     let len = std.f64.max(kept(e, blocks[i].b) - kept(e, blocks[i].a), LEAST)
     let from = std.f64.max(std.f64.min(kept(e, s), kept(e, free.b) - len), kept(e, free.a))
     span_within(e, free, from, from + len)
 }
 
 priv fn resized(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, edge: reel.Edge, s: f64) -> Option<reel.Span> {
-    let free = room(e, take, blocks, i, i + 1)
+    let free = room(e, take, stretch_of(e, blocks[i]), blocks, i, i + 1)
     let (from, to) = (kept(e, blocks[i].a), kept(e, blocks[i].b))
     match edge {
         .Start => span_within(e, free, std.f64.max(std.f64.min(kept(e, s), to - LEAST), kept(e, free.a)), to)

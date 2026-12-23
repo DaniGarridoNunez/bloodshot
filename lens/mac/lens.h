@@ -78,6 +78,12 @@ void lens_search(Bytes dir, size_t n);
 void lens_search_stop(void);
 void lens_searched(Found *out);
 void lens_search_take(Glance *glances, size_t ng, Row *rows, size_t nr, uint8_t *letters, size_t nl, float *ends, size_t ne);
+void lens_join(const Join *j, Bytes first, size_t n, Bytes second, size_t m);
+void lens_join_stop(void);
+void lens_joined(Job *out);
+size_t lens_join_dir(uint8_t *out, size_t cap);
+bool lens_swap(Bytes made, size_t n, Bytes dir, size_t m);
+
 void lens_share(Bytes path, size_t n);
 void lens_tray(uint32_t state, uint32_t seconds);
 uint32_t lens_tray_took(void);

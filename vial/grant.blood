@@ -18,7 +18,13 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 done.take.created_ms = now_ms() - (done.take.duration * 1000.0).to_u64()
                 let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
                 unsaved = try { vial.save(p)?; false } catch { _ => true }
-                edit(mut s, move p, kept)
+                // What goes behind another recording is one of its own until it is in there.
+                let first = s.deck.adds.clone()
+                let into: Option<vial.Project> = if first == "" || unsaved { .None } else { try { .Some(vial.load(first)?) } catch { vial.NotARecording {} => .None } }
+                match move into {
+                    .Some(q) => { edit(mut s, move q, kept); add(mut s, move p, true) }
+                    .None => edit(mut s, move p, kept)
+                }
                 if unsaved { tell(mut r, mut s, .Desk(.Kept(false))) }
             }
             .Browse => vial.browse(mut r, mut s)
@@ -85,13 +91,27 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     tell(mut r, mut s, .Desk(.Ship(.Copied(ok))))
                 }
                 .Share(path) => if there(path) { lens.Host.share(path) } else { tell(mut r, mut s, .Desk(.Ship(.Gone))) }
+                .Others => {
+                    let all = [vial.desk.Other { dir: p.dir.clone(), name: p.name.clone(), length: p.length, face: p.face.clone(), w: p.w } for p in vial.recent() if p.dir != dir]
+                    s.desk[i].shelve(move all)
+                    r.invalidate_all()
+                }
+                .Browse => if pick("Add", vial.movies(), ["vial"]) is .Some(path) { tell(mut r, mut s, .Desk(.Add(.This(path)))) }
+                .Add(path) => {
+                    try { add(mut s, vial.load(path)?, false) } catch { vial.NotARecording {} => s.desk[i].say("That recording can't be added. Part of it is missing.", .None) }
+                    r.invalidate_all()
+                }
+                .Joined => { settle(mut s); r.invalidate_all() }
+                .More => { s.after = .More; tell(mut r, mut s, .Desk(.Close)) }
                 .Close => {
                     lens.Host.close()
+                    let source = s.desk[i].take.source
                     // Not earlier, because the host reads the movies from the folder.
-                    if s.desk[i].renamed { try { vial.follow(dir, s.desk[i].take)? } catch { _ => {} } }
+                    if s.desk[i].renamed { dir = try { vial.follow(dir, s.desk[i].take)? } catch { _ => dir } }
                     s.desk.clear()
                     match std.mem.replace(mut s.after, .Bar) {
                         .Bar => tell(mut r, mut s, .Deck(.Show))
+                        .More => { tell(mut r, mut s, .Deck(.Show)); s.deck.extend(dir, source) }
                         .Open(next) => s.open = .Some(next)
                         .Quit => r.request_quit()
                     }

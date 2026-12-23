@@ -62,13 +62,14 @@ priv fn tidy(text: str) -> str { std.text.join(std.text.split_whitespace(text), 
 /// Which words are still in the video: those that at least half of is kept.
 pub fn said(e: reel.Edit, words: [reel.Word]) -> Vec<bool> {
     let out: Vec<bool> = Vec.with_capacity(words.len)
+    let clips = recorded(e)
     let i: u64 = 0
     for w in words {
-        while i < e.clips.len() && e.clips[i].at.b <= w.a { i += 1 }
+        while i < clips.len() && clips[i].at.b <= w.a { i += 1 }
         let heard: f64 = 0.0
         let j = i
-        while j < e.clips.len() && e.clips[j].at.a < w.b {
-            heard += shared(w, e.clips[j].at.a, e.clips[j].at.b)
+        while j < clips.len() && clips[j].at.a < w.b {
+            heard += shared(w, clips[j].at.a, clips[j].at.b)
             j += 1
         }
         out.push(heard >= (w.b - w.a) / 2.0)
@@ -129,14 +130,19 @@ pub fn cut_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u
 
 /// Brings the words `first..=last` back, with what lies between them. False when nothing changes.
 /// After `cut_words` with the same words the edit is what it was, unless clips of different speeds met
-/// inside them: what comes back plays at the speed of the clip before it.
+/// inside them: what comes back plays at the speed of the clip before it, and behind it.
 pub fn keep_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u64, last: u64) -> bool {
     let back = with_air(take, words, first, last)
-    let clips: Vec<reel.Clip> = []
+    let own = take.part_at(words[first].a).at
+    back = reel.Span { a: std.f64.max(back.a, own.a), b: std.f64.min(back.b, std.f64.max(own.b, words[last].b)) }
+    let old = recorded(e)
+    // With the place of each in the video. What comes back alone gets one between two others.
+    let clips: Vec<(f64, reel.Clip)> = []
     let hit = false
-    let n = e.clips.len()
+    let n = old.len()
     for i in 0..=n {
-        let hole = reel.Span { a: if i > 0 { e.clips[i - 1].at.b } else { 0.0 }, b: if i < n { e.clips[i].at.a } else { take.duration } }
+        let hole = reel.Span { a: if i > 0 { old[i - 1].at.b } else { 0.0 }, b: if i < n { old[i].at.a } else { take.duration } }
+        let place: f64 = if i < n { (e.clips.find_index({ c => c == old[i] }) ?? 0).to_f64() } else { 0.0 }
         let a = std.f64.max(back.a, hole.a)
         let b = std.f64.min(back.b, hole.b)
         let filled = a < b
@@ -153,20 +159,27 @@ pub fn keep_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: 
             }
             let m = clips.len()
             if m > 0 && a == hole.a {
-                clips[m - 1].at.b = b
+                clips[m - 1].1.at.b = b
             } else {
-                clips.push(reel.Clip { at: reel.Span { a, b }, speed: if i < n && b == hole.b { e.clips[i].speed } else { 1.0 } })
+                let leads = i < n && (m == 0 || b == hole.b)
+                clips.push((if leads { place - 0.5 } else { clips[m - 1].0 + 0.5 }, reel.Clip { at: reel.Span { a, b }, speed: if i < n && b == hole.b { old[i].speed } else { 1.0 } }))
             }
         }
         if i == n { break }
         let m = clips.len()
-        if filled && clips[m - 1].at.b == hole.b && clips[m - 1].speed == e.clips[i].speed {
-            clips[m - 1].at.b = e.clips[i].at.b
+        let next = m > 0 && place > clips[m - 1].0 && place - clips[m - 1].0 <= 1.0
+        if filled && next && clips[m - 1].1.at.b == hole.b && clips[m - 1].1.speed == old[i].speed {
+            clips[m - 1].1.at.b = old[i].at.b
+            clips[m - 1].0 = place
         } else {
-            clips.push(e.clips[i])
+            clips.push((place, old[i]))
         }
     }
-    if hit { e.clips = clips }
+    if hit {
+        clips.sort_by { p, q => p.0.cmp(q.0) }
+        e.clips = [c.1 for c in clips]
+        e.part()
+    }
     hit
 }
 

@@ -308,5 +308,10 @@ size_t lens_devices(uint32_t what, Device *out, size_t cap) {
 }
 
 bool lens_trash(Bytes path, size_t n) {
+    // A check must not fill the Trash of whoever runs it.
+    if (getenv("VIAL_TRASH")) {
+        NSString *to = [@(getenv("VIAL_TRASH")) stringByAppendingPathComponent:text(path, n).lastPathComponent];
+        return [NSFileManager.defaultManager moveItemAtPath:text(path, n) toPath:to error:nil];
+    }
     return [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:text(path, n)] resultingItemURL:nil error:nil];
 }

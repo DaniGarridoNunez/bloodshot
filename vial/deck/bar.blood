@@ -77,6 +77,7 @@ priv fn char(c: u8) -> ui.KeyIn { ui.KeyIn.Char { ch: c.to_u32() } }
 /// The controls of an idle bar.
 priv fn controls(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     v.row("controls", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { fade_enter: true, pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+        if d.adds != "" { tool(d, mut v, .Return, "return", "Back to the editor", "chevron.backward", false, .Back); gap(mut v, "r", NEAR) }
         let at: u64 = match d.prefs.source { .Display => 0, .Window => 1, _ => 2 }
         let items: Vec<vial.kit.Seg> = [vial.kit.Seg { symbol: "display", label: "Display" }, vial.kit.Seg { symbol: "macwindow", label: "Window" }, vial.kit.Seg { symbol: "rectangle.dashed", label: "Area" }]
         for p in d.phones {
@@ -214,7 +215,8 @@ fn Deck.hint_text(d: vial.deck.Deck, part: vial.deck.Part) -> (str, str) {
             let of = if d.phone() is .Some(p) { short(p.name, 180.0) } else { "the Mac" }
             ("Sound of $of ${if d.prefs.system { "on" } else { "off" }}", "S")
         }
-        .Record => ("Start", "↩")
+        .Return => ("Back to the editor", "esc")
+        .Record => (if d.adds == "" { "Start" } else { "Record more" }, "↩")
         .More => ("More", "")
         .Pause => (if d.rec.phase == lens.PAUSED { "Resume" } else { "Pause" }, "P")
         .Mark => ("Zoom here", "⇧⌘1")

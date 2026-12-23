@@ -50,8 +50,9 @@ The last three are made from the recording and may be deleted: they are made aga
 
 `~/Movies/Vial/Exports/` holds the videos made for "Copy video", which asks nobody where to put them.
 
-A take is never changed after recording stops. All editing lives in `edit.json`. A field that is
-added later has a default, so an old file keeps opening and looks as it did.
+A take is never changed after recording stops, except that another one can come behind it (see "Several
+recordings in one"). All editing lives in `edit.json`. A field that is added later has a default, so an
+old file keeps opening and looks as it did.
 
 An event never says which letter was typed. A key keeps its name only when it is part of a shortcut
 or has no letter, like ⏎ and the arrows. A letter is written as "something was typed", so a password
@@ -258,6 +259,35 @@ around it, which the shader draws outside of the picture and inside of the paddi
   goes by one: its page is called Zoom, and Cut the pauses, Follow and Avoid the pointer are not there.
 - The Backdrop page has a switch for the frame, and Corners goes up to 80 instead of 40.
 
+## Several recordings in one
+
+The plus behind the last clip brings in another recording: one made now, or one that is there. Out of the two comes
+one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so nothing else in Vial knows of it.
+`Take.parts` says what it was made of.
+
+- The new one begins `reel.SEAM` after the end of the first, 1.25 s in which nothing was recorded. No clip shows
+  them, and they keep a camera picture or a resting pointer of the one out of the other.
+- The edit of the first stays as it is. The new one brings its clips, zooms, scenes, covers and corrections, and
+  leaves its look behind.
+- `lens.Host.join` copies the pictures when both films have the same size and format. Otherwise it encodes the new
+  one again, whole and in the middle of the shape of the first, on black. So a phone behind a Mac stands between two
+  black sides, and a Mac behind a phone lies across its middle. The sound becomes one AAC track of each kind, silent
+  where one had none.
+- Everything is made in a folder of its own on the same disk, which macOS empties after a crash. `lens.Host.swap`
+  exchanges it with the old folder in one step, and that one goes to the Trash. So at any moment there is the old
+  recording or the new one, each whole, and nothing is lost. The name and the path stay.
+- What was made from the first alone (`mask.mov`, `faces.bin`, `voice.m4a`) goes, and is made again when it is
+  needed. The words of both are put together when both were written down in one language. Otherwise the old ones stay
+  on show until all of it was written down again.
+- The editor can be used meanwhile. It takes the new recording when no hand is on it and nothing plays, and undo
+  takes the new part out again.
+- "Record more" goes to the bar as it was for this recording, with a way back. What is recorded there goes to the
+  Trash once it is in, and stays when something fails. One added from the list always stays.
+- Two of ten minutes at 3456x2234 are one after 9 s. One of another size takes nearly as long as it plays: the
+  hardware encoder does 70 to 120 pictures of that size a second (M4 Pro).
+
+`scripts/test_join.sh` does it with the real app and reads every frame of the export.
+
 ## Speaker notes
 
 A glass panel under the camera holds the words somebody wants to say. It is out while the bar is
@@ -314,8 +344,12 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
 - The last look is where the next recording starts, unless a saved look was chosen for that.
 - The film has a handle at its start and its end, beside the picture strip, where the playhead never
   covers them. X removes what the clip under the playhead has before it, ⇧X what it has after.
+- Clips play in the order in which they stand in `Edit.clips`, whatever that is in the recording. One is
+  dragged over half of its neighbour to change places with it, and what lies on it goes along. A zoom, a scene or a
+  cover ends where the video goes on with another part of the recording.
 - A right click on the timeline goes there, selects and offers a menu. Every row is a shortcut, so
   the menu teaches them and offers nothing of its own.
+- Nothing behind an overlay hears a key. A panel or menu that wants the shortcuts declares them itself.
 - A click on a zoom or a camera scene goes to the pointer, but no earlier than its first second, in
   which it is still on its way in.
 - "?" shows all shortcuts. No button leads there, because each tooltip names its own shortcut.
@@ -348,6 +382,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_PHONE=<movie>` | Adds an iPhone on the cable, `Test iPhone`, and leaves out real ones. It shows `<movie>-tall.mov`, or `<movie>-wide.mov` on its side, a fifth of a second late, and beeps with 880 Hz for 100 ms at each whole second. `stage phone` draws both |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
+| `VIAL_TRASH=<folder>` | What goes to the Trash goes there |
 | `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |
 
 A drive script has one command on each line, `<seconds> <command> <arguments>`. Lines starting with
@@ -369,9 +404,10 @@ they take the path a real click takes and never move the real pointer.
 | `size <window> <w> <h>` | Resizes the window |
 | `target <file>` | Starts the export into that file, as the save panel's answer does |
 | `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
+| `add <folder.vial>` | Adds that recording behind the open one, as the open panel's answer does |
 | `toggle` | Does what the hotkey does: starts, or stops a recording |
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
 With a script, Export, Copy, Share, Show in Finder and the panels that open a file do nothing outside of
-Vial. `target` and `image` stand for the answer of a panel. Only the clipboard of a text field is real.
+Vial. `target`, `image` and `add` stand for the answer of a panel. Only the clipboard of a text field is real.

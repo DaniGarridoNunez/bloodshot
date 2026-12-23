@@ -4,7 +4,7 @@ namespace vial.desk
 
 /// The button beside the words.
 @derive(Copy, Eq, Show)
-pub enum Offer { None, Undo, Look, Leave, Find, Stop, Reveal }
+pub enum Offer { None, Undo, Look, Leave, Find, Stop, Reveal, Alone }
 
 @derive(Eq, Show)
 pub struct Note {
@@ -17,17 +17,18 @@ pub struct Note {
 /// Seconds to read a line and to reach its button.
 priv const STAYS: f64 = 7.0
 
-fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
+pub fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
     // A question waits for its answer.
     let until = if offer is .Leave { 1e18 } else { d.now + STAYS }
     d.note = .Some(vial.desk.Note { text: move text, offer, until })
 }
 
 /// What the picture waits for comes before what has happened, and that before what still goes on.
-priv fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
+fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
     if d.marking && d.grip is .None { return .Some(vial.desk.Note { text: "Drag over what nobody should see.", offer: if d.finding is .None { .Find } else { .None }, until: 0.0 }) }
     if d.note is .Some(_) { return d.note.clone() }
     if d.finding is .Some(p) { return .Some(vial.desk.Note { text: "Looking for secrets, ${(p * 100.0).to_u32()}%", offer: .Stop, until: 0.0 }) }
+    if d.adding is .Some(p) { return .Some(vial.desk.Note { text: "Adding the recording, ${(p * 100.0).to_u32()}%", offer: .Alone, until: 0.0 }) }
     .None
 }
 
@@ -47,6 +48,7 @@ fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                     .Look => answer(mut v, "Undo", .Look(.Undrop))
                     .Find => answer(mut v, "Find secrets", .Find)
                     .Stop => answer(mut v, "Stop", .Find)
+                    .Alone => answer(mut v, "Stop", .Add(.Stop))
                     .Leave => answer(mut v, if d.quitting { "Quit anyway" } else { "Close anyway" }, .CloseAnyway)
                     .Reveal => answer(mut v, "Show in Finder", .Ship(.Reveal))
                 }

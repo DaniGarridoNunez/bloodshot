@@ -6,19 +6,23 @@ namespace reel
 /// One `Frame` for each output frame at `fps`. Same input, same bytes. `faces` are where the face is in the
 /// camera picture, oldest first, as far as that is known.
 pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, faces: Vec<reel.Face> = []) -> Vec<reel.Frame> {
-    let r = lay_out(e, fps)
-    fill_pointer(events, e.pointer, mut r)
-    if e.pointer.loop { fill_return(mut r) }
-    fill_clicks(events, e.pointer.click, mut r)
-    fill_view(take, e, mut r)
-    if e.camera.show && take.cam_w > 0 {
-        fill_camera(take, events, e, mut r)
-        if e.camera.follow { fill_follow(take, e, faces, mut r) }
+    let runs = lay_out(e, fps)
+    for r in mut runs { fill_pointer(take, events, e.pointer, mut r) }
+    if e.pointer.loop { fill_return(mut runs) }
+    let frames: Vec<reel.Frame> = Vec.with_capacity(count(e, fps.to_f64()))
+    for r in mut runs {
+        fill_clicks(events, e.pointer.click, mut r)
+        fill_view(take, e, mut r)
+        if e.camera.show && take.cam_w > 0 {
+            fill_camera(take, events, e, mut r)
+            if e.camera.follow { fill_follow(take, e, faces, mut r) }
+        }
+        frames.append_copy(r.frames)
     }
-    r.frames
+    frames
 }
 
-/// Frames being filled in.
+/// Frames being filled in, whose source seconds never go back. Where they do, another one begins.
 priv struct Reel {
     frames: Vec<reel.Frame>
     fps: f64
@@ -29,18 +33,26 @@ priv struct Reel {
 
 priv fn count(e: reel.Edit, rate: f64) -> u64 { std.f64.ceil(e.duration() * rate - 1e-6).to_u64() }
 
-priv fn lay_out(e: reel.Edit, fps: u32) -> Reel {
+priv fn lay_out(e: reel.Edit, fps: u32) -> Vec<Reel> {
     let rate = fps.to_f64()
     let n = count(e, rate)
+    let runs: Vec<Reel> = []
     let frames: Vec<reel.Frame> = Vec.with_capacity(n)
     let breaks: Vec<u64> = []
+    // Frames in the runs before this one.
+    let done: u64 = 0
     let start: f64 = 0.0
     let last: f64 = -1.0
     for c in e.clips {
-        if c.at.a > last { breaks.push(frames.len()) }
+        if c.at.a < last && frames.len() > 0 {
+            breaks.push(frames.len())
+            done += frames.len()
+            runs.push(Reel { frames: std.mem.replace(mut frames, []), fps: rate, breaks: std.mem.replace(mut breaks, []) })
+        }
+        if c.at.a != last { breaks.push(frames.len()) }
         let end = start + c.length()
-        while frames.len() < n {
-            let t = frames.len().to_f64() / rate
+        while done + frames.len() < n {
+            let t = (done + frames.len()).to_f64() / rate
             if t >= end { break }
             frames.push(reel.Frame {
                 src: std.f64.min(c.at.a + (t - start) * c.speed, c.at.b), zoom: 1.0, cx: 0.5, cy: 0.5
@@ -53,5 +65,6 @@ priv fn lay_out(e: reel.Edit, fps: u32) -> Reel {
         last = c.at.b
     }
     breaks.push(frames.len())
-    Reel { frames, fps: rate, breaks }
+    if frames.len() > 0 { runs.push(Reel { frames, fps: rate, breaks }) }
+    runs
 }

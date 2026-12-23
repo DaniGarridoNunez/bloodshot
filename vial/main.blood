@@ -19,9 +19,10 @@ pub enum Msg {
     Desk(vial.desk.Msg)
 }
 
-/// What follows once the editor has closed, which it may refuse once.
+/// What follows once the editor has closed, which it may refuse once. `More` is the bar for a recording that goes
+/// behind the one that was open.
 @derive(Eq, Show)
-pub enum After { Bar, Open(str), Quit }
+pub enum After { Bar, More, Open(str), Quit }
 
 pub struct App {
     pub deck: vial.deck.Deck
@@ -30,6 +31,8 @@ pub struct App {
     pub after: vial.After = .Bar
     /// The recording to open next, taken up by `vial.grant`.
     pub open: Option<str> = .None
+    /// The recording that is on its way into the open one.
+    next: Option<vial.Project> = .None
     /// Seconds, from the app's own steady clock.
     pub now: f64 = 0.0
 }

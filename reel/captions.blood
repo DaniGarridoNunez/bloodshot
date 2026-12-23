@@ -22,9 +22,14 @@ priv const AT_MOST: f64 = 7.0
 /// The captions, in source seconds: sorted, never two at once. A line break in `Label.text` is where the
 /// second line starts. They say what is left in the video, whether or not `Edit.captions` is on.
 pub fn captions(e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
-    let list = [reel.Label { a: e.to_src(l.a), b: e.to_src(l.b), text: l.text.clone() } for l in lines(e, words)]
+    let list: Vec<reel.Label> = []
+    // None runs on into another part of the take.
+    for (_, part) in alone(e) {
+        for l in lines(part, words) { list.push(reel.Label { a: part.to_src(l.a), b: part.to_src(l.b), text: l.text.clone() }) }
+    }
     // The last instant of a very fast clip can round to nothing.
     list.retain { l => l.a < l.b }
+    list.sort_by { p, q => p.a.cmp(q.a) }
     list
 }
 
@@ -32,9 +37,11 @@ pub fn captions(e: reel.Edit, words: [reel.Word]) -> Vec<reel.Label> {
 pub fn srt(e: reel.Edit, words: [reel.Word]) -> str {
     let out = ""
     let n: u64 = 0
-    for l in lines(e, words) {
-        n += 1
-        out.push("$n\n${stamp(l.a)} --> ${stamp(l.b)}\n${l.text}\n\n")
+    for (start, part) in alone(e) {
+        for l in lines(part, words) {
+            n += 1
+            out.push("$n\n${stamp(start + l.a)} --> ${stamp(start + l.b)}\n${l.text}\n\n")
+        }
     }
     out
 }

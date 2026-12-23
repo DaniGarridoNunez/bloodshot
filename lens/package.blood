@@ -31,6 +31,7 @@ Package {
                 "mac/player.m"
                 "mac/strip.m"
                 "mac/export.m"
+                "mac/join.m"
                 "mac/gif.m"
                 "mac/search.m"
                 "mac/share.m"
