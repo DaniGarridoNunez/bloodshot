@@ -101,8 +101,9 @@ priv fn looks(d: vial.desk.Desk) -> str {
         .Image { .. } => "a picture"
     }
     let shape = match e.look.aspect { .Auto => "auto", .Wide => "16:9", .Classic => "4:3", .Square => "1:1", .Tall => "9:16" }
+    let fit = if !reel.narrow(d.take.through(e.crop), e.look) { "" } else if e.look.fit == .Fill { ", fit fill" } else { ", fit whole" }
     let camera = if d.take.cam_w == 0 { "" } else if !e.camera.show { ", camera off" } else { ", camera ${percent(e.camera.size)} high, background ${match e.camera.back { .Keep => "keep", .Blur => "blur", .Remove => "remove" }}" }
-    "Look: backdrop $behind, padding ${percent(e.look.pad * 4.0)}, corners ${secs(e.look.radius.to_f64())}, shadow ${percent(e.look.shadow)}, shape $shape$camera, captions ${on(e.captions)}, shortcuts ${on(e.keys.show)}, pointer ${if e.pointer.show { "${secs(e.pointer.size.to_f64())} times" } else { "off" }}, click sound ${on(e.pointer.sound)}, clean voice ${on(e.sound.clean)}, music ${on(e.music is .Some(_))}."
+    "Look: backdrop $behind, padding ${percent(e.look.pad * 4.0)}, corners ${secs(e.look.radius.to_f64())}, shadow ${percent(e.look.shadow)}, shape $shape$fit$camera, captions ${on(e.captions)}, shortcuts ${on(e.keys.show)}, pointer ${if e.pointer.show { "${secs(e.pointer.size.to_f64())} times" } else { "off" }}, click sound ${on(e.pointer.sound)}, clean voice ${on(e.sound.clean)}, music ${on(e.music is .Some(_))}."
 }
 priv fn on(x: bool) -> str { if x { "on" } else { "off" } }
 priv fn hex(rgb: u32) -> str {
@@ -442,6 +443,11 @@ priv fn restyle(mut d: vial.desk.Desk, k: Kept, g: Given) -> str needs { std.sys
         did.push("the ${std.text.replace(name, "_", " ")}")
     }
     if g.text("shape") is .Some(name) { d.choose(.Aspect(match name { "16:9" => .Wide, "4:3" => .Classic, "1:1" => .Square, "9:16" => .Tall, _ => .Auto })); did.push("the shape") }
+    if g.text("fit") is .Some(name) {
+        if !reel.narrow(k.take.through(d.edit.crop), d.edit.look) { fail Refused { why: "“fit” is for a video that is narrower than what shows of the recording. This one is not." } }
+        d.choose(.Fit(if name == "fill" { .Fill } else { .Whole }))
+        did.push("the fit")
+    }
     if g.flag("camera") is .Some(on) { filmed(k, d)?; d.choose(.ShowCamera(on)); did.push("the camera") }
     if g.text("camera_shape") is .Some(name) { filmed(k, d)?; d.choose(.Shape(match name { "circle" => .Circle, "square" => .Squircle, "wide" => .Wide, _ => .Portrait })); did.push("the camera shape") }
     if g.text("camera_background") is .Some(name) { filmed(k, d)?; d.choose(.Back(match name { "blur" => .Blur, "remove" => .Remove, _ => .Keep })); did.push("the camera background") }

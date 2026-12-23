@@ -736,10 +736,10 @@ fn Desk.aiming(d: vial.desk.Desk) -> bool {
     p.lane is .Zooms && !(d.edit.zooms[p.i].focus is .Follow)
 }
 
-/// The document as the host should show it. `flat` leaves out the selected zoom.
-priv fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
+/// The document as the host should show it. `flat` leaves out the selected zoom and shows all of the picture.
+fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
     let e = d.edit.clone()
-    if flat { if d.pick is .Some(p) { e.remove_zoom(p.i) } }
+    if flat { if d.pick is .Some(p) { e.remove_zoom(p.i); e.look.fit = .Whole } }
     if d.placed { e.camera.dodge = false }
     e
 }
@@ -747,7 +747,7 @@ priv fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
 /// All of `e` that `reel.bake` looks at.
 priv fn moves(e: reel.Edit) -> reel.Edit {
     reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: reel.Camera { tone: reel.Tone {}, ..e.camera }, motion: e.motion, crop: e.crop, look: reel.Look {
-        aspect: e.look.aspect, pad: e.look.pad, bezel: e.look.bezel
+        aspect: e.look.aspect, fit: e.look.fit, pad: e.look.pad, bezel: e.look.bezel
         // Side by side the camera has the corners of the screen.
         radius: if e.scenes.any({ s => s.shot == .Side }) { e.look.radius } else { 0.0 }
     } }

@@ -78,7 +78,7 @@ priv fn Desk.screen(d: vial.desk.Desk) -> f32 {
 priv fn Desk.nearness(d: vial.desk.Desk) -> f32 { d.window().h / d.card().h }
 
 /// Ems that a line of type of this size may be long and still leave a little of what shows on both sides.
-fn Desk.wide(d: vial.desk.Desk, size: f32) -> f32 { std.num.max<f32>(d.screen() * d.edit.crop.w * 0.94 / size - PLATE_X * 2.0, 1.0) }
+fn Desk.wide(d: vial.desk.Desk, size: f32) -> f32 { std.num.max<f32>(d.screen() * d.edit.crop.w * reel.shows(d.take, d.edit).to_f32() * 0.94 / size - PLATE_X * 2.0, 1.0) }
 
 /// Has the host set the words that have changed.
 fn Desk.set_words(mut d: vial.desk.Desk) needs { lens.Host } {

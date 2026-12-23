@@ -132,8 +132,9 @@ fn Desk.hug(mut d: vial.desk.Desk) {
 
 /// The recorded picture on the canvas: x, y, w, h, where 0..1 is on it. All of it, also what a crop cuts away,
 /// because the document counts in shares of all of it.
-fn Desk.card(d: vial.desk.Desk) -> ui.Rect {
-    let (c, crop) = (reel.style(d.take, d.edit).card.to_array(), d.edit.crop)
+fn Desk.card(d: vial.desk.Desk) -> ui.Rect { if d.aiming() { d.card_in(d.shown(true)) } else { d.card_in(d.edit) } }
+priv fn Desk.card_in(d: vial.desk.Desk, e: reel.Edit) -> ui.Rect {
+    let (c, crop) = (reel.style(d.take, e).card.to_array(), e.crop)
     let (w, h) = (c[2] / crop.w, c[3] / crop.h)
     ui.Rect.new(c[0] - crop.x * w, c[1] - crop.y * h, w, h)
 }
@@ -145,8 +146,11 @@ fn Desk.view(d: vial.desk.Desk) -> Option<(f32, f32, f32)> {
     let z = d.edit.zooms[p.i]
     let .At { x, y } = z.focus else { return .None }
     let c = d.card()
-    let half = 0.5 / z.level
-    .Some((std.num.clamp<f32>(c.x + x * c.w, half, 1.0 - half), std.num.clamp<f32>(c.y + y * c.h, half, 1.0 - half), half))
+    // How much smaller all of the picture is than in a video that it fills.
+    let k = c.h / d.card_in(d.edit).h
+    let (far_x, far_y) = reel.roam(d.take, d.edit, z.level.to_f64())
+    let (far_x, far_y) = (far_x.to_f32() * k, far_y.to_f32() * k)
+    .Some((std.num.clamp<f32>(c.x + x * c.w, 0.5 - far_x, 0.5 + far_x), std.num.clamp<f32>(c.y + y * c.h, 0.5 - far_y, 0.5 + far_y), 0.5 / z.level * k))
 }
 
 /// What a press at `x, y` of the picture would take hold of.
