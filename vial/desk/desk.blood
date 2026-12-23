@@ -245,6 +245,10 @@ pub struct Desk {
     awake: f64 = 0.0
     /// A picture has been handed out, so the slot may be drawn.
     live: bool = false
+    /// Width by height of the picture on the stage, and of the one the host is drawing. For a frame or two after
+    /// the shape of the video changed they are not `aspect`.
+    shape: f32 = 0.0
+    drawing: f32 = 0.0
 
     note: Option<vial.desk.Note> = .None
     typing: Option<vial.desk.Typing> = .None
@@ -781,10 +785,15 @@ priv fn Desk.cut_out(mut d: vial.desk.Desk) needs { lens.Host } {
 /// New pictures to bind this turn.
 pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs { lens.Host } {
     // While the lane for covers comes in, the picture is stretched rather than made anew in every size.
-    let r = vial.desk.fit(d.room_with(d.depth().to_f32()).stage, d.aspect())
+    // The host is asked for the shape of the edit that it has, not of the one that it gets this turn.
+    let shape = reel.aspect(d.take, d.sent.look)
+    let r = vial.desk.fit(d.room_with(d.depth().to_f32()).stage, shape)
     let px: f32 = d.scale
     let buffer = lens.Host.preview((r.w * px).to_u32() & ~1u32, (r.h * px).to_u32() & ~1u32)
+    let was = std.mem.replace(mut d.drawing, shape)
     if buffer == 0 { return [] }
+    // A picture is drawn in one call and handed over in a later one.
+    d.shape = if was > 0.0 { was } else { shape }
     d.awake = if d.live { std.num.max<f64>(d.awake, d.now + 0.25) } else { d.now + 0.5 }
     d.live = true
     [vial.kit.Texture { win: (), slot: PREVIEW, buffer }]
