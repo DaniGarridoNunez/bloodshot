@@ -72,6 +72,12 @@ priv fn radius_of(take: reel.Take, look: reel.Look) -> f32 {
     std.f32.min(look.radius * point_of(take, look), 2.0 * margin.to_f32())
 }
 
+/// How the picture fits a video of this shape until somebody chooses. A display is too small to read across a phone, and
+/// in a wider video it is not. A recorded phone and a movie have no pointer that tells which part of them matters.
+pub fn first_fit(take: reel.Take, shape: reel.Aspect) -> reel.Fit {
+    if (shape == .Portrait || shape == .Tall) && take.source.points() { .Fill } else { .Whole }
+}
+
 /// How a recording looks before anybody chose anything. A phone lies on a wide canvas with room around
 /// it and beside it.
 priv fn first_look(take: reel.Take) -> reel.Look {

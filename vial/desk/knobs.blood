@@ -211,10 +211,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
         .Color(rgb) => d.edit.look.backdrop = .Color { rgb }
         .Bezel(b) => d.edit.look.bezel = b
         .Aspect(a) => {
-            // On a phone a whole display is too small to read. In a wider video it is not. A recorded phone and a movie have
-            // no pointer that tells which part of them matters.
-            let fill = (a == .Portrait || a == .Tall) && d.take.source.points()
-            if a != d.edit.look.aspect && !d.edit.look.fit_chosen { d.edit.look.fit = if fill { .Fill } else { .Whole } }
+            if a != d.edit.look.aspect && !d.edit.look.fit_chosen { d.edit.look.fit = reel.first_fit(d.take, a) }
             d.edit.look.aspect = a
         }
         .Fit(f) => { d.edit.look.fit = f; d.edit.look.fit_chosen = true }

@@ -147,7 +147,7 @@ static bool follow_on(NSData *is, NSData *a, NSData *b, double shift, double fro
     for (size_t i = 0; i < n; i++) {
         Seen want = i < na ? p[i] : (Seen) { q[i - na].t + shift, q[i - na].number };
         // The first of the second is there from its very beginning.
-        if (i == na && want.t - from < 0.5) want.t = fmax(from, 0);
+        if (i == na) want.t = fmax(from, 0);
         if (s[i].number != want.number) return false;
         *off = fmax(*off, fabs(s[i].t - want.t));
     }
@@ -313,6 +313,31 @@ static void join_fitted(void) {
     free(with.at), free(without.at);
     lens_close();
     lens_join_stop();
+}
+
+// As join.h has it, which brings names that this file has too.
+@interface Pictures : NSObject
+- (instancetype)initWithTrack:(AVAssetTrack *)track shift:(double)shift from:(double)from like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
+- (CMSampleBufferRef)next;
+@property(readonly) bool failed;
+@end
+
+// A film whose first picture came late, as movies have it, and that of a camera that took long to start.
+static void join_late(void) {
+    NSString *film = file_in(make_half((Half) { @"slow", 1, -1, JOIN_W, JOIN_H, 30, 0, false }), @"screen.mov");
+    AVURLAsset *asset = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:film]]; // A track does not keep it.
+    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    CMVideoFormatDescriptionRef other;
+    CMVideoFormatDescriptionCreate(NULL, kCMVideoCodecType_HEVC, 640, 480, NULL, &other);
+    CMVideoFormatDescriptionRef like[] = { (__bridge CMVideoFormatDescriptionRef)track.formatDescriptions.firstObject, other };
+    for (int i = 0; i < 2; i++) {
+        Pictures *p = [[Pictures alloc] initWithTrack:track shift:5 from:3 like:like[i] quality:0.5];
+        double at[2] = {};
+        int n = 0;
+        for (CMSampleBufferRef s; (s = [p next]); CFRelease(s), n++) if (n < 2) at[n] = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s));
+        check(!p.failed && n == 30 && fabs(at[0] - 3) < 0.001 && fabs(at[1] - 5 - 1 / 30.0) < 0.001, @"a first picture that is 2 s late shows from the seam on, %s, and the next is in its place (%.3f and %.3f)", i ? "in another size" : "copied", at[0], at[1]);
+    }
+    CFRelease(other);
 }
 
 // A third one behind two that were joined.

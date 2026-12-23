@@ -16,7 +16,8 @@ int channels_of(AVAssetTrack *sound);
     double weight;             // What a second of it costs, next to a second that is copied.
     CIContext *screen;         // Set for a film in HDR, to press it into what a screen shows.
 }
-// They get `shift` seconds later. The first one is on screen from `from` on if it begins soon after.
+// They get `shift` seconds later. The first one is on screen from `from` on, however late it is,
+// because until then the last one of the film before would show, which nobody hides any more.
 // `like` is the film that they have to fit into.
 - (instancetype)initWithTrack:(AVAssetTrack *)track shift:(double)shift from:(double)from like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
 // What `output`, which gives pictures and not samples, makes of a film. They are encoded as `like` says.
@@ -39,6 +40,7 @@ int channels_of(AVAssetTrack *sound);
 @interface Splice : NSObject {
 @public
     NSString *first, *second;  // What it is made of. The same when that is one.
+    NSMutableArray<AVAsset *> *read; // Their films. Tracks do not keep them alive.
     _Atomic uint32_t phase;
     _Atomic double done, whole; // Seconds of film, dear ones counted more.
     _Atomic bool stop;

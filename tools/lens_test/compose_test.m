@@ -1767,7 +1767,7 @@ static const Group groups[] = {
     { @"face", { faces } },
     { @"tone", { looks } },
     { @"share", { share_sheet } },
-    { @"join", { join_alike, join_fitted, join_more } },
+    { @"join", { join_alike, join_fitted, join_late, join_more } },
     { @"unjoined", { join_trouble, join_killed } },
 };
 

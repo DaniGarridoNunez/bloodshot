@@ -95,7 +95,7 @@ static NSError *missing(NSString *what, NSString *folder) { return because([NSSt
 
 - (CMTime)place:(CMTime)t {
     double at = CMTimeGetSeconds(t) + shift;
-    if (!begun && at - from < 0.5) at = MAX(from, 0);
+    if (!begun) at = MAX(from, 0);
     begun = true;
     return CMTimeMakeWithSeconds(at, SCALE);
 }
@@ -105,9 +105,13 @@ static NSError *missing(NSString *what, NSString *folder) { return because([NSSt
     CMSampleBufferRef s;
     // The reader also hands over buffers without a picture.
     while ((s = [output copyNextSampleBuffer]) && CMSampleBufferGetNumSamples(s) == 0) CFRelease(s);
-    if (!s || (shift == 0 && from == 0)) return s;
+    if (!s) return s;
     CMSampleTimingInfo t;
     CMSampleBufferGetSampleTimingInfo(s, 0, &t);
+    if (shift == 0 && from == 0 && (begun || CMTimeGetSeconds(t.presentationTimeStamp) <= 0)) {
+        begun = true;
+        return s;
+    }
     double late = CMTimeGetSeconds(t.presentationTimeStamp) - CMTimeGetSeconds(t.decodeTimeStamp);
     t.presentationTimeStamp = [self place:t.presentationTimeStamp];
     if (CMTIME_IS_VALID(t.decodeTimeStamp)) t.decodeTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t.presentationTimeStamp) - late, SCALE);
@@ -216,12 +220,13 @@ int channels_of(AVAssetTrack *sound) {
 @implementation Joining
 
 // Nil when the film is there and cannot be read. Nothing of it may be left out without a word.
-static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
+- (NSArray<AVAssetTrack *> *)tracksOf:(NSString *)path kind:(AVMediaType)kind {
     if (![NSFileManager.defaultManager fileExistsAtPath:path]) return @[];
     dispatch_semaphore_t loaded = dispatch_semaphore_create(0);
     __block NSArray<AVAssetTrack *> *all;
     // Exact, or a film that was cut short by a crash would be measured by its first piece.
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @YES }];
+    [read addObject:asset];
     [asset loadTracksWithMediaType:kind completionHandler:^(NSArray<AVAssetTrack *> *found, NSError *e) {
         all = found;
         dispatch_semaphore_signal(loaded);
@@ -231,6 +236,7 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
 }
 
 - (NSError *)work {
+    read = [NSMutableArray array];
     NSFileManager *files = NSFileManager.defaultManager;
     NSString *(^of)(NSString *, NSString *) = ^(NSString *folder, NSString *name) { return [folder stringByAppendingPathComponent:name]; };
     AVAssetTrack *screen[2], *camera[2];
@@ -240,10 +246,10 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     NSArray<AVAssetTrack *> *heard[2];
     double bytes = 0;
     for (int i = 0; i < 2; i++) {
-        NSArray<AVAssetTrack *> *filmed = tracks_of(of(folders[i], @"camera.mov"), AVMediaTypeVideo);
-        screen[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeVideo).firstObject;
+        NSArray<AVAssetTrack *> *filmed = [self tracksOf:of(folders[i], @"camera.mov") kind:AVMediaTypeVideo];
+        screen[i] = [self tracksOf:of(folders[i], @"screen.mov") kind:AVMediaTypeVideo].firstObject;
         camera[i] = filmed.firstObject;
-        heard[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeAudio);
+        heard[i] = [self tracksOf:of(folders[i], @"screen.mov") kind:AVMediaTypeAudio];
         if (!screen[i] || !filmed || !heard[i]) return torn(folders[i]);
         if (says_filmed[i] && !camera[i]) return missing(@"The film of the camera", folders[i]);
         if (has[i][TRACK_SYSTEM] && heard[i].count < 1) return missing(@"The sound of the Mac", folders[i]);

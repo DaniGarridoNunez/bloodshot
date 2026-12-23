@@ -134,6 +134,22 @@ static void adopt_all(NSString *where) {
         lens_adopt_stop();
         check(![NSFileManager.defaultManager fileExistsAtPath:dir], @"  nothing is left of it when nobody takes it");
     }
+    for (int k = 0; k < 2; k++) {
+        const char *name = k ? "late.mov" : "late.mp4";
+        adopt(movie(name));
+        Adopted a = adopt_wait();
+        __block int n = 0, wrong = 0;
+        __block double second = 0;
+        if (a.phase == DONE) read_film(file_in(adopted_dir(), @"screen.mov"), ^(CVPixelBufferRef b, double t) {
+            Pixels p = pixels_copy(b);
+            double seen = stage_time(p);
+            free(p.at);
+            if (n == 1) second = t;
+            wrong += n++ ? fabs(t - seen - 1.2) > 0.02 : t != 0 || seen < 0 || seen > 0.02;
+        });
+        check(a.phase == DONE && n > 350 && !wrong && fabs(second - 1.2) < 0.04, @"%s shows its first picture from the beginning on, and the next at %.3f s: %d wrong of %d %s", name, second, wrong, n, a.phase == DONE ? "" : last_error().UTF8String);
+        lens_adopt_stop();
+    }
     struct { const char *file, *why; } bad[] = {
         { "sound.mp4", "There is no picture in “sound.mp4”, only sound." },
         { "broken.mp4", "“broken.mp4” is damaged, or no movie that macOS can play." },

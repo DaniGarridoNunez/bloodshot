@@ -29,12 +29,14 @@ static const double MOST = 7680;
 
 // All that is heard, at its time. A call that was recorded has holes in its sound, and the packet before a hole lasts
 // longer than what is in it. macOS plays on at once there, and from then on everything too early.
+// Nil when a part of it cannot be laid there.
 static AVAsset *on_time(NSArray<AVAssetTrack *> *audible) {
     AVMutableComposition *all = [AVMutableComposition composition];
+    __block bool torn = false;
     for (AVAssetTrack *track in audible) {
         AVMutableCompositionTrack *t = [all addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
         void (^lay)(CMTime, CMTime) = ^(CMTime from, CMTime to) {
-            if (CMTimeCompare(from, to) < 0) [t insertTimeRange:CMTimeRangeFromTimeToTime(from, to) ofTrack:track atTime:from error:NULL];
+            if (CMTimeCompare(from, to) < 0 && ![t insertTimeRange:CMTimeRangeFromTimeToTime(from, to) ofTrack:track atTime:from error:NULL]) torn = true;
         };
         const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)track.formatDescriptions.firstObject);
         CMTime half = CMTimeMake(d ? d->mFramesPerPacket / 2 : 0, d ? d->mSampleRate : 1);
@@ -54,7 +56,7 @@ static AVAsset *on_time(NSArray<AVAssetTrack *> *audible) {
             lay(from, CMTimeRangeGetEnd(target));
         }
     }
-    return all;
+    return torn ? nil : all;
 }
 
 // 8 bits a channel, with half the colour each way.
@@ -142,6 +144,7 @@ static bool fits(AVAssetTrack *track, Film *film) {
 
 - (NSError *)work {
     AVURLAsset *movie = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:first] options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @YES }];
+    read = [@[ movie ] mutableCopy];
     dispatch_semaphore_t known = dispatch_semaphore_create(0);
     [movie loadValuesAsynchronouslyForKeys:@[ @"tracks", @"duration", @"hasProtectedContent" ] completionHandler:^{ dispatch_semaphore_signal(known); }];
     dispatch_semaphore_wait(known, DISPATCH_TIME_FOREVER);
@@ -179,7 +182,9 @@ static bool fits(AVAssetTrack *track, Film *film) {
         Voices *v = [Voices new];
         v->channels = audible.count == 1 ? channels_of(audible[0]) : 2;
         v->end = v->to[0] = llround(seconds * RATE);
-        v->tap[0] = [[Tap alloc] initWithSound:on_time(audible) channels:v->channels];
+        AVAsset *heard = on_time(audible);
+        if (!heard) return [self no:@"The sound in “%@” can't be read."];
+        v->tap[0] = [[Tap alloc] initWithSound:heard channels:v->channels];
         [sound addObject:v];
     }
     made.sound = audible.count > 0;

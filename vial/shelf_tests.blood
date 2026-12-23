@@ -34,6 +34,20 @@ test "a phone and the Mac share a backdrop and a shadow, not the shape of the vi
     assert vial.begin("/r/Demo.vial", reel.Take { source: .Window, ..take }, [], reel.Camera {}, s).edit.look == last
 }
 
+test "a tall video that nobody chose the fit of shows all of a phone and follows the pointer on a Mac" {
+    let mac = sample().take
+    let phone = reel.Take { source: .Movie, ..mac.clone() }
+    let s = vial.Settings { look: reel.Look { aspect: .Portrait, fit: .Fill } }
+    assert vial.begin("/r", mac.clone(), [], reel.Camera {}, s).edit.look.fit == .Fill
+    assert vial.begin("/r", phone.clone(), [], reel.Camera {}, s).edit.look.fit == .Whole
+    s.look.fit = .Whole
+    assert vial.begin("/r", mac.clone(), [], reel.Camera {}, s).edit.look.fit == .Fill
+    s.look.fit_chosen = true
+    assert vial.begin("/r", mac, [], reel.Camera {}, s).edit.look.fit == .Whole
+    s.look.fit = .Fill
+    assert vial.begin("/r", phone, [], reel.Camera {}, s).edit.look.fit == .Fill
+}
+
 test "a recording that could not be saved at first is whole after the next change or a new name" {
     provide { std.sys.MemFs() } {
         let p = sample()
