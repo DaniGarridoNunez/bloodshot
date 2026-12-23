@@ -187,6 +187,12 @@ it. `lay_song` builds it for preview and export alike.
 - A song that cannot be read is said on the page and in a note, plays nowhere, and stops an export with sound.
 - `AVMutableAudioMixInputParameters` takes as long for a ramp as it has ramps already, so a glide is one ramp.
 
+## Click sound
+
+`Pointer.sound` lets a mouse button be heard at every click that is in the video, to the sample. The sound is
+computed, five of them in turn so that no two neighbours are the same, with its peak at -16 dB full scale. Nobody
+has judged it by ear yet, and it is off unless somebody turns it on. Preview and export get it from `lay_clicks`.
+
 ## Background of the camera
 
 Vision finds the person in every camera picture, on the GPU, for the neural engine can hang. What it
