@@ -122,7 +122,7 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
             .Zooms => {
                 let z = d.edit.zooms[i]
                 let symbol = if z.focus is .Follow { "cursorarrow" } else { "scope" }
-                block(mut v, p, r, (0.0, r.w), picked, over, symbol, if r.w > 90.0 { "Zoom ${times(z.level)}" } else { times(z.level) }, "Zoom ${times(z.level)} at ${clock(vial.desk.span(d.edit, p).a, true)}")
+                block(mut v, p, r, (0.0, r.w), picked, over, symbol, if r.w > 90.0 { "Zoom ${vial.desk.Knob.Level.show(z.level)}" } else { vial.desk.Knob.Level.show(z.level) }, "Zoom ${vial.desk.Knob.Level.show(z.level)} at ${clock(vial.desk.span(d.edit, p).a, true)}")
             }
             .Scenes => {
                 let (symbol, name) = shot_look(d.edit.scenes[i].shot)
@@ -414,7 +414,7 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
     v.stack("tools", ui.Box { w: .Fill, h: .Fixed { pt: TOOLS }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
         let rested = vial.kit.rested(mut v)
         v.row("left", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
-            if d.pointed() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "wand.and.sparkles", label: "Cut the pauses", keys: "T", lean: .Left, rested }, .Tighten) }
+            if d.pointed() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "waveform.badge.minus", label: "Cut the pauses", keys: "T", lean: .Left, rested }, .Tighten) }
             vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S", rested }, .Split)
             vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z", rested }, .AddZoom)
             if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C", rested }, .AddScene) }

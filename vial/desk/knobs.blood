@@ -66,7 +66,8 @@ fn Choice.of_camera(c: vial.desk.Choice) -> vial.desk.Seen {
 pub fn Knob.show(k: vial.desk.Knob, x: f32) -> str {
     match k {
         .Corners | .Border => "${x.round().to_i32()}"
-        .Level | .PointerSize | .Crop => times(x)
+        .Level => times(tenth(x))
+        .PointerSize | .Crop => times(x)
         .Speed => times(std.f32.exp2(x))
         .Pad => "${(x * 400.0).round().to_i32()}%"
         _ => "${(x * 100.0).round().to_i32()}%"
@@ -129,12 +130,14 @@ pub fn Knob.set(k: vial.desk.Knob, mut e: reel.Edit, pick: Option<vial.desk.Pick
         .Music => if e.music is .Some(m) { e.music = .Some(reel.Music { level: catch_one(x), ..m.clone() }) }
         .Level => if pick is .Some(p) {
             let focus = e.zooms[p.i].focus
-            e.set_zoom(p.i, x, focus)
+            e.set_zoom(p.i, tenth(x), focus)
         }
         .Speed => if pick is .Some(p) { e.set_speed(p.i, std.f32.exp2(round_speed(x)).to_f64()) }
     }
 }
 
+/// Nobody tells 3.08× from 3.1×.
+priv fn tenth(x: f32) -> f32 { (x * 10.0).round() / 10.0 }
 /// Volume sticks a little at "as recorded".
 priv fn catch_one(x: f32) -> f32 { if (x - 1.0).abs() < 0.05 { 1.0 } else { x } }
 /// A tone sticks a little at "as filmed".

@@ -40,6 +40,7 @@ pub struct World {
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `brought` and `song` answer.
     pub song: lens.Job = lens.Job { bytes: 0, phase: DONE, progress: 1.0 }
+    pub song_seconds: f64 = 180.0
     pub clicks: Vec<f64> = []
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
     /// `IDLE` until `search`, which sets it to `WORKING`. At `DONE` it hands over `reading`.
@@ -195,6 +196,7 @@ pub layer Host.Memory: Host, Fake {
     fn song(mut out: lens.Job) {
         out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.song })
     }
+    fn song_seconds() -> f64 { std.sync.Shared.with_mutex<World, f64>(mac, { mut w => w.song_seconds }) }
     fn frames(frames: [reel.Frame], fps: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.frames = std.slice.to_vec(frames) })
     }
