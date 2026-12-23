@@ -418,11 +418,11 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
 }
 
 /// Nothing is under way that a change from outside would disturb.
-fn Desk.free(d: vial.desk.Desk) -> bool { d.now > 0.0 && !d.busy() && d.typing is .None && d.wishes.is_empty() && d.leaving == 0 && !d.closing }
+fn Desk.free(d: vial.desk.Desk) -> bool { d.now > 0.0 && !d.busy() && !d.crop.open && d.typing is .None && d.wishes.is_empty() && d.leaving == 0 && !d.closing }
 
 /// Takes over `e`, which somebody else made of this document, as one step. `words` is `words.json`, when it is
 /// another one now.
-fn Desk.adopt(mut d: vial.desk.Desk, e: reel.Edit, words: Option<str>) {
+fn Desk.adopt(mut d: vial.desk.Desk, e: reel.Edit, words: Option<str>) needs { lens.Host } {
     d.begin()
     d.edit = e.clone()
     if d.unclean { d.edit.sound.clean = false }
@@ -430,6 +430,7 @@ fn Desk.adopt(mut d: vial.desk.Desk, e: reel.Edit, words: Option<str>) {
     d.slide_from(d.old.clone())
     d.pick = .None
     d.keep()
+    d.set_words()
 }
 
 fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {

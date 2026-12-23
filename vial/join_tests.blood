@@ -125,3 +125,15 @@ test "a recording whose edit nobody can read does not come in with what it hid" 
         }
     }
 }
+
+test "words on the second recording can be taken hold of as soon as it is in" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        let two = vial.load("/r/Two.vial")?
+        let _ = two.edit.add_callout(reel.Callout { at: reel.Span { a: 0.0, b: 4.0 }, rgb: 0xFFFFFF, says: .Text(reel.Phrase { x: 0.5, y: 0.5, size: 0.1, words: "Here" }) })
+        add(mut s, move two, false)
+        films_made()?
+        settle(mut s)
+        assert s.desk[0].callout_at(0.5, 0.5) is .Some(.Callout { i: 0, by: .Whole })
+    }
+}

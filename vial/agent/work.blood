@@ -14,6 +14,8 @@ fn Server.call(mut s: Server, name: str, from: std.json.Cursor) -> Answer needs 
         "cut" => s.cut(k, g)?
         "zoom" => s.zoom(k, g)?
         "hide" => s.hide(k, g)?
+        "annotate" => s.annotate(k, g)?
+        "crop" => s.crop(k, g)?
         "speed" => {
             let (a, b) = span(k, g)?
             let speed = g.number("speed") ?? 1.0
@@ -70,11 +72,16 @@ fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     let (hidden, marked) = ([range(c.at) for c in e.covers if c.kind is .Blur], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
     out.push(if hidden.is_empty() { "Nothing is hidden." } else { "Hidden parts: ${std.text.join(hidden, ", ")}." })
     if !marked.is_empty() { out.push("Lit up or enlarged: ${std.text.join(marked, ", ")}.") }
+    let notes = ["  ${range(c.at)}, ${match c.says { .Text(p) => std.json.encode(p.words), .Arrow(_) => "an arrow" }}" for c in e.callouts if seen(e, c.at)]
+    if !notes.is_empty() { out.push("Words and arrows:\n${std.text.join(notes, "\n")}") }
+    let (w, h) = e.crop.pixels(t)
+    if !e.crop.whole() { out.push("Only $w × $h of the recorded pixels show, which is ${percent(e.crop.w)} of the width from ${percent(e.crop.x)} on and ${percent(e.crop.h)} of the height from ${percent(e.crop.y)} on. frame shows only this part.") }
     out.push(looks(d))
     if !d.moments.is_empty() { out.push("Clicks: ${std.text.join([secs(m) for m in d.moments], ", ")}.") }
 
     if d.prose.has() {
         out.push("What is said, in ${d.prose.text.language}, as far as it is in the video:\n${std.text.join(lines(d), "\n")}")
+        if d.prose.text.until > 0.0 { out.push("What is said after second ${secs(d.prose.text.until)} is not written down yet. transcribe does that.") }
     } else if t.mic || t.system {
         out.push("What is said is not written down yet. transcribe does that.")
     }
@@ -95,7 +102,7 @@ priv fn looks(d: vial.desk.Desk) -> str {
     }
     let shape = match e.look.aspect { .Auto => "auto", .Wide => "16:9", .Classic => "4:3", .Square => "1:1", .Tall => "9:16" }
     let camera = if d.take.cam_w == 0 { "" } else if !e.camera.show { ", camera off" } else { ", camera ${percent(e.camera.size)} high, background ${match e.camera.back { .Keep => "keep", .Blur => "blur", .Remove => "remove" }}" }
-    "Look: backdrop $behind, padding ${percent(e.look.pad * 4.0)}, corners ${secs(e.look.radius.to_f64())}, shadow ${percent(e.look.shadow)}, shape $shape$camera, captions ${on(e.captions)}, shortcuts ${on(e.keys.show)}, pointer ${if e.pointer.show { "${secs(e.pointer.size.to_f64())} times" } else { "off" }}, clean voice ${on(e.sound.clean)}, music ${on(e.music is .Some(_))}."
+    "Look: backdrop $behind, padding ${percent(e.look.pad * 4.0)}, corners ${secs(e.look.radius.to_f64())}, shadow ${percent(e.look.shadow)}, shape $shape$camera, captions ${on(e.captions)}, shortcuts ${on(e.keys.show)}, pointer ${if e.pointer.show { "${secs(e.pointer.size.to_f64())} times" } else { "off" }}, click sound ${on(e.pointer.sound)}, clean voice ${on(e.sound.clean)}, music ${on(e.music is .Some(_))}."
 }
 priv fn on(x: bool) -> str { if x { "on" } else { "off" } }
 priv fn hex(rgb: u32) -> str {
@@ -211,8 +218,7 @@ priv fn cut_seconds(mut d: vial.desk.Desk, a: f64, b: f64) -> str fails { Refuse
 /// What the editor said about its last change, to go on after a name.
 priv fn noted(d: vial.desk.Desk) -> str {
     let text = if d.note is .Some(n) { n.text.clone() } else { "" }
-    let bytes = std.bytes.of_str(text)
-    if text == "" { "" } else { "${std.text.lower(std.text.from_utf8_lossy(bytes[0..1]))}${std.text.from_utf8_lossy(bytes[1..text.len() - 1])}" }
+    begun(if text.ends_with(".") { std.text.from_utf8_lossy(std.bytes.of_str(text)[0..text.len() - 1]) } else { text }, false)
 }
 
 priv fn heard(k: Kept, d: vial.desk.Desk) fails { Refused } {
@@ -263,6 +269,26 @@ priv fn on_screen(mut d: vial.desk.Desk, at: f64, x: f64, y: f64) -> (f32, f32) 
     ((x.to_f32() - w.x) / w.w, (y.to_f32() - w.y) / w.h)
 }
 
+/// `on_screen` for a point that has to be on what shows of the screen.
+priv fn upon(mut d: vial.desk.Desk, at: f64, x: f64, y: f64) -> (f32, f32) needs { lens.Host } fails { Refused } {
+    let (px, py) = on_screen(mut d, at, x, y)?
+    if !d.edit.crop.has(px, py) { fail Refused { why: "That point lies beside the screen, on the backdrop." } }
+    (px, py)
+}
+
+/// The two corners of the box that a call gives, as `on_screen` has them. `or` is what it could give instead.
+priv fn boxed(mut d: vial.desk.Desk, g: Given, or: str) -> (f32, f32, f32, f32) needs { lens.Host } fails { Refused } {
+    let (.Some(x), .Some(y), .Some(w), .Some(h), .Some(when)) = (g.number("x"), g.number("y"), g.number("w"), g.number("h"), g.number("seen_at")) else {
+        fail Refused { why: "Give a box with “x”, “y”, “w”, “h” and “seen_at”, or else $or." }
+    }
+    if w <= 0.0 || h <= 0.0 { fail Refused { why: "“w” and “h” have to be more than 0." } }
+    let (x0, y0) = on_screen(mut d, when, x, y)?
+    let (x1, y1) = on_screen(mut d, when, x + w, y + h)?
+    let c = d.edit.crop
+    if x1 <= c.x || y1 <= c.y || x0 >= c.x + c.w || y0 >= c.y + c.h { fail Refused { why: "That box lies beside the screen, on the backdrop." } }
+    (x0, y0, x1, y1)
+}
+
 priv fn Server.zoom(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
     let (a, b) = span(k, g)?
     let level = g.number("level") ?? 2.0
@@ -274,8 +300,7 @@ priv fn Server.zoom(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
         if !seen(d.edit, at) { fail Refused { why: "${range(at)} s is not in the video." } }
         let focus: reel.Focus = match where {
             (.Some(x), .Some(y), .Some(when)) => {
-                let (px, py) = on_screen(mut d, when, x, y)?
-                if px < 0.0 || px > 1.0 || py < 0.0 || py > 1.0 { fail Refused { why: "That point lies beside the screen, on the backdrop." } }
+                let (px, py) = upon(mut d, when, x, y)?
                 .At { x: px, y: py }
             }
             (.None, .None, _) => if d.pointed() { .Follow } else { .At { x: 0.5, y: 0.5 } }
@@ -290,34 +315,103 @@ priv fn Server.zoom(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
 }
 
 priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
-    if g.text("find") is .Some(what) {
+    let sought: Option<vial.desk.Sought> = if g.text("word") is .Some(w) { .Some(.Word(w)) } else if g.text("find") is .Some(what) { .Some(if what == "faces" { .Faces } else { .Secrets }) } else { .None }
+    if sought is .Some(what) {
+        let name = match what { .Word(w) => "“$w”", .Faces => "faces", .Secrets => "secrets" }
+        if what is .Word(w) && !reel.can_find(w) { fail Refused { why: "“word” needs at least two letters or digits. Vial reads Latin ones." } }
         s.open(k)?
         if !s.desk[0].searched {
             lens.Host.search(k.dir)
             let f = lens.Found { phase: lens.IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
             try {
-                s.wait { mut _ => lens.Host.searched(mut f); if f.phase == lens.WORKING { .Some(("Looking for $what", f.progress)) } else { .None } }?
+                s.wait { mut _ => lens.Host.searched(mut f); if f.phase == lens.WORKING { .Some(("Looking for $name", f.progress)) } else { .None } }?
             } catch { Stopped {} => { lens.Host.search_stop(); fail Stopped {} } }
             if f.phase != lens.DONE { fail Refused { why: "The recording cannot be read. Hide a box instead." } }
             s.desk[0].searched = true
         }
         // The host has read all of it, so this is over at once.
-        return Answer { text: s.change(k) { mut d => d.find(if what == "faces" { .Faces } else { .Secrets }); d.found(); noted(d) }? }
-    }
-    let (.Some(x), .Some(y), .Some(w), .Some(h), .Some(when)) = (g.number("x"), g.number("y"), g.number("w"), g.number("h"), g.number("seen_at")) else {
-        fail Refused { why: "Give a box with “x”, “y”, “w”, “h” and “seen_at”, or “find”." }
+        return Answer { text: s.change(k) { mut d => d.find(what.clone()); d.found(); noted(d) }? }
     }
     let (a, b) = span(k, g)?
     let text = s.change(k) { mut d =>
-        if w <= 0.0 || h <= 0.0 { fail Refused { why: "“w” and “h” have to be more than 0." } }
-        let (x0, y0) = on_screen(mut d, when, x, y)?
-        let (x1, y1) = on_screen(mut d, when, x + w, y + h)?
-        if x1 <= 0.0 || y1 <= 0.0 || x0 >= 1.0 || y0 >= 1.0 { fail Refused { why: "That box lies beside the screen, on the backdrop." } }
+        let (x0, y0, x1, y1) = boxed(mut d, g, "“find” or “word”")?
         let (l, t) = (std.num.max<f32>(x0, 0.0), std.num.max<f32>(y0, 0.0))
         d.edit.hide_over(reel.Span { a, b }, l, t, std.num.min<f32>(x1, 1.0) - l, std.num.min<f32>(y1, 1.0) - t)
         "hid a part of the screen for ${secs(b - a)} s"
     }?
-    s.with_picture(text, when)?
+    s.with_picture(text, g.number("seen_at") ?? a)?
+}
+
+priv fn Server.annotate(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
+    let (a, b) = span(k, g)?
+    let at = reel.Span { a, b }
+    if g.flag("remove") == .Some(true) {
+        return Answer { text: s.change(k) { mut d =>
+            let what = if g.text("words") is .Some(w) { "“${in_line(w)}”" } else { "words and arrows" }
+            let n = d.edit.wipe(at, g.text("words"))
+            if n == 0 { "there is nothing to take away at ${range(at)} s: $what" } else { "took away $what at ${range(at)} s" }
+        }? }
+    }
+    let text = s.change(k) { mut d => remark(mut d, at, g)? }?
+    s.with_picture(text, ((a + b) / 2.0 * 100.0).round() / 100.0)?
+}
+
+priv fn in_line(words: str) -> str { std.text.replace(words, "\n", " ") }
+
+/// Puts words or an arrow there as the editor's own tools do, which know a good size and colour.
+priv fn remark(mut d: vial.desk.Desk, at: reel.Span, g: Given) -> str needs { lens.Host } fails { Refused } {
+    if !seen(d.edit, at) { fail Refused { why: "${range(at)} s is not in the video." } }
+    let (.Some(x), .Some(y), .Some(when)) = (g.number("x"), g.number("y"), g.number("seen_at")) else { fail Refused { why: "Say where with “x”, “y” and “seen_at”." } }
+    let ink: Option<u32> = if g.text("colour") is .Some(c) { .Some(colour(c)?) } else { .None }
+    let _ = upon(mut d, when, x, y)?
+    let (i, did): (u64, str) = match (g.text("words"), g.number("to_x"), g.number("to_y")) {
+        (.Some(words), .None, .None) => {
+            if std.text.trim(words) == "" { fail Refused { why: "“words” is empty." } }
+            let i = d.put_words(x.to_f32(), y.to_f32())
+            let .Text(p) = d.edit.callouts[i].says.clone() else { return "" }
+            p.words = words.clone()
+            p.plate = g.flag("plate") ?? p.plate
+            if g.number("size") is .Some(size) {
+                if size < 2.0 || size > 40.0 { fail Refused { why: "“size” has to be 2 to 40." } }
+                p.size = std.num.clamp<f32>(size.to_f32() / 100.0 / d.window().h, reel.MIN_TYPE, reel.MAX_TYPE)
+            }
+            d.edit.callouts[i].says = .Text(move p)
+            d.set_words()
+            d.seat_words(i)
+            (i, "wrote “${in_line(words)}” on the screen")
+        }
+        (.None, .Some(to_x), .Some(to_y)) => {
+            let (tx, ty) = upon(mut d, when, to_x, to_y)?
+            let i = d.put_arrow(x.to_f32(), y.to_f32())
+            let .Arrow(p) = d.edit.callouts[i].says.clone() else { return "" }
+            d.edit.callouts[i].says = .Arrow(reel.Arrow { to_x: tx, to_y: ty, ..p })
+            (i, "put an arrow on the screen")
+        }
+        _ => fail Refused { why: "Give “words”, or an arrow with “to_x” and “to_y”. Words and an arrow are two calls." }
+    }
+    let c = d.edit.callouts[i].clone()
+    d.edit.remove_callout(i)
+    let _ = d.edit.add_callout(reel.Callout { at, rgb: ink ?? c.rgb, ..c })
+    "$did for ${secs(at.b - at.a)} s"
+}
+
+priv fn Server.crop(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
+    let all = g.flag("all") == .Some(true)
+    let text = s.change(k) { mut d =>
+        let c = reel.Crop {}
+        if !all {
+            let (x0, y0, x1, y1) = boxed(mut d, g, "“all”")?
+            let ((l, t), (r, b)) = (d.edit.crop.nearest(x0, y0), d.edit.crop.nearest(x1, y1))
+            c = reel.Crop.between(d.take, l, t, r, b)
+        }
+        if c == d.edit.crop { return if all { "all that was recorded shows already" } else { "that is what shows already" } }
+        d.begin()
+        d.recrop(c)
+        d.changing = false
+        if all { "showed all that was recorded again" } else { let (w, h) = c.pixels(d.take); "cropped the screen to $w × $h pixels" }
+    }?
+    let e = s.desk[0].edit.clone()
+    s.with_picture("$text Places that you measured before are elsewhere now.", g.number("seen_at") ?? (e.to_src(e.duration() / 2.0) * 100.0).floor() / 100.0)?
 }
 
 /// The nine places of the camera.
@@ -354,6 +448,7 @@ priv fn restyle(mut d: vial.desk.Desk, k: Kept, g: Given) -> str needs { std.sys
     if g.flag("captions") is .Some(on) { if on { heard(k, d)? }; d.edit.captions = on; did.push("the captions") }
     if g.flag("shortcuts") is .Some(on) { d.edit.keys.show = on; did.push("the shortcuts") }
     if g.flag("pointer") is .Some(on) { d.edit.pointer.show = on; did.push("the pointer") }
+    if g.flag("click_sound") is .Some(on) { d.choose(.ClickSound(on)); did.push("the sound of clicks") }
     if g.flag("clean_voice") is .Some(on) {
         if !d.take.mic { fail Refused { why: "“${k.name}” was recorded without a microphone." } }
         d.choose(.Clean(on))
@@ -383,13 +478,16 @@ priv fn filmed(k: Kept, d: vial.desk.Desk) fails { Refused } {
 priv fn backdrop(name: str) -> reel.Backdrop needs { std.sys.Fs, std.sys.Env } fails { Refused } {
     let all = reel.meshes()
     if all.find_index({ m => std.text.eq_ignore_ascii_case(m.name, name) }) is .Some(i) { return .Mesh { index: i.to_u32() } }
-    if name.starts_with("#") && name.len() == 7 {
-        let rgb = try { std.num.parse_u64_radix(std.text.replace(name, "#", ""), 16)? } catch { _ => fail Refused { why: "A colour is # and six digits, as #1D3A5F." } }
-        return .Color { rgb: rgb.to_u32() }
-    }
+    if name.starts_with("#") { return .Color { rgb: colour(name)? } }
     let path = from_home(name)
     if path.starts_with("/") && (try { std.sys.Fs.exists(path)? } catch { _ => false }) { return .Image { path } }
     fail Refused { why: "There is no backdrop “$name”. Take ${std.text.join([m.name.clone() for m in all], ", ")}, a colour as #1D3A5F, or the full path of a picture." }
+}
+
+priv fn colour(name: str) -> u32 fails { Refused } {
+    let rgb: Option<u64> = if name.starts_with("#") && name.len() == 7 { try { .Some(std.num.parse_u64_radix(std.text.replace(name, "#", ""), 16)?) } catch { _ => .None } } else { .None }
+    let .Some(x) = rgb else { fail Refused { why: "A colour is # and six digits, as #1D3A5F." } }
+    x.to_u32()
 }
 
 /// A path as a person writes it, where `~` is their folder.

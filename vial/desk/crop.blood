@@ -136,16 +136,21 @@ fn Desk.crop_accept(mut d: vial.desk.Desk) needs { lens.Host } {
     d.crop_leave()
     if c == d.edit.crop { return }
     d.begin()
-    let beside = d.stands_beside()
-    d.edit.recrop(d.take, d.events, c)
-    d.hug()
-    if beside { d.beside_again() }
+    d.recrop(c)
     // The automatic zooms are others now.
     d.pick = .None
     d.keep()
     d.send(false)
     // On the way back the video has to show what was chosen.
     d.crop.until = d.now + PATIENT
+}
+
+/// Shows only `c`, with the camera and the automatic zooms as they fit it. A step has begun.
+fn Desk.recrop(mut d: vial.desk.Desk, c: reel.Crop) {
+    let beside = d.stands_beside()
+    d.edit.recrop(d.take, d.events, c)
+    d.hug()
+    if beside { d.beside_again() }
 }
 
 /// Ends it, and what was chosen is gone.

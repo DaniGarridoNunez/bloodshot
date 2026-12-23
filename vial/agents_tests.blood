@@ -19,7 +19,7 @@ priv fn open_again() -> vial.App needs { lens.Host, std.sys.Fs, std.sys.Env, std
 }
 
 /// One turn of the app: what the editor has to save, and then a look at the file.
-priv fn turn(mut s: vial.App) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+priv fn turn(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let asked: Vec<vial.desk.Wish> = std.mem.take(mut s.desk[0].wishes)
     for w in move asked { if w is .Keep(e) { assert store(mut s, e) } }
     let _ = notice(mut s)
@@ -150,5 +150,18 @@ test "a save that the disk refuses loses nothing that either of them did" {
         assert store(mut s, mine)
         let e = vial.load(DEMO)?.edit
         assert e.clips.len() == 2 && e.look.pad == 0.2
+    }
+}
+
+test "words that an agent wrote can be taken hold of at once, and wait while the person crops" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        s.desk[0].update(.Crop(.Toggle), mut ui.Cmds.new<vial.desk.Msg>())
+        let _ = vial.agent.asks("annotate", "{\"from\":0,\"to\":4,\"words\":\"Here\",\"x\":0.5,\"y\":0.5,\"seen_at\":1}")
+        turn(mut s)
+        assert s.desk[0].edit.callouts.is_empty()
+        s.desk[0].update(.Crop(.Accept), mut ui.Cmds.new<vial.desk.Msg>())
+        turn(mut s)
+        assert s.desk[0].edit.callouts.len() == 1 && s.desk[0].callout_at(0.5, 0.5) is .Some(.Callout { i: 0, by: .Whole })
     }
 }

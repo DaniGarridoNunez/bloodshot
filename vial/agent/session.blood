@@ -48,8 +48,10 @@ fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Cl
     // The app may have given it another name since it was found, or put another one behind it.
     let take = try { reel.Take.decode(std.sys.Fs.read_text("${k.dir}/take.json")?)? } catch { _ => fail Refused { why: "“${k.name}” was just moved or renamed. Look at the recordings again." } }
     let events = try { reel.unpack_events(std.sys.Fs.read("${k.dir}/events.bin")?)? } catch { _ => [] }
-    let text = try { std.sys.Fs.read_text("${k.dir}/edit.json")? } catch { _ => reel.Edit.fresh(take, events).encode() }
-    let edit = try { reel.Edit.decode(text)? } catch { reel.Unreadable {} => fail Refused { why: "Another version of Vial wrote the edit of “${k.name}”. The person has to open it there." } }
+    // `vial.load` may have put one by that it could not read.
+    let lost = try { std.sys.Fs.exists("${k.dir}/edit${vial.UNREADABLE}")? } catch { _ => false }
+    let text = try { std.sys.Fs.read_text("${k.dir}/edit.json")? } catch { _ => if lost { "" } else { reel.Edit.fresh(take, events).encode() } }
+    let edit = try { reel.Edit.decode(text)? } catch { reel.Unreadable {} => fail Refused { why: "Vial cannot read how “${k.name}” was edited. What was hidden in it would show, so you can neither see nor change it. The person can open it in the Vial that edited it, or in this one, where the edit starts over." } }
     let same = s.desk.len() > 0 && s.desk[0].dir == k.dir && s.desk[0].take == take
     if !same {
         if s.desk.len() > 0 { lens.Host.close(); s.desk.clear() }
@@ -176,8 +178,18 @@ fn secs(t: f64) -> str {
     if part == 0 { "$whole" } else if part % 10 == 0 { "$whole.${part / 10}" } else { "$whole.${if part < 10 { "0" } else { "" }}$part" }
 }
 
-/// `did`, which begins with a plain letter, as a sentence of its own.
+/// `text` with a large or a small letter first.
+fn begun(text: str, large: bool) -> str {
+    let out = ""
+    for c in text.chars() {
+        if out != "" { out.push_char(c); continue }
+        out.push_char(c)
+        out = if large { std.text.upper(out) } else { std.text.lower(out) }
+    }
+    out
+}
+
+/// `did` as a sentence of its own.
 fn sentence(did: str) -> str {
-    let bytes = std.bytes.of_str(did)
-    if did == "" { "" } else { "${std.text.upper(std.text.from_utf8_lossy(bytes[0..1]))}${std.text.from_utf8_lossy(bytes[1..])}." }
+    if did == "" { "" } else { "${begun(did, true)}." }
 }

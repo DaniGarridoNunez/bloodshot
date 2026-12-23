@@ -229,7 +229,7 @@ pub fn load_settings() -> vial.Settings needs { std.sys.Fs, std.sys.Env } {
     try { std.json.decode<vial.Settings>(std.sys.Fs.read_text("${support()}/settings.json")?)? } catch { _ => { put_by("${support()}/settings"); vial.Settings {} } }
 }
 
-priv const UNREADABLE: str = "-unreadable.json"
+const UNREADABLE: str = "-unreadable.json"
 /// Moves a file that Vial cannot read out of the way of the next one it writes. A later Vial may have
 /// written it, and people keep their looks in it.
 priv fn put_by(name: str) needs { std.sys.Fs } {

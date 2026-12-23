@@ -67,7 +67,7 @@ priv fn store_alone(mut s: vial.App, e: reel.Edit) -> bool needs { std.sys.Fs } 
 }
 
 /// Takes in what an agent did to the open recording, once no hand is on it. True when there is something new to see.
-fn notice(mut s: vial.App) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn notice(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if s.desk.is_empty() || !s.desk[0].free() || !s.file.old(s.desk[0].dir) { return false }
     let l = try { vial.agent.lock()? } catch { std.sys.IoError { .. } => return false }
     defer std.sys.Fs.close_quiet(move l)
@@ -75,7 +75,7 @@ fn notice(mut s: vial.App) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Cloc
 }
 
 /// `notice`, for one who has the lock.
-fn take_in(mut s: vial.App) -> bool needs { std.sys.Fs } {
+fn take_in(mut s: vial.App) -> bool needs { lens.Host, std.sys.Fs } {
     let dir = s.desk[0].dir.clone()
     let opened = s.file.stamp == vial.Stamp {}
     // Before it is read, so that a later one is seen.

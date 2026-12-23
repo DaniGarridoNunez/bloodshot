@@ -502,11 +502,14 @@ icon, asks for no permission and ends when the agent's program does. Nothing of 
 
 - It is the editor without a window: the same `vial.desk.Desk`, the same `reel` functions, the same picture and
   export from `lens`. So an agent can do nothing to a recording that a person could not, and sees what they see.
-- Eleven tools. Every time is a second of the recording, which no cut moves. Where a second of the finished video
+- Thirteen tools. Every time is a second of the recording, which no cut moves. Where a second of the finished video
   is meant, it says so. A place is a share of the picture that `frame` gave, with the second at which it was taken,
-  because a model measures in the picture it sees. What goes wrong is said so that the next call is right.
+  because a model measures in the picture it sees. The server turns it into a share of the whole recorded picture,
+  whatever zoom, crop and border lie between the two. What goes wrong is said so that the next call is right.
 - The list of recordings gives their names, dates and lengths, and nothing of what is in them. A covered
-  part is covered in every picture it gives, and `look` does not say where on the screen covers are.
+  part is covered in every picture it gives, and `look` does not say where on the screen covers are. A recording
+  whose edit cannot be read is refused altogether, because what was hidden in it would show, until the person has
+  opened it in the app.
 - `server/discover` and the version from 2026-07-28 are answered as well as `initialize` and the four versions
   before it.
 - It cannot record. That needs the screen permission of the program that runs it, and a person who knows.
@@ -519,7 +522,8 @@ dies, and the app waits for a second at most.
   and inode, and takes in another one as one step with a line that says who did what and Undo beside it. As long as
   a hand or the keyboard is on the document it waits.
 - When both changed it, `reel.merge` puts both together: field by field against what they last agreed on. Where
-  both changed the same, the person's stays, and both are told. No cover is ever lost that way.
+  both changed the same, the person's stays, and both are told. No cover is ever lost that way, and words and
+  arrows of both are there unless both changed the same one.
 - What an agent did while the recording was closed is said when it opens, and Undo takes all of it back.
 - `undo` of an agent takes back what an agent did last and leaves what the person did since. It says so when the
   person changed the same thing, and does nothing then.

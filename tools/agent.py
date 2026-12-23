@@ -46,10 +46,16 @@ class Agent:
         self.p.stdin.close()
         return self.p.wait(5)
 
-def clock(path):
-    """The (frame time, clock) pairs of a video or a picture without a border. None is where nobody can read it."""
-    out = subprocess.check_output([sys.executable, "tools/stage/read.py", path, "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True)
+APP = 0.1527777, 0.1418979, 0.6944444, 0.7162041
+def clock(path, where=APP):
+    """The (frame time, clock) pairs of a video or a picture without a border, in which the app is `where`. None is
+    where nobody can read it."""
+    out = subprocess.check_output([sys.executable, "tools/stage/read.py", path, *map(str, where)], text=True)
     return [(float(t), None if c == "-" else float(c)) for t, c in (l.split() for l in out.splitlines())]
+def red(path, x, y):
+    """Whether a picture is red there."""
+    r, g, b = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-vf", f"crop=2:2:{x}*iw:{y}*ih,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    return r > 180 and g < 90 and b < 90
 def edit(): return json.load(open(f"{dir}/edit.json"))
 def until(done, seconds=5):
     """How long it took."""
@@ -63,12 +69,33 @@ def alone():
     json.dump({"language": "en-US", "words": [{"text": t, "a": a, "b": b} for t, a, b in said]}, open(words, "w"))
     a = Agent(VIAL_WORDS=words)
     tools = [t["name"] for t in a.ask("tools/list")["result"]["tools"]]
-    check(a.about["serverInfo"]["name"] == "vial" and tools == "recordings look frame transcribe cut zoom hide speed style undo export".split(), f"tools: {' '.join(tools)}")
+    check(a.about["serverInfo"]["name"] == "vial" and tools == "recordings look frame transcribe cut zoom hide annotate crop speed style undo export".split(), f"tools: {' '.join(tools)}")
     check(a.call("recordings") == "Clock, 2025-12-23 " + time.strftime("%H:%M", time.localtime(1766448000)) + ", 8 s", "the list has name, date and length")
 
     a.call("style", backdrop="#000000", padding=0, corners=0, shadow=0, pointer=False)
     a.call("frame", at=5)
     check(abs(clock(a.picture)[0][1] - 5) < 0.02, f"the picture of second 5 shows the clock at {clock(a.picture)[0][1]}")
+
+    first = edit()
+    told = a.call("crop", seen_at=5, **dict(zip("xywh", APP)))
+    check(told.startswith("Cropped the screen to 2400 × 1600 pixels.") and abs(clock(a.picture, (0, 0, 1, 1))[0][1] - 5) < 0.02, "a crop to the app shows all of it and nothing else")
+    a.call("hide", x=0, y=0.9, w=1, h=0.1, seen_at=5)
+    check(clock(a.picture, (0, 0, 1, 1))[0][1] is None, "what is hidden in the crop cannot be read")
+    a.call("crop", all=True, seen_at=5)
+    check(clock(a.picture)[0][1] is None and edit()["crop"] == first["crop"], "nor once all of the screen shows again")
+    for _ in range(3): a.call("undo")
+    check(edit() == first, "undo takes all three back")
+    a.call("annotate", words="Look\nhere", colour="#FF0000", x=0.5, y=0.5, size=10, seen_at=1, **{"from": 0, "to": 2})
+    check(red(a.picture, 0.5, 0.41) and not red(a.picture, 0.5, 0.3), "words stand on their plate where they were wanted")
+    a.call("annotate", colour="#FF0000", x=0.8, y=0.8, to_x=0.3, to_y=0.3, seen_at=1, **{"from": 0, "to": 2})
+    check(red(a.picture, 0.325, 0.309) and "\"Look\\nhere\"" in a.call("look"), "an arrow points where it was told to")
+    a.call("annotate", remove=True, **{"from": 0, "to": 2})
+    check(edit() == first, "and both go again")
+    start = time.time()
+    told = a.call("hide", word="budget")
+    check(told.startswith("Hid “budget” in ") and len(edit()["covers"]) > 0, f"{told} It took {time.time() - start:.1f} s")
+    a.call("undo")
+
     check("This um is Vial." in a.call("transcribe"), "what is said is written down")
     told = a.call("cut", every="um"), a.call("look")
     check(told[0].startswith("Took out 1 “um”.") and "0.2–0.6 This\n" in told[1] and "1.5–2.4 is Vial.\n" in told[1], "the um is cut")
@@ -127,7 +154,7 @@ def along():
     a.call("style", padding=0)
     whole, padded = edit()["clips"], edit()["look"]["pad"]
     # The hand is on Padding in the inspector from 5 to 6 seconds.
-    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 365 1300 365 1\n8.0 quit\n")
+    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 407 1300 407 1\n8.0 quit\n")
     start = time.time()
     with open(f"{home}/err.txt", "w") as err:
         vial = subprocess.Popen([app], stderr=err, env={**os.environ, "HOME": home, "VIAL_FAKE": "1", "VIAL_DRIVE": f"{home}/drive"})

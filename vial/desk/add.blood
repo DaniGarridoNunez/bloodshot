@@ -134,6 +134,7 @@ pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], 
     d.edit = e.clone()
     d.slide_from(d.old.clone())
     d.keep()
+    d.set_words()
     if grown {
         let p = vial.desk.Pick { lane: .Clips, i: n }
         d.pick = .Some(p)
