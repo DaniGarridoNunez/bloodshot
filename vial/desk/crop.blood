@@ -315,8 +315,8 @@ priv fn Desk.crop_pull(mut d: vial.desk.Desk, g: vial.desk.CropGrip, dx: f32, dy
 /// stay on the picture and as far apart as a crop has to be.
 priv fn pull_ends(a: f32, b: f32, side: f32, by: f32, size: u32) -> Pulled {
     if side == 0.0 {
-        let by = std.num.clamp<f32>(by, -a, 1.0 - b)
-        return Pulled { a: a + by, b: b + by, first: true, last: true }
+        let kept = std.num.clamp<f32>(by, -a, 1.0 - b)
+        return Pulled { a: a + kept, b: b + kept, first: true, last: true }
     }
     let least = reel.MIN_CROP.to_f32() / size.to_f32()
     let still = if side < 0.0 { b } else { a }
