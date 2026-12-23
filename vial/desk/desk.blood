@@ -22,7 +22,6 @@ pub struct Pick {
 @derive(Copy, Eq, Show)
 pub enum Touch { Down, Move, Up, Leave, Cancel }
 
-@derive(Eq, Show)
 pub enum Msg {
     /// A shortcut of the window. The control that was clicked last lets go of the keyboard, or the
     /// key would light it up.
@@ -62,6 +61,14 @@ pub enum Msg {
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
+    /// Turns words into a field to type in, which has this identity.
+    TypeOver(vial.desk.Words, ui.Id)
+    /// Puts the caret there, now that the field is drawn.
+    Caret(ui.Id)
+    Typed(std.Box<ui.FieldChange>)
+    /// Ends typing, and says whether to keep what was typed.
+    TypeEnd(bool)
+
     Page(vial.desk.Page)
     /// Shows or hides the camera settings few people change.
     More
@@ -85,6 +92,8 @@ pub enum Msg {
 pub enum Wish {
     /// The edit changed. Keep it.
     Keep(reel.Edit)
+    /// `Desk.take` has another name. Keep it, and say how it reads now in `Desk.name` and `Desk.file`.
+    Name
     /// Choose where the export goes. The argument is the suggested file name. Answered with `Msg.Target`.
     SaveAs(str)
     /// Choose a backdrop picture. Answered with `Msg.Image`.
@@ -102,6 +111,12 @@ pub struct Desk {
     pub take: reel.Take
     pub events: Vec<reel.Event>
     pub edit: reel.Edit
+    /// What the recording is called, in words.
+    pub name: str
+    /// What its files are called, without an ending.
+    pub file: str
+    /// It got another name, which its folder does not have yet.
+    pub renamed: bool = false
     pub wishes: Vec<vial.desk.Wish> = []
 
     past: reel.History = reel.History.new()
@@ -167,6 +182,7 @@ pub struct Desk {
     live: bool = false
 
     note: Option<vial.desk.Note> = .None
+    typing: Option<vial.desk.Typing> = .None
     /// The disk does not have the latest changes.
     unsaved: bool = false
     /// Closing has been asked for and waits for the disk, or for a second word.
@@ -177,7 +193,7 @@ pub struct Desk {
 pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) -> vial.desk.Desk needs { lens.Host } {
     lens.Host.open(dir, take.scale, take.cam_start, take.system, take.mic)
     vial.desk.Desk {
-        dir: dir.clone(), take: take.clone(), events: std.slice.to_vec(events), edit: e.clone(), old: e.clone(), sent: e.clone()
+        dir: dir.clone(), take: take.clone(), name: take.name.clone(), file: take.name.clone(), events: std.slice.to_vec(events), edit: e.clone(), old: e.clone(), sent: e.clone()
         ship: vial.desk.Ship {}
         deep: vial.desk.Spring { x: if e.covers.is_empty() { 0.0 } else { 1.0 } }
         axis: vial.desk.Axis.whole(e.duration(), 1360.0 - EDGE * 2.0)
@@ -190,7 +206,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
 
 pub fn Desk.pane(d: vial.desk.Desk) -> vial.kit.Pane<()> {
     vial.kit.Pane {
-        win: (), title: d.take.name.clone()
+        win: (), title: d.name.clone()
         spec: ui.app.WindowSpec { capacity: 2048, kind: .Standard {
             initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 1000.0, h: 660.0 }), toolbar: .Unified { sidebar_w: 0.0 }, close: .Ask
         } }
@@ -387,6 +403,10 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Menu(clip) => d.menu = clip
         .Pace { clip, speed } => { d.begin(); d.edit.set_speed(clip, speed); d.slide_from(d.old.clone()); d.keep(); d.menu = .None }
         .Nudge { part, by } => d.nudge(part, by)
+        .TypeOver(what, id) => { d.type_over(what); c.after(std.time.millis(1), .Caret(id)) }
+        .Caret(id) => c.focus(id)
+        .Typed(change) => d.typed(change.get())
+        .TypeEnd(keep) => { d.type_end(keep); c.focus(ui.Id.none()) }
         .Page(p) => { d.page = p; d.pick = .None }
         .More => d.more = !d.more
         .Turn { knob, to, hold } => {

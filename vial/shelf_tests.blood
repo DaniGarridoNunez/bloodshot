@@ -102,3 +102,31 @@ test "a recording that was cut short is made whole at the next launch" {
         assert vial.rescue(s) is .None
     }
 }
+
+test "a new name reads the same in Vial and in the Finder, and without one it is the day" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let p = sample()
+        p.dir = "/r/Recording 2026-01-02 at 10.00.00.vial"
+        std.sys.Fs.make_dir_all(p.dir)?
+        vial.save(p)?
+        p.take.name = "Launch: a/b"
+        assert vial.called(p.dir, p.take) == "Launch: a/b"
+        vial.follow(p.dir, p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.vial/take.json")? && !std.sys.Fs.exists(p.dir)?
+        // Nothing moves when it is right already.
+        vial.follow("/r/Launch- a-b.vial", p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.vial/take.json")?
+        p.take.name = ""
+        assert vial.called("/r/Launch- a-b.vial", p.take) == "Today at 00:00"
+        assert vial.stem("/r/Launch- a-b.vial", p.take).starts_with("Recording 1970-01-01 at")
+    }
+}
+
+test "a recording that Vial named is called by its day, and by its folder once the Finder renamed it" {
+    provide { std.sys.Clock.Fixed } {
+        let take = reel.Take { name: "Recording 2026-01-02 at 10.00.00", ..sample().take }
+        assert vial.called("/r/Recording 2026-01-02 at 10.00.00.vial", take).starts_with("Today at")
+        assert vial.stem("/r/Recording 2026-01-02 at 10.00.00.vial", take) == "Recording 2026-01-02 at 10.00.00"
+        assert vial.called("/r/Launch.vial", take) == "Launch" && vial.stem("/r/Launch.vial", take) == "Launch"
+    }
+}

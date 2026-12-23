@@ -54,6 +54,12 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     kept.motion = e.motion
                     changed = true
                 }
+                .Name => {
+                    try { std.sys.Fs.write_atomic("$dir/take.json", s.desk[i].take.encode())? } catch { _ => tell(mut r, mut s, .Desk(.Kept(false))) }
+                    s.desk[i].renamed = true
+                    title(mut s.desk[i])
+                    r.invalidate_all()
+                }
                 .SaveAs(name) => match (try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) })? } catch { _ => .None }) {
                     .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
                     .None => {}
@@ -66,6 +72,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Copy(path) => try { ui.desktop.clipboard_write_files([path])? } catch { _ => {} }
                 .Close => {
                     lens.Host.close()
+                    // Not earlier, because the host reads the movies from the folder.
+                    if s.desk[i].renamed { try { vial.follow(dir, s.desk[i].take)? } catch { _ => {} } }
                     s.desk.clear()
                     s.deck.recent = vial.recent()
                     match std.mem.replace(mut s.after, .Bar) {
@@ -94,10 +102,17 @@ pub fn browse(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs {
     if pick("Open", vial.movies(), ["vial"]) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
 }
 
-priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host } {
+priv fn edit(mut s: vial.App, move p: vial.Project) needs { lens.Host, std.sys.Clock } {
     s.deck.leave()
     s.desk.clear()
-    s.desk.push(vial.desk.Desk.open(p.dir, p.take, p.events, p.edit))
+    let d = vial.desk.Desk.open(p.dir, p.take, p.events, p.edit)
+    title(mut d)
+    s.desk.push(move d)
+}
+
+priv fn title(mut d: vial.desk.Desk) needs { std.sys.Clock } {
+    d.name = vial.called(d.dir, d.take)
+    d.file = vial.stem(d.dir, d.take)
 }
 
 priv fn pick(prompt: str, directory: str, kinds: Vec<str>) -> Option<str> needs { ui.desktop.Host } {

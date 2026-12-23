@@ -120,7 +120,7 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
         .Quality(q) => d.ship.quality = q
         .Start => {
             let kind = match d.ship.format { .Mp4 => "mp4", .Gif => "gif", .ProRes => "mov" }
-            d.wishes.push(.SaveAs("${d.take.name}.$kind"))
+            d.wishes.push(.SaveAs("${d.file}.$kind"))
         }
         .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready }
         .Reveal => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Reveal(path.clone())) }

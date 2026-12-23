@@ -666,3 +666,25 @@ test "shortcuts are offered only when some were pressed, and show on the video" 
         } })
     }
 }
+
+/// Types `text` over what the open field holds.
+priv fn write(mut d: vial.desk.Desk, text: str) needs { lens.Host } {
+    let had = if d.typing is .Some(t) { t.field.selection } else { ui.FieldSelection {} }
+    send(mut d, .Typed(std.Box.new(ui.FieldChange { operation: .Type, selection: had, text: text.clone() })))
+}
+
+test "a name can be typed over, and Escape leaves it as it was" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .TypeOver(.Name, ui.Id.none()))
+        write(mut d, "Oops")
+        send(mut d, .TypeEnd(false))
+        assert d.take.name == "Demo" && d.wishes.is_empty()
+        send(mut d, .TypeOver(.Name, ui.Id.none()))
+        write(mut d, "  Launch ")
+        send(mut d, .TypeEnd(true))
+        assert d.take.name == "Launch"
+        assert d.wishes.len() == 1 && d.wishes[0] is .Name
+        assert !d.past.can_undo()
+    }
+}
