@@ -30,9 +30,13 @@ priv const UNSEEN: f64 = 0.25
 priv const INSIDE: f64 = 0.6
 priv const GONE_AT: f64 = 0.95
 
-/// How much of the pointer is missed at `u` times the way from the middle of the view to its edge. A little of it is
-/// for being off the middle, so that a long stay in one place is framed well.
-priv fn unseen(u: f64) -> f64 { 0.05 * std.f64.min(u * u, 1.0) + std.f64.clamp((u - INSIDE) / (GONE_AT - INSIDE), 0.0, 1.0) }
+/// How much of the pointer is missed at `u` times the way from the middle of the view to its edge, when no place brings
+/// it closer than `best`. At the edge of the screen, where the Apple menu is, that is the edge of the view too. A little
+/// of it is for being off the middle, so that a long stay in one place is framed well.
+priv fn unseen(u: f64, best: f64) -> f64 {
+    let inside = std.f64.max(INSIDE, best)
+    0.05 * std.f64.min(u * u, 1.0) + std.f64.clamp((u - inside) / std.f64.max(GONE_AT - inside, 0.01), 0.0, 1.0)
+}
 
 /// From output second `from` on, the canvas point `x` is in the middle of the view.
 @derive(Copy)
@@ -103,8 +107,9 @@ priv fn in_picture(ev: reel.Event) -> bool { ev.x >= 0.0 && ev.x <= 1.0 && ev.y 
 /// Lets every spot pay for what it misses of the canvas point `x` from output second `a` to `b`.
 priv fn charge(mut pay: Vec<f64>, spots: Vec<f64>, half: f64, a: f64, b: f64, x: f64, price: f64) {
     let (from, to) = (std.f64.ceil(a * BEATS - 1e-6).to_u64(), std.num.min((b * BEATS + 1e-6).to_u64() + 1, pay.len() / SPOTS))
+    let best = std.f64.max(std.f64.max(spots[0] - x, x - spots[SPOTS - 1]) / half, 0.0)
     for s in 0..SPOTS {
-        let more = price / BEATS * unseen((x - spots[s]).abs() / half)
+        let more = price / BEATS * unseen((x - spots[s]).abs() / half, best)
         if more > 0.0 { for step in from..to { pay[step * SPOTS + s] += more } }
     }
 }

@@ -86,6 +86,20 @@ test "the left of the recording shows when the pointer works there, and then the
     for i in 1..frames.len() { assert frames[i].cx >= frames[i - 1].cx - 1e-5 }
 }
 
+test "the view goes to a click at the very edge of the screen, as on the Apple menu, and nowhere else shows it" {
+    let take = take_of(20.0)
+    for (x, aspect) in [(0.004f32, reel.Aspect.Tall), (0.996, .Tall), (0.0, .Portrait), (1.0, .Classic)] {
+        let away: f32 = if x < 0.5 { 0.8 } else { 0.2 }
+        let events = [event(0.0, reel.MOVE, away, 0.5), event(9.5, reel.MOVE, x, 0.01), event(10.0, reel.DOWN, x, 0.01), event(10.1, reel.UP, x, 0.01), event(12.0, reel.MOVE, away, 0.5)]
+        let e = filled(take, events, aspect)
+        e.zooms = []
+        let frames = reel.bake(take, events, e, 60)
+        let seen = drawn_at(take, e, frames[600], x)
+        assert seen > -0.002 && seen < 1.002
+        assert drawn_at(take, e, frames[0], away) > 0.0 && drawn_at(take, e, frames[0], away) < 1.0
+    }
+}
+
 test "whatever the pointer does, no side of the recording is passed and a click is in sight before it happens" (seed: u64) {
     let r = std.rand.seeded(seed)
     let take = take_of(60.0)
@@ -109,8 +123,9 @@ test "whatever the pointer does, no side of the recording is passed and a click 
         // Nobody can be calm and in two places within a second.
         if k + 1 < clicks.len() && clicks[k + 1].t < ev.t + 1.5 { continue }
         for before in [0.0f64, 0.15] {
-            // A zoom shows so little that it comes along with the pointer.
-            if before > 0.0 && !e.zooms.is_empty() { continue }
+            // A zoom shows so little that it comes along with the pointer, and right after another click there is no
+            // time to be early.
+            if before > 0.0 && (!e.zooms.is_empty() || (k > 0 && ev.t < clicks[k - 1].t + 1.5)) { continue }
             let f = frames[std.num.min(((ev.t - before) * 60.0).to_u64(), frames.len() - 1)]
             let x = drawn_at(take, e, f, ev.x)
             let bad = if x >= 0.0 && x <= 1.0 { "" } else { "the click at ${ev.t} is at $x of the video $before s before" }
