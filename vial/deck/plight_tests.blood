@@ -124,3 +124,31 @@ test "a recording asks for a microphone that Vial may not use any more" {
         assert calls().contains("ask 2")
     }
 }
+
+test "a new Mac says one thing at a time: the screen, then nothing until a device is picked" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => { w.screen = lens.UNKNOWN; w.camera = lens.UNKNOWN; w.mic = lens.UNKNOWN } })
+        let d = a_deck(Prefs {})
+        assert d.notice() is .Some(n) && n.go == "Allow" && n.back == ""
+        did(mut d, [.Go])
+        assert calls() == ["ask 0"]
+        lens.Fake.world({ mut w => w.screen = lens.DENIED })
+        d.tick(2.0)
+        assert d.notice() is .Some(n) && n.go == "Open Settings"
+        lens.Fake.world({ mut w => w.screen = lens.GRANTED })
+        d.tick(3.0)
+        assert d.stage == .Ready(.Bare) && d.notice() is .None && said(d) == ""
+        assert calls() == ["ask 0"]
+    }
+}
+
+test "a Mac without a camera or a microphone says what to do, and nothing is marked as chosen" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        lens.Fake.world({ mut w => { w.cameras.clear(); w.mics.clear(); w.gen += 1 } })
+        d.tick(2.0)
+        assert [r.label.clone() for r in d.rows(.Camera)] == ["Connect a camera to use it here"]
+        assert [r.label.clone() for r in d.rows(.Mic)] == ["Connect a microphone to use it here"]
+        assert !d.rows(.Mic)[0].on
+    }
+}

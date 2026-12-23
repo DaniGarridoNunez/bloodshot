@@ -206,6 +206,7 @@ static NSArray<NSData *> *list_devices(uint32_t what) {
         discoverySessionWithDeviceTypes:types mediaType:media(what) position:AVCaptureDevicePositionUnspecified].devices;
     NSString *first = [AVCaptureDevice defaultDeviceWithMediaType:media(what)].uniqueID;
     NSMutableArray *out = NSMutableArray.new;
+    if (fake(@"alone")) found = @[];
     for (AVCaptureDevice *d in found) {
         NSData *row = device(d.uniqueID, d.localizedName);
         [d.uniqueID isEqual:first] ? [out insertObject:row atIndex:0] : [out addObject:row];
