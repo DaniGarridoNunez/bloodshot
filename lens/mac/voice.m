@@ -180,13 +180,13 @@ static float true_peak(const float *v) {
 
 @implementation Voice {
     int folder;                // Held open: the take can get another name, and its old one can go to another take.
-    AVAssetTrack *from;
+    CMPersistentTrackID mic;
     dispatch_group_t work;
     _Atomic uint32_t phase;
     _Atomic float progress;
 }
 
-+ (instancetype)of:(AVAssetTrack *)mic in:(NSString *)folder {
++ (instancetype)of:(AVAssetTrack *)track in:(NSString *)folder {
     // A take that is opened again while its voice is being made gets the one that is on its way.
     static NSMapTable<NSNumber *, Voice *> *known;
     static dispatch_once_t once;
@@ -200,12 +200,11 @@ static float true_peak(const float *v) {
         Voice *v = [known objectForKey:@(st.st_ino)];
         if (v) {
             close(fd);
-            @synchronized (v) { if (v->phase != WORKING) v->from = mic; }
             return v;
         }
         v = [[Voice alloc] init];
         v->folder = fd;
-        v->from = mic;
+        v->mic = track.trackID;
         v->work = dispatch_group_create();
         if (!faccessat(fd, "voice.m4a", R_OK, 0)) [v load];
         [known setObject:v forKey:@(st.st_ino)];
@@ -215,24 +214,28 @@ static float true_peak(const float *v) {
 
 - (void)dealloc { close(folder); }
 
-// Where the clean voice is or will be, whatever the take is called by now.
-- (NSString *)file {
+// Where the take is, whatever it is called by now.
+- (NSString *)place {
     char path[PATH_MAX];
-    if (fcntl(folder, F_GETPATH, path) == -1) return nil;
-    return [@(path) stringByAppendingPathComponent:@"voice.m4a"];
+    return fcntl(folder, F_GETPATH, path) == -1 ? nil : @(path);
 }
 
-- (bool)load {
-    NSString *file = self.file;
-    if (!file) return false;
-    AVURLAsset *a = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:file]];
+static NSArray<AVAssetTrack *> *heard(AVAsset *asset) {
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    __block AVAssetTrack *first;
-    [a loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *found, NSError *e) {
-        first = found.firstObject;
+    __block NSArray<AVAssetTrack *> *all;
+    [asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *found, NSError *e) {
+        all = found;
         dispatch_semaphore_signal(done);
     }];
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    return all;
+}
+
+- (bool)load {
+    NSString *place = self.place;
+    if (!place) return false;
+    AVURLAsset *a = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:[place stringByAppendingPathComponent:@"voice.m4a"]]];
+    AVAssetTrack *first = heard(a).firstObject;
     self.asset = a;
     self.track = first;
     if (first) phase = DONE;
@@ -250,10 +253,14 @@ static float true_peak(const float *v) {
     dispatch_group_async(work, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error;
         // On the take's volume, and the system empties it after a crash.
-        NSString *file = self.file;
-        NSURL *room = file ? [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:file] create:YES error:&error] : nil;
+        NSString *place = self.place;
+        NSURL *room = place ? [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:place] create:YES error:&error] : nil;
         NSString *made = [room.path stringByAppendingPathComponent:@"voice.m4a"];
-        if (room) error = [self clean:room into:made];
+        // Once more where the take is by now, if it moved before the recording was open.
+        for (bool more = room; more;) {
+            error = [self clean:place in:room into:made];
+            more = error && ![place isEqual:self.place] && (place = self.place);
+        }
         bool ok = room && !error && !renameat(AT_FDCWD, made.fileSystemRepresentation, self->folder, "voice.m4a") && [self load];
         if (room) [NSFileManager.defaultManager removeItemAtURL:room error:NULL];
         if (ok) return;
@@ -271,9 +278,13 @@ static float true_peak(const float *v) {
     return (Job) { .bytes = phase == DONE && !fstatat(folder, "voice.m4a", &st, 0) ? st.st_size : 0, .phase = phase, .progress = phase == DONE ? 1 : progress };
 }
 
-// Makes `made`, with room for its own files in `room`. Returns what went wrong, or nil.
-- (NSError *)clean:(NSURL *)room into:(NSString *)made {
-    NSError *error;
+// Makes `made` from the take at `place`, with room for its own files in `room`. Returns what went wrong, or nil.
+- (NSError *)clean:(NSString *)place in:(NSURL *)room into:(NSString *)made {
+    NSError *error, *unread = [NSError errorWithDomain:NSPOSIXErrorDomain code:EIO userInfo:nil];
+    AVURLAsset *take = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:[place stringByAppendingPathComponent:@"screen.mov"]]];
+    AVAssetTrack *from;
+    for (AVAssetTrack *t in heard(take)) if (t.trackID == mic) from = t;
+    if (!from) return unread;
     AVAudioFormat *plain = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:RATE channels:1];
     size_t samples = (size_t)ceil(CMTimeGetSeconds(CMTimeRangeGetEnd(from.timeRange)) * RATE), blocks = samples / CHUNK + 1, ticks = blocks * BLOCK;
 
@@ -322,7 +333,7 @@ static float true_peak(const float *v) {
     }
     vDSP_biquad_DestroySetup(filter);
     [engine stop];
-    if (!ok) return error ?: [NSError errorWithDomain:NSPOSIXErrorDomain code:EIO userInfo:nil];
+    if (!ok) return error ?: unread;
 
     // The gain, as a line through a point for each tick.
     even(power, blocks, gain);
@@ -367,7 +378,7 @@ static float true_peak(const float *v) {
     // Closing the file writes its table. What went wrong there shows when it is opened again.
     out = nil;
     out = [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:made] error:&error];
-    return (size_t)out.length == samples ? nil : error ?: [NSError errorWithDomain:NSPOSIXErrorDomain code:EIO userInfo:nil];
+    return (size_t)out.length == samples ? nil : error ?: unread;
 }
 
 @end

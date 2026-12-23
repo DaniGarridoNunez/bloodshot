@@ -82,8 +82,8 @@ typedef struct {
 @interface Voice : NSObject
 @property (atomic, readonly) AVAssetTrack *track; // Nil until it is made.
 @property (atomic, readonly) Job job;
-// `mic` is the track as recorded. Blocks for a moment when the voice was made before.
-+ (instancetype)of:(AVAssetTrack *)mic in:(NSString *)folder;
+// `track` is the microphone as recorded. Blocks for a moment when the voice was made before.
++ (instancetype)of:(AVAssetTrack *)track in:(NSString *)folder;
 // Starts making it, the first time.
 - (void)make;
 // The same, and once more after it failed.

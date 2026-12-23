@@ -1357,9 +1357,12 @@ static void strip_and_wave(void) {
     double t0 = clock_now();
     lens_strip(N, W, H);
     __block double first = 0;
-    spin(5, ^bool {
+    // Over when nothing came for a second and a half.
+    __block double last = t0;
+    spin(20, ^bool {
         int32_t i = lens_strip_take(rgba, W * H * 4);
-        if (i < 0) return clock_now() - t0 > 2;
+        if (i < 0) return clock_now() - last > 1.5;
+        last = clock_now();
         if (++count == N) first = clock_now() - t0;
         // RGBA, so the red patch has red first. Numbers are 4 pixels a square here.
         int n = 0;
