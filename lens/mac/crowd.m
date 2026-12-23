@@ -150,6 +150,14 @@ static void paste(CVPixelBufferRef from, Clipping c, CVPixelBufferRef to, CGRect
     vImageTableLookUp_Planar8(&d[0], &d[0], table, kvImageNoFlags);
 }
 
+// The face of a profile picture, as large as it must be for its cover to hide all of the picture. A cover beside
+// which an ear can be seen looks like a mistake. `reel/hide.blood` adds 0.3 of the width at each side, half of the
+// height above and a quarter below.
+static CGRect middle(Clipping c) {
+    double all = c.side * 1.2, w = all / 1.6, h = all / 1.75;
+    return CGRectMake(c.x - c.side * 0.1 + w * 0.3, c.y - c.side * 0.1 + h * 0.5, w, h);
+}
+
 // Adds a face, or makes one of two that are the same: a square that clippings through a face finds a part of it.
 static void add(NSMutableData *faces, CGRect f) {
     CGRect *all = faces.mutableBytes;
@@ -217,7 +225,9 @@ static void add(NSMutableData *faces, CGRect f) {
                 CGRect at = place(i, across);
                 Clipping c = all[from + i];
                 double k = c.side / at.size.width;
-                add(faces, CGRectMake(c.x + (b.origin.x - at.origin.x) * k, c.y + (b.origin.y - at.origin.y) * k, b.size.width * k, b.size.height * k));
+                CGRect face = CGRectMake(c.x + (b.origin.x - at.origin.x) * k, c.y + (b.origin.y - at.origin.y) * k, b.size.width * k, b.size.height * k);
+                if (LOOKS[look].kind == 0) face = CGRectUnion(face, middle(c));
+                add(faces, face);
             }
             for (int i = 0; i < count; i++) if (!seen[i]) [without appendBytes:&all[from + i] length:sizeof *all];
         }
