@@ -10,14 +10,30 @@ priv struct Rect {
     h: f64
 }
 
-/// The recorded picture: whole, centred, and as large as the padding lets it be.
+/// Width of a device's edge as a share of the picture's shorter side.
+priv const BEZEL: f32 = 0.036
+
+/// Width of the edge around the picture as a share of the picture's height.
+priv fn bezel_of(take: reel.Take, look: reel.Look) -> f32 {
+    match look.bezel { .None => 0.0, .Device => BEZEL * std.f32.min(take.w.to_f32() / take.h.to_f32(), 1.0) }
+}
+
+/// The recorded picture: whole, centred, and as large as the padding and its bezel let it be.
 priv fn card_of(take: reel.Take, look: reel.Look) -> Rect {
     let wide = reel.aspect(take, look)
     let ratio = take.w.to_f32() / take.h.to_f32()
     let pad = 2.0 * look.pad * std.f32.min(wide, 1.0)
-    let h = std.f32.min(1.0 - pad, (wide - pad) / ratio)
+    let bezel = 2.0 * bezel_of(take, look)
+    let h = std.f32.min((1.0 - pad) / (1.0 + bezel), (wide - pad) / (ratio + bezel))
     let (w, h) = ((h * ratio / wide).to_f64(), h.to_f64())
     Rect { x: (1.0 - w) / 2.0, y: (1.0 - h) / 2.0, w, h }
+}
+
+/// The picture with its bezel around it.
+priv fn body_of(take: reel.Take, look: reel.Look) -> Rect {
+    let (card, wide) = (card_of(take, look), reel.aspect(take, look).to_f64())
+    let bezel = bezel_of(take, look).to_f64() * card.h
+    Rect { x: card.x - bezel / wide, y: card.y - bezel, w: card.w + 2.0 * bezel / wide, h: card.h + 2.0 * bezel }
 }
 
 /// One recorded point as a share of canvas height.
@@ -26,13 +42,26 @@ priv fn point_of(take: reel.Take, look: reel.Look) -> f32 { card_of(take, look).
 /// Corner radius of the picture, a share of canvas height.
 priv fn radius_of(take: reel.Take, look: reel.Look) -> f32 {
     let card = card_of(take, look)
+    if look.bezel == .Device { return look.radius * point_of(take, look) }
     let margin = std.f64.min(card.x * reel.aspect(take, look).to_f64(), card.y).to_f32()
     // A picture that reaches the edge of the canvas has no corners to round.
     std.f32.min(look.radius * point_of(take, look), 2.0 * margin)
 }
 
+/// How a recording looks before anybody chose anything. A phone lies on a wide canvas with room around
+/// it and beside it.
+priv fn first_look(take: reel.Take) -> reel.Look {
+    if take.source != .Phone { return reel.Look {} }
+    let (short, long) = (std.num.min<u32>(take.w, take.h).to_f32(), std.num.max<u32>(take.w, take.h).to_f32())
+    // The displays' own corners: a seventh of the width of a phone without a home button, hardly any
+    // on the others and on tablets.
+    let corner: f32 = if long > 1.9 * short { 0.14 } else { 0.022 }
+    reel.Look { aspect: .Wide, pad: 0.1, radius: corner * short / take.scale, bezel: .Device }
+}
+
 pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
-    let take = take.through(e.crop)
+    let crop = e.crop
+    let (take, e) = (take.through(crop), e.through(take))
     let card = card_of(take, e.look)
     // Shows until a backdrop image has loaded, and when it can't be.
     let dark = rgba(0x101014, 1.0)
@@ -74,7 +103,8 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
         aspect: reel.aspect(take, e.look)
         cam_back: match e.camera.back { .Keep => reel.CAM_KEEP, .Blur => reel.CAM_BLUR, .Remove => reel.CAM_REMOVE }
         cam_color: e.camera.tone.color
-        crop: std.simd.f32x4.from_array([e.crop.x, e.crop.y, e.crop.w, e.crop.h])
+        crop: std.simd.f32x4.from_array([crop.x, crop.y, crop.w, crop.h])
+        bezel: bezel_of(take, e.look) * card.h.to_f32()
     }
 }
 

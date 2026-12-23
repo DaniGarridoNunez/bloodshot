@@ -160,3 +160,58 @@ test "shortcuts and captions reach the host as one list in the order of the vide
         } })
     }
 }
+
+/// The same recording heard as Spanish.
+priv const DICHO: str = "{\"language\":\"es-ES\",\"words\":[{\"a\":2,\"b\":2.9,\"text\":\"Esto\"},{\"a\":3,\"b\":3.9,\"text\":\"va.\"}]}"
+
+test "words that were heard as nothing leave the ones there are" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        let before = d.edit.clone()
+        d.wishes.clear()
+        send(mut d, .Prose(.Read("{\"language\":\"es-ES\",\"words\":[]}")))
+        assert d.prose.text.words.len() == 8 && d.edit == before && d.prose.writing is .Failed(_)
+        // The host has written over the file.
+        assert d.wishes.len() == 1 && d.wishes[0] is .Write { path, text } && path == "/t.vial/words.json" && text == SAID
+        send(mut d, .Prose(.Stop))
+        assert d.prose.reads()
+    }
+}
+
+test "another language takes the corrections of the first with it, and undo brings both back" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        d.edit.correct(d.prose.text.words[1], "was")
+        d.prose.respell(d.edit)
+        let before = d.edit.clone()
+        d.wishes.clear()
+        send(mut d, .Prose(.Read(DICHO)))
+        assert d.prose.shown == ["Esto", "va."] && d.edit.fixes.is_empty() && d.edit.captions
+        assert d.note is .Some(n) && n.offer is .Undo
+        d.wishes.clear()
+        send(mut d, .Undo)
+        d.tick(2.2)
+        assert d.edit == before && d.prose.shown[1] == "was" && d.prose.shown.len() == 8
+        assert d.wishes.any({ w => w is .Write { text, .. } && text == SAID })
+        send(mut d, .Prose(.Wrote(true)))
+        assert d.note is .None
+        send(mut d, .Redo)
+        d.tick(2.3)
+        assert d.prose.shown == ["Esto", "va."]
+    }
+}
+
+test "words that come during a drag wait for its end" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Down })
+        send(mut d, .Prose(.Read(SAID)))
+        d.tick(2.0)
+        assert d.changing && !d.prose.has() && d.wishes.is_empty()
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        d.tick(2.1)
+        assert d.prose.has() && d.edit.captions && d.edit.look.pad == 0.1
+        send(mut d, .Undo)
+        assert !d.edit.captions && d.edit.look.pad == 0.1
+    }
+}

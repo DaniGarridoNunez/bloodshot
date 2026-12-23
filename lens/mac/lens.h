@@ -62,6 +62,8 @@ size_t lens_edges(Edge *out, size_t cap);
 
 void lens_strip(uint32_t n, uint32_t w, uint32_t h);
 int32_t lens_strip_take(uint8_t *rgba, size_t cap);
+void lens_portraits(double at, const Style *styles, size_t n, uint32_t w, uint32_t h);
+int32_t lens_portrait_take(uint8_t *rgba, size_t cap);
 bool lens_wave(uint32_t track, float *out, size_t n);
 bool lens_picture(Bytes path, size_t n, uint32_t w, uint32_t h, uint8_t *rgba, size_t cap);
 

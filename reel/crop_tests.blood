@@ -98,7 +98,7 @@ test "covers stay on what they cover" {
     let box = reel.Cover { at: span(1.0, 2.0), kind: .Blur, x: 0.2, y: 0.3, w: 0.2, h: 0.1 }
     e.covers = [box, reel.Cover { kind: .Loupe, ..box }, reel.Cover { x: 0.7, ..box }, reel.Cover { x: 0.26, ..box }]
     e.crop = reel.Crop.between(take, 0.25, 0.25, 0.65, 0.65)
-    let seen = e.through()
+    let seen = e.through(take)
     // The third one lies outside.
     assert [c.kind for c in seen.covers] == [.Blur, .Loupe, .Blur] && seen.crop.whole()
     let sides: Vec<(f32, f32)> = [(0.2, 0.4), (0.25, 0.4), (0.26, 0.46)]
@@ -159,4 +159,32 @@ test "baking near the playhead looks through the crop as well" {
     e.recrop(take, events, reel.Crop.between(take, 0.1, 0.2, 0.7, 0.9))
     reel.bake_near(take, events, e, 60, 45.0, mut frames)
     assert frames[45 * 60] == reel.bake(take, events, e, 60)[45 * 60]
+}
+
+test "the edge of a phone goes around what shows, in the proportions it had" {
+    let take = reel.Take { w: 1178, h: 2556, scale: 3.0, source: .Phone, ..take_of(5.0) }
+    let e = reel.Edit.fresh(take, [])
+    let whole = reel.style(take, e)
+    // Without the bar at the top it is as wide as before, so its corners are as round.
+    e.crop = reel.Crop.between(take, 0.0, 0.1, 1.0, 1.0)
+    let less = reel.style(take, e)
+    assert e.look.radius == reel.Edit.fresh(take, []).look.radius
+    let (w, tall, wide) = (whole.card.to_array()[2], whole.card.to_array()[3], less.card.to_array()[2])
+    assert wide > w && less.card.to_array()[3] < tall + 1e-6
+    for (was, now) in [(whole.radius, less.radius), (whole.bezel, less.bezel)] { assert (now / wide - was / w).abs() < 1e-4 }
+    // A small part has small corners, or they would cut off what somebody chose.
+    e.crop = reel.Crop.between(take, 0.0, 0.0, 0.25, 0.2)
+    let part = reel.style(take, e)
+    assert (part.radius / part.card.to_array()[2] - whole.radius / w).abs() < 1e-3
+}
+
+test "beside the camera a cropped screen is as large as one that was recorded so" {
+    let take = take_of(10.0)
+    let e = bare(take)
+    e.scenes = [reel.Scene { at: span(2.0, 8.0), shot: .Side }]
+    e.look.aspect = .Wide
+    let c = reel.Crop.between(take, 0.0, 0.0, 0.4, 1.0)
+    let small = reel.bake(take.through(c), [], e, 60)[300]
+    e.crop = c
+    assert reel.bake(take, [], e, 60)[300] == small
 }

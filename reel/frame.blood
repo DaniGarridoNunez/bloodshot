@@ -99,4 +99,6 @@ pub struct Style {
     pub cam_back: u32
     /// `Tone.color`.
     pub cam_color: f32
+    /// Width of the dark edge around the picture, a share of canvas height. 0 for none.
+    pub bezel: f32
 }

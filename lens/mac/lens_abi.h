@@ -105,6 +105,7 @@ typedef struct Style {
     float aspect;
     uint32_t cam_back;
     float cam_color;
+    float bezel;
 } Style;
 _Static_assert(sizeof(Style) == 240, "Style: size");
 _Static_assert(_Alignof(Style) == 16, "Style: align");
@@ -133,6 +134,7 @@ _Static_assert(offsetof(Style, ring) == 216, "Style.ring: offset");
 _Static_assert(offsetof(Style, aspect) == 220, "Style.aspect: offset");
 _Static_assert(offsetof(Style, cam_back) == 224, "Style.cam_back: offset");
 _Static_assert(offsetof(Style, cam_color) == 228, "Style.cam_color: offset");
+_Static_assert(offsetof(Style, bezel) == 232, "Style.bezel: offset");
 
 typedef struct Face {
     double t;

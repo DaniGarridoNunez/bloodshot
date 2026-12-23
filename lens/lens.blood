@@ -30,15 +30,18 @@ pub const DEAD: u32 = 4u32
 pub const DISPLAY: u32 = 0u32
 pub const WINDOW: u32 = 1u32
 pub const AREA: u32 = 2u32
+/// An iPhone or iPad on the cable.
+pub const PHONE: u32 = 3u32
 
 /// Something that can be recorded. Rects are points from the top left of the main display, y down.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Target {
-    /// `CGDirectDisplayID` or `CGWindowID`.
+    /// `CGDirectDisplayID` or `CGWindowID`. For `PHONE`, a number that this device always has.
     pub id: u64
     pub kind: u32
     /// Windows only: the display it is mostly on.
     pub display: u32
+    /// All 0 for `PHONE`: it lies on no display, and its size shows only once it is recorded.
     pub x: f32
     pub y: f32
     pub w: f32
@@ -76,7 +79,7 @@ pub struct Device {
 /// What to record.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Capture {
-    /// The display or window. For `AREA`, the display it is on.
+    /// The display, window or phone. For `AREA`, the display it is on.
     pub id: u64
     pub kind: u32
     pub fps: u32 = 60
@@ -85,9 +88,9 @@ pub struct Capture {
     pub y: f32 = 0.0
     pub w: f32 = 0.0
     pub h: f32 = 0.0
-    /// 1 records what the Mac plays.
+    /// 1 records what the Mac plays, or the phone.
     pub system: u32 = 0
-    /// 1 leaves out notifications and the widgets on the desktop. Not for `WINDOW`, which has none.
+    /// 1 leaves out notifications and the widgets on the desktop. Not for `WINDOW` and `PHONE`.
     pub quiet: u32 = 0
     /// 1 keeps a track for the microphone, which may still be opening, or come back later.
     pub mic: u32 = 0
@@ -96,7 +99,8 @@ pub struct Capture {
 
 /// `Rec.phase`.
 pub const IDLE: u32 = 0u32
-/// Asked to start, no picture yet.
+/// Asked to start, no picture yet. That ends after 6 seconds at most, but for a phone, which gives
+/// nothing until somebody unlocks it and trusts this Mac.
 pub const STARTING: u32 = 1u32
 pub const ROLLING: u32 = 2u32
 pub const PAUSED: u32 = 3u32
@@ -316,11 +320,11 @@ pub service Host {
     /// Moves a file or folder to the Trash. False when it is still where it was.
     fn trash(path: str) -> bool
 
-    /// Starts listing displays, windows, cameras and microphones.
+    /// Starts listing displays, windows, phones, cameras and microphones. A phone comes some seconds after the first.
     fn scan()
     /// Changes each time a scan ends or a device comes or goes.
     fn scan_gen() -> u64
-    /// Displays first (main one first), then windows front to back. Returns how many were written.
+    /// Displays first (main one first), then windows front to back, then phones. Returns how many were written.
     fn targets(mut out: [lens.Target]) -> u64
     /// `what` is `CAMERA` or `MIC`. The system default comes first.
     fn devices(what: u32, mut out: [lens.Device]) -> u64
@@ -341,13 +345,14 @@ pub service Host {
 
     /// Records into the folder `dir`, which exists and is empty: `screen.mov`, `camera.mov`,
     /// `cursor-<n>.png`, `cursors.txt` and `events.part`, the rows of `rec_events` so far. What is
-    /// there can be used even if Vial dies.
+    /// there can be used even if Vial dies. A phone has no pointer, so there are no files for it and no
+    /// event but marks. It keeps the size of its first picture when it is turned.
     fn rec_start(c: lens.Capture, dir: str)
     fn rec_pause(on: bool)
     fn rec_stop()
     /// Stops and removes the folder.
     fn rec_cancel()
-    /// Adds a `reel.MARK` at the pointer now. Does nothing while paused or not recording.
+    /// Adds a `reel.MARK` at the pointer now, or in the middle of a phone. Does nothing while paused or not recording.
     fn rec_mark()
     fn rec(mut out: lens.Rec)
     /// Events from index `from` on, oldest first. Returns how many were written.
@@ -407,6 +412,12 @@ pub service Host {
     fn strip(n: u32, w: u32, h: u32)
     /// Writes the next finished one as RGBA8 and returns its index, or -1 when none is ready.
     fn strip_take(mut rgba: [u8]) -> i32
+    /// Starts making the camera picture of output second `at` once with each of `styles`, `w` by `h` pixels:
+    /// framed, mirrored and toned as they say, without a shape, and with what is behind the person. None
+    /// before `player` says it is ready.
+    fn portraits(at: f64, styles: [reel.Style], w: u32, h: u32)
+    /// As `strip_take`, for `portraits`.
+    fn portrait_take(mut rgba: [u8]) -> i32
     /// Fills `out` with loudness 0..1 spread evenly over the whole take. False until it is known.
     fn wave(track: u32, mut out: [f32]) -> bool
     /// The picture file at `path`, filling `w` by `h` pixels, as RGBA8. False when it cannot be read.

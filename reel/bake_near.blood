@@ -11,18 +11,18 @@ priv const PAST: f64 = 10.0
 
 /// Writes what `bake` gives around output second `at` into `frames`, which hold an earlier bake. The
 /// rest of them stays as it was, as many as the video has now.
-pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, at: f64, mut frames: Vec<reel.Frame>) {
+pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, at: f64, mut frames: Vec<reel.Frame>, faces: Vec<reel.Face> = []) {
     let rate = fps.to_f64()
     let n = count(e, rate)
     let first = (e.to_out(begun(e, e.to_src(at - LOOK_BACK))) * rate).to_u64()
     let end = std.num.min(((at + LOOK_ON) * rate).to_u64(), n)
-    if first >= end || frames.is_empty() || (e.pointer.loop && end == n) { frames = bake(take, events, e, fps); return }
+    if first >= end || frames.is_empty() || (e.pointer.loop && end == n) { frames = bake(take, events, e, fps, faces); return }
 
     let part = e.clone()
     part.clips = between(e, first.to_f64() / rate, end.to_f64() / rate)
     // The way back at the end of a loop is not here.
     part.pointer.loop = false
-    let new = bake(take, events_after(events, part.clips[0].at.a - PAST), part, fps)
+    let new = bake(take, events_after(events, part.clips[0].at.a - PAST), part, fps, faces)
     frames.truncate(n)
     while frames.len() < n { frames.push(frames[frames.len() - 1]) }
     for i in 0..std.num.min(new.len(), n - first) { frames[first + i] = new[i] }

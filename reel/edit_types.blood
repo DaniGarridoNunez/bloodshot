@@ -81,6 +81,8 @@ pub struct Cover {
     pub y: f32
     pub w: f32
     pub h: f32
+    /// The search for secrets made it. The editor shows all of these as one.
+    pub found: bool = false
 }
 
 /// Smallest width and height of a cover, as a share of the picture. About a line of small text.
@@ -99,6 +101,14 @@ pub enum Backdrop {
     Image { path: str }
 }
 
+/// What the recorded picture is set in.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Bezel {
+    None
+    /// The slim dark edge of a phone or tablet seen from the front.
+    Device
+}
+
 @derive(Eq, Show, std.Json)
 pub struct Look {
     pub backdrop: reel.Backdrop = .Mesh { index: 0 }
@@ -107,10 +117,13 @@ pub struct Look {
     pub aspect: reel.Aspect = .Auto
     /// Space around the picture as a share of the canvas's shorter side, 0..0.25.
     pub pad: f32 = 0.07
-    /// Corner radius in points of the recorded picture, 0..40.
+    /// Corner radius in points of the recorded picture, 0..40. A phone starts with that of its display,
+    /// which may be more.
     pub radius: f32 = 12.0
     /// 0..1.
     pub shadow: f32 = 0.55
+    /// Lies outside of the picture and inside of the padding. It follows the corners.
+    pub bezel: reel.Bezel = .None
 }
 
 /// What a click does to the pointer.
@@ -229,6 +242,8 @@ pub struct Edit {
     pub keys: reel.Keys = reel.Keys {}
     /// Show what is said. `reel.captions` says which words and when.
     pub captions: bool = false
+    /// The `Transcript.language` of the words that `captions` and `fixes` are about. Empty before there are any.
+    pub language: str = ""
     /// Words the speech engine misheard. Sorted, one for each word.
     pub fixes: Vec<reel.Fix> = []
     /// The part of the recorded picture that shows. Belongs to this recording: no preset carries it.

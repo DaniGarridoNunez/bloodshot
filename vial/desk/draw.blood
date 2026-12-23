@@ -11,6 +11,7 @@ pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         draw_side(d, mut v)
         draw_top(d, mut v)
         draw_export(d, mut v)
+        draw_menu(d, mut v)
         draw_keys(d, mut v)
     }
 }
@@ -23,6 +24,8 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     stroke(mut v, .Space, none, .Play)
     stroke(mut v, .Char { ch: 't' }, none, .Tighten)
     stroke(mut v, .Char { ch: 's' }, none, .Split)
+    stroke(mut v, .Char { ch: 'x' }, none, .Shear(.Start))
+    stroke(mut v, .Char { ch: 'x' }, shift, .Shear(.End))
     stroke(mut v, .Char { ch: 'z' }, none, .AddZoom)
     stroke(mut v, .Char { ch: 'c' }, none, .AddScene)
     stroke(mut v, .Char { ch: 'h' }, none, .Mark)
@@ -34,9 +37,10 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     stroke(mut v, .Delete, none, .Delete)
     stroke(mut v, .Char { ch: 'z' }, cmd, .Undo)
     stroke(mut v, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
-    stroke(mut v, .Char { ch: 'e' }, cmd, .Ship(if d.ship.open { d.ship.next() } else { .Open(true) }))
+    stroke(mut v, .Char { ch: 'e' }, cmd, .Ship(if d.ship.open { d.next() } else { .Open(true) }))
+    stroke(mut v, .Char { ch: 'c' }, ui.Mods { cmd: true, shift: true }, .Ship(.Copy))
     if d.ship.open {
-        stroke(mut v, .Enter, none, .Ship(d.ship.next()))
+        stroke(mut v, .Enter, none, .Ship(d.next()))
         stroke(mut v, .Char { ch: 'c' }, cmd, .Ship(.Copy))
     }
     stroke(mut v, .Char { ch: 'w' }, cmd, .Close)

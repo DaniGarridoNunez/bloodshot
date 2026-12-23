@@ -50,11 +50,16 @@ pub fn Take.through(t: reel.Take, c: reel.Crop) -> reel.Take {
 }
 
 /// The document for that recording. Covers that hide or light something may reach past its edges, a
-/// loupe takes only what is inside, and those that lie outside are left out.
-pub fn Edit.through(e: reel.Edit) -> reel.Edit {
+/// loupe takes only what is inside, and those that lie outside are left out. The bezel of a device goes
+/// around what shows, as if around a smaller device of the same make.
+pub fn Edit.through(e: reel.Edit, take: reel.Take) -> reel.Edit {
     let c = e.crop
     let out = e.clone()
     out.crop = reel.Crop {}
+    if e.look.bezel == .Device {
+        let (w, h) = c.pixels(take)
+        out.look.radius *= std.num.min<u32>(w, h).to_f32() / std.num.min<u32>(take.w, take.h).to_f32()
+    }
     for z in mut out.zooms {
         if z.focus is .At { x, y } { z.focus = .At { x: (x - c.x) / c.w, y: (y - c.y) / c.h } }
     }
