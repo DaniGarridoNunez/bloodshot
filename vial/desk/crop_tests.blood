@@ -263,6 +263,9 @@ test "what is hidden is hidden while the crop is chosen" {
         d.edit.crop = reel.Crop.between(d.take, 0.0, 0.0, 0.5, 1.0)
         visit(mut d)
         let _ = d.textures()
-        lens.Fake.world({ mut w => assert w.kept_hidden.len() == 1 && w.kept_hidden[0].x == 0.1 && w.kept_hidden[0].w == 0.3 && w.kept_hidden[0].kind == lens.VEIL_HIDE })
+        let kept: Vec<lens.Veil> = []
+        lens.Fake.world({ mut w => kept = w.kept_hidden.clone() })
+        assert kept.len() == 1
+        assert kept[0].x == 0.1 && kept[0].w == 0.3 && kept[0].kind == lens.VEIL_HIDE
     }
 }
