@@ -1,0 +1,27 @@
+/// Searches a recording as the editor does and prints a line for each cover: from, to, x, y, width, height.
+///   secrets <folder.vial> <seconds>
+namespace tools.secrets_test
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    provide { lens.Mac, lens.Host.Live } {
+        let from = std.sys.Clock.now()
+        lens.Host.search(std.sys.Env.arg(0).unwrap_or(""))
+        let f = lens.Found { phase: lens.WORKING, progress: 0.0, glances: 0, rows: 0, letters: 0 }
+        while f.phase == lens.WORKING {
+            std.sys.Clock.sleep(std.time.millis(5))
+            lens.Host.searched(mut f)
+        }
+        if f.phase == lens.FAILED {
+            let why: [u8; 400] = [0u8; 400]
+            let n = lens.Host.error(mut why)
+            std.sys.Stdio.write_out("${lens.text(why[0..n])}\n")?
+            return 1u8
+        }
+        let read = std.sys.Clock.now()
+        let covers = lens.secrets(std.num.parse_f64(std.sys.Env.arg(1).unwrap_or(""))?)
+        let done = std.sys.Clock.now()
+        std.sys.Stdio.write_out("# ${f.glances} looks, ${f.rows} lines, ${f.letters} letters, read in ${(read - from).to_f64() / 1e9} s, judged in ${(done - read).to_f64() / 1e9} s\n")?
+        for c in covers { std.sys.Stdio.write_out("${c.at.a} ${c.at.b} ${c.x} ${c.y} ${c.w} ${c.h}\n")? }
+    }
+    0u8
+}

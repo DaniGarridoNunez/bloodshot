@@ -26,6 +26,7 @@ typedef struct {
 typedef struct {
     uint64_t edition;
     uint32_t frame, screen, camera, image, w, h;
+    simd_float2 slip;
 } Drawn;
 
 Plan *open_plan;
@@ -34,6 +35,7 @@ static uint64_t edition;   // Counts changes to the plan.
 static Take *take;
 static Renderer *renderer;
 static Lane *lanes[2];
+static Masks *masks;       // Of the camera.
 
 // Output second while still. While playing it is the host clock less `began`.
 static double rest;
@@ -43,7 +45,16 @@ static AVPlayer *player;
 static Start *start;
 static double asked;       // When playing was asked for.
 static bool sound_stale;
+static AVAssetTrack *playing_mic; // The track the player was given for it.
 static double cut_at;      // When the cuts last changed, on the host clock.
+
+// When new frames show another part of the camera picture than the old ones did, as they do once more is known
+// about where the face is, the preview glides there. This is how far off it was at `since`, and how fast it
+// was closing in.
+static struct {
+    simd_float2 off, speed;
+    double since;
+} slip;
 
 enum { MOST_DRAWING = 3 };
 static CVPixelBufferPoolRef pool;
@@ -71,7 +82,9 @@ Take *open_take(void) {
         renderer = [Renderer new];
         lanes[0] = [[Lane alloc] initWithFilm:take->screen];
         lanes[1] = take->camera ? [[Lane alloc] initWithFilm:take->camera] : nil;
+        masks = take->matte ? [[Masks alloc] initWithMatte:take->matte] : nil;
         sound_stale = true;
+        if (open_plan->clean) [take->voice make];
     }
     return take;
 }
@@ -92,7 +105,9 @@ void lens_close(void) {
     stop_strip();
     [lanes[0] stop];
     [lanes[1] stop];
+    [masks stop];
     lanes[0] = lanes[1] = nil;
+    masks = nil;
     shown[0] = shown[1] = nil;
     opening = nil;
     take = nil;
@@ -108,12 +123,6 @@ void lens_close(void) {
 static Plan *changed(void) {
     edition++;
     return open_plan = [open_plan copy];
-}
-
-void lens_frames(const Frame *frames, size_t n, uint32_t fps) {
-    Plan *p = changed();
-    p->frames = [NSData dataWithBytes:frames length:n * sizeof *frames];
-    p->fps = fps;
 }
 
 void lens_style(const Style *s) { changed()->style = *s; }
@@ -142,6 +151,7 @@ void lens_backdrop(Bytes path, size_t n) {
 static void prepare_sound(void) {
     if (!sound_stale) return;
     sound_stale = false;
+    playing_mic = track_for(open_plan, take, TRACK_MIC);
     AVMutableAudioMix *mix;
     AVMutableComposition *sound = cut_sound(open_plan, take, &mix, NULL);
     if (!sound) { player = nil; return; }
@@ -210,6 +220,7 @@ void lens_play(bool on) {
 }
 
 void lens_seek(double at) {
+    slip.off = slip.speed = 0;
     rest = fmin(fmax(at, 0), open_plan.duration);
     if (motion != STILL) begin();
 }
@@ -232,11 +243,63 @@ void lens_cut(const Cut *cuts, size_t n, float system, float mic) {
     }
 }
 
+void lens_clean(bool on) {
+    if (on == open_plan->clean) return;
+    changed()->clean = on;
+    if (on && open_take()) [take->voice again];
+}
+
+void lens_cleaned(Job *out) {
+    *out = open_take() && open_plan->clean ? take->voice.job : (Job) {};
+}
+
+// Goes over to the clean voice once it is made, and back when it is not wanted any more.
+static void follow_voice(void) {
+    if (sound_stale || track_for(open_plan, take, TRACK_MIC) == playing_mic) return;
+    sound_stale = true;
+    if (motion != STILL) rest = now(), begin();
+}
+
 void lens_player(Play *out) {
-    open_take();
+    if (open_take()) follow_voice();
     out->at = now();
     out->playing = motion != STILL;
     out->ready = take != nil;
+}
+
+void lens_matte(Job *out) {
+    *out = open_take() && open_plan->style.cam_back && take->matte ? take->matte.job : (Job) {};
+}
+
+size_t lens_faces(uint64_t from, Face *out, size_t cap) {
+    if (!open_take()) return 0;
+    [take->faces look];
+    return [take->faces rows:from into:out cap:cap];
+}
+
+void lens_faced(Job *out) { *out = open_take() && take->faces ? take->faces.job : (Job) {}; }
+
+static simd_float2 slipped(double clock, simd_float2 *speed) {
+    const double w = 2 * M_PI / 0.9;
+    float t = clock - slip.since, left = exp(-w * t);
+    simd_float2 push = slip.speed + (float)w * slip.off, at = (slip.off + push * t) * left;
+    *speed = (slip.speed - (float)w * push * t) * left;
+    // Less than a tenth of a pixel of a camera picture.
+    return simd_length(at) < 5e-5f ? 0 : at;
+}
+
+void lens_frames(const Frame *frames, size_t n, uint32_t fps) {
+    double clock = CACurrentMediaTime(), at = now();
+    Frame was = open_plan.count ? ((const Frame *)open_plan->frames.bytes)[[open_plan at:at]] : (Frame) {};
+    Plan *p = changed();
+    p->frames = [NSData dataWithBytes:frames length:n * sizeof *frames];
+    p->fps = fps;
+    if (!n) return;
+    Frame is = frames[[p at:at]];
+    simd_float2 speed, off = slipped(clock, &speed) + simd_make_float2(was.cam_dx - is.cam_dx, was.cam_dy - is.cam_dy);
+    // Another moment of the take is a cut, and a camera that was not there has nothing to glide from.
+    bool same = fabs(was.src - is.src) < 0.05 && was.cam_alpha > 0;
+    slip = (typeof(slip)) { same ? off : 0, same ? speed : 0, clock };
 }
 
 // The preview.
@@ -264,22 +327,31 @@ static bool pick(double t) {
     Film *films[] = { take->screen, take->camera };
     double shift[] = { 0, take->cam_start }, dt = 1.0 / open_plan->fps;
     bool still = motion == STILL;
+    const Frame *frame = (const Frame *)open_plan->frames.bytes + [open_plan at:t];
     for (int i = 0; i < 2; i++) {
         if (!lanes[i]) continue;
+        // A person who is to be cut out is not shown before there is a mask for it.
+        bool cut = i == 1 && open_plan->style.cam_back && frame->cam_alpha > 0;
         uint32_t list[16], n = still ? 3 : 16;
         n = coming(open_plan, films[i], shift[i], t, dt, 3 * n, list, n);
         // Behind a still playhead too: decoding passes them anyway, and a scrub may go back.
         if (still) for (uint32_t back = 1; back <= 4 && back <= list[0]; back++) list[n++] = list[0] - back;
         [lanes[i] want:list count:n];
+        if (cut) {
+            [take->matte make];
+            [masks want:list count:n from:lanes[1]];
+        }
         Still *p = [lanes[i] look:list[0]];
+        if (p && cut && ![masks put:p]) p = nil;
         if (!p && still) {
             const double close = 1.5;
             p = [lanes[i] nearest:list[0]];
-            if (shown[i] && (!p || gap(films[i], shown[i]->at, list[0]) < gap(films[i], p->at, list[0]))) p = shown[i];
+            if (p && cut && ![masks put:p]) p = nil;
+            if (shown[i] && (!cut || [masks put:shown[i]]) && (!p || gap(films[i], shown[i]->at, list[0]) < gap(films[i], p->at, list[0]))) p = shown[i];
             if (!p || gap(films[i], p->at, list[0]) > close) return false;
         }
         if (p) shown[i] = p;
-        else if (!shown[i]) return false;
+        else if (!shown[i] || (cut && ![masks put:shown[i]])) return false;
     }
     return true;
 }
@@ -292,7 +364,9 @@ uint64_t lens_preview(uint32_t w, uint32_t h) {
     // This picture is handed over at the next call, about one display frame from now.
     if (motion == PLAYING) t += 1.0 / 60;
     if (drawings < MOST_DRAWING && pick(t)) {
-        Drawn d = { edition, [open_plan at:t], shown[0]->at, shown[1] ? shown[1]->at : 0, open_plan->image.texture != nil, w, h };
+        simd_float2 speed;
+        renderer->slip = slipped(CACurrentMediaTime(), &speed);
+        Drawn d = { edition, [open_plan at:t], shown[0]->at, shown[1] ? shown[1]->at : 0, open_plan->image.texture != nil, w, h, renderer->slip };
         if (memcmp(&d, &drawn, sizeof d)) {
             drawn = d;
             CVPixelBufferRef buffer = blank(w, h);
@@ -351,6 +425,7 @@ bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n) {
     }
     CVPixelBufferRef buffer = blank(w, h);
     id<MTLCommandBuffer> work = [renderer->queue commandBuffer];
+    renderer->slip = 0;
     [renderer draw:at every:1.0 / open_plan->fps plan:open_plan take:take screen:screen camera:camera into:plane_texture(buffer, 0, MTLPixelFormatBGRA8Unorm) on:work];
     [work commit];
     [work waitUntilCompleted];

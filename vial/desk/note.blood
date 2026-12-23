@@ -1,0 +1,67 @@
+/// The one line in which the editor speaks: what just happened, or what is wrong. It stands on the
+/// lower edge of the picture and goes away by itself.
+namespace vial.desk
+
+/// The button beside the words.
+@derive(Copy, Eq, Show)
+pub enum Offer { None, Undo, Look, Leave, Find, Stop }
+
+@derive(Eq, Show)
+pub struct Note {
+    text: str
+    offer: vial.desk.Offer
+    /// When it goes.
+    until: f64
+}
+
+/// Seconds to read a line and to reach its button.
+priv const STAYS: f64 = 7.0
+
+fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
+    // A question waits for its answer.
+    let until = if offer is .Leave { 1e18 } else { d.now + STAYS }
+    d.note = .Some(vial.desk.Note { text: move text, offer, until })
+}
+
+/// What the picture waits for comes before what has happened, and that before what still goes on.
+priv fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
+    if d.marking && d.grip is .None { return .Some(vial.desk.Note { text: "Drag over what nobody should see.", offer: if d.finding is .None { .Find } else { .None }, until: 0.0 }) }
+    if d.note is .Some(_) { return d.note.clone() }
+    if d.finding is .Some(p) { return .Some(vial.desk.Note { text: "Looking for secrets, ${(p * 100.0).to_u32()}%", offer: .Stop, until: 0.0 }) }
+    .None
+}
+
+fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    let r = d.room().stage
+    let .Some(n) = d.spoken() else { return }
+    vial.kit.at(mut v, "note", 0, ui.Rect.new(r.x, r.y + r.h - 48.0, r.w, 36.0)) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            v.row("pill", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, style: v.style(ui.Style {
+                corners: .Capsule, bg: .Some(ui.Color.srgb(46, 46, 51, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.16))
+                pad: ui.Insets { left: 16.0, top: 0.0, right: if n.offer is .None { 16.0 } else { 4.0 }, bottom: 0.0 }
+                shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.5, fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter)
+            }) }) { mut v =>
+                v.text("t", n.text, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+                match n.offer {
+                    .None => {}
+                    .Undo => answer(mut v, "Undo", .Undo)
+                    .Look => answer(mut v, "Undo", .Look(.Undrop))
+                    .Find => answer(mut v, "Find secrets", .Find)
+                    .Stop => answer(mut v, "Stop", .Find)
+                    .Leave => answer(mut v, if d.quitting { "Quit anyway" } else { "Close anyway" }, if d.quitting { .Quit } else { .Close })
+                }
+            }
+        }
+    }
+}
+
+priv fn answer(mut v: ui.View<vial.desk.Msg>, label: str, move msg: vial.desk.Msg) {
+    v.row("do", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style {
+        corners: .Capsule, pad: ui.Insets.xy(12.0, 0.0), bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.2)), focus_for: v.scope_id().child("do")
+    }) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0u8, label)
+        v.text("t", label, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+    }
+    vial.kit.ringed(mut v)
+}

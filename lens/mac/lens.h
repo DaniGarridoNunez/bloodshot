@@ -43,6 +43,11 @@ void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, 
 void lens_close(void);
 void lens_cut(const Cut *cuts, size_t n, float system, float mic);
 void lens_frames(const Frame *frames, size_t n, uint32_t fps);
+void lens_clean(bool on);
+void lens_cleaned(Job *out);
+void lens_matte(Job *out);
+size_t lens_faces(uint64_t from, Face *out, size_t cap);
+void lens_faced(Job *out);
 void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
 void lens_veils(const Veil *list, size_t n);
@@ -56,8 +61,9 @@ uint64_t lens_preview(uint32_t w, uint32_t h);
 void lens_strip(uint32_t n, uint32_t w, uint32_t h);
 int32_t lens_strip_take(uint8_t *rgba, size_t cap);
 bool lens_wave(uint32_t track, float *out, size_t n);
+bool lens_picture(Bytes path, size_t n, uint32_t w, uint32_t h, uint8_t *rgba, size_t cap);
 
-void lens_export(const Export *e, Bytes path, size_t n);
+bool lens_export(const Export *e, Bytes path, size_t n);
 void lens_export_cancel(void);
 void lens_job(Job *out);
 bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n);
@@ -66,6 +72,11 @@ void lens_hear(Bytes dir, size_t n, Bytes language, size_t m);
 void lens_hear_stop(void);
 void lens_heard(Heard *out);
 
+void lens_search(Bytes dir, size_t n);
+void lens_search_stop(void);
+void lens_searched(Found *out);
+void lens_search_take(Glance *glances, size_t ng, Row *rows, size_t nr, uint8_t *letters, size_t nl, float *ends, size_t ne);
+void lens_share(Bytes path, size_t n);
 void lens_tray(uint32_t state, uint32_t seconds);
 uint32_t lens_tray_took(void);
 size_t lens_tray_file(uint8_t *out, size_t cap);

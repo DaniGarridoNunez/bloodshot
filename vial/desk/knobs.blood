@@ -118,6 +118,8 @@ pub enum Choice {
     ShowPointer(bool)
     Click(reel.ClickFx)
     HideIdle(bool)
+    /// The shortcuts that were pressed, as keys on the video.
+    ShowKeys(bool)
     ShowCamera(bool)
     Shape(reel.CamShape)
     /// The camera's middle on the canvas.
@@ -126,12 +128,19 @@ pub enum Choice {
     /// Make way for the pointer.
     Dodge(bool)
     BorderColor(u32)
+    /// What is behind the person in front of the camera.
+    Back(reel.CamBack)
+    /// The voice without the noise around it.
+    Clean(bool)
     Pace(reel.Pace)
     /// Pick zooms again from what the pointer did.
     Rezoom
     /// Follow the pointer, or hold the middle of the picture.
     Follow(bool)
     Shot(reel.Shot)
+    Cover(reel.CoverKind)
+    /// The selected cover stays from the first second to the last.
+    Throughout
     Speed(f64)
 }
 
@@ -149,6 +158,13 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
         .ShowPointer(on) => d.edit.pointer.show = on
         .Click(fx) => d.edit.pointer.click = fx
         .HideIdle(on) => d.edit.pointer.hide_idle = on
+        .ShowKeys(on) => {
+            d.edit.keys.show = on
+            // Something has to be seen of it.
+            if on && !d.playing { d.look_at(d.shortcuts) }
+        }
+        .Back(b) => d.edit.camera.back = b
+        .Clean(on) => d.edit.sound.clean = on
         .ShowCamera(on) => d.edit.camera.show = on
         .Shape(s) => d.edit.camera.shape = s
         .Spot { x, y } => { d.edit.camera.x = x; d.edit.camera.y = y; d.placed = true }
@@ -162,6 +178,12 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
             d.edit.set_zoom(i, z.level, if on { .Follow } else { d.gaze(z) })
         }
         .Shot(s) => d.edit.set_scene(i, s)
+        .Cover(k) => d.edit.covers[i].kind = k
+        .Throughout => {
+            i = d.edit.resize_cover(d.take, i, .Start, 0.0)
+            i = d.edit.resize_cover(d.take, i, .End, d.take.duration)
+            d.pick = .Some(vial.desk.Pick { lane: .Covers, i })
+        }
         .Speed(x) => d.edit.set_speed(i, x)
     }
 }

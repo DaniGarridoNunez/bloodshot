@@ -13,6 +13,7 @@ Package {
                 "mac/camera.m"
                 "mac/mic.m"
                 "mac/movie.m"
+                "mac/person.m"
                 "mac/phone.m"
                 "mac/pointer.m"
                 "mac/record.m"
@@ -22,16 +23,21 @@ Package {
 
                 "mac/film.m"
                 "mac/take.m"
+                "mac/voice.m"
+                "mac/matte.m"
+                "mac/face.m"
                 "mac/compose.m"
                 "mac/ink.m"
                 "mac/player.m"
                 "mac/strip.m"
                 "mac/export.m"
                 "mac/gif.m"
+                "mac/search.m"
+                "mac/share.m"
             ]
             include_dirs: ["mac"]
             c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
-            frameworks: ["AppKit", "AVFoundation", "Accelerate", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreMediaIO", "CoreText", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox"]
+            frameworks: ["AppKit", "AVFoundation", "Accelerate", "AudioToolbox", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreMediaIO", "CoreML", "CoreText", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox", "Vision"]
         }
     }
 }

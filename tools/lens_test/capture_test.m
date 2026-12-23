@@ -386,18 +386,16 @@ static void test_everything(void) {
     check(face->w == 1920 && face->h == 1080 && r.cam_w == 1920 && r.cam_h == 1080, @"camera.mov is %dx%d", face->w, face->h);
     check(fabs(face->seconds + r.cam_start - r.elapsed) < 0.1 && r.cam_start >= 0 && r.cam_start < 0.05, @"camera: %.3f s long, starts at %.4f", face->seconds, r.cam_start);
     __block double apart = 0, lastFace = -1, faceGap = 0;
-    __block int seen = 0;
     [face pictures:^(CVPixelBufferRef p, double c) {
-        double t = c + r.cam_start, host = t + (t < still ? before : after), sum = 0, white = 0;
+        double t = c + r.cam_start, host = t + (t < still ? before : after);
         if (lastFace >= 0) faceGap = MAX(faceGap, c - lastFace);
         lastFace = c;
-        for (int x = 0; x < face->w; x++)
-            if (luma(p, x, 540) > 245) sum += x + 0.5, white++;
-        if (white < 170) return; // partly outside
-        apart = MAX(apart, fabs(sum / white / face->w - (host - floor(host))));
-        seen++;
+        // The clock behind the person counts thirtieths of a host second in 16 bits, the first light worth the most.
+        int count = 0;
+        for (int i = 0; i < 16; i++) count = count * 2 + (luma(p, 276 + i % 4 * 36, 580 + i / 4 * 36) > 128);
+        apart = MAX(apart, fabs(remainder(count / 30.0 - host, 65536 / 30.0)));
     }];
-    check(seen > 25 * r.elapsed * 0.8 && apart < 0.02 && faceGap < 0.07, @"camera: %d discs, at most %.1f ms from the picture's clock, longest step %.0f ms", seen, apart * 1000, faceGap * 1000);
+    check(apart < 0.02 && faceGap < 0.07, @"camera: at most %.1f ms from the picture's clock, longest step %.0f ms", apart * 1000, faceGap * 1000);
 
     // Events against the script
     size_t count = 0;
@@ -646,7 +644,7 @@ static void test_bubble(void) {
     }
     check(fabs(sides[0] - (1 - M_PI / 4) * 3600) < 10 && sides[1] > sides[0] && sides[1] < sides[0] * 1.35, @"a corner takes off %.0f pixels, a continuous one %.0f", sides[0], sides[1]);
 
-    // The bars tell which part of the camera is seen. Colour of the 12 o'clock column, plain and mirrored.
+    // Which part of the camera is seen: a row above the person's head, with a print on the left and the sky on the right.
     b = (Bubble){.w = 640, .h = 360, .crop = 1};
     uint8_t plain[4], flipped[4];
     CVPixelBufferRetain(p = bubble(b));
@@ -656,25 +654,24 @@ static void test_bubble(void) {
     int agree = 0, moved = 0;
     CVPixelBufferLockBaseAddress(p, 1), CVPixelBufferLockBaseAddress(q, 1);
     for (int x = 20; x < 620; x += 10) {
-        pixel(p, x, 10, plain), pixel(q, 639 - x, 10, flipped);
+        pixel(p, x, 60, plain), pixel(q, 639 - x, 60, flipped);
         agree += abs(plain[0] - flipped[0]) + abs(plain[1] - flipped[1]) + abs(plain[2] - flipped[2]) < 12;
-        pixel(q, x, 10, flipped);
+        pixel(q, x, 60, flipped);
         moved += abs(plain[0] - flipped[0]) + abs(plain[1] - flipped[1]) + abs(plain[2] - flipped[2]) > 60;
     }
     CVPixelBufferUnlockBaseAddress(p, 1), CVPixelBufferUnlockBaseAddress(q, 1);
     CVPixelBufferRelease(p);
-    check(agree > 45 && moved > 30, @"mirrored: %d of 60 columns match from the other side", agree);
+    check(agree > 57 && moved > 25, @"mirrored: %d of 60 columns match from the other side, %d would not from this one", agree, moved);
 
-    int wide = 0; // the disc is 180 of the camera's 1920 pixels across, so 60 of these 640
-    b.crop = 2;
-    for (double end = host_now() + 1.2; host_now() < end; spin(0.02)) {
-        CVPixelBufferLockBaseAddress(q = bubble(b), 1);
-        int white = 0;
-        for (int x = 0; x < 640; x++) pixel(q, x, 180, c), white += c[0] > 245 && c[1] > 245 && c[2] > 245;
-        CVPixelBufferUnlockBaseAddress(q, 1);
-        wide = MAX(wide, white);
-    }
-    check(abs(wide - 120) <= 4, @"crop 2 shows the disc %d pixels wide, 120 expected", wide);
+    // From the lamp's foot to the glass of the window are 682 of the camera's 1920 pixels.
+    b = (Bubble){.w = 640, .h = 360, .crop = 2};
+    for (int i = 0; i < 4 && q; i++) q = bubble(b);
+    CVPixelBufferLockBaseAddress(q, 1);
+    int lamp = 0, glass = 640;
+    do pixel(q, lamp++, 206, c); while (c[2] > 140 && lamp < 640);
+    do pixel(q, --glass, 206, c); while (MIN(c[0], MIN(c[1], c[2])) < 235 && glass > 0);
+    CVPixelBufferUnlockBaseAddress(q, 1);
+    check(abs(glass - lamp - 454) <= 2, @"crop 2 shows them %d pixels apart, 454 expected", glass - lamp);
 
     float low = 1, high = 0;
     for (double end = host_now() + 1.6; host_now() < end; spin(0.004)) low = MIN(low, lens_mic_level()), high = MAX(high, lens_mic_level());

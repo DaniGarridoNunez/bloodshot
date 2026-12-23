@@ -1,7 +1,7 @@
 namespace reel
 
 /// Somebody at work: reaches for things with a slightly unsteady hand, clicks, types, rests.
-priv fn work_events(duration: f64, mut r: std.rand.Rng) -> Vec<reel.Event> {
+fn work_events(duration: f64, mut r: std.rand.Rng) -> Vec<reel.Event> {
     let out: Vec<reel.Event> = []
     let t: f64 = 0.0
     let (x, y): (f32, f32) = (0.5, 0.5)

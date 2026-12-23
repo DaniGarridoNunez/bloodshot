@@ -26,7 +26,32 @@ test "a phone and the Mac share a backdrop and a shadow, not the shape of the vi
     assert e.look == reel.Look { backdrop: .Color { rgb: 0x204060 }, shadow: 0.2, ..first }
     assert e.camera.size == 0.3 && e.camera.x > 0.75
     assert last.on(e.look) == last
+    // Not even the look that every recording starts with reshapes it.
+    let mine = reel.Edit { look: reel.Look { shadow: 0.9, aspect: .Tall, pad: 0.2 } }
+    s.looks = vial.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) }
+    assert vial.begin("/r/Demo.vial", take, [], reel.Camera {}, s).edit.look == reel.Look { shadow: 0.9, ..first }
+    s.looks = vial.desk.Looks {}
     assert vial.begin("/r/Demo.vial", reel.Take { source: .Window, ..take }, [], reel.Camera {}, s).edit.look == last
+}
+
+test "a recording that could not be saved at first is whole after the next change or a new name" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        p.events = [reel.Event { t: 1.0, x: 0.5, y: 0.5, kind: reel.DOWN, arg: 0 }]
+        std.sys.Fs.make_dir_all(p.dir)?
+        p.take.name = "Launch"
+        vial.catch_up(p)?
+        let back = vial.load(p.dir)?
+        assert back.take.name == "Launch" && back.events.len() == 1 && back.edit == p.edit
+        // From here on only the edit is written.
+        std.sys.Fs.remove("${p.dir}/events.bin")?
+        p.edit.look.pad = 0.2
+        vial.catch_up(p)?
+        assert !std.sys.Fs.exists("${p.dir}/events.bin")? && vial.load(p.dir)?.edit.look.pad == 0.2
+        p.take.name = "Launch 2"
+        vial.catch_up(p)?
+        assert vial.load(p.dir)?.take.name == "Launch 2" && vial.load(p.dir)?.events.len() == 1
+    }
 }
 
 test "a damaged edit still opens the recording" {
@@ -129,4 +154,45 @@ test "a recording that was cut short is made whole at the next launch" {
         assert vial.recent().len() == 2
         assert vial.rescue(s) is .None
     }
+}
+
+test "a new name reads the same in Vial and in the Finder, and without one it is the day" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let p = sample()
+        p.dir = "/r/Recording 2026-01-02 at 10.00.00.vial"
+        std.sys.Fs.make_dir_all(p.dir)?
+        vial.save(p)?
+        p.take.name = "Launch: a/b"
+        assert vial.called(p.dir, p.take) == "Launch: a/b"
+        vial.follow(p.dir, p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.vial/take.json")? && !std.sys.Fs.exists(p.dir)?
+        // Nothing moves when it is right already.
+        vial.follow("/r/Launch- a-b.vial", p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.vial/take.json")?
+        p.take.name = ""
+        assert vial.called("/r/Launch- a-b.vial", p.take) == "Today at 00:00"
+        assert vial.stem("/r/Launch- a-b.vial", p.take).starts_with("Recording 1970-01-01 at")
+    }
+}
+
+test "the files of a recording that Vial named are called like its folder" {
+    provide { std.sys.Clock.Fixed } {
+        let take = reel.Take { name: "Recording 2026-01-02 at 10.00.00", ..sample().take }
+        assert vial.stem("/r/Recording 2026-01-02 at 10.00.00.vial", take) == "Recording 2026-01-02 at 10.00.00"
+        assert vial.stem("/r/Launch.vial", take) == "Launch"
+    }
+}
+
+test "a new recording starts with the chosen look, and otherwise like the last video" {
+    let bubble = reel.Camera { x: 0.2, size: 0.3 }
+    let s = vial.Settings { pointer: reel.Pointer { size: 3.0 } }
+    assert vial.begin("/r", sample().take, [], bubble, s).edit.pointer.size == 3.0
+    let mine = reel.Edit.fresh(sample().take, [])
+    mine.look.pad = 0.2
+    mine.camera.border = 4.0
+    s.looks = vial.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) }
+    let e = vial.begin("/r", sample().take, [], bubble, s).edit
+    assert e.look.pad == 0.2 && e.pointer.size == 2.0 && e.camera.border == 4.0
+    // The camera stays on the side where the bubble was.
+    assert e.camera.x < 0.5
 }

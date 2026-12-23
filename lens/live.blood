@@ -33,8 +33,13 @@ pub extern service Mac {
     fn open(dir: [u8], scale: f32, cam_start: f64, system: bool, mic: bool) = "lens_open"
     fn close() = "lens_close"
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) = "lens_cut"
+    fn clean(on: bool) = "lens_clean"
+    fn cleaned(mut out: lens.Job) = "lens_cleaned"
     fn frames(frames: [reel.Frame], fps: u32) = "lens_frames"
     fn style(s: reel.Style) = "lens_style"
+    fn matte(mut out: lens.Job) = "lens_matte"
+    fn faces(from: u64, mut out: [reel.Face]) -> u64 = "lens_faces"
+    fn faced(mut out: lens.Job) = "lens_faced"
     fn backdrop(path: [u8]) = "lens_backdrop"
     fn veils(list: [lens.Veil]) = "lens_veils"
     fn labels(list: [lens.Text], bytes: [u8]) = "lens_labels"
@@ -45,13 +50,19 @@ pub extern service Mac {
     fn strip(n: u32, w: u32, h: u32) = "lens_strip"
     fn strip_take(mut rgba: [u8]) -> i32 = "lens_strip_take"
     fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
-    fn export(e: lens.Export, path: [u8]) = "lens_export"
+    fn picture(path: [u8], w: u32, h: u32, mut rgba: [u8]) -> bool = "lens_picture"
+    fn export(e: lens.Export, path: [u8]) -> bool = "lens_export"
     fn export_cancel() = "lens_export_cancel"
     fn job(mut out: lens.Job) = "lens_job"
     fn still(at: f64, w: u32, h: u32, path: [u8]) -> bool = "lens_still"
     fn hear(dir: [u8], language: [u8]) = "lens_hear"
     fn hear_stop() = "lens_hear_stop"
     fn heard(mut out: lens.Heard) = "lens_heard"
+    fn search(dir: [u8]) = "lens_search"
+    fn search_stop() = "lens_search_stop"
+    fn searched(mut out: lens.Found) = "lens_searched"
+    fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32]) = "lens_search_take"
+    fn share(path: [u8]) = "lens_share"
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
     fn tray_file(mut out: [u8]) -> u64 = "lens_tray_file"
@@ -88,8 +99,13 @@ pub layer Host.Live: Host needs { Mac } {
     fn open(dir: str, scale: f32, cam_start: f64, system: bool, mic: bool) { Mac.open(dir, scale, cam_start, system, mic) }
     fn close() { Mac.close() }
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) { Mac.cut(cuts, system, mic) }
+    fn clean(on: bool) { Mac.clean(on) }
+    fn cleaned(mut out: lens.Job) { Mac.cleaned(mut out) }
     fn frames(frames: [reel.Frame], fps: u32) { Mac.frames(frames, fps) }
     fn style(s: reel.Style) { Mac.style(s) }
+    fn matte(mut out: lens.Job) { Mac.matte(mut out) }
+    fn faces(from: u64, mut out: [reel.Face]) -> u64 { Mac.faces(from, mut out) }
+    fn faced(mut out: lens.Job) { Mac.faced(mut out) }
     fn backdrop(path: str) { Mac.backdrop(path) }
     fn veils(list: [lens.Veil]) { Mac.veils(list) }
     fn labels(list: [lens.Text], bytes: [u8]) { Mac.labels(list, bytes) }
@@ -100,13 +116,19 @@ pub layer Host.Live: Host needs { Mac } {
     fn strip(n: u32, w: u32, h: u32) { Mac.strip(n, w, h) }
     fn strip_take(mut rgba: [u8]) -> i32 { Mac.strip_take(mut rgba) }
     fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }
-    fn export(e: lens.Export, path: str) { Mac.export(e, path) }
+    fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { Mac.picture(path, w, h, mut rgba) }
+    fn export(e: lens.Export, path: str) -> bool { Mac.export(e, path) }
     fn export_cancel() { Mac.export_cancel() }
     fn job(mut out: lens.Job) { Mac.job(mut out) }
     fn still(at: f64, w: u32, h: u32, path: str) -> bool { Mac.still(at, w, h, path) }
     fn hear(dir: str, language: str) { Mac.hear(dir, language) }
     fn hear_stop() { Mac.hear_stop() }
     fn heard(mut out: lens.Heard) { Mac.heard(mut out) }
+    fn search(dir: str) { Mac.search(dir) }
+    fn search_stop() { Mac.search_stop() }
+    fn searched(mut out: lens.Found) { Mac.searched(mut out) }
+    fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32]) { Mac.search_take(mut glances, mut rows, mut letters, mut ends) }
+    fn share(path: str) { Mac.share(path) }
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }
     fn tray_file(mut out: [u8]) -> u64 { Mac.tray_file(mut out) }

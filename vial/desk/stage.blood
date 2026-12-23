@@ -10,6 +10,10 @@ fn draw_stage(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             if d.live { if ui.ExternalSlot.new(PREVIEW) is .Some(slot) { v.image("picture", size, ui.ImageId.external(slot)) } }
             if d.view() is .Some((x, y, half)) { aim(d, mut v, r, x, y, half) }
         }
+        v.stack("boxes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 10.0, squircle: true, clip_children: true }) }) { mut v =>
+            v.decorative()
+            draw_boxes(d, mut v)
+        }
         if !d.aiming() { if d.bubble() is .Some(b) { hold(d, mut v, r, b) } }
         v.stack("hand", ui.Box { w: .Fill, h: .Fill }) { mut v => v.describe(0u8, "The video. Press to play.") }
         v.on_input { move ev =>

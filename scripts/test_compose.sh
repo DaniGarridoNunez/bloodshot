@@ -7,21 +7,26 @@ mkdir -p build
 # Whatever the capture half is right now: it is linked, never called.
 files=$(sed -n 's|^ *"\(mac/.*\.m\)"$|lens/\1|p' lens/package.blood)
 frameworks=$(sed -n 's/.*frameworks: \[\(.*\)\].*/\1/p' lens/package.blood | tr -d '",' | xargs -n1 printf ' -framework %s')
-clang -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations -Wno-missing-field-initializers \
-    -Ilens/mac $files tools/lens_test/compose_test.m -o build/compose_test $frameworks
+flags="-std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations -Wno-missing-field-initializers -Ilens/mac"
+rm -rf build/compose && mkdir build/compose
+echo $files tools/lens_test/compose_test.m | xargs -n1 -P4 sh -c 'clang '"$flags"' -c "$0" -o "build/compose/$(basename "$0" .m).o" || exit 255'
+clang build/compose/*.o -o build/compose_test $frameworks
 test $# -eq 0 || exec build/compose_test "$@"
 
+# Speaking it takes as long as listening to it.
+[ -f build/speech.wav ] || say -v Samantha -o build/speech.wav --data-format=LEF32@48000 \
+    "Hello, and welcome. Today I will show you how the new editor works. First, open a recording. [[slnc 2500]] Then drag the edge of a clip to make it shorter, and press play. That is all there is to it."
 take=$(mktemp -d "${TMPDIR:-/tmp}/vial-take.XXXXXX")
 trap 'rm -rf "$take"' EXIT
 build/compose_test make "$take"
 # These judge pixels, so they may share the machine. `play` judges time and gets it to itself.
 bad=0
 running=""
-for group in look ink text movie rest odd; do
+for group in look ink loupe text movie rest odd voice person face tone share; do
     build/compose_test $group "$take" > "$take/$group.log" 2>&1 &
     running="$running $!"
 done
 for pid in $running; do wait "$pid" || bad=1; done
-cat "$take/look.log" "$take/ink.log" "$take/text.log" "$take/movie.log" "$take/rest.log" "$take/odd.log"
+for group in look ink loupe text movie rest odd voice person face tone share; do cat "$take/$group.log"; done
 build/compose_test play "$take" || bad=1
 exit $bad

@@ -285,7 +285,7 @@ priv fn capital(text: str) -> str {
 }
 
 /// True when no space belongs between the two. Chinese and Japanese have none.
-priv fn joins(left: str, right: str) -> bool {
+pub fn joins(left: str, right: str) -> bool {
     let end = std.text.Char(0)
     for c in left.chars() { end = c }
     for c in right.chars() { return unspaced(end) && unspaced(c) }

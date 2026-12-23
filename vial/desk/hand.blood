@@ -38,10 +38,11 @@ fn Desk.frame(d: vial.desk.Desk) -> Option<reel.Frame> {
     .Some(d.frames[std.num.min<u64>((d.at * FPS.to_f64() + 0.01).to_u64(), n - 1)])
 }
 
-/// `None` while there is nothing to take hold of: no camera, hidden, or filling the picture.
+/// `None` while there is nothing to take hold of: no camera, hidden, filling the picture or beside it.
 fn Desk.bubble(d: vial.desk.Desk) -> Option<vial.desk.Bubble> {
     if d.take.cam_w == 0 || !d.edit.camera.show { return .None }
     let .Some(f) = d.frame() else { return .None }
+    for s in d.edit.scenes { if s.shot == .Side && f.src >= s.at.a && f.src < s.at.b { return .None } }
     if f.cam_alpha < 0.5 || f.cam_h > 0.7 { return .None }
     let wide = d.aspect()
     .Some(vial.desk.Bubble {
@@ -118,6 +119,9 @@ fn Desk.view(d: vial.desk.Desk) -> Option<(f32, f32, f32)> {
 /// What a press at `x, y` of the picture would take hold of.
 fn Desk.reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Held {
     if d.aiming() { return .Aim }
+    let box = d.box_at(x, y)
+    // The handles of the cover in hand lie on top of the camera.
+    if box is .Some(.Box { x: sx, y: sy, .. }) && (sx != 0.0 || sy != 0.0) { return box ?? .Picture }
     if d.bubble() is .Some(b) {
         let px = d.picture().h
         let (hx, hy) = b.handle()
@@ -125,13 +129,18 @@ fn Desk.reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Held {
         if (cx - hx).abs() * px < HANDLE && (cy - hy).abs() * px < HANDLE { return .Corner { out_x: b.out_x, out_y: b.out_y } }
         if (cx - b.x).abs() < b.w / 2.0 && (cy - b.y).abs() < b.h / 2.0 { return .Camera }
     }
-    .Picture
+    box ?? .Picture
 }
 
 fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) needs { lens.Host } {
     match touch {
         .Down => {
             let held = d.reach(x, y)
+            if d.marking {
+                d.begin()
+                let .Some(i) = d.mark(x, y) else { return }
+                held = .Box { i, x: 1.0, y: 1.0 }
+            }
             let resume = d.playing
             if resume && !(held is .Picture) { d.play(false) }
             let (dx, dy): (f32, f32) = match held {
@@ -151,7 +160,13 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
                 _ => (0.0, 0.0)
             }
             if !(held is .Picture) { d.begin() }
-            d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume })
+            let box: Option<reel.Cover> = .None
+            if held is .Box { i, .. } {
+                // A new one has no size yet, though the document gives it the least there is.
+                box = .Some(if d.marking { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
+                d.pick = .Some(vial.desk.Pick { lane: .Covers, i })
+            }
+            d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box })
             if held is .Aim { d.steer(x, y) }
         }
         .Move => if d.grip is .Some(_) { d.steer(x, y) } else { d.near = .Some(d.reach(x, y)) }
@@ -196,6 +211,7 @@ priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) {
             d.edit.camera.y = oy - out_y * half_h * size / c.size
             d.fence()
         }
+        .Box { i, x: sx, y: sy } => if moved { if g.box is .Some(b) { d.pull(i, b, sx, sy, x - g.x, y - g.y) } }
         _ => {}
     }
 }

@@ -15,6 +15,8 @@
     NSString *cam = [folder stringByAppendingPathComponent:@"camera.mov"];
     if ([NSFileManager.defaultManager fileExistsAtPath:cam])
         camera = [[Film alloc] initWithAsset:[AVURLAsset assetWithURL:[NSURL fileURLWithPath:cam]]];
+    if (camera) matte = [[Matte alloc] initWithCamera:camera folder:folder];
+    if (camera) faces = [[Faces alloc] initWithCamera:camera start:start folder:folder];
 
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block NSArray<AVAssetTrack *> *tracks = nil;
@@ -26,6 +28,7 @@
     NSUInteger next = 0;
     if (system && next < tracks.count) sound[TRACK_SYSTEM] = tracks[next++];
     if (mic && next < tracks.count) sound[TRACK_MIC] = tracks[next++];
+    if (sound[TRACK_MIC]) voice = [Voice of:sound[TRACK_MIC] in:folder];
 
     NSMutableData *shapes = [NSMutableData data];
     cursors = load_cursors(folder, shapes);
@@ -44,6 +47,7 @@
     p->cuts = cuts;
     p->volume[0] = volume[0];
     p->volume[1] = volume[1];
+    p->clean = clean;
     p->style = style;
     p->image = image;
     p->veils = veils;
@@ -62,6 +66,12 @@
 }
 
 - (int64_t)pictures:(uint32_t)rate { return MAX((int64_t)ceil(self.duration * rate - 1e-6), 1); }
+
+- (bool)cuts_out {
+    const Frame *f = frames.bytes;
+    if (style.cam_back) for (uint32_t i = 0; i < self.count; i++) if (f[i].cam_alpha > 0) return true;
+    return false;
+}
 
 - (uint32_t)at:(double)t {
     // A hair of slack, so frame i is found at i / fps.
@@ -91,6 +101,10 @@
 
 @end
 
+AVAssetTrack *track_for(Plan *plan, Take *take, int track) {
+    return (track == TRACK_MIC && plan->clean ? take->voice.track : nil) ?: take->sound[track];
+}
+
 AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error) {
     // Fine enough that no sample at 48 kHz lands beside its place.
     const int32_t scale = 48000;
@@ -100,7 +114,7 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
     const Cut *cuts = plan->cuts.bytes;
     size_t n = plan->cuts.length / sizeof *cuts;
     for (int t = 0; t < 2; t++) {
-        AVAssetTrack *from = take->sound[t];
+        AVAssetTrack *from = track_for(plan, take, t);
         if (!from) continue;
         double end = CMTimeGetSeconds(CMTimeRangeGetEnd(from.timeRange));
         AVMutableCompositionTrack *track = [out addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
@@ -151,6 +165,7 @@ uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint3
     double every;
     Lane *lanes[2];
     Still *last[2];
+    Masks *masks;
 }
 
 - (instancetype)initWithPlan:(Plan *)p take:(Take *)t every:(double)dt {
@@ -160,6 +175,7 @@ uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint3
     every = dt;
     lanes[0] = [[Lane alloc] initWithFilm:take->screen];
     if (take->camera) lanes[1] = [[Lane alloc] initWithFilm:take->camera];
+    if (take->camera && [plan cuts_out]) masks = [[Masks alloc] initWithMatte:take->matte];
     return self;
 }
 
@@ -167,10 +183,14 @@ uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint3
     Film *films[] = { take->screen, take->camera };
     double shift[] = { 0, take->cam_start };
     enum { AHEAD = 12 };
-    uint32_t list[2][AHEAD];
-    for (int i = 0; i < 2; i++) if (lanes[i]) [lanes[i] want:list[i] count:coming(plan, films[i], shift[i], t, every, 4 * AHEAD, list[i], AHEAD)];
+    uint32_t list[2][AHEAD], n[2];
+    for (int i = 0; i < 2; i++) if (lanes[i]) [lanes[i] want:list[i] count:n[i] = coming(plan, films[i], shift[i], t, every, 4 * AHEAD, list[i], AHEAD)];
     // A picture that will not decode is covered by the one before it.
     for (int i = 0; i < 2; i++) if (lanes[i]) last[i] = [lanes[i] wait:list[i][0]] ?: last[i];
+    if (masks && last[1]) {
+        if (take->matte.film) [masks want:list[1] count:n[1] from:lanes[1]];
+        [masks wait:last[1]];
+    }
     *screen = last[0];
     *camera = last[1];
     return last[0] != nil;
@@ -179,6 +199,7 @@ uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint3
 - (void)stop {
     [lanes[0] stop];
     [lanes[1] stop];
+    [masks stop];
 }
 
 @end

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Records in the real app and ends it three hard ways: Quit from a script, Quit as the Mac asks for it,
-# and a kill. Each time the recording has to be whole after the next launch. Works on a locked Mac,
-# with a movie in place of the screen and made up devices in place of the real ones.
+# and a kill. Each time the recording has to be whole after the next launch. A fourth one cannot be saved
+# when it ends, so Vial has to stay until it can. Works on a locked Mac, with a movie in place of the
+# screen and made up devices in place of the real ones.
 #   scripts/test_safety.sh [<program>]
 #   WORK=<new folder>  keeps the recordings there. They are deleted otherwise
 #   KEEP=<file.png>    writes what the bar shows after the kill there
@@ -18,6 +19,7 @@ cat > "$work/record" <<'S'
 1.4 key Bar 13
 S
 printf '6.0 quit\n' | cat "$work/record" - > "$work/quit"
+printf '6.0 quit\n9.0 key Desk 104\n10.8 quit\n' | cat "$work/record" - > "$work/refused"
 printf '1.5 shot Bar %s\n2.0 key Bar 27\n2.5 quit\n' "$work/after.png" > "$work/after"
 
 # Starts Vial at home in $1 with the drive script $2.
@@ -55,15 +57,23 @@ P
 vial "$work/a" "$work/quit"; a=$pid
 vial "$work/b" "$work/record"; b=$pid
 vial "$work/c" "$work/record"; c=$pid
-sleep 6
+vial "$work/d" "$work/refused"; d=$pid
+sleep 4
+chmod 555 "$work"/d/Movies/Vial/*.vial
+sleep 2
 osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($b).terminate" >/dev/null
 kill -9 $c
 sleep 3
+if kill -0 $d 2>/dev/null && ! ls "$work"/d/Movies/Vial/*/take.json >/dev/null 2>&1; then echo "ok   Vial does not quit before it could save"
+else echo "FAIL Vial quit, or saved where it may not"; bad=1; fi
+chmod 755 "$work"/d/Movies/Vial/*.vial
 for p in $a $b; do if kill -0 $p 2>/dev/null; then echo "FAIL still running"; bad=1; fi; done
 whole "Quit" "$work/a" 3 5
 whole "Quit from the Mac" "$work/b" 3 5
 vial "$work/c" "$work/after"
 wait $pid || true
 whole "killed, then opened again" "$work/c" 2 5
+wait $d || true
+whole "saved once it could be" "$work/d" 3 5
 [ -z "${KEEP:-}" ] || cp "$work/after.png" "$KEEP"
 exit $bad

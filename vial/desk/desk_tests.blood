@@ -5,21 +5,21 @@ priv fn take_of() -> reel.Take {
 }
 
 /// A minute with one click at 20 s, a zoom from 10 to 14 s, and everything on screen.
-priv fn desk() -> vial.desk.Desk needs { lens.Host } {
+fn desk() -> vial.desk.Desk needs { lens.Host } {
     let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }], zooms: [reel.Zoom { at: reel.Span { a: 10.0, b: 14.0 } }] }
     let d = vial.desk.Desk.open("/t.vial", take_of(), [reel.Event { t: 20.0, x: 0.5, y: 0.5, kind: reel.DOWN, arg: 0 }], e)
     d.tick(1.0)
     d
 }
 
-priv fn send(mut d: vial.desk.Desk, move m: vial.desk.Msg) needs { lens.Host } {
+fn send(mut d: vial.desk.Desk, move m: vial.desk.Msg) needs { lens.Host } {
     let c = ui.Cmds.new<vial.desk.Msg>()
     d.update(move m, mut c)
 }
 
 /// Presses at one output second of a lane, moves to another in steps and lets go.
 priv fn drag(mut d: vial.desk.Desk, lane: vial.desk.Lane, from: f64, to: f64) needs { lens.Host } {
-    let y = lane_y(lane) + 5.0
+    let y = d.lane_y(lane) + 5.0
     let (x0, x1) = (d.axis.x(from), d.axis.x(to))
     send(mut d, .Line { touch: .Move, x: x0, y })
     send(mut d, .Line { touch: .Down, x: x0, y })
@@ -80,7 +80,7 @@ test "a dragged edge settles on a click close by" {
 test "a drag that comes back changes nothing" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         let x = d.axis.x(12.0)
         send(mut d, .Line { touch: .Move, x, y })
         send(mut d, .Line { touch: .Down, x, y })
@@ -95,7 +95,7 @@ test "Escape in the middle of a drag puts everything back" {
     provide { lens.Host.Memory } {
         let d = desk()
         let before = d.edit.clone()
-        let y = lane_y(.Clips) + 5.0
+        let y = d.lane_y(.Clips) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(0.0) + 1.0, y })
         send(mut d, .Line { touch: .Down, x: d.axis.x(0.0) + 1.0, y })
         send(mut d, .Line { touch: .Move, x: d.axis.x(9.0), y })
@@ -116,9 +116,9 @@ test "trimming the start keeps the playhead on its moment and closes the gap" {
         assert close(d.edit.clips[0].at.a, 5.0)
         assert close(d.edit.duration(), 55.0)
         assert close(d.edit.to_src(d.at), 30.0)
-        assert d.glide.gap.x > 4.0
+        assert close(d.axis.t(d.x(0.0)), 5.0)
         for i in 0..200 { d.tick(1.0 + i.to_f64() * 0.01) }
-        assert d.glide.gap.x == 0.0
+        assert d.x(0.0) == d.axis.x(0.0)
         assert d.axis == vial.desk.Axis.whole(d.edit.duration(), d.line_w())
     }
 }
@@ -126,7 +126,7 @@ test "trimming the start keeps the playhead on its moment and closes the gap" {
 test "while an end is trimmed the picture shows the last frame that is kept" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Clips) + 5.0
+        let y = d.lane_y(.Clips) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(60.0) - 2.0, y })
         send(mut d, .Line { touch: .Down, x: d.axis.x(60.0) - 2.0, y })
         send(mut d, .Line { touch: .Move, x: d.axis.x(40.0), y })
@@ -138,7 +138,7 @@ test "while an end is trimmed the picture shows the last frame that is kept" {
 test "clicking the empty zoom lane adds a zoom exactly where the outline was" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(40.0), y })
         let .Some(g) = d.hover.ghost else { assert false; return }
         click(mut d, .Zooms, 40.0)
@@ -247,7 +247,7 @@ test "a drag held against the edge carries the timeline along" {
     provide { lens.Host.Memory } {
         let d = desk()
         send(mut d, .Scale { by: 8.0, x: 0.0 })
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
         send(mut d, .Line { touch: .Down, x: d.axis.x(12.0), y })
         send(mut d, .Line { touch: .Move, x: d.line_w() - 4.0, y })
@@ -264,7 +264,7 @@ test "a drag held against the edge carries the timeline along" {
 test "the pointer says when it would pull an edge" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
         assert d.cursor() is .Default
         send(mut d, .Line { touch: .Move, x: d.axis.x(14.0) - 2.0, y })
@@ -377,6 +377,8 @@ test "an export runs while editing goes on, and ends with the file" {
         assert d.ship.open
         send(mut d, .Ship(.Copy))
         assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
+        send(mut d, .Ship(.Share))
+        assert d.wishes[d.wishes.len() - 1] is .Share(p) && p == "/out/Demo.mp4"
     }
 }
 
@@ -402,6 +404,157 @@ test "closing asks once while an export runs" {
         assert d.wishes.len() == 0
         send(mut d, .Close)
         assert d.wishes.len() == 1
+        // Nothing may land after the editor is gone.
+        lens.Fake.world({ mut w => assert w.job.phase == lens.IDLE })
+    }
+}
+
+test "the recording is let go only when the export that was stopped has let go of it" {
+    provide { lens.Host.Memory } {
+        for stopped_before in [false, true] {
+            let d = desk()
+            lens.Fake.world({ mut w => { w.clings = true; w.job.phase = lens.IDLE } })
+            send(mut d, .Target("/out/Demo.mp4"))
+            if stopped_before { send(mut d, .Ship(.Cancel)) } else { send(mut d, .Close) }
+            send(mut d, .Close)
+            d.tick(2.0)
+            assert d.wishes.is_empty() && d.beat() > 0
+            lens.Fake.world({ mut w => { assert w.calls.contains("export_cancel"); w.job.phase = lens.IDLE } })
+            d.tick(2.1)
+            d.tick(2.2)
+            assert d.wishes.len() == 1 && d.wishes[0] is .Close
+        }
+    }
+}
+
+test "an export that is refused is not taken for the one that runs" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => w.job.phase = lens.WORKING })
+        send(mut d, .Target("/out/Mine.mp4"))
+        lens.Fake.world({ mut w => w.job.phase = lens.DONE })
+        d.tick(2.0)
+        assert d.ship.phase == .Failed("The last export is still being cancelled. Try again in a moment.")
+    }
+}
+
+test "a GIF is offered at speeds it can have" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Ship(.Format(.Gif)))
+        assert d.order().fps == 12
+        send(mut d, .Ship(.Format(.Mp4)))
+        assert d.order().fps == 60
+    }
+}
+
+test "a disk that is full is spoken of once, and asked again before the editor closes" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        send(mut d, .Kept(false))
+        assert d.note is .Some(_)
+        d.tick(60.0)
+        assert d.note is .None
+        send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Up })
+        send(mut d, .Kept(false))
+        assert d.note is .None && d.unsaved
+        d.wishes.clear()
+        send(mut d, .Close)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+        send(mut d, .Kept(false))
+        assert d.wishes.len() == 1
+        let .Some(n) = d.note else { assert false; return }
+        assert n.offer is .Leave
+        // The question stays until it is answered.
+        d.tick(600.0)
+        assert d.note is .Some(_)
+        send(mut d, .Close)
+        assert d.wishes.len() == 2 && d.wishes[1] is .Close
+    }
+}
+
+test "after going on, closing asks the disk again" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Kept(false))
+        send(mut d, .Close)
+        send(mut d, .Kept(false))
+        send(mut d, .Play)
+        d.wishes.clear()
+        send(mut d, .Close)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+    }
+}
+
+test "a disk with room again lets the editor close by itself" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Kept(false))
+        send(mut d, .Quit)
+        send(mut d, .Kept(true))
+        assert d.wishes.len() == 2 && d.wishes[1] is .Close
+    }
+}
+
+/// A minute in which somebody speaks from 5 to 10 s and from 40 to 45 s, beside a silent Mac.
+priv fn talk() needs { lens.Fake } {
+    let voice: Vec<f32> = [if i / 5 == 1 || i / 5 == 8 { 0.6 } else { 0.05 } for i in 0..60]
+    lens.Fake.world({ mut w => w.loud = [[0.0], voice.clone()] })
+}
+
+test "T cuts the pauses in one step, says so, and the clips glide together" {
+    provide { lens.Host.Memory } {
+        talk()
+        let d = desk()
+        let before = d.edit.clone()
+        send(mut d, .Go(42.0))
+        send(mut d, .Tighten)
+        assert d.edit.clips.len() == 3
+        assert d.edit.duration() < 25.0
+        assert close(d.edit.to_src(d.at), 42.0)
+        // Nothing jumps: each clip starts from where it was.
+        for i in 0..3 {
+            let .Some((a, b)) = d.ends(vial.desk.Pick { lane: .Clips, i }) else { assert false; return }
+            assert (a - d.axis.x(d.edit.clips[i].at.a)).abs() < 0.1 && (b - d.axis.x(d.edit.clips[i].at.b)).abs() < 0.1
+        }
+        for i in 0..100 { d.tick(1.0 + i.to_f64() * 0.01) }
+        assert d.x(d.edit.duration()) == d.axis.x(d.edit.duration())
+        let .Some(n) = d.note else { assert false; return }
+        assert n.text == "Cut 4 pauses. ${(60.0 - d.edit.duration()).round().to_u64()} seconds shorter."
+        assert n.offer is .Undo
+        send(mut d, .Tighten)
+        assert (if d.note is .Some(n) { n.text } else { "" }) == "No pauses to cut."
+        send(mut d, .Undo)
+        assert d.edit == before
+        assert d.note is .None
+    }
+}
+
+test "pauses are cut only once the sound has been listened to" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Tighten)
+        assert d.edit.clips.len() == 1
+        talk()
+        d.tick(1.1)
+        assert d.edit.clips.len() == 3
+    }
+}
+
+test "a video that plays its own sound is not a pause, unless it is muted" {
+    provide { lens.Host.Memory } {
+        talk()
+        let song: Vec<f32> = [if i >= 25 && i < 40 { 0.9 } else { 0.0 } for i in 0..60]
+        lens.Fake.world({ mut w => w.loud[0] = song.clone() })
+        let d = desk()
+        send(mut d, .Turn { knob: .System, to: 0.0, hold: .Up })
+        send(mut d, .Tighten)
+        let short = d.edit.duration()
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        send(mut d, .Tighten)
+        assert d.edit.duration() > short + 14.0
     }
 }
 
@@ -418,4 +571,384 @@ test "sizes read like Finder's" {
     assert weight(1.24e9) == "1.2 GB"
     assert weight(2.0e6) == "2 MB"
     assert weight(340e3) == "340 KB"
+}
+
+/// A desk that has shown its first picture, so that it knows where the recording lies.
+priv fn seen() -> vial.desk.Desk needs { lens.Host } {
+    let d = desk()
+    d.tick(1.1)
+    d
+}
+/// Drags on the picture between two points of the recording.
+priv fn pull_on(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32) needs { lens.Host } {
+    let w = d.window()
+    let (ax, ay, bx, by) = (w.x + x0 * w.w, w.y + y0 * w.h, w.x + x1 * w.w, w.y + y1 * w.h)
+    send(mut d, .Stage { touch: .Move, x: ax, y: ay })
+    send(mut d, .Stage { touch: .Down, x: ax, y: ay })
+    for i in 1..11 { send(mut d, .Stage { touch: .Move, x: ax + (bx - ax) * i.to_f32() / 10.0, y: ay + (by - ay) * i.to_f32() / 10.0 }) }
+    send(mut d, .Stage { touch: .Up, x: bx, y: by })
+}
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.002 }
+
+test "H and a drag hide a part of the recording from the playhead on, in one step" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        let before = d.edit.clone()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        // Drawn from the lower right to the upper left.
+        pull_on(mut d, 0.6, 0.5, 0.2, 0.3)
+        assert d.edit.covers.len() == 1
+        let c = d.edit.covers[0]
+        assert near(c.x, 0.2) && near(c.y, 0.3) && near(c.w, 0.4) && near(c.h, 0.2)
+        assert close(c.at.a, 30.0) && c.at.b > 32.0
+        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 0 }) && !d.marking
+        d.tick(1.2)
+        lens.Fake.world({ mut w => assert w.veils.len() == 1 && w.veils[0].kind == lens.VEIL_HIDE })
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
+
+test "of covers that overlap in their lane the selected one is on top, and names stay apart" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        for (from, to) in [(30.0f64, 40.0f64), (30.0f64, 36.0f64), (33.0f64, 34.0f64)] { d.edit.add_covers([reel.Cover { at: reel.Span { a: from, b: to }, kind: .Blur, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }]) }
+        let y = d.lane_y(.Covers) + 4.0
+        let over = d.hit(d.x(33.5), y)
+        assert over is .Block { pick, .. } && pick.i == 2
+        assert d.bare(0).1 - d.bare(0).0 <= 0.0 && close(d.bare(1).0.to_f64(), d.x(30.0).to_f64()) && close(d.bare(1).1.to_f64(), d.x(33.0).to_f64())
+        d.pick = .Some(vial.desk.Pick { lane: .Covers, i: 0 })
+        over = d.hit(d.x(33.5), y)
+        assert over is .Block { pick, .. } && pick.i == 0
+        assert close(d.bare(0).1.to_f64(), d.x(40.0).to_f64()) && d.bare(2).1 - d.bare(2).0 <= 0.0
+        assert [d.layer(k) ?? 9 for k in 0..4] == [0, 2, 1, 9]
+    }
+}
+
+/// The fake Mac has read one line of the screen, from second 5 to 9.
+priv fn read_line(words: str) needs { lens.Fake } {
+    lens.Fake.world({ mut w =>
+        w.reading = reel.Reading {
+            glances: [reel.Glance { a: 5.0, t: 5.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }, reel.Glance { a: 9.0, t: 9.0, top: 0.0, bottom: 1.0, first: 1, n: 0 }]
+            rows: [reel.Row { x: 0.1, y: 0.5, w: 0.2, h: 0.02, from: 0, len: words.len().to_u32() }]
+            text: std.bytes.of_str(words)
+            ends: [(i + 1).to_f32() / words.len().to_f32() for i in 0..words.len()]
+        }
+        w.search = lens.DONE
+    })
+}
+
+test "Find secrets hides all it finds in one step, and leaves what is selected selected" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        let mine = d.edit.clone()
+        send(mut d, .Find)
+        d.tick(2.0)
+        assert d.finding is .Some(_) && d.edit == mine && d.beat() > 0
+        read_line("jane@test.com")
+        // Not while a hand holds something.
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Down })
+        d.tick(2.1)
+        assert d.edit.covers.len() == 1
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        mine = d.edit.clone()
+        d.tick(2.2)
+        assert d.finding is .None && d.edit.covers.len() == 2 && d.edit.covers[1] == mine.covers[0]
+        assert d.edit.covers[0].kind is .Blur && d.edit.covers[0].at.a < 5.1 && d.edit.covers[0].at.b > 8.9
+        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 1 })
+        assert d.note is .Some(n) && n.text.starts_with("Hid secrets in 1 place.") && n.offer is .Undo
+
+        // A second look finds the same.
+        send(mut d, .Find)
+        lens.Fake.world({ mut w => w.search = lens.DONE })
+        d.tick(2.3)
+        assert d.edit.covers.len() == 2 && d.note is .Some(n) && n.text == "No other secrets found."
+        send(mut d, .Undo)
+        assert d.edit == mine
+    }
+}
+
+test "Find secrets says when there are none and when the recording can't be read, and stops when asked" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        send(mut d, .Find)
+        read_line("Hello there")
+        d.tick(2.0)
+        assert d.note is .Some(n) && n.text == "No secrets found."
+
+        send(mut d, .Find)
+        lens.Fake.world({ mut w => w.search = lens.FAILED })
+        d.tick(2.1)
+        assert d.finding is .None && d.note is .Some(n) && n.text.starts_with("The recording can't be read.")
+
+        // A double click starts it once.
+        send(mut d, .Find)
+        send(mut d, .Find)
+        assert d.finding is .Some(_)
+        d.tick(2.7)
+        send(mut d, .Find)
+        lens.Fake.world({ mut w => assert w.search == lens.IDLE })
+        d.tick(2.8)
+        assert d.finding is .None && d.note is .None && d.edit == before
+
+        send(mut d, .Find)
+        send(mut d, .Close)
+        lens.Fake.world({ mut w => assert w.search == lens.IDLE })
+    }
+}
+
+test "H waits for a box only where the screen shows, and only until something else is done" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        assert d.marking
+        send(mut d, .AddScene)
+        assert !d.marking && d.edit.scenes[0].shot == .Full
+        d.tick(1.2)
+        send(mut d, .Go(d.edit.scenes[0].at.a + 1.0))
+        send(mut d, .Mark)
+        assert !d.marking && d.note is .Some(n) && n.text.starts_with("The camera covers the screen here")
+    }
+}
+
+test "a cover drawn while the video is zoomed in lies on what was under the pointer" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(12.0))
+        assert d.window().w > 1.5
+        send(mut d, .Mark)
+        pull_on(mut d, 0.45, 0.45, 0.55, 0.52)
+        let c = d.edit.covers[0]
+        assert near(c.x, 0.45) && near(c.y, 0.45) && near(c.w, 0.10) && near(c.h, 0.07)
+    }
+}
+
+test "the last cover or label that goes away is gone for the host too" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        d.shortcuts = [reel.Label { a: 5.0, b: 6.0, text: "⌘S" }]
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        send(mut d, .Choose(.ShowKeys(true)))
+        // An export takes along what no tick has shown yet.
+        send(mut d, .Target("/out/A.mp4"))
+        lens.Fake.world({ mut w => { assert w.veils.len() == 1 && w.labels.len() == 1; w.job.phase = lens.IDLE } })
+        send(mut d, .Delete)
+        send(mut d, .Choose(.ShowKeys(false)))
+        d.tick(1.2)
+        lens.Fake.world({ mut w => assert w.veils.is_empty() && w.labels.is_empty() })
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        d.tick(1.3)
+        lens.Fake.world({ mut w => assert w.veils.len() == 1 && w.labels.len() == 1 })
+        let next = seen()
+        assert next.edit.covers.is_empty()
+        lens.Fake.world({ mut w => assert w.veils.is_empty() && w.labels.is_empty() })
+    }
+}
+
+test "a cover is moved by its middle and pulled by its edges, and never leaves the picture" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        pull_on(mut d, 0.4, 0.4, 0.5, 0.45)
+        assert near(d.edit.covers[0].x, 0.3) && near(d.edit.covers[0].y, 0.35) && near(d.edit.covers[0].w, 0.4)
+        pull_on(mut d, 0.7, 0.45, 0.8, 0.9)
+        assert near(d.edit.covers[0].x, 0.3) && near(d.edit.covers[0].w, 0.5) && near(d.edit.covers[0].h, 0.2)
+        pull_on(mut d, 0.5, 0.45, 1.5, 0.45)
+        assert near(d.edit.covers[0].x + d.edit.covers[0].w, 1.0) && near(d.edit.covers[0].w, 0.5)
+        assert d.edit.covers.len() == 1
+    }
+}
+
+test "a press without a drag still hides something" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Mark)
+        pull_on(mut d, 0.5, 0.5, 0.5, 0.5)
+        assert near(d.edit.covers[0].x, 0.4) && near(d.edit.covers[0].w, 0.2)
+        assert !d.playing
+    }
+}
+
+test "the lane for covers comes with the first one and goes with the last" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        let bare = d.room().line.h
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        assert d.room().line.h == bare
+        for i in 0..100 { d.tick(2.0 + i.to_f64() * 0.01) }
+        assert d.room().line.h == bare + BLOCK_H + LANE_GAP
+        drag(mut d, .Covers, 1.0, 21.0)
+        assert close(d.edit.covers[0].at.a, 20.0)
+        send(mut d, .Choose(.Cover(.Light)))
+        assert d.edit.covers[0].kind is .Light
+        send(mut d, .Choose(.Throughout))
+        assert d.edit.covers[0].at == reel.Span { a: 0.0, b: 60.0 }
+        send(mut d, .Delete)
+        for i in 0..100 { d.tick(4.0 + i.to_f64() * 0.01) }
+        assert d.edit.covers.is_empty() && d.room().line.h == bare
+    }
+}
+
+test "what does not move is not worked out again" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        lens.Fake.world({ mut w => w.frames.clear() })
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        send(mut d, .Turn { knob: .Mic, to: 0.5, hold: .Up })
+        send(mut d, .Choose(.Mesh(3)))
+        d.tick(1.2)
+        lens.Fake.world({ mut w => assert w.frames.is_empty() })
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        d.tick(1.3)
+        lens.Fake.world({ mut w => assert !w.frames.is_empty() })
+    }
+}
+
+test "shortcuts are offered only when some were pressed, and show on the video" {
+    provide { lens.Host.Memory } {
+        assert desk().shortcuts.is_empty()
+        let saved = reel.Event { t: 5.0, x: 0.5, y: 0.5, kind: reel.KEY, arg: 0x1000053 }
+        let d = vial.desk.Desk.open("/t.vial", take_of(), [saved], reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] })
+        send(mut d, .Choose(.ShowKeys(true)))
+        assert d.at > 5.0 && d.at < 7.0
+        d.tick(1.0)
+        lens.Fake.world({ mut w => {
+            assert w.labels.len() == 1 && w.labels[0].kind == lens.TEXT_KEYS && w.labels[0].a == 5.0
+            assert std.text.from_utf8_lossy(w.words) == "⌘S"
+        } })
+    }
+}
+
+/// Types `text` over what the open field holds.
+fn write(mut d: vial.desk.Desk, text: str) needs { lens.Host } {
+    let had = if d.typing is .Some(t) { t.field.selection } else { ui.FieldSelection {} }
+    send(mut d, .Typed(std.Box.new(ui.FieldChange { operation: .Type, selection: had, text: text.clone() })))
+}
+
+test "a name can be typed over, and Escape leaves it as it was" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .TypeOver(.Name, ui.Id.none()))
+        write(mut d, "Oops")
+        send(mut d, .TypeEnd(false))
+        assert d.take.name == "Demo" && d.wishes.is_empty()
+        send(mut d, .TypeOver(.Name, ui.Id.none()))
+        write(mut d, "  Launch ")
+        send(mut d, .TypeEnd(true))
+        assert d.take.name == "Launch"
+        assert d.wishes.len() == 1 && d.wishes[0] is .Name
+        assert !d.past.can_undo()
+    }
+}
+
+test "a look is kept under a name, put on another video, and starts new recordings when asked" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Color(0x3A3A40)))
+        send(mut d, .Choose(.Shape(.Circle)))
+        send(mut d, .Look(.Keep(ui.Id.none())))
+        write(mut d, "Demo day")
+        send(mut d, .TypeEnd(true))
+        assert d.looks.kept[0].name == "Demo day" && d.wearing() == .Some(1)
+        send(mut d, .Look(.Start(1, true)))
+        assert d.looks.start == .Some(1)
+
+        let zooms = d.edit.zooms.clone()
+        send(mut d, .Look(.Wear(0)))
+        assert d.wearing() == .Some(0) && d.edit.look == reel.Look {} && d.edit.zooms == zooms
+        // One step to undo, like any other change.
+        send(mut d, .Undo)
+        assert d.wearing() == .Some(1)
+    }
+}
+
+test "a look that was removed comes back with one press, also as the one to start with" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        for rgb in [0x3A3A40u32, 0x1D3A5F] {
+            send(mut d, .Choose(.Color(rgb)))
+            send(mut d, .Look(.Keep(ui.Id.none())))
+            send(mut d, .TypeEnd(true))
+        }
+        send(mut d, .Look(.Start(2, true)))
+        let before = d.looks.clone()
+        send(mut d, .Look(.Drop(1)))
+        // The other look is still the one to start with, whatever its place.
+        assert d.looks.kept.len() == 1 && d.looks.start == .Some(1)
+        send(mut d, .Look(.Undrop))
+        assert d.looks == before
+        send(mut d, .Look(.Drop(2)))
+        assert d.looks.start is .None
+    }
+}
+
+test "the waveform follows the clean voice, and a voice that cannot be cleaned is said once" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => w.loud = [[0.1], [0.5]] })
+        d.tick(2.0)
+        assert d.strip.mic.fine[0] == 0.5
+        send(mut d, .Choose(.Clean(true)))
+        lens.Fake.world({ mut w => w.loud = [[0.1], [0.8]] })
+        d.tick(2.1)
+        d.tick(2.2)
+        assert d.strip.mic.fine[0] == 0.8 && d.cleaning is .None
+
+        send(mut d, .Undo)
+        d.tick(2.3)
+        send(mut d, .Choose(.Clean(true)))
+        d.send(false)
+        lens.Fake.world({ mut w => w.cleaned.phase = lens.FAILED })
+        d.tick(2.4)
+        assert !d.edit.sound.clean && d.note is .Some(_)
+    }
+}
+
+test "the camera page says how far a new background is, and what to do when there will be none" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Back(.Remove)))
+        lens.Fake.world({ mut w => w.matte = lens.Job { bytes: 0, phase: lens.WORKING, progress: 0.4 } })
+        d.tick(2.0)
+        assert d.masking == .Some(0.4) && d.note is .None
+        lens.Fake.world({ mut w => w.matte.phase = lens.FAILED })
+        d.tick(2.1)
+        assert d.masking is .None && d.note is .Some(_)
+        // Said once.
+        d.tick(20.0)
+        d.tick(20.1)
+        assert d.note is .None
+    }
+}
+
+test "a drag changes the picture under the playhead at once, and all of the video when the hand rests" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Go(12.0))
+        d.tick(1.1)
+        let before = d.frames[720].cam_h
+        send(mut d, .Turn { knob: .CamSize, to: 0.4, hold: .Down })
+        d.tick(1.2)
+        assert d.frames[720].cam_h > before && d.frames.len() == 3600 && d.partly is .Some(_)
+        send(mut d, .Go(55.0))
+        d.tick(1.21)
+        assert d.frames[3300].cam_h > 0.39
+        d.tick(1.6)
+        let whole = reel.bake(d.take, d.events, d.edit, FPS)
+        assert d.partly is .None && d.frames == whole
+        lens.Fake.world({ mut w => assert w.frames == whole })
+    }
 }

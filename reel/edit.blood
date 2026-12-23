@@ -17,7 +17,10 @@ priv const FRESH: f64 = 3.0
 
 /// A new edit that keeps the whole take, with zooms chosen from `events` and a phone in its bezel.
 pub fn Edit.fresh(take: reel.Take, events: [reel.Event]) -> reel.Edit {
-    reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: take.duration } }], zooms: reel.auto_zooms(take, events), look: first_look(take) }
+    reel.Edit {
+        clips: [reel.Clip { at: reel.Span { a: 0.0, b: take.duration } }], zooms: reel.auto_zooms(take, events)
+        look: first_look(take), camera: reel.Camera { follow: true }
+    }
 }
 
 /// Cuts the clip showing at output second `t` in two. False when a piece would be too short.
@@ -165,6 +168,11 @@ pub fn Edit.set_cover(mut e: reel.Edit, i: u64, x: f32, y: f32, w: f32, h: f32) 
 pub fn Edit.shift_cover(mut e: reel.Edit, i: u64, x: f32, y: f32) {
     e.covers[i].x = std.f32.clamp(x, 0.0, 1.0 - e.covers[i].w)
     e.covers[i].y = std.f32.clamp(y, 0.0, 1.0 - e.covers[i].h)
+}
+
+/// Adds covers that were found, as one change to undo. One that is there already is not added again.
+pub fn Edit.add_covers(mut e: reel.Edit, covers: [reel.Cover]) {
+    for c in covers { if !e.covers.contains(c) { let _ = insert(mut e.covers, c) { x => x.at } } }
 }
 
 pub fn Edit.remove_cover(mut e: reel.Edit, i: u64) { let _ = e.covers.try_remove(i) }

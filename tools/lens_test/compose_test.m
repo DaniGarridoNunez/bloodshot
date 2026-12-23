@@ -8,6 +8,9 @@
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
+//   compose_test voice TAKE      the microphone cleaned up. Speech is read from build/speech.wav
+//   compose_test person TAKE     the camera's background blurred and removed. SHOW=<folder> keeps the pictures
+//   compose_test face TAKE       the face found in the camera, and kept in the middle. SHOW as well
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 //   compose_test over FOLDER     the same for covers and text
@@ -174,6 +177,9 @@ static Pixels test_screen(void) {
     return p;
 }
 
+// One channel at 48 kHz that goes on the second track in place of its beeps, while it is set.
+static const float *spoken;
+
 static CMSampleBufferRef beeps(double from, double seconds, double hz, double offset) {
     enum { RATE = 48000 };
     size_t n = (size_t)(seconds * RATE), size = n * 2 * sizeof(float);
@@ -183,7 +189,7 @@ static CMSampleBufferRef beeps(double from, double seconds, double hz, double of
     CMBlockBufferGetDataPointer(bytes, 0, NULL, NULL, (char **)&v);
     for (size_t i = 0; i < n; i++) {
         double t = from + (double)i / RATE, into = fmod(t - offset + 1, 1);
-        v[2 * i] = v[2 * i + 1] = t >= offset && into < 0.06 ? 0.4 * sin(2 * M_PI * hz * into) : 0;
+        v[2 * i] = v[2 * i + 1] = spoken && offset ? spoken[(size_t)(from * RATE) + i] : t >= offset && into < 0.06 ? 0.4 * sin(2 * M_PI * hz * into) : 0;
     }
     AudioStreamBasicDescription d = { RATE, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 8, 1, 8, 2, 32, 0 };
     CMAudioFormatDescriptionRef format;
@@ -225,19 +231,23 @@ static void write_film(NSString *name, Pixels base, int frames, int fps, bool so
     if (as_recorded) w.movieFragmentInterval = CMTimeMake(1, 1);
     [w startWriting];
     [w startSessionAtSourceTime:kCMTimeZero];
-    Pixels p = pixels_new(base.w, base.h);
-    int second = 0;
-    for (int i = 0; i < frames; i++) @autoreleasepool {
-        if (sound && i == second * fps) {
-            for (int t = 0; t < 2; t++) {
-                while (!tracks[t].readyForMoreMediaData) usleep(500);
-                CMSampleBufferRef s = beeps(second, fmin(1, (double)(frames - i) / fps), t ? 440 : 1000, t ? 0.5 : 0);
-                [tracks[t] appendSampleBuffer:s];
+    // Each track goes in by itself. The writer holds the pictures back until it has the sound that goes with
+    // them, and the other way round, so whoever hands over all three in turn can wait for ever.
+    if (sound) for (int t = 0; t < 2; t++) {
+        AVAssetWriterInput *track = tracks[t];
+        __block int second = 0;
+        [track requestMediaDataWhenReadyOnQueue:dispatch_queue_create("beeps", NULL) usingBlock:^{
+            while (track.readyForMoreMediaData) {
+                if (second * fps >= frames) return [track markAsFinished];
+                CMSampleBufferRef s = beeps(second, fmin(1, (double)(frames - second * fps) / fps), t ? 440 : 1000, t ? 0.5 : 0);
+                [track appendSampleBuffer:s];
                 CFRelease(s);
+                second++;
             }
-            second++;
-            if (i + fps >= frames) for (int t = 0; t < 2; t++) [tracks[t] markAsFinished];
-        }
+        }];
+    }
+    Pixels p = pixels_new(base.w, base.h);
+    for (int i = 0; i < frames; i++) @autoreleasepool {
         if (as_recorded && !kept(i)) continue;
         while (!v.readyForMoreMediaData) usleep(500);
         memcpy(p.at, base.at, (size_t)p.w * p.h * 4);
@@ -447,6 +457,21 @@ static NSArray<NSNumber *> *beeps_in(NSString *path, double hz) {
 }
 
 // The checks.
+
+// Writes zeros over the pictures `from` to `to` of a film.
+static void spoil(NSString *path, long from, long to, int fps) {
+    NSURL *film = [NSURL fileURLWithPath:path];
+    AVSampleCursor *c = [[[AVURLAsset assetWithURL:film] tracksWithMediaType:AVMediaTypeVideo][0] makeSampleCursorAtFirstSampleInDecodeOrder];
+    NSFileHandle *h = [NSFileHandle fileHandleForUpdatingURL:film error:NULL];
+    do {
+        long at = lround(CMTimeGetSeconds(c.presentationTimeStamp) * fps);
+        if (at < from || at >= to) continue;
+        AVSampleCursorStorageRange r = c.currentSampleStorageRange;
+        [h seekToFileOffset:r.offset];
+        [h writeData:[NSMutableData dataWithLength:MIN(r.length, 3000)]];
+    } while ([c stepInDecodeOrderByCount:1] == 1);
+    [h closeFile];
+}
 
 static void colours(void) {
     Cut all = { 0, 2, 1 };
@@ -816,6 +841,105 @@ static void covers(void) {
 }
 
 // Hands over texts that each have their own words.
+static void loupe(void) {
+    const int W = 1920, H = 1200;
+    Cut all = { 0, 6, 1 };
+    lens_style(&(Style[]) { bare() }[0]);
+    lens_veils(NULL, 0);
+
+    // Everything in it is what a view at twice the zoom shows, pixel for pixel.
+    const struct { const char *how; float x, y, w, h, zoom, cx, cy; } cases[] = {
+        { "at rest", 0.3f, 0.42f, 0.3f, 0.1f, 1, 0.5f, 0.5f },
+        { "in a corner", 0, 0, 0.2f, 0.24f, 1, 0.5f, 0.5f },
+        { "zoomed in", 0.4f, 0.45f, 0.2f, 0.12f, 1.5f, 0.48f, 0.42f },
+        { "side by side", 0.5f, 0.42f, 0.5f, 0.2f, 0.6f, 0.7f, 0.5f },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        typeof(cases[0]) c = cases[i];
+        void (^view)(float, float, float) = ^(float zoom, float cx, float cy) {
+            lay(&all, 1, 60, 1, ^(Frame *f, uint32_t k) { f->zoom = zoom, f->cx = cx, f->cy = cy, f->cur_alpha = 1, f->cur_x = c.x + 0.6f * c.w, f->cur_y = c.y + 0.4f * c.h; });
+        };
+        // It keeps a little away from the edge of the canvas, unless it would no longer lie over its box.
+        double (^put)(double, double, double) = ^(double at, double reach, double off) { return fmin(fmax(fmin(fmax(at, reach + off), 1 - reach - off), at - reach / 2), at + reach / 2); };
+        double mx = c.x + c.w / 2, my = c.y + c.h / 2, reach_x = c.w * c.zoom, reach_y = c.h * c.zoom;
+        double x = put((mx - c.cx) * c.zoom + 0.5, reach_x, 24.0 / W), y = put((my - c.cy) * c.zoom + 0.5, reach_y, 24.0 / H);
+        view(c.zoom, c.cx, c.cy);
+        Pixels before = still(3, W, H);
+        lens_veils(&(Veil) { 2, 4, c.x, c.y, c.w, c.h, 2 }, 1);
+        Pixels in = still(3, W, H);
+        lens_veils(NULL, 0);
+        view(2 * c.zoom, mx - (x - 0.5) / (2 * c.zoom), my - (y - 0.5) / (2 * c.zoom));
+        Pixels near = still(3, W, H);
+        int worst = 0, far = 0, grew = 0;
+        double left = (x - reach_x) * W, right = (x + reach_x) * W, top = (y - reach_y) * H, bottom = (y + reach_y) * H;
+        for (int v = 0; v < H; v++) for (int u = 0; u < W; u++) {
+            double inside = fmin(fmin(u - left, right - u), fmin(v - top, bottom - v));
+            if (inside > 10) worst = MAX(worst, apart(px(in, u, v), px(near, u, v))), grew += apart(px(in, u, v), px(before, u, v)) > 20;
+            if (inside < -160) far = MAX(far, apart(px(in, u, v), px(before, u, v)));
+        }
+        check(worst <= 1 && far <= 2 && grew > 5000, @"%s a loupe shows its box twice as large, all of it on the canvas, and changes nothing far from it (off by %d and %d)", c.how, worst, far);
+        free(before.at), free(in.at), free(near.at);
+    }
+
+    // The green patch grows out of itself before the span and is itself again after it.
+    const Patch green = patches[2];
+    Veil over = { 2, 4, green.x / 2560.0f, PATCH_Y / 1600.0f, PATCH / 2560.0f, PATCH / 1600.0f, 2 };
+    lens_veils(&over, 1);
+    for (int fast = 0; fast < 2; fast++) {
+        Cut c = { 0, 6, fast ? 2 : 1 };
+        lay(&c, 1, 60, 1, NULL);
+        const double at[] = { -0.5, -0.4, -0.3, -0.2, -0.1, 0 };
+        int wide[2][6], falls = 0;
+        for (int back = 0; back < 2; back++) for (int i = 0; i < 6; i++) {
+            Pixels p = still(back ? 4 / c.speed - at[i] : 2 / c.speed + at[i], W, H);
+            wide[back][i] = 0;
+            for (int x = 0; x < W; x++) wide[back][i] += apart(px(p, x, (PATCH_Y + PATCH / 2) * H / 1600.0), (RGB) { 0x20, 0xA0, 0x60 }) < 12;
+            if (i) falls += wide[back][i] < wide[back][i - 1];
+            free(p.at);
+        }
+        check(!falls && abs(wide[0][0] - 150) <= 2 && abs(wide[0][5] - 296) <= 4 && wide[0][5] == wide[1][5] && wide[0][2] > 160 && wide[0][4] > 280 && abs(wide[1][0] - 150) <= 2 && wide[1][4] < 290 && wide[1][4] > 160,
+            @"at speed %.0f it grows out of its box and goes back into it (%d, %d, %d, %d pixels wide, then %d, %d, %d)", c.speed, wide[0][0], wide[0][2], wide[0][4], wide[0][5], wide[1][4], wide[1][3], wide[1][0]);
+    }
+
+    // As large as there is room, and nothing at all once the box fills the view.
+    lay(&all, 1, 60, 1, NULL);
+    lens_veils(&(Veil) { 2, 4, 0, 0, 1, 1, 2 }, 1);
+    Pixels full = still(3, W, H);
+    lens_veils(NULL, 0);
+    Pixels none = still(3, W, H);
+    check(psnr(full, none) == 99, @"over the whole picture it changes nothing (%.0f dB)", psnr(full, none));
+    free(full.at), free(none.at);
+
+    // What is hidden stays hidden in it.
+    Cut early = { 0, 2, 1 }, late = { 7.3, 9.3, 1 };
+    Veil secret = { 0, 12, (NUMBER_X - 10) / 2560.0f, (NUMBER_Y - 10) / 1600.0f, (SIDE * BITS + 20) / 2560.0f, (SIDE + 20) / 1600.0f, 0 };
+    lens_veils((Veil[]) { secret, { 0, 12, secret.x, secret.y, 0.2f, secret.h, 2 } }, 2);
+    lay(&early, 1, 60, 1, NULL);
+    Pixels a = still(0.4, W, H);
+    lay(&late, 1, 60, 1, NULL);
+    Pixels b = still(0.4, W, H);
+    int most = 0;
+    // The text higher up is stored a little differently in every picture of the film.
+    for (int y = 0.77 * H; y < H; y++) for (int x = 0; x < W; x++) most = MAX(most, apart(px(a, x, y), px(b, x, y)));
+    check(most <= 2, @"what is hidden is hidden in the loupe as well (differs by %d)", most);
+    free(a.at), free(b.at);
+
+    // Small text in a small video: how much darker than the paper its strokes come out.
+    lay(&all, 1, 60, 1, NULL);
+    double ink[2];
+    for (int with = 0; with < 2; with++) {
+        lens_veils(&(Veil) { 2, 4, 190 / 2560.0f, 680 / 1600.0f, 960 / 2560.0f, 48 / 1600.0f, 2 }, with);
+        Pixels p = still(3, 960, 600);
+        int middle = (680 + 24) * 0.375, tall = with ? 14 : 7, count[256] = {}, n = 0, seen = 0, level = 0;
+        for (int y = middle - tall; y < middle + tall; y++) for (int x = 90; x < 400; x++) count[px(p, x, y).g]++, n++;
+        while ((seen += count[level]) < n / 20) level++;
+        ink[with] = level;
+        free(p.at);
+    }
+    check(ink[1] < 0.6 * ink[0], @"small text reads better: its strokes are at %.0f of 255 instead of %.0f, on paper at 244", ink[1], ink[0]);
+    lens_veils(NULL, 0);
+}
+
 static void say(const Text *list, NSArray<NSString *> *words) {
     NSMutableData *bytes = [NSMutableData data], *all = [NSMutableData data];
     for (NSUInteger i = 0; i < words.count; i++) {
@@ -1348,17 +1472,8 @@ static void damaged(void) {
     take_folder = in_folder(@"damaged");
     [NSFileManager.defaultManager copyItemAtPath:before toPath:take_folder error:NULL];
     // One key frame and one picture half way through a group of 60.
-    NSURL *film = [NSURL fileURLWithPath:in_take(@"screen.mov")];
-    AVSampleCursor *c = [[[AVURLAsset assetWithURL:film] tracksWithMediaType:AVMediaTypeVideo][0] makeSampleCursorAtFirstSampleInDecodeOrder];
-    NSFileHandle *h = [NSFileHandle fileHandleForUpdatingURL:film error:NULL];
-    do {
-        long at = lround(CMTimeGetSeconds(c.presentationTimeStamp) * FPS);
-        if (at != 180 && at != 450) continue;
-        AVSampleCursorStorageRange r = c.currentSampleStorageRange;
-        [h seekToFileOffset:r.offset];
-        [h writeData:[NSMutableData dataWithLength:MIN(r.length, 3000)]];
-    } while ([c stepInDecodeOrderByCount:1] == 1);
-    [h closeFile];
+    spoil(in_take(@"screen.mov"), 180, 181, FPS);
+    spoil(in_take(@"screen.mov"), 450, 451, FPS);
     open_take();
     check(wait_ready(), @"a film damaged in two places opens");
     Style s = bare();
@@ -1377,6 +1492,26 @@ static void damaged(void) {
         free(p.at);
     });
     check(j.phase == DONE && n == 720 && spoiled > 0 && stray == 0, @"and exports whole, right again from the next key frame on (%d of %d pictures spoiled, %d elsewhere)", spoiled, n, stray);
+
+    // The last picture before the damage stands in for the damaged ones. What was hidden in it ends with it.
+    Cut part = { 2.5, 4, 1 };
+    lay(&part, 1, 60, 0, NULL);
+    int shown[2];
+    for (int hide = 0; hide < 2; hide++) {
+        Veil v = { 2, 2.99, (NUMBER_X - 10) / 2560.0f, (NUMBER_Y - 10) / 1600.0f, (SIDE * BITS + 20) / 2560.0f, (SIDE + 20) / 1600.0f, 0 };
+        lens_veils(&v, hide);
+        export_to(path, (Export) { 1280, 800, 60, HEVC, 0.6f }, &j);
+        __block int old = 0;
+        read_film(path, ^(CVPixelBufferRef b, double t) {
+            Pixels p = pixels_copy(b);
+            int number = number_in(p);
+            old += t > 0.75 && number > 150 && number < 180;
+            free(p.at);
+        });
+        shown[hide] = old;
+    }
+    lens_veils(NULL, 0);
+    check(shown[0] > 10 && shown[1] == 0, @"a picture that stands in for others brings its own covers (%d frames show it, %d with a cover)", shown[0], shown[1]);
     take_folder = before;
 }
 
@@ -1462,6 +1597,8 @@ static void unplugged(void) {
     take_folder = before;
 }
 
+#include "made_test.h"
+
 typedef struct {
     NSString *name;
     void (*checks[8])(void);
@@ -1470,11 +1607,17 @@ typedef struct {
 static const Group groups[] = {
     { @"look", { colours, geometry, bezel, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
+    { @"loupe", { loupe } },
     { @"text", { texts } },
-    { @"play", { preview, playing, strip_and_wave } },
+    { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
+    { @"voice", { clean_voice } },
+    { @"person", { cut_out, nobody } },
+    { @"face", { faces } },
+    { @"tone", { looks } },
+    { @"share", { share_sheet } },
 };
 
 #include "compose_show.h"
@@ -1484,6 +1627,8 @@ int main(int argc, char **argv) {
         [NSApplication sharedApplication];
         folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+        // For the drawn person, whom only this makes a person.
+        if (argc > 1 && !strcmp(argv[1], "person")) setenv("VIAL_FAKE", "1", 1);
         lens_boot();
         NSString *mode = argc > 1 ? @(argv[1]) : @"", *where = argc > 2 ? @(argv[2]) : folder;
         take_folder = where;

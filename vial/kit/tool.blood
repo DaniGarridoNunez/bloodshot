@@ -5,6 +5,11 @@ namespace vial.kit
 @derive(Copy, Eq)
 pub enum Side { Above, Below }
 
+/// Where the name of a control stands beside an edge of the window, which would cut it off: over the
+/// middle of the control, or from its left or its right side inwards.
+@derive(Copy, Eq)
+pub enum Lean { Middle, Left, Right }
+
 pub struct Tool {
     pub symbol: str
     pub label: str
@@ -17,6 +22,7 @@ pub struct Tool {
     /// Faint and dead.
     pub off: bool = false
     pub names: vial.kit.Side = .Above
+    pub lean: vial.kit.Lean = .Middle
 }
 
 /// The pointer waits for this share of the spring before the name shows: about 0.6 s.
@@ -37,7 +43,7 @@ pub fn tool<Msg>(mut v: ui.View<Msg>, key: str, t: vial.kit.Tool, move msg: Msg)
             pressed_bg: .Some(vial.kit.white(vial.kit.HELD + if t.on { 0.08 } else { 0.0 }))
         }), move msg)
         symbol(mut v, t, if t.on { 1.0 } else { 0.78 })
-        vial.kit.tip(mut v, id, t.label, t.keys, t.side, t.side, t.names)
+        vial.kit.tip(mut v, id, t.label, t.keys, t.side, t.side, t.names, t.lean)
     }
 }
 
@@ -49,14 +55,15 @@ priv fn symbol<Msg>(mut v: ui.View<Msg>, t: vial.kit.Tool, ink: f32) {
 }
 
 /// The name of the control `id`, which fills the stack this is called in, once the pointer has rested on it.
-pub fn tip<Msg>(mut v: ui.View<Msg>, id: ui.Id, label: str, keys: str, w: f32, h: f32, names: vial.kit.Side) {
+pub fn tip<Msg>(mut v: ui.View<Msg>, id: ui.Id, label: str, keys: str, w: f32, h: f32, names: vial.kit.Side, lean: vial.kit.Lean = .Middle) {
     let over = v.is_hovered(id)
     let waited = v.spring("tip", if over { 1.0 } else { 0.0 }, PATIENCE)
     if !over || waited < WAIT { return }
     // Reaches down over the button, because `at` draws nothing that ends above its stack.
-    let r = if names is .Above { ui.Rect.new(w / 2.0 - 120.0, -34.0, 240.0, 34.0 + h) } else { ui.Rect.new(w / 2.0 - 120.0, h + 6.0, 240.0, 28.0) }
+    let x: f32 = match lean { .Middle => w / 2.0 - 120.0, .Left => 0.0, .Right => w - 240.0 }
+    let r = if names is .Above { ui.Rect.new(x, -34.0, 240.0, 34.0 + h) } else { ui.Rect.new(x, h + 6.0, 240.0, 28.0) }
     vial.kit.at(mut v, "tip", 0, r) { mut v =>
-        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: ui.clamp01((waited - WAIT) / 0.04) }) }) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: match lean { .Middle => .Center, .Left => .Start, .Right => .End }, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: ui.clamp01((waited - WAIT) / 0.04) }) }) { mut v =>
             v.decorative()
             v.row("chip", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, style: v.style(ui.Style {
                 radius: 8.0, squircle: true, bg: .Some(ui.Color.srgb(46, 46, 51, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.14))

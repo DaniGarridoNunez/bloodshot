@@ -1,0 +1,167 @@
+namespace reel
+
+/// Somebody at a desk: a face a seventh of the picture wide, its middle at `at(t)`, seen five times a second.
+priv fn faces_of(duration: f64, at: |f64| -> (f64, f64)) -> Vec<reel.Face> {
+    let out: Vec<reel.Face> = []
+    for i in 0..(duration * 5.0).to_u64() {
+        let t = i.to_f64() / 5.0
+        let (x, y) = at(t)
+        out.push(reel.Face { t, x: (x - 0.07).to_f32(), y: (y - 0.13).to_f32(), w: 0.14, h: 0.26 })
+    }
+    out
+}
+
+/// 0 before `from`, 1 after `seconds` more, and as fast as somebody moves in between.
+priv fn move_from(t: f64, from: f64, seconds: f64) -> f64 {
+    let s = std.f64.clamp((t - from) / seconds, 0.0, 1.0)
+    s * s * (3.0 - 2.0 * s)
+}
+
+/// The left, top, right and bottom edge of what frame `f` shows of the camera picture.
+priv fn shown_part(take: reel.Take, e: reel.Edit, f: reel.Frame) -> (f64, f64, f64, f64) {
+    let (w, h) = window_of(take, e, f)
+    let (x, y) = (0.5 + f.cam_dx.to_f64(), 0.5 + f.cam_dy.to_f64())
+    (x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+}
+
+/// The most a head that moves by `distance` can move the framing from one frame to the next at 60 a second.
+/// A spring that is let go is fastest after 1/w seconds: w/e of the way in a second.
+priv fn glide(e: reel.Edit, distance: f64) -> f64 { distance * std.f64.TAU / (REFRAME * response(e.motion.pace)) / 2.718 / 60.0 }
+
+/// What went wrong with the framing of a video without cuts, or nothing.
+priv fn framing_fault(take: reel.Take, e: reel.Edit, frames: Vec<reel.Frame>, most: f64) -> str {
+    for i in 0..frames.len() {
+        let (left, top, right, bottom) = shown_part(take, e, frames[i])
+        if left < -1e-6 || top < -1e-6 || right > 1.000001 || bottom > 1.000001 { return "frame $i shows what is outside of the picture" }
+        if i == 0 { continue }
+        let (dx, dy) = ((frames[i].cam_dx - frames[i - 1].cam_dx).to_f64().abs(), (frames[i].cam_dy - frames[i - 1].cam_dy).to_f64().abs())
+        if dx > most + 1e-6 || dy > most + 1e-6 { return "frame $i jumps by $dx, $dy, more than $most" }
+    }
+    ""
+}
+
+test "the face is in the middle and the eyes a third of the way down" {
+    let take = filmed(4.0)
+    let e = reel.Edit.fresh(take, [])
+    let faces = faces_of(4.0, { _ => (0.4, 0.52) })
+    // The whole height shows, so there is nothing to spare above and below.
+    let f = reel.bake(take, [], e, 60, faces)[100]
+    assert (f.cam_dx + 0.1).abs() < 1e-4 && f.cam_dy == 0.0
+    e.camera.crop = 1.6
+    let f = reel.bake(take, [], e, 60, faces)[100]
+    let (_, top, _, bottom) = shown_part(take, e, f)
+    assert (f.cam_dx + 0.1).abs() < 1e-4
+    assert (0.52 - 0.13 + 0.26 * 0.33 - top - (bottom - top) / 3.0).abs() < 1e-4
+}
+
+test "somebody at the edge of the picture is framed as far as the picture goes" {
+    let take = filmed(4.0)
+    let e = reel.Edit.fresh(take, [])
+    let (left, _, right, _) = shown_part(take, e, reel.bake(take, [], e, 60, faces_of(4.0, { _ => (0.1, 0.5) }))[100])
+    assert left.abs() < 1e-6 && (right - 0.5625).abs() < 1e-6
+}
+
+test "without a face, or when nobody asked, the camera shows what it did" {
+    let take = filmed(10.0)
+    let e = reel.Edit.fresh(take, [])
+    let plain = reel.bake(take, [], e, 60)
+    assert reel.bake(take, [], e, 60, [reel.Face { h: 0.0, ..f } for f in faces_of(10.0, { _ => (0.3, 0.5) })]) == plain
+    e.camera.follow = false
+    assert reel.bake(take, [], e, 60, faces_of(10.0, { _ => (0.3, 0.5) })) == plain
+}
+
+test "a head that sways, nods or ducks for a moment moves nothing" {
+    let take = filmed(30.0)
+    let e = reel.Edit.fresh(take, [])
+    e.camera.crop = 1.5
+    let restless = faces_of(30.0, { t =>
+        let duck: f64 = if t > 10.0 && t < 10.5 { 0.09 } else { 0.0 }
+        (0.45 + 0.02 * std.f64.sin(t * 2.0) + duck, 0.5 + 0.02 * std.f64.sin(t * 9.0) + duck)
+    })
+    let frames = reel.bake(take, [], e, 60, restless)
+    assert frames.all({ f => f.cam_dx == frames[0].cam_dx && f.cam_dy == frames[0].cam_dy })
+    assert (frames[0].cam_dx + 0.05).abs() < 0.01
+}
+
+test "the camera goes along with somebody who leans over, in one glide, and never loses the face" {
+    let take = filmed(20.0)
+    let e = reel.Edit.fresh(take, [])
+    let faces = faces_of(20.0, { t => (0.35 + 0.3 * move_from(t, 8.0, 1.2), 0.5) })
+    for pace in [reel.Pace.Calm, reel.Pace.Smooth, reel.Pace.Quick] {
+        e.motion.pace = pace
+        let frames = reel.bake(take, [], e, 60, faces)
+        assert framing_fault(take, e, frames, glide(e, 0.3)) == ""
+        for i in 0..frames.len() {
+            let (left, _, right, _) = shown_part(take, e, frames[i])
+            let x = 0.35 + 0.3 * move_from(frames[i].src, 8.0, 1.2)
+            assert x - 0.07 > left && x + 0.07 < right
+            assert i == 0 || frames[i].cam_dx >= frames[i - 1].cam_dx
+        }
+        assert (frames[300].cam_dx + 0.15).abs() < 0.005 && (frames[1100].cam_dx - 0.15).abs() < 0.005
+    }
+}
+
+test "the framing waits where it was for somebody who left" {
+    let take = filmed(20.0)
+    let e = reel.Edit.fresh(take, [])
+    let faces = [if f.t > 1.0 && f.t < 6.0 || f.t > 12.0 { f } else { reel.Face { h: 0.0, ..f } } for f in faces_of(20.0, { t => (if t < 9.0 { 0.35 } else { 0.6 }, 0.5) })]
+    let frames = reel.bake(take, [], e, 60, faces)
+    for i in 0..600 { assert (frames[i].cam_dx + 0.15).abs() < 1e-3 }
+    for i in 860..frames.len() { assert (frames[i].cam_dx - 0.1).abs() < 1e-3 }
+}
+
+test "a cut lands with the face in its place" {
+    let take = filmed(20.0)
+    let e = reel.Edit.fresh(take, [])
+    e.clips = [clip(0.0, 5.0), clip(15.0, 20.0)]
+    let frames = reel.bake(take, [], e, 60, faces_of(20.0, { t => (if t < 10.0 { 0.35 } else { 0.6 }, 0.5) }))
+    for i in 0..600 { assert (frames[i].cam_dx - if i < 300 { -0.15 } else { 0.1 }).abs() < 1e-4 }
+}
+
+test "a camera that fills the canvas shows all of its picture" {
+    let take = filmed(12.0)
+    let e = reel.Edit.fresh(take, [])
+    e.look.aspect = .Wide
+    e.scenes = [reel.Scene { at: span(4.0, 8.0), shot: .Full }]
+    let frames = reel.bake(take, [], e, 60, faces_of(12.0, { _ => (0.35, 0.45) }))
+    for i in 360..470 { assert frames[i].cam_dx.abs() < 1e-3 && frames[i].cam_dy.abs() < 1e-3 }
+    assert (frames[60].cam_dx + 0.15).abs() < 1e-3 && (frames[719].cam_dx + 0.15).abs() < 1e-3
+    // The shape opens faster than the framing glides, and takes it along.
+    assert framing_fault(take, e, frames, 0.03) == ""
+}
+
+test "whatever the head does, the framing glides and stays inside the picture" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = filmed(30.0)
+    let e = reel.Edit.fresh(take, [])
+    e.camera.crop = r.range_f32(1.0, 3.0)
+    e.camera.shape = .Portrait
+    e.scenes = [reel.Scene { at: span(10.0, 15.0), shot: .Side }]
+    let faces: Vec<reel.Face> = []
+    let (x, y) = (0.5f64, 0.5f64)
+    for i in 0..150 {
+        if r.below(8) == 0 { x = r.unit(); y = r.unit() }
+        let h: f32 = if r.below(10) == 0 { 0.0 } else { 0.26 }
+        faces.push(reel.Face { t: i.to_f64() / 5.0, x: (x - 0.07 + r.unit() * 0.02).to_f32(), y: (y - 0.13 + r.unit() * 0.02).to_f32(), w: 0.14, h })
+    }
+    // On its way to the side the shape itself moves what shows, on top of a head that goes from end to end.
+    assert framing_fault(take, e, reel.bake(take, [], e, 60, faces), glide(e, 1.0) + 0.01) == ""
+}
+
+test "the framing is the same at every frame rate" {
+    let take = filmed(20.0)
+    let e = reel.Edit.fresh(take, [])
+    let faces = faces_of(20.0, { t => (0.4 + 0.2 * move_from(t, 6.0, 1.0) - 0.1 * move_from(t, 12.0, 2.0), 0.5) })
+    let full = reel.bake(take, [], e, 60, faces)
+    let half = reel.bake(take, [], e, 30, faces)
+    for i in 0..half.len() { assert (half[i].cam_dx - full[2 * i].cam_dx).abs() < 0.02 }
+}
+
+test "a face that is found later changes nothing long before it" {
+    let take = filmed(30.0)
+    let e = reel.Edit.fresh(take, [])
+    let faces = faces_of(30.0, { t => (if t < 15.0 { 0.4 } else { 0.6 }, 0.5) })
+    let whole = reel.bake(take, [], e, 60, faces)
+    let early = reel.bake(take, [], e, 60, [faces[i] for i in 0..60])
+    for i in 0..720 { assert (whole[i].cam_dx - early[i].cam_dx).abs() < 1e-4 }
+}

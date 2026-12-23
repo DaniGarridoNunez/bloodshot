@@ -6,6 +6,7 @@
 #import <CoreMedia/CoreMedia.h>
 #undef Style
 #include "lens.h"
+#import "person.h"
 
 enum { SCREEN, CAMERA, MIC };
 enum { UNKNOWN, DENIED, GRANTED };
@@ -17,7 +18,6 @@ enum { MOVE, DOWN, UP, SCROLL, KEY, MARK };
 #define RATE 48000
 
 // VIAL_FAKE, VIAL_POINTER, VIAL_SCREEN and VIAL_PHONE.
-extern bool fake_devices;
 void set_fakes(NSString *words);
 bool fake(NSString *word);
 // True from A to B seconds after the words were set, with `word=A-B` among them.

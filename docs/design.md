@@ -38,10 +38,15 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |
+| `voice.m4a` | `lens` | The microphone cleaned and evened out, once somebody asked for it |
+| `mask.mov` | `lens` | Where the person is in each picture of `camera.mov`, light on dark, once the background was blurred or removed |
+| `faces.bin` | `lens` | Where the face is in `camera.mov`, five `reel.Face` a second |
 
-A recording is whole once it has a `take.json`, and the last two files are gone then. If Vial dies
+A recording is whole once it has a `take.json`, and `events.part` and `draft.json` are gone then. If Vial dies
 before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
 picture, which is on disk to the last whole second.
+
+The last three are made from the recording and may be deleted: they are made again when they are needed.
 
 A take is never changed after recording stops. All editing lives in `edit.json`. A field that is
 added later has a default, so an old file keeps opening and looks as it did.
@@ -68,6 +73,12 @@ Text is drawn last, at the size of the output, and keeps clear of the camera.
 A cover fades outside of its span, never inside, so what it hides is hidden from the first frame. Its
 colour comes from the picture around it. What is under any cover is never read, so it cannot be
 worked out from the colour.
+
+A loupe is a cover too. It shows its box twice as large, or as large as the canvas has room for, from the
+pixels of the recording, so small text gets sharper as well as bigger. It grows out of the box in the 0.45 s
+before its span and goes back after it, always lies over the box it came from, and moves with the zoom.
+What is hidden is hidden in it as well. A light does not dim it. The pointer is enlarged with the rest and
+passes under the rim. The camera and the captions lie on top.
 
 ## Motion
 
@@ -104,6 +115,32 @@ no bubble: the camera rect has the camera picture's own aspect, no corners, no b
 and the host draws only the person in it. Placed near the bottom, the rect stands on the edge of the
 canvas, because a person cut off in mid air looks wrong.
 
+With `Camera.follow` the part of the camera picture inside the shape goes with the face: the face in the middle,
+the eyes a third of the way down. A new edit has it on, and an old file that says nothing about it has it
+off. `lens.Host.faces` finds the face with Vision on the GPU, five times a second of film and about fifteen times
+as fast as the film plays. `reel.bake` turns that into `Frame.cam_dx` and `cam_dy`.
+
+- It is a calm operator, not a tracker. The video is sorted into stretches in which one framing fits, within
+  8 percent of what shows. The framing stands perfectly still in each and glides to the next, leaving a little
+  before the person does. What is over in half a second moves nothing.
+- It never shows anything outside the camera picture and never magnifies. In a square at `crop` 1 there is room
+  to the sides and none above or below. A camera that fills the canvas shows all of its picture.
+- While nobody is found it stays where it was. A cut lands in place.
+- Bake again as more rows come in. The preview glides from what it showed to what it shows now, so a face that is
+  found late is no jump. An export draws the frames it was given, so hold it until `faced` says `DONE`.
+
+## Looks of the camera
+
+`Camera.tone` is five numbers, -1..1, and 0 is as recorded: `light`, `warmth`, `tint` (green to pink), `punch`
+and `color`. `reel.grades` names good sets of them. The look on screen is the one whose numbers are the camera's. A
+preset carries them. "Webcam" is for a camera that is dark, flat and greenish. When the camera is far off, only the
+numbers bring it back.
+
+The host works in linear light, after the person is cut out and before the border. White balance keeps grey as light
+as it was. One curve then moves light: 0 and 1 stay where they are and it never folds, so nothing burns out and
+nothing drowns. Colour thins out towards white as on film. That is what keeps a bright face from turning orange.
+`scripts/test_compose.sh` holds every look to that on five shades of skin.
+
 ## Cutting for the person
 
 `reel.tighten` cuts the pauses and `reel.hurry` speeds up long typing. Both depend on the take alone,
@@ -124,6 +161,46 @@ so doing one twice changes nothing. Each is one step of undo.
 - Neither knows whether the picture itself moves. A video that plays while nobody touches anything
   counts as a pause unless its sound is in `loud`, so pass the louder of the microphone and the
   system sound when that sound matters.
+
+## Background of the camera
+
+Vision finds the person in every camera picture, on the GPU, for the neural engine can hang. What it
+gives is 512 by 384 and off by some pixels, so a guided filter moves its edges onto those of the full
+picture, and a mask that only trembles is held still. The masks are a film of their own beside the take.
+Preview and export read it like the camera, so both show the same edge.
+
+- Until the film is there the preview makes the masks it needs one by one. While one is missing the last
+  picture stays, so the room is never seen by mistake. An export waits, and fails rather than show it.
+- A pixel on the rim takes its colour from the person beside it, or the old wall would shine round the hair.
+- The blur is that of a wide open lens, and only the room goes into it, so the person casts no glow.
+- Masks are made while the take is open, about 1.4 times as fast as a camera of 30 pictures a second.
+
+## Voice
+
+With `Sound.clean` the microphone track is replaced by one made from it. Apple's sound isolation unit
+takes out what is not a voice, a gain that turns slowly makes loud and quiet speech alike, and a limiter
+that looks 5 ms ahead keeps the peaks under -1 dB. The gain listens to the speech within about three
+seconds, so it does not pump, and a pause keeps the gain of the words around it, so silence stays silent.
+An export of the microphone alone comes out at -16 LUFS.
+
+## Secrets
+
+`lens.Host.search` reads the text on the screen and `reel.hide_secrets` makes covers for what nobody
+should see: mail addresses, phone and card numbers, keys, tokens and passwords. The editor adds them with
+`Edit.add_covers`, one step to undo. What was read stays in memory and is never written down.
+
+- The host goes through the film once and reads only the rows that changed, up to ten times a second. It
+  uses Vision's fast reader. The accurate one needs the neural engine.
+- The fast reader mixes up what looks alike and puts spaces into long words, so the rules ask for less
+  than a key has. A long hexadecimal number is a commit or an id unless something calls it a key.
+- Between two looks nobody knows what was on the screen. So a cover begins with the first change before its
+  text was read, ends with the look that no longer finds it, and holds the whole way of text that moved.
+- Text goes where the lines around it go. That tells where a key was before it could be read, half
+  behind the edge of a page.
+- A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
+- Text that is there for less than a tenth of a second can be missed.
+- A minute of a Retina screen at 60 pictures a second takes 11 s when somebody types and 18 s when much
+  scrolls (M4 Pro).
 
 ## Devices that fail
 
@@ -199,6 +276,27 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   and in Portuguese. "like", "pues" or "alors" are often meant, so they stay.
 - `reel.captions` is in source seconds for the host, `reel.srt` in output seconds for the file.
 
+## The editor
+
+- Every change is one step of undo, and is in `edit.json` when the hand lets go. When the disk refuses,
+  the editor says so once, tries again with the next change, and asks before it closes.
+- A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
+  two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
+- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. H starts
+  one, and doing anything else ends the wait for it.
+- "Find secrets" stands beside the hint that H shows, and in the inspector of a cover, because the lane
+  for covers is not there before the first one. What it finds are covers like any other, added in one
+  step. It can miss something, so it asks to watch the video once.
+- Covers overlap in their lane. The selected one lies on top, then the later one. The others are taken
+  on the picture.
+- The page of the text is the transcript itself. A click on a word goes to its time, a selection and
+  Delete cut it out of the video, and a cut word stays readable, so a click brings it back. When no
+  "ums" are found the page says that Macs often leave them out, because the speech engine does.
+- A recording is called by its day until somebody names it. The folder takes the name when the editor
+  closes, and not earlier, because the host reads the movies from it.
+- The last look is where the next recording starts, unless a saved look was chosen for that.
+- "?" shows all shortcuts. No button leads there, because each tooltip names its own shortcut.
+
 ## Presets
 
 A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
@@ -217,7 +315,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `VIAL_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
+| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `VIAL_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_PHONE=<movie>` | Adds an iPhone on the cable, `Test iPhone`, and leaves out real ones. It shows `<movie>-tall.mov`, or `<movie>-wide.mov` on its side, a fifth of a second late, and beeps with 880 Hz for 100 ms at each whole second. `stage phone` draws both |

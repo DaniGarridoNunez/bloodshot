@@ -166,52 +166,27 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
     [self picture:CMSampleBufferGetImageBuffer(b) at:CMTimeGetSeconds(at)];
 }
 
-// Moving colour bars, and a white disc that crosses the picture once in each second of the host clock.
 - (void)openFake {
     if (fake(@"fail")) return [self broke:nil];
-    enum { W = 1920, H = 1080, FPS = 30, R = 90 };
     CVPixelBufferPoolRef frames;
     CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)@{
         (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
-        (id)kCVPixelBufferWidthKey: @(W), (id)kCVPixelBufferHeightKey: @(H),
+        (id)kCVPixelBufferWidthKey: @1920, (id)kCVPixelBufferHeightKey: @1080,
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES}, &frames);
-    // One row of 75 percent bars, twice as wide as the picture.
-    static const uint8_t bars[8][3] = {{180, 128, 128}, {168, 44, 136}, {145, 147, 44}, {133, 63, 52},
-                                       {63, 193, 204}, {51, 109, 212}, {28, 212, 120}, {16, 128, 128}};
-    NSMutableData *lumas = [NSMutableData dataWithLength:2 * W], *chromas = [NSMutableData dataWithLength:2 * W];
-    uint8_t *luma = lumas.mutableBytes, *chroma = chromas.mutableBytes;
-    for (int x = 0; x < 2 * W; x++) {
-        const uint8_t *bar = bars[x % W * 8 / W];
-        luma[x] = bar[0];
-        chroma[x] = bar[1 + x % 2];
-    }
-    __block int64_t frame = (int64_t)(host_now() * FPS) + 1;
+    __block int64_t frame = (int64_t)(host_now() * PERSON_FPS) + 1;
     timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, queue);
-    dispatch_source_set_timer(timer, dispatch_time(0, (int64_t)(((double)frame / FPS - host_now()) * 1e9)), NSEC_PER_SEC / FPS, 0);
+    dispatch_source_set_timer(timer, dispatch_time(0, (int64_t)(((double)frame / PERSON_FPS - host_now()) * 1e9)), NSEC_PER_SEC / PERSON_FPS, 0);
     dispatch_source_set_cancel_handler(timer, ^{ CVPixelBufferPoolRelease(frames); });
     dispatch_source_set_event_handler(timer, ^{
         if (fake_during(@"unplug")) return;
-        while ((double)(frame + 1) / FPS <= host_now()) frame++;
+        while ((double)(frame + 1) / PERSON_FPS <= host_now()) frame++;
         CVPixelBufferRef p;
         CVPixelBufferPoolCreatePixelBuffer(NULL, frames, &p);
-        CVPixelBufferLockBaseAddress(p, 0);
-        int shift = (int)(frame * 2 % W);
-        double centre = (double)(frame % FPS) / FPS * W;
-        for (int plane = 0; plane < 2; plane++) {
-            const uint8_t *from = (const uint8_t *)(plane ? chromas : lumas).bytes + shift;
-            for (int y = 0; y < H >> plane; y++) {
-                uint8_t *row = (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(p, plane) + y * CVPixelBufferGetBytesPerRowOfPlane(p, plane);
-                memcpy(row, from, W);
-                double dy = (y << plane) - H / 2, half = R * R - dy * dy;
-                int a = MAX(0, (int)(centre - sqrt(MAX(half, 0)))) & ~1, b = MIN(W, (int)(centre + sqrt(MAX(half, 0)))) & ~1;
-                if (b > a) memset(row + a, plane ? 128 : 235, b - a);
-            }
-        }
-        CVPixelBufferUnlockBaseAddress(p, 0);
+        draw_person(p, frame);
         CVBufferSetAttachment(p, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
         CVBufferSetAttachment(p, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
         CVBufferSetAttachment(p, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
-        [self picture:p at:(double)frame / FPS];
+        [self picture:p at:(double)frame / PERSON_FPS];
         CVPixelBufferRelease(p);
         frame++;
     });

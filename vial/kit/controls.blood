@@ -109,7 +109,7 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
         }
         for i in 0..items.len {
             if items[i].name == "" { continue }
-            vial.kit.at(mut v, "name", i, ui.Rect.new(from[i], 0.0, item_w + items[i].more, h - 4.0)) { mut v => vial.kit.tip(mut v, ids[i], items[i].name, "", item_w + items[i].more, h - 4.0, .Below) }
+            vial.kit.at(mut v, "name", i, ui.Rect.new(from[i], 0.0, item_w + items[i].more, h - 4.0)) { mut v => vial.kit.tip(mut v, ids[i], items[i].name, "", item_w + items[i].more, h - 4.0, .Below, if i + 1 == items.len() { .Right } else { .Middle }) }
         }
     }
 }

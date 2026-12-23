@@ -38,9 +38,11 @@ typedef struct Frame {
     float cam_h;
     float cam_r;
     float cam_alpha;
+    float cam_dx;
+    float cam_dy;
     uint32_t zero;
 } Frame;
-_Static_assert(sizeof(Frame) == 80, "Frame: size");
+_Static_assert(sizeof(Frame) == 88, "Frame: size");
 _Static_assert(_Alignof(Frame) == 8, "Frame: align");
 _Static_assert(offsetof(Frame, src) == 0, "Frame.src: offset");
 _Static_assert(offsetof(Frame, zoom) == 8, "Frame.zoom: offset");
@@ -60,7 +62,9 @@ _Static_assert(offsetof(Frame, cam_w) == 60, "Frame.cam_w: offset");
 _Static_assert(offsetof(Frame, cam_h) == 64, "Frame.cam_h: offset");
 _Static_assert(offsetof(Frame, cam_r) == 68, "Frame.cam_r: offset");
 _Static_assert(offsetof(Frame, cam_alpha) == 72, "Frame.cam_alpha: offset");
-_Static_assert(offsetof(Frame, zero) == 76, "Frame.zero: offset");
+_Static_assert(offsetof(Frame, cam_dx) == 76, "Frame.cam_dx: offset");
+_Static_assert(offsetof(Frame, cam_dy) == 80, "Frame.cam_dy: offset");
+_Static_assert(offsetof(Frame, zero) == 84, "Frame.zero: offset");
 
 #ifndef blood_f32x4_defined
 #define blood_f32x4_defined
@@ -85,6 +89,7 @@ typedef struct Style {
     blood_f32x4 cam_border_rgba;
     blood_f32x4 cam_uv;
     blood_f32x4 ring_rgba;
+    blood_f32x4 cam_tone;
     uint32_t bg_kind;
     float bg_seed;
     float bg_blur;
@@ -98,9 +103,10 @@ typedef struct Style {
     float ring;
     float aspect;
     uint32_t cam_back;
+    float cam_color;
     float bezel;
 } Style;
-_Static_assert(sizeof(Style) == 208, "Style: size");
+_Static_assert(sizeof(Style) == 224, "Style: size");
 _Static_assert(_Alignof(Style) == 16, "Style: align");
 _Static_assert(offsetof(Style, card) == 0, "Style.card: offset");
 _Static_assert(offsetof(Style, bg0) == 16, "Style.bg0: offset");
@@ -111,20 +117,37 @@ _Static_assert(offsetof(Style, bg4) == 80, "Style.bg4: offset");
 _Static_assert(offsetof(Style, cam_border_rgba) == 96, "Style.cam_border_rgba: offset");
 _Static_assert(offsetof(Style, cam_uv) == 112, "Style.cam_uv: offset");
 _Static_assert(offsetof(Style, ring_rgba) == 128, "Style.ring_rgba: offset");
-_Static_assert(offsetof(Style, bg_kind) == 144, "Style.bg_kind: offset");
-_Static_assert(offsetof(Style, bg_seed) == 148, "Style.bg_seed: offset");
-_Static_assert(offsetof(Style, bg_blur) == 152, "Style.bg_blur: offset");
-_Static_assert(offsetof(Style, radius) == 156, "Style.radius: offset");
-_Static_assert(offsetof(Style, shadow) == 160, "Style.shadow: offset");
-_Static_assert(offsetof(Style, motion_blur) == 164, "Style.motion_blur: offset");
-_Static_assert(offsetof(Style, cur_pt) == 168, "Style.cur_pt: offset");
-_Static_assert(offsetof(Style, cam_border) == 172, "Style.cam_border: offset");
-_Static_assert(offsetof(Style, cam_shadow) == 176, "Style.cam_shadow: offset");
-_Static_assert(offsetof(Style, cam_squircle) == 180, "Style.cam_squircle: offset");
-_Static_assert(offsetof(Style, ring) == 184, "Style.ring: offset");
-_Static_assert(offsetof(Style, aspect) == 188, "Style.aspect: offset");
-_Static_assert(offsetof(Style, cam_back) == 192, "Style.cam_back: offset");
-_Static_assert(offsetof(Style, bezel) == 196, "Style.bezel: offset");
+_Static_assert(offsetof(Style, cam_tone) == 144, "Style.cam_tone: offset");
+_Static_assert(offsetof(Style, bg_kind) == 160, "Style.bg_kind: offset");
+_Static_assert(offsetof(Style, bg_seed) == 164, "Style.bg_seed: offset");
+_Static_assert(offsetof(Style, bg_blur) == 168, "Style.bg_blur: offset");
+_Static_assert(offsetof(Style, radius) == 172, "Style.radius: offset");
+_Static_assert(offsetof(Style, shadow) == 176, "Style.shadow: offset");
+_Static_assert(offsetof(Style, motion_blur) == 180, "Style.motion_blur: offset");
+_Static_assert(offsetof(Style, cur_pt) == 184, "Style.cur_pt: offset");
+_Static_assert(offsetof(Style, cam_border) == 188, "Style.cam_border: offset");
+_Static_assert(offsetof(Style, cam_shadow) == 192, "Style.cam_shadow: offset");
+_Static_assert(offsetof(Style, cam_squircle) == 196, "Style.cam_squircle: offset");
+_Static_assert(offsetof(Style, ring) == 200, "Style.ring: offset");
+_Static_assert(offsetof(Style, aspect) == 204, "Style.aspect: offset");
+_Static_assert(offsetof(Style, cam_back) == 208, "Style.cam_back: offset");
+_Static_assert(offsetof(Style, cam_color) == 212, "Style.cam_color: offset");
+_Static_assert(offsetof(Style, bezel) == 216, "Style.bezel: offset");
+
+typedef struct Face {
+    double t;
+    float x;
+    float y;
+    float w;
+    float h;
+} Face;
+_Static_assert(sizeof(Face) == 24, "Face: size");
+_Static_assert(_Alignof(Face) == 8, "Face: align");
+_Static_assert(offsetof(Face, t) == 0, "Face.t: offset");
+_Static_assert(offsetof(Face, x) == 8, "Face.x: offset");
+_Static_assert(offsetof(Face, y) == 12, "Face.y: offset");
+_Static_assert(offsetof(Face, w) == 16, "Face.w: offset");
+_Static_assert(offsetof(Face, h) == 20, "Face.h: offset");
 
 typedef struct Target {
     uint64_t id;
@@ -354,6 +377,55 @@ _Static_assert(sizeof(Heard) == 8, "Heard: size");
 _Static_assert(_Alignof(Heard) == 4, "Heard: align");
 _Static_assert(offsetof(Heard, phase) == 0, "Heard.phase: offset");
 _Static_assert(offsetof(Heard, progress) == 4, "Heard.progress: offset");
+
+typedef struct Found {
+    uint32_t phase;
+    float progress;
+    uint32_t glances;
+    uint32_t rows;
+    uint32_t letters;
+} Found;
+_Static_assert(sizeof(Found) == 20, "Found: size");
+_Static_assert(_Alignof(Found) == 4, "Found: align");
+_Static_assert(offsetof(Found, phase) == 0, "Found.phase: offset");
+_Static_assert(offsetof(Found, progress) == 4, "Found.progress: offset");
+_Static_assert(offsetof(Found, glances) == 8, "Found.glances: offset");
+_Static_assert(offsetof(Found, rows) == 12, "Found.rows: offset");
+_Static_assert(offsetof(Found, letters) == 16, "Found.letters: offset");
+
+typedef struct Glance {
+    double a;
+    double t;
+    float top;
+    float bottom;
+    uint32_t first;
+    uint32_t n;
+} Glance;
+_Static_assert(sizeof(Glance) == 32, "Glance: size");
+_Static_assert(_Alignof(Glance) == 8, "Glance: align");
+_Static_assert(offsetof(Glance, a) == 0, "Glance.a: offset");
+_Static_assert(offsetof(Glance, t) == 8, "Glance.t: offset");
+_Static_assert(offsetof(Glance, top) == 16, "Glance.top: offset");
+_Static_assert(offsetof(Glance, bottom) == 20, "Glance.bottom: offset");
+_Static_assert(offsetof(Glance, first) == 24, "Glance.first: offset");
+_Static_assert(offsetof(Glance, n) == 28, "Glance.n: offset");
+
+typedef struct Row {
+    float x;
+    float y;
+    float w;
+    float h;
+    uint32_t from;
+    uint32_t len;
+} Row;
+_Static_assert(sizeof(Row) == 24, "Row: size");
+_Static_assert(_Alignof(Row) == 4, "Row: align");
+_Static_assert(offsetof(Row, x) == 0, "Row.x: offset");
+_Static_assert(offsetof(Row, y) == 4, "Row.y: offset");
+_Static_assert(offsetof(Row, w) == 8, "Row.w: offset");
+_Static_assert(offsetof(Row, h) == 12, "Row.h: offset");
+_Static_assert(offsetof(Row, from) == 16, "Row.from: offset");
+_Static_assert(offsetof(Row, len) == 20, "Row.len: offset");
 
 #endif
 

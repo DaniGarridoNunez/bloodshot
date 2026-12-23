@@ -1,9 +1,11 @@
 /// Draws the panel on the right: the look of the whole video, or of the one block that is selected.
 namespace vial.desk
 
-priv const PAD: f32 = 14.0
+const PAD: f32 = 14.0
+/// The row at the top of the panel.
+const TABS: f32 = 60.0
 /// Width of every control in the panel.
-priv const FULL_W: f32 = SIDE - PAD * 2.0
+const FULL_W: f32 = SIDE - PAD * 2.0
 
 fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.room().side
@@ -11,21 +13,24 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         v.col("panel", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.panel()), radius: 16.0, squircle: true, clip_children: true }) }) { mut v =>
             match d.pick {
                 .Some(p) => {
-                    let name = match p.lane { .Clips => "Clip", .Zooms => "Zoom", .Scenes => "Camera scene" }
+                    let name = match p.lane { .Clips => "Clip", .Zooms => "Zoom", .Scenes => "Camera scene", .Covers => cover_look(d.edit.covers[p.i].kind).1 }
                     back(mut v, name)
-                    page(mut v, name) { mut v => match p.lane {
+                    page(mut v, name, r.h - TABS) { mut v => match p.lane {
                         .Clips => about_clip(d, mut v, p.i)
                         .Zooms => about_zoom(d, mut v, p.i)
                         .Scenes => about_scene(d, mut v, p.i)
+                        .Covers => about_cover(d, mut v, p.i)
                     } }
                 }
                 .None => {
                     tabs(d, mut v)
-                    page(mut v, "${d.page}") { mut v => match d.page {
+                    if d.page is .Words && d.prose.reads() { transcript(d, mut v); return }
+                    page(mut v, "${d.page}", r.h - TABS) { mut v => match d.page {
                         .Backdrop => backdrop(d, mut v)
                         .Pointer => pointer(d, mut v)
                         .Camera => camera(d, mut v)
-                        .Motion => motion(d, mut v)
+                        .Sound => sound(d, mut v)
+                        .Words => ask_words(d, mut v)
                     } }
                 }
             }
@@ -33,20 +38,32 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
 }
 
+/// How deep a page sinks into the lower edge of the panel, which says that there is more of it.
+priv const SINK: f32 = 30.0
+
 /// The controls of one page. A page that replaces another fades in where it stands.
 @inline
-priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, body: |mut ui.View<vial.desk.Msg>| -> ()) {
-    v.scroll(name, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
-        v.col("c", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: PAD } }) }) { mut v => body(mut v) }
+priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, h: f32, body: |mut ui.View<vial.desk.Msg>| -> ()) {
+    v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.scroll(name, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
+            v.col("c", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: SINK } }) }) { mut v => body(mut v) }
+        }
+        vial.kit.at(mut v, "sink", 0, ui.Rect.new(0.0, h - SINK, SIDE, SINK)) { mut v =>
+            v.decorative()
+            v.rect("s", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color { a: 0.0, ..vial.kit.panel() }, to: vial.kit.panel(), vertical: true }) }) })
+        }
     }
 }
 
 priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    let pages: Vec<vial.desk.Page> = if d.take.cam_w > 0 { [.Backdrop, .Pointer, .Camera, .Motion] } else { [.Backdrop, .Pointer, .Motion] }
+    let pages: Vec<vial.desk.Page> = [.Backdrop, .Pointer]
+    if d.take.cam_w > 0 { pages.push(.Camera) }
+    if d.take.system || d.take.mic { pages.push(.Sound) }
+    if d.take.mic { pages.push(.Words) }
     let at: u64 = 0
     for i in 0..pages.len() { if pages[i] == d.page { at = i } }
     let items = [tab_look(p) for p in pages]
-    v.row("tabs", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, align: .Center, justify: .Center }) { mut v =>
+    v.row("tabs", ui.Box { w: .Fill, h: .Fixed { pt: TABS }, align: .Center, justify: .Center }) { mut v =>
         vial.kit.segments(mut v, "t", items, at, (FULL_W - 4.0) / items.len().to_f32(), 36.0, { i => vial.desk.Msg.Page(pages[i]) })
     }
 }
@@ -54,14 +71,15 @@ priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 priv fn tab_look(p: vial.desk.Page) -> vial.kit.Seg {
     match p {
         .Backdrop => vial.kit.Seg { symbol: "photo", label: "", name: "Backdrop" }
-        .Pointer => vial.kit.Seg { symbol: "cursorarrow", label: "", name: "Pointer" }
+        .Pointer => vial.kit.Seg { symbol: "cursorarrow", label: "", name: "Pointer and zoom" }
         .Camera => vial.kit.Seg { symbol: "person.crop.square", label: "", name: "Camera" }
-        .Motion => vial.kit.Seg { symbol: "waveform", label: "", name: "Motion and sound" }
+        .Sound => vial.kit.Seg { symbol: "waveform", label: "", name: "Sound" }
+        .Words => vial.kit.Seg { symbol: "text.bubble", label: "", name: "Captions and text" }
     }
 }
 
 priv fn back(mut v: ui.View<vial.desk.Msg>, name: str) {
-    v.row("back", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
+    v.row("back", ui.Box { w: .Fill, h: .Fixed { pt: TABS }, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
         vial.kit.tool(mut v, "x", vial.kit.Tool { symbol: "chevron.left", label: "Back", keys: "esc", pt: 13.0, names: .Below }, .Escape)
         v.text("t", name, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
     }
@@ -108,6 +126,8 @@ priv fn backdrop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             }
         }
         well(mut v, COLORS.len, dot, dot, look.backdrop is .Image { .. }, "Choose a picture", .PickImage) { mut v =>
+            // The picture in use, on which the symbol would only be in the way.
+            if look.backdrop is .Image { path } && !d.pictured(path).is_none() { v.image("p", ui.Size { w: dot, h: dot }, d.pictured(path)); return }
             v.row("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(vial.kit.white(0.1)) }) }) { mut v =>
                 v.system_symbol("s", "photo.badge.plus", 18.0, 13.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(0.85) })
             }
@@ -120,11 +140,12 @@ priv fn backdrop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     vial.kit.heading(mut v, "shape", "Shape")
     let shapes: Vec<vial.desk.Choice> = [.Aspect(.Auto), .Aspect(.Wide), .Aspect(.Classic), .Aspect(.Square), .Aspect(.Tall)]
     choose(mut v, "aspect", [seg("", "Auto"), seg("", "16:9"), seg("", "4:3"), seg("", "1:1"), seg("", "9:16")], match look.aspect { .Auto => 0, .Wide => 1, .Classic => 2, .Square => 3, .Tall => 4 }, shapes)
+    looks(d, mut v)
 }
 
 /// A picture to press, with a ring around the one in use.
 @inline
-priv fn well(mut v: ui.View<vial.desk.Msg>, i: u64, w: f32, h: f32, on: bool, label: str, move msg: vial.desk.Msg, body: |mut ui.View<vial.desk.Msg>| -> ()) {
+fn well(mut v: ui.View<vial.desk.Msg>, i: u64, w: f32, h: f32, on: bool, label: str, move msg: vial.desk.Msg, body: |mut ui.View<vial.desk.Msg>| -> ()) {
     v.stack_at("well", i, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { radius: 8.0, squircle: true, focus_for: v.id_at("well", i) }) }) { mut v =>
         v.on_click(move msg)
         v.describe(if on { ui.CHECKED } else { 0u8 }, label)
@@ -142,12 +163,23 @@ priv fn well(mut v: ui.View<vial.desk.Msg>, i: u64, w: f32, h: f32, on: bool, la
 priv fn pointer(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let p = d.edit.pointer
     vial.kit.switch(mut v, "show", "Show pointer", FULL_W, p.show, .Choose(.ShowPointer(!p.show)))
-    if !p.show { return }
-    knob(d, mut v, .PointerSize)
-    knob(d, mut v, .Smooth)
-    vial.kit.switch(mut v, "idle", "Hide when still", FULL_W, p.hide_idle, .Choose(.HideIdle(!p.hide_idle)))
-    vial.kit.heading(mut v, "click", "Clicks")
-    choose(mut v, "fx", [seg("circle.slash", "None"), seg("arrow.down.right.and.arrow.up.left", "Press"), seg("dot.radiowaves.left.and.right", "Ripple")], match p.click { .None => 0, .Press => 1, .Ripple => 2 }, [.Click(.None), .Click(.Press), .Click(.Ripple)])
+    if p.show {
+        knob(d, mut v, .PointerSize)
+        knob(d, mut v, .Smooth)
+        vial.kit.switch(mut v, "idle", "Hide when still", FULL_W, p.hide_idle, .Choose(.HideIdle(!p.hide_idle)))
+        vial.kit.heading(mut v, "click", "Clicks")
+        choose(mut v, "fx", [seg("circle.slash", "None"), seg("arrow.down.right.and.arrow.up.left", "Press"), seg("dot.radiowaves.left.and.right", "Ripple")], match p.click { .None => 0, .Press => 1, .Ripple => 2 }, [.Click(.None), .Click(.Press), .Click(.Ripple)])
+    }
+    if d.shortcuts.len() > 0 {
+        vial.kit.heading(mut v, "keys", "Keyboard")
+        vial.kit.switch(mut v, "short", "Show shortcuts", FULL_W, d.edit.keys.show, .Choose(.ShowKeys(!d.edit.keys.show)))
+    }
+    vial.kit.heading(mut v, "zoom", "Zoom")
+    choose(mut v, "p", [seg("", "Calm"), seg("", "Smooth"), seg("", "Quick")], match d.edit.motion.pace { .Calm => 0, .Smooth => 1, .Quick => 2 }, [.Pace(.Calm), .Pace(.Smooth), .Pace(.Quick)])
+    knob(d, mut v, .MotionBlur)
+    if d.clicks.len() > 0 {
+        deed(mut v, "auto", "wand.and.stars", "Choose zooms again", .Choose(.Rezoom))
+    }
 }
 
 priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
@@ -155,13 +187,22 @@ priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     vial.kit.switch(mut v, "show", "Show camera", FULL_W, c.show, .Choose(.ShowCamera(!c.show)))
     if !c.show { return }
     map(d, mut v)
-    choose(mut v, "shape", [shape("circle", "Circle"), shape("app", "Square"), shape("rectangle", "Wide"), shape("rectangle.portrait", "Tall")], match c.shape { .Circle => 0, .Squircle => 1, .Wide => 2, .Portrait => 3 }, [.Shape(.Circle), .Shape(.Squircle), .Shape(.Wide), .Shape(.Portrait)])
+    let cut_out = c.back is .Remove
+    if !cut_out {
+        choose(mut v, "shape", [shape("circle", "Circle"), shape("app", "Square"), shape("rectangle", "Wide"), shape("rectangle.portrait", "Tall")], match c.shape { .Circle => 0, .Squircle => 1, .Wide => 2, .Portrait => 3 }, [.Shape(.Circle), .Shape(.Squircle), .Shape(.Wide), .Shape(.Portrait)])
+    }
     knob(d, mut v, .CamSize)
     knob(d, mut v, .Shrink)
-    knob(d, mut v, .Crop)
-    if !(c.shape is .Circle) { knob(d, mut v, .Round) }
+    vial.kit.heading(mut v, "back", if d.masking is .Some(p) { "Background, ${(p * 100.0).to_u32()}%" } else { "Background" })
+    choose(mut v, "behind", [seg("", "Keep"), seg("", "Blur"), seg("", "Remove")], match c.back { .Keep => 0, .Blur => 1, .Remove => 2 }, [.Back(.Keep), .Back(.Blur), .Back(.Remove)])
+    more(d, mut v)
+    if !d.more { return }
     if d.edit.pointer.show { vial.kit.switch(mut v, "dodge", "Avoid the pointer", FULL_W, c.dodge, .Choose(.Dodge(!c.dodge))) }
     vial.kit.switch(mut v, "mirror", "Mirror", FULL_W, c.mirror, .Choose(.Mirror(!c.mirror)))
+    knob(d, mut v, .Crop)
+    // Somebody cut out of their room has no frame to shape.
+    if cut_out { return }
+    if !(c.shape is .Circle) { knob(d, mut v, .Round) }
     knob(d, mut v, .CamShadow)
     knob(d, mut v, .Border)
     if c.border > 0.0 {
@@ -176,6 +217,18 @@ priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             }
         }
     }
+}
+
+/// Shows what few people change.
+priv fn more(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    v.row("more", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 5.0, align: .Center, style: v.style(ui.Style { radius: 8.0, color: .Some(vial.kit.white(vial.kit.HALF)), focus_for: v.scope_id().child("more"), pad: ui.Insets.xy(2.0, 0.0) }) }) { mut v =>
+        v.on_click(.More)
+        v.describe(if d.more { ui.EXPANDED } else { 0u8 }, "More")
+        let ink = vial.kit.white(if v.hover_within(v.scope_id()) { vial.kit.FULL } else { vial.kit.HALF })
+        v.text("t", "More", v.style(ui.Style { font: vial.kit.small(), color: .Some(ink) }))
+        v.system_symbol("s", if d.more { "chevron.up" } else { "chevron.down" }, 12.0, 9.0, ui.FACE_MEDIUM, .Color { color: ink })
+    }
+    vial.kit.ringed(mut v)
 }
 
 /// The picture in small, with the camera where it stands and the places it can jump to.
@@ -206,25 +259,27 @@ priv fn map(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
 }
 
-priv fn motion(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    vial.kit.heading(mut v, "pace", "Zoom pace")
-    choose(mut v, "p", [seg("", "Calm"), seg("", "Smooth"), seg("", "Quick")], match d.edit.motion.pace { .Calm => 0, .Smooth => 1, .Quick => 2 }, [.Pace(.Calm), .Pace(.Smooth), .Pace(.Quick)])
-    knob(d, mut v, .MotionBlur)
-    if d.clicks.len() > 0 {
-        v.row("auto", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.16)), focus_for: v.scope_id().child("auto") }) }) { mut v =>
-            v.on_click(.Choose(.Rezoom))
-            v.describe(0u8, "Choose zooms again")
-            v.system_symbol("s", "wand.and.stars", 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(0.85) })
-            v.text("t", "Choose zooms again", v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(0.85)) }))
-        }
-        vial.kit.ringed(mut v)
-    }
-    if d.take.system || d.take.mic { vial.kit.heading(mut v, "sound", "Sound") }
+priv fn sound(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if d.take.system { knob(d, mut v, .System) }
-    if d.take.mic { knob(d, mut v, .Mic) }
+    if d.take.mic {
+        knob(d, mut v, .Mic)
+        let label = if d.cleaning is .Some(p) && d.edit.sound.clean { "Cleaning, ${(p * 100.0).to_u32()}%" } else { "Clean voice" }
+        vial.kit.switch(mut v, "clean", label, FULL_W, d.edit.sound.clean, .Choose(.Clean(!d.edit.sound.clean)))
+    }
 }
 
-priv fn hint(mut v: ui.View<vial.desk.Msg>, text: str) {
+/// A button as wide as the panel that does one thing. `symbol` may be empty.
+fn deed(mut v: ui.View<vial.desk.Msg>, key: str, symbol: str, label: str, move msg: vial.desk.Msg) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.16)), focus_for: v.scope_id().child(key) }) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0u8, label)
+        if symbol != "" { v.system_symbol("s", symbol, 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(0.85) }) }
+        v.text("t", label, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(0.85)) }))
+    }
+    vial.kit.ringed(mut v)
+}
+
+fn hint(mut v: ui.View<vial.desk.Msg>, text: str) {
     v.text_box("hint", text, .Fixed { pt: FULL_W }, .Hug, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)), pad: ui.Insets.xy(2.0, 2.0) }))
 }
 
@@ -244,6 +299,50 @@ priv fn about_clip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
 
 priv fn about_scene(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     let shots: [reel.Shot; 4] = [.Full, .Side, .Bubble, .Hidden]
-    let at: u64 = match d.edit.scenes[i].shot { .Full => 0, .Side => 1, .Bubble => 2, .Hidden => 3 }
-    choose(mut v, "shot", [seg(shot_look(s).0, shot_look(s).1) for s in shots], at, [vial.desk.Choice.Shot(s) for s in shots])
+    let (w, h): (f32, f32) = ((FULL_W - 8.0) / 2.0, 76.0)
+    for row in 0..2 {
+        v.row_at("shots", row, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            for col in 0..2 {
+                let shot = shots[row * 2 + col]
+                let on = d.edit.scenes[i].shot == shot
+                v.col_ix(col, ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                    well(mut v, 0, w, h, on, shot_look(shot).1, .Choose(.Shot(shot))) { mut v => layout(d, mut v, shot, w, h) }
+                    v.text("n", shot_look(shot).1, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(if on { vial.kit.FULL } else { vial.kit.HALF })) }))
+                }
+            }
+        }
+    }
+}
+
+/// Where a scene puts the screen, in white, and the camera, in red.
+priv fn layout(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, shot: reel.Shot, w: f32, h: f32) {
+    let b = vial.desk.fit(ui.Rect.new(10.0, 10.0, w - 20.0, h - 20.0), d.aspect())
+    let (screen, cam) = (vial.kit.white(0.24), vial.kit.blood(1.0))
+    // As `reel` has it, a narrow video has the camera below.
+    let below = d.aspect() < 1.2
+    match shot {
+        .Full => vial.kit.mark(mut v, "cam", 0, b, cam, 4.0)
+        .Hidden => vial.kit.mark(mut v, "screen", 0, b, screen, 4.0)
+        .Bubble => {
+            vial.kit.mark(mut v, "screen", 0, b, screen, 4.0)
+            let side = b.h * 0.34
+            vial.kit.mark(mut v, "cam", 0, ui.Rect.new(b.x + b.w - side - 4.0, b.y + b.h - side - 4.0, side, side), cam, side * 0.3)
+        }
+        .Side => if below {
+            vial.kit.mark(mut v, "screen", 0, ui.Rect.new(b.x, b.y, b.w, b.h * 0.45), screen, 4.0)
+            vial.kit.mark(mut v, "cam", 0, ui.Rect.new(b.x, b.y + b.h * 0.45 + 3.0, b.w, b.h * 0.55 - 3.0), cam, 4.0)
+        } else {
+            vial.kit.mark(mut v, "screen", 0, ui.Rect.new(b.x, b.y + b.h * 0.12, b.w * 0.68, b.h * 0.76), screen, 4.0)
+            vial.kit.mark(mut v, "cam", 0, ui.Rect.new(b.x + b.w * 0.68 + 3.0, b.y + b.h * 0.12, b.w * 0.32 - 3.0, b.h * 0.76), cam, 4.0)
+        }
+    }
+}
+
+priv fn about_cover(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
+    let hides = d.edit.covers[i].kind is .Blur
+    choose(mut v, "kind", [seg(cover_look(.Blur).0, cover_look(.Blur).1), seg(cover_look(.Light).0, cover_look(.Light).1)], if hides { 0 } else { 1 }, [.Cover(.Blur), .Cover(.Light)])
+    hint(mut v, if hides { "Nobody can read what is under it." } else { "Everything around it steps back." })
+    let at = d.edit.covers[i].at
+    if at.a > 0.0 || at.b < d.take.duration { deed(mut v, "all", "arrow.left.and.right", "For the whole video", .Choose(.Throughout)) }
+    if hides { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking for secrets" }, .Find) }
 }

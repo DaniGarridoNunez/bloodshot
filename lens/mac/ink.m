@@ -2,27 +2,37 @@
 #import "compose.h"
 #import <CoreText/CoreText.h>
 
-enum { VEIL_HIDE, VEIL_LIGHT };
+enum { VEIL_HIDE, VEIL_LIGHT, VEIL_LOUPE };
 enum { TEXT_CAPTION, TEXT_KEYS };
 
 // Seconds of the video.
 static const double VEIL_FADE = 0.2;
+static const double LOUPE_GROW = 0.45;
 
 static float eased(double x) {
     x = fmin(fmax(x, 0), 1);
     return (float)(x * x * (3 - 2 * x));
 }
 
-id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave) {
+id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave) {
     const Veil *veils = plan->veils.bytes;
     size_t n = plan->veils.length / sizeof *veils;
     NSMutableData *kinds[2] = { NSMutableData.new, NSMutableData.new };
     simd_float2 card = shot->card.zw;
     float brightest = 0;
+    // A picture that stands in for one that will not decode, or is not there yet, brings its own covers. They
+    // count for as long as it was on the screen.
+    double from = INFINITY, to = -INFINITY;
+    if ([film at:src] != screen->at) {
+        from = film->samples[film->order[screen->at]].pts;
+        to = screen->at + 1 < film->count ? film->samples[film->order[screen->at + 1]].pts : film->duration;
+    }
     for (size_t i = 0; i < n; i++) {
         const Veil *v = &veils[i];
+        if (v->kind == VEIL_LOUPE) continue;
         // Only outside of its span does it fade, so that its first and last picture are whole.
         float alpha = eased(1 - fmax(v->a - src, src - v->b) / (VEIL_FADE * speed));
+        if (v->kind == VEIL_HIDE && v->a < to && v->b >= from) alpha = 1;
         if (alpha == 0) continue;
         simd_float2 reach = simd_make_float2(v->w, v->h) * card, middle = (simd_make_float2(v->x, v->y) * 2 + simd_make_float2(v->w, v->h) - 1) * card;
         float shorter = fminf(reach.x, reach.y), radius = fminf(0.024f * card.y, 0.5f * shorter);
@@ -60,6 +70,52 @@ id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still
     [c dispatchThreads:MTLSizeMake(WEAVE * WEAVE, shot->hidden, 1) threadsPerThreadgroup:MTLSizeMake(WEAVE * WEAVE, 1, 1)];
     [c endEncoding];
     return boxes;
+}
+
+// How large a loupe is at `src`, 0..1. It leaves quickly and lands gently, both ways.
+static float grown(const Veil *v, double src, double speed) {
+    const double pace = 8, whole = 1 - (1 + pace) * exp(-pace);
+    bool after = src > v->b;
+    double x = after ? src - v->b : src - v->a + LOUPE_GROW * speed;
+    x = pace * fmin(fmax(x / (LOUPE_GROW * speed), 0), 1);
+    double way = (1 - (1 + x) * exp(-x)) / whole;
+    return after ? 1 - way : way;
+}
+
+// Where the loupe is when `view` shows the canvas, and what it shows. Returns how much it enlarges.
+static float hold(const Veil *v, const Shot *shot, Pose view, float size, simd_float4 *at, simd_float2 *center, float *zoom) {
+    simd_float2 half = shot->size / 2, card = shot->card.zw;
+    simd_float2 middle = shot->card.xy + (simd_make_float2(v->x, v->y) * 2 + simd_make_float2(v->w, v->h) - 1) * card;
+    simd_float2 box = simd_make_float2(v->w, v->h) * card * view.zoom, room = half - 0.02f * shot->size.y;
+    float times = powf(fmaxf(1, fminf(2, simd_reduce_min(room / box))), size);
+    // It stays on the canvas, but always over what it shows.
+    simd_float2 there = (middle - view.center) * view.zoom, spare = box * (times - 1);
+    simd_float2 put = simd_clamp(there, box * times - room, room - box * times);
+    put = simd_clamp(put, there - spare, there + spare);
+    *at = simd_make_float4(half + put, box * times);
+    *zoom = view.zoom * times;
+    *center = middle - put / *zoom;
+    return times;
+}
+
+id<MTLBuffer> lay_loupes(Plan *plan, double was, double src, double speed, Shot *shot) {
+    const Veil *veils = plan->veils.bytes;
+    size_t n = plan->veils.length / sizeof *veils;
+    NSMutableData *all = [NSMutableData data];
+    for (size_t i = 0; i < n; i++) {
+        const Veil *v = &veils[i];
+        if (v->kind != VEIL_LOUPE) continue;
+        float now = grown(v, src, speed), then = simd_mix(now, grown(v, was, speed), plan->style.motion_blur);
+        if (now == 0) continue;
+        Loupe l;
+        hold(v, shot, shot->was, then, &l.was_at, &l.was_center, &l.was_zoom);
+        float times = hold(v, shot, shot->now, now, &l.now_at, &l.now_center, &l.now_zoom);
+        l.rim = now * simd_smoothstep(1, 1.3f, times);
+        l.radius = l.rim * fminf(0.022f * shot->size.y, 0.5f * fminf(l.now_at.z, l.now_at.w));
+        [all appendBytes:&l length:sizeof l];
+    }
+    shot->loupes = (unsigned)(all.length / sizeof(Loupe));
+    return shot->loupes ? [gpu() newBufferWithBytes:all.bytes length:all.length options:MTLResourceStorageModeShared] : nil;
 }
 
 // Seconds of the video that a text takes to come or go.

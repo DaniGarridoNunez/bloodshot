@@ -14,6 +14,7 @@ enum { BG_COLOR, BG_MESH, BG_IMAGE };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
 enum { TRACK_SYSTEM, TRACK_MIC };
+enum { CAM_KEEP, CAM_BLUR, CAM_REMOVE };
 
 // film.m: moving pictures.
 
@@ -24,8 +25,12 @@ enum { TRACK_SYSTEM, TRACK_MIC };
     uint32_t at;             // Its place in presentation order.
     id<MTLTexture> plane[2]; // Luma and chroma, or RGB.
     Source source;
+    CVPixelBufferRef buffer; // What the textures read. NULL when they are all there is.
+    Still *mask;             // Of a camera picture, once somebody needs it: where the person is.
 }
 - (instancetype)initWithBuffer:(CVPixelBufferRef)buffer at:(uint32_t)at;
+// Of linear sRGB with premultiplied alpha.
+- (instancetype)initWithTexture:(id<MTLTexture>)texture;
 @end
 
 typedef struct {
@@ -71,6 +76,70 @@ typedef struct {
 
 // take.m: what is open.
 
+// voice.m
+
+// The microphone of a take, cleaned and evened out.
+@interface Voice : NSObject
+@property (atomic, readonly) AVAssetTrack *track; // Nil until it is made.
+@property (atomic, readonly) Job job;
+// `mic` is the track as recorded. Blocks for a moment when the voice was made before.
++ (instancetype)of:(AVAssetTrack *)mic in:(NSString *)folder;
+// Starts making it, the first time.
+- (void)make;
+// The same, and once more after it failed.
+- (void)again;
+// Waits until it is made or cannot be, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
+// matte.m
+
+// Where the person is in every picture of a camera film.
+@interface Matte : NSObject {
+@public
+    Film *camera;
+}
+@property (atomic, readonly) Film *film; // The masks, one for each picture. Nil until they are all made.
+@property (atomic, readonly) Job job;
+// Blocks for a moment when the masks were made before.
+- (instancetype)initWithCamera:(Film *)camera folder:(NSString *)folder;
+// Starts making the film, the first time. It ends early when the matte is let go.
+- (void)make;
+// Waits until it is made or cannot be, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
+// The masks that one watcher of the camera needs: from the film, or made one by one until it is there.
+@interface Masks : NSObject
+- (instancetype)initWithMatte:(Matte *)matte;
+// The masks to have ready, most urgent first, for the pictures that `pictures` holds of these.
+- (void)want:(const uint32_t *)list count:(uint32_t)n from:(Lane *)pictures;
+// Puts its mask on a picture. False while there is none yet. Never waits.
+- (bool)put:(Still *)picture;
+// Waits for it.
+- (void)wait:(Still *)picture;
+- (void)stop;
+@end
+
+// Cuts the person out of the camera. Keeps the last result, for the screen moves more often.
+@interface Cutter : NSObject
+// `camera` has its mask. `back` is `CAM_BLUR` or `CAM_REMOVE`.
+- (Still *)cut:(Still *)camera how:(uint32_t)back on:(id<MTLCommandBuffer>)work;
+@end
+
+// face.m
+
+// Where the face is, a few times a second all through a camera film.
+@interface Faces : NSObject
+@property (atomic, readonly) Job job;
+// `start` is the take's `cam_start`. Blocks for a moment when somebody looked before.
+- (instancetype)initWithCamera:(Film *)camera start:(double)start folder:(NSString *)folder;
+// Starts looking, the first time. It ends early when this is let go.
+- (void)look;
+// Copies what is found so far from row `from` on, oldest first. Returns how many rows that were.
+- (size_t)rows:(uint64_t)from into:(Face *)out cap:(size_t)cap;
+@end
+
 // A pointer picture.
 typedef struct {
     simd_float4 rect;        // From tip to top left, then size, in points.
@@ -84,7 +153,10 @@ typedef struct {
     Film *screen;
     Film *camera;            // Nil without one.
     double cam_start;
-    AVAssetTrack *sound[2];  // By `TRACK_SYSTEM`, `TRACK_MIC`. Nil without one.
+    AVAssetTrack *sound[2];  // By `TRACK_SYSTEM`, `TRACK_MIC`, as recorded. Nil without one.
+    Voice *voice;            // Nil without a microphone.
+    Matte *matte;            // Nil without a camera.
+    Faces *faces;            // The same.
     NSArray<id<MTLTexture>> *cursors;
     NSData *cursor_shapes;   // A `Cursor` for each.
 }
@@ -103,6 +175,7 @@ typedef struct {
     uint32_t fps;
     NSData *cuts;
     float volume[2];
+    bool clean;
     Style style;
     Image *image;
     NSData *veils;
@@ -111,6 +184,8 @@ typedef struct {
 }
 - (uint32_t)count;
 - (double)duration;
+// Whether the person is cut out of the camera anywhere.
+- (bool)cuts_out;
 // How many pictures a file at `fps` has. The last may stand a little longer than the video, never shorter.
 - (int64_t)pictures:(uint32_t)fps;
 // The frame shown at output second `t`, held at both ends.
@@ -121,6 +196,9 @@ typedef struct {
 - (bool)runsOn:(double)a to:(double)b;
 @end
 
+// The track that plays for `TRACK_SYSTEM` or `TRACK_MIC`: the clean voice where the plan asks for it and it
+// is there. Nil when there is none.
+AVAssetTrack *track_for(Plan *plan, Take *take, int track);
 // The take's sound cut and stretched as the plan says, and the mix that sets its loudness. Nil when
 // there is none, or with an error when it cannot be read.
 AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error);
@@ -141,6 +219,7 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
 @interface Renderer : NSObject {
 @public
     id<MTLCommandQueue> queue;
+    simd_float2 slip;        // Added to every frame's `cam_dx` and `cam_dy`.
 }
 // Draws output second `t` into `out`: BGRA8 or RGBA8 dithered, or RGBA16Float with the share of
 // backdrop in its alpha. `dt` is the time between the pictures of this output, which is how long the
@@ -153,7 +232,10 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
 
 // Fills in what `shot` says about the covers around source second `src` and returns their `Box`es, or
 // nil without any. `weave` gets the colours of the hidden ones.
-id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave);
+id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave);
+
+// The same for the loupes. The shutter opened at source second `was` and closed at `src`.
+id<MTLBuffer> lay_loupes(Plan *plan, double was, double src, double speed, Shot *shot);
 
 // Draws captions and pressed keys, and keeps the ones it laid out.
 @interface Ink : NSObject

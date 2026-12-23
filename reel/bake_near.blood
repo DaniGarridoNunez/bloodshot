@@ -1,0 +1,66 @@
+/// Baking the part around the playhead alone, for a hand that changes something many times a second.
+/// All of half an hour takes longer than a screen shows one picture.
+namespace reel
+
+/// Output seconds before and after the playhead. Whatever moves has settled long before, and
+/// where the camera stands is decided some 10 seconds ahead.
+priv const LOOK_BACK: f64 = 20.0
+priv const LOOK_ON: f64 = 15.0
+/// Source seconds of events before the first frame, enough to know whether the pointer rests.
+priv const PAST: f64 = 10.0
+
+/// Writes what `bake` gives around output second `at` into `frames`, which hold an earlier bake. The
+/// rest of them stays as it was, as many as the video has now.
+pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, at: f64, mut frames: Vec<reel.Frame>) {
+    let rate = fps.to_f64()
+    let n = count(e, rate)
+    let first = (e.to_out(begun(e, e.to_src(at - LOOK_BACK))) * rate).to_u64()
+    let end = std.num.min(((at + LOOK_ON) * rate).to_u64(), n)
+    if first >= end || frames.is_empty() || (e.pointer.loop && end == n) { frames = bake(take, events, e, fps); return }
+
+    let part = e.clone()
+    part.clips = between(e, first.to_f64() / rate, end.to_f64() / rate)
+    // The way back at the end of a loop is not here.
+    part.pointer.loop = false
+    let new = bake(take, events_after(events, part.clips[0].at.a - PAST), part, fps)
+    frames.truncate(n)
+    while frames.len() < n { frames.push(frames[frames.len() - 1]) }
+    for i in 0..std.num.min(new.len(), n - first) { frames[first + i] = new[i] }
+}
+
+/// Source second `s`, or where the zoom and the scene it lies in begin. How a view follows the pointer
+/// depends on all of its zoom, and on nothing before.
+priv fn begun(e: reel.Edit, s: f64) -> f64 {
+    let s = s
+    let busy = [z.at for z in e.zooms]
+    for c in e.scenes { busy.push(c.at) }
+    // From the last to the first, as one may begin inside another.
+    busy.sort_by { p, q => q.a.cmp(p.a) }
+    for b in busy { if s > b.a && s < b.b { s = b.a } }
+    s
+}
+
+/// The clips that show from output second `a` to `b`.
+priv fn between(e: reel.Edit, a: f64, b: f64) -> Vec<reel.Clip> {
+    let out: Vec<reel.Clip> = []
+    let start: f64 = 0.0
+    for c in e.clips {
+        let end = start + c.length()
+        if end > a && start < b {
+            let from = c.at.a + std.f64.max(a - start, 0.0) * c.speed
+            out.push(reel.Clip { at: reel.Span { a: from, b: if end > b { c.at.a + (b - start) * c.speed } else { c.at.b } }, speed: c.speed })
+        }
+        start = end
+    }
+    out
+}
+
+/// The events from source second `s` on, and the one before, which says where the pointer was.
+priv fn events_after(events: [reel.Event], s: f64) -> [reel.Event] {
+    let (lo, hi): (u64, u64) = (0, events.len)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if events[mid].t < s { lo = mid + 1 } else { hi = mid }
+    }
+    events[std.num.max<u64>(lo, 1) - 1..events.len]
+}

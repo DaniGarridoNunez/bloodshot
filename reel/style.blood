@@ -90,6 +90,7 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
         cam_uv: std.simd.f32x4.from_array([u0, 0.5 - half, u1, 0.5 + half])
         // Mid grey shows on a white page and on a dark one.
         ring_rgba: rgba(0x808080, 0.6)
+        cam_tone: std.simd.f32x4.from_array([e.camera.tone.light, e.camera.tone.warmth, e.camera.tone.tint, e.camera.tone.punch])
         bg_kind: kind, bg_seed: seed, bg_blur: e.look.blur
         radius: radius_of(take, e.look)
         shadow: e.look.shadow, motion_blur: e.motion.blur
@@ -99,6 +100,7 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
         ring: if e.pointer.show && e.pointer.click == .Ripple { 1.0 } else { 0.0 }
         aspect: reel.aspect(take, e.look)
         cam_back: match e.camera.back { .Keep => reel.CAM_KEEP, .Blur => reel.CAM_BLUR, .Remove => reel.CAM_REMOVE }
+        cam_color: e.camera.tone.color
         bezel: bezel_of(take, e.look) * card.h.to_f32()
     }
 }

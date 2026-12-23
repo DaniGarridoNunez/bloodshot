@@ -119,19 +119,40 @@ static id<MTLTexture> painted(size_t w, size_t h, void (^paint)(CGContextRef)) {
     return t;
 }
 
-id<MTLTexture> load_image(NSString *path) {
+// Upright, and at most `most` pixels on its longer side.
+static CGImageRef read_image(NSString *path, uint32_t most) {
     CGImageSourceRef file = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
-    if (!file) return nil;
-    NSDictionary *how = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceCreateThumbnailWithTransform: @YES, (id)kCGImageSourceThumbnailMaxPixelSize: @4096 };
+    if (!file) return NULL;
+    NSDictionary *how = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceCreateThumbnailWithTransform: @YES, (id)kCGImageSourceThumbnailMaxPixelSize: @(most) };
     CGImageRef image = CGImageSourceCreateThumbnailAtIndex(file, 0, (__bridge CFDictionaryRef)how);
     CFRelease(file);
+    return image;
+}
+
+// Draws `image` to fill `w` by `h` pixels of sRGB, and lets go of it. `pixels` may be NULL.
+static CGContextRef paint_image(CGImageRef image, size_t w, size_t h, void *pixels) {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(pixels, w, h, 8, w * 4, space, (uint32_t)kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(space);
+    double iw = CGImageGetWidth(image), ih = CGImageGetHeight(image), k = fmax(w / iw, h / ih);
+    CGContextDrawImage(c, CGRectMake((w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k), image);
+    CGImageRelease(image);
+    return c;
+}
+
+bool lens_picture(Bytes path, size_t n, uint32_t w, uint32_t h, uint8_t *rgba, size_t cap) {
+    if (cap < (size_t)w * h * 4) return false;
+    CGImageRef image = read_image(text(path, n), 4 * MAX(w, h));
+    if (!image) return false;
+    CGContextRelease(paint_image(image, w, h, rgba));
+    return true;
+}
+
+id<MTLTexture> load_image(NSString *path) {
+    CGImageRef image = read_image(path, 4096);
     if (!image) return nil;
     size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, w * 4, space, (uint32_t)kCGImageAlphaNoneSkipLast);
-    CGColorSpaceRelease(space);
-    CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
-    CGImageRelease(image);
+    CGContextRef c = paint_image(image, w, h, NULL);
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:w height:h mipmapped:NO];
     id<MTLTexture> t = [gpu() newTextureWithDescriptor:d];
     [t replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:w * 4];
@@ -265,6 +286,20 @@ static simd_float4 linear(simd_float4 c) {
     return c;
 }
 
+static Tone tone_of(const Style *s) {
+    const float mid = 0.18f / (1 - 0.18f);
+    float light = s->cam_tone.x, warmth = s->cam_tone.y, tint = s->cam_tone.z, punch = s->cam_tone.w;
+    simd_float3 gain = simd_make_float3(exp2f(0.3f * warmth + 0.12f * tint), exp2f(-0.05f * warmth - 0.2f * tint), exp2f(-0.5f * warmth + 0.12f * tint));
+    float bend = exp2f(0.5f * punch);
+    return (Tone) {
+        .gain = gain / simd_dot(gain, simd_make_float3(0.2126f, 0.7152f, 0.0722f)),
+        // Middle grey stays where it is when only the contrast changes.
+        .lift = exp2f(1.4f * light) * powf(mid, 1 - bend),
+        .bend = bend,
+        .rich = 1 + (s->cam_color < 0 ? 1 : 0.5f) * s->cam_color,
+    };
+}
+
 static Pose pose(const Frame *f, const Style *s, simd_float2 size) {
     // The backdrop is further away: it grows less than the picture, and slides exactly as much as
     // keeps its edge out of sight whenever the picture's canvas fills the view. It never gets smaller
@@ -295,11 +330,14 @@ static Pose between(Pose a, Pose b, float t) {
     };
 }
 
-// The part of the camera picture that fills a bubble of `aspect`, mirrored when the style says so.
-static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
+// The part of the camera picture that fills a bubble of `aspect`, mirrored when the style says so. Its
+// middle lies `off` from the one of `uv`, as far as there is picture.
+static simd_float4 crop(simd_float4 uv, simd_float2 off, simd_float2 texels, float aspect) {
     simd_float2 mid = (uv.xy + uv.zw) / 2, reach = (uv.zw - uv.xy) / 2;
     float have = fabsf(reach.x * texels.x / (reach.y * texels.y));
     if (aspect > have) reach.y *= have / aspect; else reach.x *= aspect / have;
+    simd_float2 room = 0.5f - simd_abs(reach);
+    mid = simd_clamp(mid + off, 0.5f - room, 0.5f + room);
     return simd_make_float4(mid - reach, mid + reach);
 }
 
@@ -308,6 +346,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
     id<MTLTexture> backdrop;
     id<MTLTexture> backdrop_image;
     Style backdrop_style;
+    Cutter *cutter;
     id<MTLTexture> nothing;
     Ink *ink;
 }
@@ -315,6 +354,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 texels, float aspect) {
 - (instancetype)init {
     self = [super init];
     queue = [gpu() newCommandQueue];
+    cutter = [Cutter new];
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:1 height:1 mipmapped:NO];
     nothing = [gpu() newTextureWithDescriptor:d];
     ink = [Ink new];
@@ -420,33 +460,39 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         shot.ring_rgba.w *= left * sqrtf(left) * fminf(1, age * 12);
     }
 
-    bool filmed = camera && [take->camera covers:f->src - take->cam_start];
+    // Without its mask a camera would show the room that nobody should see.
+    bool filmed = camera && [take->camera covers:f->src - take->cam_start] && (!s->cam_back || camera->mask);
     if (filmed && f->cam_alpha > 0 && f->cam_h > 0) {
+        if (s->cam_back) camera = [cutter cut:camera how:s->cam_back on:work];
         // A camera that fills the canvas has no rim and nothing to cast a shadow on.
         float rim = 1 - smooth(0.8f, 1, fminf(f->cam_w, f->cam_h));
         shot.camera = camera->source;
-        shot.cam_uv = crop(s->cam_uv, camera->source.size, shot.now.cam.z / shot.now.cam.w);
+        shot.cam_uv = crop(s->cam_uv, simd_make_float2(f->cam_dx, f->cam_dy) + slip, camera->source.size, shot.now.cam.z / shot.now.cam.w);
         shot.cam_alpha = f->cam_alpha;
         shot.cam_border = s->cam_border * size.y * rim;
         shot.cam_border_rgba = linear(s->cam_border_rgba);
         shot.cam_shadow = s->cam_shadow * rim;
         shot.cam_squircle = s->cam_squircle;
+        shot.toned = simd_any(s->cam_tone != 0) || s->cam_color != 0;
+        if (shot.toned) shot.tone = tone_of(s);
         // It was not there before, so it has come from nowhere.
         if (last->cam_alpha <= 0) shot.was.cam = shot.now.cam;
     }
 
-    id<MTLBuffer> weave, boxes = lay_covers(plan, f->src, [plan speedAt:t], &shot, screen, work, &weave);
+    double speed = [plan speedAt:t], opened = [plan runsOn:t - dt to:t] ? last->src : f->src;
+    id<MTLBuffer> weave, boxes = lay_covers(plan, take->screen, f->src, speed, &shot, screen, work, &weave), loupes = lay_loupes(plan, opened, f->src, speed, &shot);
 
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = out;
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [work renderCommandEncoderWithDescriptor:d];
-    NSString *painter = [NSString stringWithFormat:@"compose%@%@", boxes ? @" covers" : @"", s->bezel > 0 ? @" bezel" : @""];
+    NSString *painter = [NSString stringWithFormat:@"compose%@%@", boxes || loupes ? @" covers" : @"", s->bezel > 0 ? @" bezel" : @""];
     [e setRenderPipelineState:drawing(painter, out.pixelFormat)];
     [e setFragmentBytes:&shot length:sizeof shot atIndex:0];
     [e setFragmentBuffer:boxes offset:0 atIndex:1];
     [e setFragmentBuffer:weave offset:0 atIndex:2];
+    [e setFragmentBuffer:loupes offset:0 atIndex:3];
     [e setFragmentTexture:back atIndex:0];
     [e setFragmentTexture:screen->plane[0] atIndex:1];
     [e setFragmentTexture:screen->plane[1] atIndex:2];

@@ -285,15 +285,28 @@ static NSString *write_animation(Work *j, Take *take) {
 
 static bool busy(void) { return job && (job->phase == WORKING || job->phase == FINISHING); }
 
-void lens_export(const Export *e, Bytes path, size_t n) {
+// Waits for what is made from the recording in the background and seen or heard in this export.
+static NSString *made_ready(Work *j, Take *take) {
+    if (take->voice && j->plan->clean && j->e.codec != GIF) {
+        [take->voice again];
+        [take->voice wait:&j->stop];
+        if (take->voice.job.phase == FAILED) return @"The voice could not be cleaned. Turn that off to export it as it was recorded.";
+    }
+    if (!take->matte || ![j->plan cuts_out]) return nil;
+    [take->matte make];
+    [take->matte wait:&j->stop];
+    // The room behind somebody must not get out because it could not be found.
+    return take->matte.job.phase == FAILED ? @"The background of the camera could not be found. Show the camera as it is, or hide it." : nil;
+}
+
+bool lens_export(const Export *e, Bytes path, size_t n) {
     // One that was cancelled is gone in a moment.
     for (int i = 0; busy() && job->stop && i < 100; i++) usleep(10000);
-    bool stuck = busy();
-    Work *j = job = [Work new];
-    if (stuck) {
-        j->phase = FAILED;
-        return lens_fail("The last export is still being cancelled. Try again in a moment.");
+    if (busy()) {
+        lens_fail("The last export is still being cancelled. Try again in a moment.");
+        return false;
     }
+    Work *j = job = [Work new];
     j->e = *e;
     j->path = text(path, n);
     j->plan = open_plan;
@@ -306,6 +319,7 @@ void lens_export(const Export *e, Bytes path, size_t n) {
         dispatch_sync(loading(), ^{});
         NSString *why = !o.take || j->plan.count == 0 ? @"There is nothing to export." : refusal(j, j->plan.duration);
         if (!why && !j->folder) why = reason(error, j->path);
+        if (!why) why = made_ready(j, o.take);
         if (!why) why = j->e.codec == GIF ? write_animation(j, o.take) : write_movie(j, o.take);
         bool cancelled = j->stop && !why;
         if (!why && !cancelled && rename(j->file.fileSystemRepresentation, j->path.fileSystemRepresentation)) why = trouble(errno, j->path);
@@ -314,6 +328,7 @@ void lens_export(const Export *e, Bytes path, size_t n) {
         if (why) lens_fail(why.UTF8String);
         j->phase = why ? FAILED : cancelled ? IDLE : DONE;
     });
+    return true;
 }
 
 void lens_export_cancel(void) {

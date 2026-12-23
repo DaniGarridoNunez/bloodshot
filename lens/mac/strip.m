@@ -107,7 +107,7 @@ enum { PEAKS = 100, RATE = 16000 };
 
 @interface Wave : NSObject {
 @public
-    Opening *of;
+    AVAssetTrack *of;
 }
 @property (atomic) NSData *peaks;
 @end
@@ -152,11 +152,11 @@ bool lens_wave(uint32_t track, float *out, size_t n) {
     static Wave *waves[2];
     Take *t = open_take();
     if (!t || track > TRACK_MIC) return false;
-    if (waves[track] && waves[track]->of != opening) waves[track] = nil;
-    if (!waves[track]) {
+    AVAssetTrack *from = track_for(open_plan, t, track);
+    if (!waves[track] || waves[track]->of != from) {
         Wave *w = waves[track] = [Wave new];
-        w->of = opening;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ w.peaks = peaks(t->sound[track], t->screen->duration); });
+        w->of = from;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ w.peaks = peaks(from, t->screen->duration); });
     }
     NSData *all = waves[track].peaks;
     if (!all) return false;

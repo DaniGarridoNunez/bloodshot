@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
 cc -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Ilens/mac \
-    lens/mac/host.m lens/mac/camera.m lens/mac/mic.m lens/mac/movie.m lens/mac/phone.m lens/mac/pointer.m lens/mac/record.m lens/mac/stand_in.m lens/mac/tray.m \
+    lens/mac/host.m lens/mac/camera.m lens/mac/mic.m lens/mac/movie.m lens/mac/person.m lens/mac/phone.m lens/mac/pointer.m lens/mac/record.m lens/mac/stand_in.m lens/mac/tray.m \
     tools/lens_test/capture_test.m -o build/capture_test \
     -framework AppKit -framework AVFoundation -framework Accelerate -framework Carbon -framework CoreMedia -framework CoreMediaIO -framework CoreVideo \
     -framework Metal -framework QuartzCore -framework ScreenCaptureKit -framework VideoToolbox
