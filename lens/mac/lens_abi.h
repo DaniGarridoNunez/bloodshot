@@ -330,6 +330,19 @@ _Static_assert(offsetof(Text, len) == 20, "Text.len: offset");
 _Static_assert(offsetof(Text, kind) == 24, "Text.kind: offset");
 _Static_assert(offsetof(Text, zero) == 28, "Text.zero: offset");
 
+typedef struct Edge {
+    float at;
+    float from;
+    float to;
+    uint32_t upright;
+} Edge;
+_Static_assert(sizeof(Edge) == 16, "Edge: size");
+_Static_assert(_Alignof(Edge) == 4, "Edge: align");
+_Static_assert(offsetof(Edge, at) == 0, "Edge.at: offset");
+_Static_assert(offsetof(Edge, from) == 4, "Edge.from: offset");
+_Static_assert(offsetof(Edge, to) == 8, "Edge.to: offset");
+_Static_assert(offsetof(Edge, upright) == 12, "Edge.upright: offset");
+
 typedef struct Play {
     double at;
     uint32_t playing;

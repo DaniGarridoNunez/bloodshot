@@ -29,6 +29,7 @@ Package {
                 "mac/ink.m"
                 "mac/player.m"
                 "mac/strip.m"
+                "mac/edges.m"
                 "mac/export.m"
                 "mac/gif.m"
                 "mac/search.m"

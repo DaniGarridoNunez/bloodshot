@@ -47,6 +47,8 @@ pub extern service Mac {
     fn seek(at: f64) = "lens_seek"
     fn player(mut out: lens.Play) = "lens_player"
     fn preview(w: u32, h: u32) -> u64 = "lens_preview"
+    fn whole(w: u32, h: u32, veils: [lens.Veil]) -> u64 = "lens_whole"
+    fn edges(mut out: [lens.Edge]) -> u64 = "lens_edges"
     fn strip(n: u32, w: u32, h: u32) = "lens_strip"
     fn strip_take(mut rgba: [u8]) -> i32 = "lens_strip_take"
     fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
@@ -113,6 +115,8 @@ pub layer Host.Live: Host needs { Mac } {
     fn seek(at: f64) { Mac.seek(at) }
     fn player(mut out: lens.Play) { Mac.player(mut out) }
     fn preview(w: u32, h: u32) -> u64 { Mac.preview(w, h) }
+    fn whole(w: u32, h: u32, veils: [lens.Veil]) -> u64 { Mac.whole(w, h, veils) }
+    fn edges(mut out: [lens.Edge]) -> u64 { Mac.edges(mut out) }
     fn strip(n: u32, w: u32, h: u32) { Mac.strip(n, w, h) }
     fn strip_take(mut rgba: [u8]) -> i32 { Mac.strip_take(mut rgba) }
     fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }

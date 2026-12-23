@@ -99,3 +99,93 @@ static void cropped(void) {
     check(tip.g > 100 && tip.b < 100 && beside.b > 200, @"the pointer lies where it was over the recording");
     free(p.at);
 }
+
+static Pixels newest_whole(uint32_t w, uint32_t h, const Veil *veils, size_t n) {
+    __block uint64_t newest = 0;
+    __block int quiet = 0;
+    spin(4, ^bool {
+        lens_preview(640, 400);
+        uint64_t b = lens_whole(w, h, veils, n);
+        if (b) newest = b;
+        quiet = b || !newest ? 0 : quiet + 1;
+        return quiet > 12;
+    });
+    return newest ? pixels_copy((CVPixelBufferRef)newest) : (Pixels) {};
+}
+
+// What the editor shows while a crop is chosen.
+static void uncropped(void) {
+    Cut all = { 0, 2, 1 };
+    lens_veils(NULL, 0);
+    lay(&all, 1, 60, 1, NULL);
+    Style s = bare();
+    lens_style(&s);
+    Pixels want = still(0.5, 1280, 800);
+
+    // Zoomed in, cropped, with a camera and a light, none of which may show.
+    s = cut_to(CGRectMake(600, 300, 400, 300));
+    s.radius = 0.05f, s.card = (blood_f32x4) { 0.1f, 0.1f, 0.8f, 0.8f };
+    lens_style(&s);
+    lens_veils(&(Veil) { 0, 2, 0.2f, 0.2f, 0.2f, 0.2f, 1 }, 1);
+    lay(&all, 1, 60, 1, ^(Frame *f, uint32_t i) { f->zoom = 2, f->cam_alpha = 1, f->cur_alpha = 1; });
+    lens_seek(0.5);
+    Pixels p = newest_whole(1280, 800, NULL, 0);
+    check(p.at && farthest(p, want, 0, 0, 1280, 800) <= 1, @"the whole recorded picture is what was recorded, whatever the edit does");
+    check(lens_preview(640, 400) == 0 && lens_whole(1280, 800, NULL, 0) == 0, @"it is drawn once");
+    free(p.at);
+    Veil hide = { 0, 2, (NUMBER_X - 10) / 2560.0f, (NUMBER_Y - 10) / 1600.0f, (SIDE * BITS + 20) / 2560.0f, (SIDE + 20) / 1600.0f, 0 };
+    p = newest_whole(1280, 800, &hide, 1);
+    int step = 0;
+    for (int x = NUMBER_X / 2; x < (NUMBER_X + SIDE * BITS) / 2 - 1; x++) step = MAX(step, apart(px(p, x, (NUMBER_Y + SIDE / 2) / 2), px(p, x + 1, (NUMBER_Y + SIDE / 2) / 2)));
+    check(step <= 2 && farthest(p, want, 0, 0, 1280, NUMBER_Y / 2 - 20) <= 1, @"what is hidden is hidden in it as well (neighbours differ by %d)", step);
+    free(p.at), free(want.at);
+    lens_veils(NULL, 0);
+}
+
+// A window over a wallpaper, at odd pixels, with a toolbar and a side bar, dark or light.
+static void straight(void) {
+    NSString *before = take_folder;
+    enum { W = 3456, H = 2234, X = 601, Y = 301, X1 = 2901, Y1 = 1901, BAR = 104, SIDEBAR = 480 };
+    for (int light = 0; light < 2; light++) {
+        take_folder = in_folder(light ? @"window-light" : @"window-dark");
+        [NSFileManager.defaultManager createDirectoryAtPath:take_folder withIntermediateDirectories:YES attributes:nil error:NULL];
+        Pixels p = pixels_new(W, H);
+        CGContextRef c = painter(p);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGGradientRef wall = CGGradientCreateWithColorComponents(space, light ? (CGFloat[]) { 0.95, 0.75, 0.6, 1, 0.45, 0.55, 0.85, 1 } : (CGFloat[]) { 0.45, 0.25, 0.6, 1, 0.15, 0.25, 0.45, 1 }, NULL, 2);
+        CGContextDrawRadialGradient(c, wall, CGPointMake(900, 500), 0, CGPointMake(1700, 1100), 2400, kCGGradientDrawsAfterEndLocation);
+        CGGradientRelease(wall), CGColorSpaceRelease(space);
+        fill(c, light ? 0xFFFFFF : 0x1E1F26, CGRectMake(X, Y, X1 - X, Y1 - Y));
+        fill(c, light ? 0xF0F1F4 : 0x292B35, CGRectMake(X, Y, X1 - X, BAR));
+        fill(c, light ? 0xF0F1F4 : 0x292B35, CGRectMake(X, Y, SIDEBAR, Y1 - Y));
+        for (int i = 0; i < 24; i++) write_text(c, @"let spring = motion.Spring { at: 0.0, to: 1.0 }  // the quick brown fox jumps over it", X + SIDEBAR + 60, Y + BAR + 40 + i * 58, 30, NSFontWeightRegular, light ? 0x23252E : 0xD7DAE5);
+        for (int i = 0; i < 20; i++) write_text(c, @"follow.blood", X + 60, Y + BAR + 40 + i * 64, 28, NSFontWeightRegular, light ? 0x23252E : 0xD7DAE5);
+        CGContextRelease(c);
+        write_film(@"screen.mov", p, 30, 60, false, 40, ^(Pixels q, int i) {});
+        free(p.at);
+        lens_open(bytes(take_folder), strlen(take_folder.UTF8String), 2, 0, false, false);
+        wait_ready();
+        Style s = bare();
+        lens_style(&s);
+        lay(&(Cut) { 0, 0.5, 1 }, 1, 60, 0, NULL);
+        spin(2, ^bool { return lens_preview(640, 400) != 0; });
+        Edge *list = calloc(256, sizeof *list);
+        __block size_t n = 0;
+        double t0 = clock_now();
+        spin(2, ^bool { return (n = lens_edges(list, 256)) > 0; });
+        double took = clock_now() - t0;
+        const struct { bool upright; int at; } want[] = { { true, X }, { true, X + SIDEBAR }, { true, X1 }, { false, Y }, { false, Y + BAR }, { false, Y1 } };
+        int met = 0, more = 0;
+        for (size_t i = 0; i < n; i++) {
+            bool known = false;
+            for (int k = 0; k < 6; k++) known |= list[i].upright == want[k].upright && lroundf(list[i].at * (list[i].upright ? W : H)) == want[k].at;
+            met += known, more += !known;
+        }
+        if (getenv("SHOW")) for (size_t i = 0; i < n; i++) printf("      %s at %.0f from %.0f to %.0f\n", list[i].upright ? "upright" : "lying", list[i].at * (list[i].upright ? W : H), list[i].from * (list[i].upright ? H : W), list[i].to * (list[i].upright ? H : W));
+        check(met == 6 && more <= 2, @"in a %s window all six straight sides are found to the pixel, and %d other lines (%.0f ms)", light ? "light" : "dark", more, took * 1000);
+        check(n && list[0].upright && fabsf(list[0].from * H - Y) < 12 && fabsf(list[0].to * H - Y1) < 12, @"the longest comes first, and it is known where it ends");
+        free(list);
+        lens_close();
+    }
+    take_folder = before;
+}

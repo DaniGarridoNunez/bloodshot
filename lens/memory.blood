@@ -46,6 +46,10 @@ pub struct World {
     pub frames: Vec<reel.Frame> = []
     pub cuts: Vec<lens.Cut> = []
     pub veils: Vec<lens.Veil> = []
+    /// What `whole` was last given.
+    pub kept_hidden: Vec<lens.Veil> = []
+    /// What `edges` answers.
+    pub edges: Vec<lens.Edge> = []
     pub labels: Vec<lens.Text> = []
     /// What `labels` points into.
     pub words: Vec<u8> = []
@@ -195,6 +199,13 @@ pub layer Host.Memory: Host, Fake {
         out = std.sync.Shared.with_mutex<World, lens.Play>(mac, { mut w => w.play })
     }
     fn preview(w: u32, h: u32) -> u64 { 0 }
+    fn whole(w: u32, h: u32, veils: [lens.Veil]) -> u64 {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.kept_hidden = std.slice.to_vec(veils) })
+        0
+    }
+    fn edges(mut out: [lens.Edge]) -> u64 {
+        fill(std.sync.Shared.with_mutex<World, Vec<lens.Edge>>(mac, { mut w => w.edges.clone() }), mut out)
+    }
     fn strip(n: u32, w: u32, h: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("strip $n") })
     }

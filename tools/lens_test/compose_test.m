@@ -1548,7 +1548,7 @@ static const Group groups[] = {
     { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
     { @"loupe", { loupe } },
-    { @"crop", { cropped } },
+    { @"crop", { cropped, uncropped, straight } },
     { @"text", { texts } },
     { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },

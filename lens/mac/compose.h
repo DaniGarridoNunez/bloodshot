@@ -228,6 +228,12 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
       camera:(Still *)camera into:(id<MTLTexture>)out on:(id<MTLCommandBuffer>)work;
 @end
 
+// player.m: the picture of the screen that the preview shows, or nil before the first.
+Still *shown_screen(void);
+
+// edges.m
+void stop_edges(void);
+
 // ink.m: what is drawn over the picture.
 
 // Fills in what `shot` says about the covers around source second `src` and returns their `Box`es, or
@@ -281,6 +287,8 @@ NSString *text(Bytes bytes, size_t n);
 // strip.m
 
 void stop_strip(void);
+// The picture of `film` at `src` and nothing else, filling a canvas of this shape. Its only frame is at 0.
+Plan *bare_plan(double src, Film *film, float aspect);
 
 // gif.m
 

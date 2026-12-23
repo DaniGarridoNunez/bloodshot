@@ -57,6 +57,8 @@ void lens_play(bool on);
 void lens_seek(double at);
 void lens_player(Play *out);
 uint64_t lens_preview(uint32_t w, uint32_t h);
+uint64_t lens_whole(uint32_t w, uint32_t h, const Veil *veils, size_t n);
+size_t lens_edges(Edge *out, size_t cap);
 
 void lens_strip(uint32_t n, uint32_t w, uint32_t h);
 int32_t lens_strip_take(uint8_t *rgba, size_t cap);

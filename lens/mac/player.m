@@ -57,13 +57,20 @@ static struct {
 } slip;
 
 enum { MOST_DRAWING = 3 };
-static CVPixelBufferPoolRef pool;
-static uint32_t pool_w, pool_h;
-static Drawing drawing[MOST_DRAWING];
-static int drawings;
-static CVPixelBufferRef handed[2];
+// Pictures of one kind, on their way to the window.
+typedef struct {
+    CVPixelBufferPoolRef pool;
+    uint32_t w, h;
+    Drawing drawing[MOST_DRAWING];
+    int drawings;
+    CVPixelBufferRef handed[2];
+} Stream;
+static Stream composed, whole;
 static Drawn drawn;
 static Still *shown[2];
+static Renderer *whole_renderer;  // Of its own, because each keeps the backdrop it drew last.
+static NSData *whole_veils;       // What `whole` was last drawn with. Nil to draw it anew.
+static uint32_t whole_at;
 
 dispatch_queue_t loading(void) {
     static dispatch_queue_t q;
@@ -109,6 +116,9 @@ void lens_close(void) {
     lanes[0] = lanes[1] = nil;
     masks = nil;
     shown[0] = shown[1] = nil;
+    whole_renderer = nil;
+    whole_veils = nil;
+    stop_edges();
     opening = nil;
     take = nil;
     open_plan = nil;
@@ -304,18 +314,33 @@ void lens_frames(const Frame *frames, size_t n, uint32_t fps) {
 
 // The preview.
 
-static CVPixelBufferRef blank(uint32_t w, uint32_t h) {
-    if (!pool || w != pool_w || h != pool_h) {
-        CVPixelBufferPoolRelease(pool);
-        pool = NULL;
+static CVPixelBufferRef blank(Stream *s, uint32_t w, uint32_t h) {
+    if (!s->pool || w != s->w || h != s->h) {
+        CVPixelBufferPoolRelease(s->pool);
+        s->pool = NULL;
         NSDictionary *attrs = @{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(w), (id)kCVPixelBufferHeightKey: @(h),
                                  (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES };
-        CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)attrs, &pool);
-        pool_w = w, pool_h = h;
+        CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)attrs, &s->pool);
+        s->w = w, s->h = h;
     }
     CVPixelBufferRef b = NULL;
-    CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &b);
+    CVPixelBufferPoolCreatePixelBuffer(NULL, s->pool, &b);
     return b;
+}
+
+// The newest picture that is done, or 0.
+static uint64_t hand_over(Stream *s) {
+    for (int i = s->drawings - 1; i >= 0; i--) {
+        if (s->drawing[i].work.status < MTLCommandBufferStatusCompleted) continue;
+        CVPixelBufferRelease(s->handed[1]);
+        s->handed[1] = s->handed[0];
+        s->handed[0] = s->drawing[i].buffer;
+        for (int k = 0; k < i; k++) CVPixelBufferRelease(s->drawing[k].buffer);
+        s->drawings -= i + 1;
+        for (int k = 0; k < MOST_DRAWING; k++) s->drawing[k] = k < s->drawings ? s->drawing[k + i + 1] : (Drawing) {};
+        return (uint64_t)s->handed[0];
+    }
+    return 0;
 }
 
 static double gap(Film *f, uint32_t a, uint32_t b) { return fabs(f->samples[f->order[a]].pts - f->samples[f->order[b]].pts); }
@@ -363,31 +388,43 @@ uint64_t lens_preview(uint32_t w, uint32_t h) {
     double t = now();
     // This picture is handed over at the next call, about one display frame from now.
     if (motion == PLAYING) t += 1.0 / 60;
-    if (drawings < MOST_DRAWING && pick(t)) {
+    if (composed.drawings < MOST_DRAWING && pick(t)) {
         simd_float2 speed;
         renderer->slip = slipped(CACurrentMediaTime(), &speed);
         Drawn d = { edition, [open_plan at:t], shown[0]->at, shown[1] ? shown[1]->at : 0, open_plan->image.texture != nil, w, h, renderer->slip };
         if (memcmp(&d, &drawn, sizeof d)) {
             drawn = d;
-            CVPixelBufferRef buffer = blank(w, h);
+            CVPixelBufferRef buffer = blank(&composed, w, h);
             id<MTLCommandBuffer> work = [renderer->queue commandBuffer];
             [renderer draw:d.frame / (double)open_plan->fps every:1.0 / open_plan->fps plan:open_plan take:take screen:shown[0] camera:shown[1]
                       into:plane_texture(buffer, 0, MTLPixelFormatBGRA8Unorm) on:work];
             [work commit];
-            drawing[drawings++] = (Drawing) { buffer, work };
+            composed.drawing[composed.drawings++] = (Drawing) { buffer, work };
         }
     }
-    for (int i = drawings - 1; i >= 0; i--) {
-        if (drawing[i].work.status < MTLCommandBufferStatusCompleted) continue;
-        CVPixelBufferRelease(handed[1]);
-        handed[1] = handed[0];
-        handed[0] = drawing[i].buffer;
-        for (int k = 0; k < i; k++) CVPixelBufferRelease(drawing[k].buffer);
-        drawings -= i + 1;
-        for (int k = 0; k < MOST_DRAWING; k++) drawing[k] = k < drawings ? drawing[k + i + 1] : (Drawing) {};
-        return (uint64_t)handed[0];
+    return hand_over(&composed);
+}
+
+Still *shown_screen(void) { return shown[0]; }
+
+uint64_t lens_whole(uint32_t w, uint32_t h, const Veil *veils, size_t n) {
+    if (!shown[0]) return 0;
+    NSData *list = [NSData dataWithBytes:veils length:n * sizeof *veils];
+    bool same = whole.w == w && whole.h == h && whole_at == shown[0]->at && [list isEqual:whole_veils];
+    if (!same && whole.drawings < MOST_DRAWING) {
+        if (!whole_renderer) whole_renderer = [Renderer new];
+        // Covers go by the second the preview shows.
+        Plan *p = bare_plan(open_plan.count ? ((const Frame *)open_plan->frames.bytes)[drawn.frame].src : 0, take->screen, (float)w / h);
+        p->veils = list;
+        CVPixelBufferRef buffer = blank(&whole, w, h);
+        id<MTLCommandBuffer> work = [whole_renderer->queue commandBuffer];
+        [whole_renderer draw:0 every:1 plan:p take:take screen:shown[0] camera:nil into:plane_texture(buffer, 0, MTLPixelFormatBGRA8Unorm) on:work];
+        [work commit];
+        whole.drawing[whole.drawings++] = (Drawing) { buffer, work };
+        whole_at = shown[0]->at;
+        whole_veils = list;
     }
-    return 0;
+    return hand_over(&whole);
 }
 
 // A still.
@@ -423,7 +460,7 @@ bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n) {
         lens_fail("This moment of the recording cannot be read.");
         return false;
     }
-    CVPixelBufferRef buffer = blank(w, h);
+    CVPixelBufferRef buffer = blank(&composed, w, h);
     id<MTLCommandBuffer> work = [renderer->queue commandBuffer];
     renderer->slip = 0;
     [renderer draw:at every:1.0 / open_plan->fps plan:open_plan take:take screen:screen camera:camera into:plane_texture(buffer, 0, MTLPixelFormatBGRA8Unorm) on:work];
