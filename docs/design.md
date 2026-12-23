@@ -151,6 +151,11 @@ captured by that, and the device shows nothing. Reading its screen needs the cam
 - A device that is locked, or does not trust this Mac yet, gives nothing or black. The recording waits for
   its first real picture as long as it takes.
 - Pictures and sound may arrive half a second late. They are placed by the time they were made.
+- In the bar it stands beside Display, Window and Area under its own name, with the next number as its key.
+  That moves the buttons beside it, so while the pointer is near only the tip says that it is there.
+- The phone that was recorded last is chosen again when it comes back. Until then the last choice of the
+  Mac counts.
+- It lies on no display. The countdown and the camera bubble are where the bar is.
 
 ## Speaker notes
 
