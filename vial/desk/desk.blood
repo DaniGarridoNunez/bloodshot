@@ -214,6 +214,8 @@ pub struct Desk {
     hover: vial.desk.Hover = vial.desk.Hover {}
     /// What a press on the picture would take hold of, while the pointer is over it.
     near: Option<vial.desk.Held> = .None
+    /// The caption that the pointer may take hold of, in shares of the picture.
+    said: Option<ui.Rect> = .None
     /// The panel with all shortcuts is open.
     keys: bool = false
     /// The next press on the picture begins a cover.
@@ -688,6 +690,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: match c.kind { .Blur => lens.VEIL_HIDE, .Light => lens.VEIL_LIGHT, .Loupe => lens.VEIL_LOUPE } } for c in e.covers]
             lens.Host.veils(veils)
         }
+        d.tell_letters(e, all)
         if e.clips != d.sent.clips { d.prose.recount(e) }
         if e.fixes != d.sent.fixes { d.prose.recount(e); d.prose.respell(e) }
         if all || e.captions && (e.clips != d.sent.clips || e.fixes != d.sent.fixes) || e.keys != d.sent.keys || e.captions != d.sent.captions { d.unlabelled = true }
@@ -742,6 +745,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
         d.playing = p.playing == 1
         if d.follow { d.reveal() }
     }
+    d.said = if d.near is .Some(_) || d.grip is .Some(_) { d.caption_now() } else { .None }
     d.drift(dt)
     d.read_along(dt)
     if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }

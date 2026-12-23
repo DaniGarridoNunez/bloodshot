@@ -15,6 +15,7 @@ fn draw_stage(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             draw_boxes(d, mut v)
         }
         if !d.aiming() { if d.bubble() is .Some(b) { hold(d, mut v, r, b) } }
+        if !d.aiming() { hold_caption(d, mut v, r) }
         v.stack("hand", ui.Box { w: .Fill, h: .Fill }) { mut v => v.describe(0u8, "The video. Press to play.") }
         v.on_input { move ev =>
             let (x, y) = (ev.x / ev.rect.w, ev.y / ev.rect.h)

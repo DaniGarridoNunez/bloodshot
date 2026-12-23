@@ -24,6 +24,9 @@ pub enum ProseMsg {
     /// The words that were just written down.
     Read(str)
     Captions(bool)
+    /// How they look, and the colour of the word being said.
+    Letters(reel.Letters)
+    Lit(Option<u32>)
     /// Points inside the text. `far` holds on to the first word of the selection.
     Hand { touch: vial.desk.Touch, x: f32, y: f32, far: bool }
     Wheel(f32)
@@ -293,6 +296,8 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
         }
         .Read(json) => if d.busy() { d.prose.late = .Some(move json) } else { d.hear(json) }
         .Captions(on) => d.caption(on)
+        .Letters(l) => d.wear_letters(l)
+        .Lit(rgb) => d.letter(reel.Lettering { lit: rgb, ..d.edit.lettering })
         .Correct(_) => if d.prose.pick is .Some((i, _)) { d.type_over(.Said(i)) }
         .Hand { touch, x, y, far } => d.hand_text(touch, x, y, far)
         .Wheel(dy) => {
@@ -343,6 +348,8 @@ priv fn Desk.hear(mut d: vial.desk.Desk, json: str) {
     // What undo has to come back to, in an edit that never said so.
     if d.prose.has() { d.edit.language = d.prose.text.language.clone() }
     d.begin()
+    // Nobody has seen captions in it yet.
+    if !d.prose.has() && d.edit.lettering == (reel.Lettering {}) { d.edit.lettering = reel.LETTERING }
     let other = tongue(text.language) != tongue(d.edit.language)
     let lost = other && !d.edit.fixes.is_empty()
     if other { d.edit.fixes = [] }

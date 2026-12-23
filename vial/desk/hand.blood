@@ -122,6 +122,7 @@ fn Desk.reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Held {
     let box = d.box_at(x, y)
     // The handles of the cover in hand lie on top of the camera.
     if box is .Some(.Box { x: sx, y: sy, .. }) && (sx != 0.0 || sy != 0.0) { return box ?? .Picture }
+    if d.caption_at(x, y) is .Some(held) { return held }
     if d.bubble() is .Some(b) {
         let px = d.picture().h
         let (hx, hy) = b.handle()
@@ -133,6 +134,7 @@ fn Desk.reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Held {
 }
 
 fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) needs { lens.Host } {
+    if touch is .Down | .Move { d.said = d.caption_now() }
     match touch {
         .Down => {
             let held = d.reach(x, y)
@@ -166,7 +168,7 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
                 box = .Some(if d.marking { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
                 d.pick = .Some(vial.desk.Pick { lane: .Covers, i })
             }
-            d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box })
+            d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box, said: d.said })
             if held is .Aim { d.steer(x, y) }
         }
         .Move => if d.grip is .Some(_) { d.steer(x, y) } else { d.near = .Some(d.reach(x, y)) }
@@ -211,6 +213,7 @@ priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) {
             d.edit.camera.y = oy - out_y * half_h * size / c.size
             d.fence()
         }
+        .Caption | .CaptionCorner => if moved { if g.said is .Some(was) { d.shift_caption(g, was, x, y) } }
         .Box { i, x: sx, y: sy } => if moved { if g.box is .Some(b) { d.pull(i, b, sx, sy, x - g.x, y - g.y) } }
         _ => {}
     }

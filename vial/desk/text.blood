@@ -6,7 +6,7 @@ priv const ROW: f32 = 34.0
 priv const FOOT: f32 = 28.0
 
 /// Points the text gets between the controls above and below it.
-fn Desk.text_h(d: vial.desk.Desk) -> f32 { std.num.max<f32>(d.room().side.h - TABS - 4.0 - ROW * 2.0 - FOOT - GAP * 3.0 - PAD, LINE_H) }
+fn Desk.text_h(d: vial.desk.Desk) -> f32 { std.num.max<f32>(d.room().side.h - TABS - 4.0 - ROW * 2.0 - FOOT - GAP * 3.0 - PAD - if d.edit.captions { LETTERING_H } else { 0.0 }, LINE_H) }
 
 /// The text is what the page shows.
 fn Prose.reads(p: vial.desk.Prose) -> bool { p.has() && p.writing is .Idle && !p.choosing }
@@ -97,6 +97,7 @@ fn transcript(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let p = d.prose
     v.col("text", ui.Box { w: .Fill, h: .Fill, gap: GAP, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: PAD }, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
         vial.kit.switch(mut v, "captions", "Captions on the video", FULL_W, d.edit.captions, .Prose(.Captions(!d.edit.captions)))
+        if d.edit.captions { lettering(d, mut v) }
         let field = ui.Id.none()
         v.stack("words", ui.Box { w: .Fill, h: .Fixed { pt: d.text_h() } }) { mut v =>
             field = v.id_at("fix", 0).child("in").child("over").child("field")
