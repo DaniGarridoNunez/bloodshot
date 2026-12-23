@@ -290,6 +290,8 @@ static void bench(NSString *where) {
     sort(took, n);
     printf("far seek to picture, 2560x1440: median %.0f ms, worst %.0f ms\n", took[n / 2], took[n - 1]);
 
+    // The last seek may have shown a close picture and still be decoding the right one.
+    for (double until = clock_now() + 0.5; clock_now() < until; usleep(1000)) lens_preview(2560, 1440);
     n = 0;
     for (int i = 0; i < 40; i++) {
         s.radius = 0.01f + i * 0.0005f;
