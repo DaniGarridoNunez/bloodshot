@@ -15,15 +15,18 @@ sends nothing anywhere.
 
 ## Install it
 
-You need macOS 26 on Apple silicon, Xcode's command line tools and Blood 0.0.19 in
-`.toolchain/blood`.
+There is no ready made download yet. You need macOS 26 on Apple silicon and Xcode 26 or newer.
 
+    git clone https://github.com/DaniGarridoNunez/vial.git && cd vial
+    scripts/blood.sh      # fetches the Blood compiler into this folder, 122 MB
     scripts/install.sh
 
-That builds Vial and puts it into Applications. Press ⌘Space, type Vial, press ⏎. Run it again to update.
-`scripts/bundle.sh` only builds, into `build/Vial.app`.
+That builds Vial and puts it into Applications. Press ⌘Space, type Vial, press ⏎. To update, `git pull` and run
+`scripts/install.sh` again.
 
-macOS asks for screen recording once. It asks for the camera and the microphone when you turn them on.
+macOS asks for screen recording once. It asks for the camera and the microphone when you turn them on. If your Mac
+has no developer certificate, it asks again after every update. Signing in to Xcode with an Apple Account and making one
+under Settings, Accounts is free.
 
 ## Use it
 
@@ -96,9 +99,25 @@ you want.
 
 - [How it is built](docs/design.md), with every file format and test switch
 - [What Blood was like to work with](docs/blood.md)
+- [Security](SECURITY.md), and how to report a fault
+- [Contributing](CONTRIBUTING.md)
+
+## Good to know
+
+Vial is young. The tests below check it with made up screens, cameras and voices. These have had little or no use with
+the real thing yet:
+
+- following, blurring behind and hiding real faces
+- captions from real voices, and notes that scroll with yours
+- an iPhone or iPad on the cable
+
+"Hide secrets" can miss some, so watch a video before you share it. Blood is pre-alpha, and Vial
+builds with version 0.0.19 only.
 
 ## Test it
 
+    export PATH="$PWD/.toolchain/blood:$PATH"
+    scripts/bundle.sh --test      # the app that the scripts below use. Not for daily use, see SECURITY.md
     blood test                    # the rules about time, zoom, pointer and both windows
     blood test --seeds 5000:200   # the same rules with other made up recordings and edits
     scripts/test_first.sh         # four clicks from the first launch to a finished file
@@ -115,7 +134,10 @@ you want.
     scripts/test_text.sh          # words and arrows, read back from the finished file
     scripts/test_secrets.sh       # finds what nobody should read, wherever it scrolls
     scripts/test_agents.sh        # what an agent does over the pipe, alone and while you edit
+    scripts/test_guard.sh         # tries to borrow its permission to see the screen
     scripts/test_capture.sh       # ScreenCaptureKit. Needs an unlocked Mac
+
+Most of them need `ffmpeg`.
 
 ## Credits
 
@@ -123,3 +145,10 @@ The person in the pictures is [Rain](https://studio.blender.org/characters/rain/
 [studio.blender.org](https://studio.blender.org), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Vial's
 pictures put Rain into a kitchen and have them talk. The kitchen, the recipe page and the pancakes were made for Vial and
 are in `tools/demo`.
+
+## Licence
+
+[MIT](LICENSE), except for the pictures of Rain, which are under CC BY 4.0 as said above. Blood and its user interface
+library, which end up inside the app, are [MIT](https://github.com/anomalyco/blood/blob/v0.0.19/LICENSE) too.
+
+Vial has nothing to do with the keyboard configurator of the same name.
