@@ -1,4 +1,4 @@
-namespace vial.deck
+namespace vial.kit
 
 /// A page where every letter is ten points wide, as if it had been measured.
 priv fn a_page(text: str, room: f32) -> Page {

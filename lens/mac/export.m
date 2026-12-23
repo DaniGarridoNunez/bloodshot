@@ -1,6 +1,7 @@
 // Export: decodes, draws, encodes and mixes at the same time. The writer pulls, so whichever part is
 // slowest sets the pace and nothing piles up.
 #import "compose.h"
+#import "encode.h"
 #include <copyfile.h>
 #include <sys/stat.h>
 
@@ -172,7 +173,8 @@ static NSString *write_movie(Work *j, Take *take) {
     if (!writer) return reason(error);
     writer.shouldOptimizeForNetworkUse = YES;
 
-    AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:video_settings(e)];
+    AVAssetWriterInput *video = picture_input(video_settings(e), &error);
+    if (!video) return reason(error);
     NSDictionary *attrs = @{ (id)kCVPixelBufferPixelFormatTypeKey: @(k.pixels), (id)kCVPixelBufferWidthKey: @(e->w), (id)kCVPixelBufferHeightKey: @(e->h),
                              (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES };
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:attrs];

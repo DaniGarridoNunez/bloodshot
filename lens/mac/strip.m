@@ -12,6 +12,16 @@
 }
 @end
 
+Plan *bare_plan(double src, Film *film, float aspect) {
+    Frame frame = { .src = src, .zoom = 1, .cx = 0.5, .cy = 0.5, .ring_t = 1 };
+    float have = film->size.x / film->size.y, x = fmaxf(have / aspect, 1), y = fmaxf(aspect / have, 1);
+    Plan *plan = [Plan new];
+    plan->frames = [NSData dataWithBytes:&frame length:sizeof frame];
+    plan->fps = 1;
+    plan->style = (Style) { .card = { (1 - x) / 2, (1 - y) / 2, x, y }, .crop = { 0, 0, 1, 1 }, .aspect = aspect };
+    return plan;
+}
+
 @implementation Strip
 
 - (void)add:(uint32_t)i from:(Still *)p camera:(Still *)camera with:(Renderer *)r plan:(Plan *)plan take:(Take *)take {
@@ -32,14 +42,7 @@
 
 - (void)run:(Take *)take {
     Film *film = take->screen;
-    // The bare picture, filling the thumbnail.
-    Frame frame = { .zoom = 1, .cx = 0.5, .cy = 0.5, .ring_t = 1 };
-    float aspect = (float)w / h, have = film->size.x / film->size.y;
-    float x = fmaxf(have / aspect, 1), y = fmaxf(aspect / have, 1);
-    Plan *plan = [Plan new];
-    plan->frames = [NSData dataWithBytes:&frame length:sizeof frame];
-    plan->fps = 1;
-    plan->style = (Style) { .card = { (1 - x) / 2, (1 - y) / 2, x, y }, .aspect = aspect };
+    Plan *plan = bare_plan(0, film, (float)w / h);
 
     // The nearest key frame first, which costs one picture to decode, spread over the strip so that it
     // fills in evenly. Then the exact one, front to back.

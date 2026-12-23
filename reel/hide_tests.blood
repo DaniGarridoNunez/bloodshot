@@ -36,6 +36,17 @@ priv fn news(a: [Shown], b: [Shown]) -> Vec<Shown> {
 priv fn is_face(s: Shown) -> bool { s.text.starts_with(FACE) }
 priv fn high(s: Shown) -> f32 { if is_face(s) { SKULL } else { HIGH } }
 
+/// Where a face was `before` and nothing is `now`.
+priv fn holes(before: [Shown], now: [Shown]) -> Vec<reel.Row> {
+    let out: Vec<reel.Row> = []
+    for s in before {
+        if is_face(s) && !now.any({ o => o.x < s.x + SKULL && s.x < o.x + SKULL && o.y < s.y + SKULL && s.y < o.y + SKULL }) {
+            out.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: reel.LEFT, len: 0 })
+        }
+    }
+    out
+}
+
 /// `misread` is what the reader makes of a line in the look with that number. It overlooks a face by reading nothing.
 priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading {
     let r = reel.Reading {}
@@ -77,6 +88,7 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
             }
             r.rows.push(reel.Row { x: s.x, y: s.y, w: WIDE * text.len.to_f32(), h: HIGH, from, len: text.len.to_u32() })
         }
+        for h in holes(known, film[f]) { r.rows.push(h) }
         r.glances.push(reel.Glance { a, t, top, bottom, first, n: r.rows.len().to_u32() - first })
         known = film[f].clone()
         since = .None
@@ -171,6 +183,17 @@ test "a key that scrolls is followed" {
         // Only for a moment may a cover be much taller than the line.
         for x in c { assert x.h < HIGH * 4.0 || x.at.b - x.at.a < 0.5 }
     }
+}
+
+test "a name that somebody wants to hide is followed in place of the secrets" {
+    let f = film(12.0, { t =>
+        let up = 0.4 + 0.4 * moved_by(t, 1.0, 1.5)
+        let all = page(up)
+        all.push(written("Invoice for Northwind", 0.5, 0.96 - up))
+        all
+    })
+    let c = reel.hide_secrets(read_all(f, { _, s => s.clone() }), 12.0, "northwind")
+    assert leak(c, "Northwind", f) == -1.0 && leak(c, TOKEN, f) == 0.0
 }
 
 test "a key that comes in from one edge and leaves over the other is covered all the way" {
@@ -313,8 +336,8 @@ priv fn chat(up: f32) -> Vec<Shown> {
 }
 
 test "a face that stays is under one cover with its hair for as long as it is there" {
-    let f = film(6.0, { t =>
-        let out = [written("hello there", 0.1, 0.9)]
+    let f = film(9.0, { t =>
+        let out = [written("hello there ${t.to_u32()}", 0.1, 0.9)]
         if t >= 1.0 && t < 4.0 { out.push(written("${FACE}ana", 0.5, 0.4)) }
         out
     })
@@ -331,6 +354,37 @@ test "a face that is overlooked for a while keeps its cover" {
     let c = reel.hide_secrets(r, 6.0)
     assert seen(c, FACE, f) == -1.0
     assert c.len() == 2 && c[0].face != c[1].face
+}
+
+test "a face that is overlooked at the end stays hidden to the last picture" {
+    let f = film(6.0, { t => [talking("ana", 0.5, 0.4, std.f64.min(t, 4.0)), written("line ${std.f64.min(t * 4.0, 18.0).to_u32()}", 0.1, 0.9)] })
+    let r = read_all(f, { look, s => if s.starts_with(FACE) && look >= 36 { "" } else { s.clone() } })
+    let last = r.glances[r.glances.len() - 1]
+    assert last.t < 5.0 && r.rows[last.first.to_u64()].len > 0
+    let c = reel.hide_secrets(r, 6.0)
+    assert seen(c, FACE, f) == -1.0 && !(c.any { c => c.face != 1 })
+}
+
+test "people whose photo goes away at the end leave no cover on what is there then" {
+    let page = written("nothing else changes", 0.1, 0.42)
+    let f = film(6.0, { t => if t < 5.0 { [talking("ana", 0.5, 0.4, t), talking("ben", 0.2, 0.4, t), page.clone()] } else { [page.clone()] } })
+    let c = covers_for(f)
+    assert seen(c, FACE, f) == -1.0 && c.len() == 2 && c.all({ c => c.at.b < 5.2 })
+}
+
+test "a face at the same place of two recordings is another one" {
+    // The second begins at 3.25, and the last picture of the first stands until then.
+    let f = film(6.0, { t => [talking(if t < 3.25 { "ana" } else { "ben" }, 0.5, 0.4, if t < 3.25 { std.f64.min(t, 2.0) } else { t })] })
+    let r = read_all(f, { _, s => s.clone() })
+    assert !(reel.hide_secrets(r, 6.0).any { c => c.face != 1 })
+    r.cuts = [3.25]
+    let c = reel.hide_secrets(r, 6.0)
+    assert seen(c, FACE, f) == -1.0 && c.len() == 2 && c[0].face == 1 && c[1].face == 2 && (c[1].at.a - 3.25).abs() < 0.02
+    // Overlooked at the end of the first, it is hidden as far as that goes.
+    let r = read_all(f, { look, s => if look >= 18 && s.starts_with("${FACE}ana") { "" } else { s.clone() } })
+    r.cuts = [3.25]
+    let c = reel.hide_secrets(r, 6.0)
+    assert seen(c, "${FACE}ben", f) == -1.0 && !(c.any { c => c.face > 2 }) && c.any({ c => c.face == 1 && c.at.b >= 3.25 })
 }
 
 test "a face that is found late was there since its picture was" {

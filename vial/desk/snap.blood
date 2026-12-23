@@ -28,7 +28,7 @@ fn Desk.snap(mut d: vial.desk.Desk, to: vial.desk.Snap, path: str) needs { lens.
     if d.taking is .Some(_) { return }
     d.taking = .Some(to)
     d.unposed()
-    let (w, h) = d.pixels(d.own())
+    let (w, h) = d.pixels(d.own_size())
     lens.Host.still(d.at, w, h, path)
 }
 fn Desk.copy_picture(mut d: vial.desk.Desk) needs { lens.Host } { d.snap(.Clipboard, d.scrap()) }

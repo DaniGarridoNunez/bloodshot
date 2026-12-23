@@ -2,6 +2,13 @@
 /// folder of the two.
 namespace vial
 
+/// Puts a recording that was there already behind the open one. Not when its edit is lost, because what was hidden in
+/// it would show here without a word.
+fn bring(mut s: vial.App, move next: vial.Project) needs { lens.Host } {
+    if !next.lost { add(mut s, move next, false); return }
+    for i in 0..s.desk.len() { s.desk[i].say("Vial can't read how that recording was edited, so what was hidden in it would show. Open it on its own first.", .None) }
+}
+
 /// Has the films of the open recording and of `next` made into one. `own` when `next` was recorded only for that.
 fn add(mut s: vial.App, move next: vial.Project, own: bool) needs { lens.Host } {
     for i in 0..s.desk.len() {
@@ -31,7 +38,7 @@ fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
         let all = reel.join(old.take, old.events, old.edit, next.take, next.events, next.edit)
         let words = both_told(old, next)
         let whole = try {
-            if words is .Some(json) { std.sys.Fs.write_atomic("$made/words.json", json)? }
+            if (if words is .None { heard_so_far(old) } else { words.clone() }) is .Some(json) { std.sys.Fs.write_atomic("$made/words.json", json)? }
             // Undo may come back to one that was tried before.
             for f in std.sys.Fs.list(old.dir)? { if f.name.starts_with(vial.desk.SONG) { let _ = std.sys.Fs.copy_file("${old.dir}/${f.name}", "$made/${f.name}")? } }
             vial.save(vial.Project { dir: made.clone(), take: all.take.clone(), events: all.events.clone(), edit: all.edit.clone() })?
@@ -51,10 +58,12 @@ fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
             s.desk[i].refuse(why)
             return
         }
-        // The old one lies there now.
-        if lens.Host.trash(made) || spared(made, old.dir) { lens.Host.join_stop() }
+        // The old one lies there now, and is nobody's to delete.
+        let safe = lens.Host.trash(made) || spared(made, old.dir)
+        lens.Host.join_stop()
         if s.desk[i].own { let _ = lens.Host.trash(next.dir) }
         s.desk[i].renew(all.take, all.events, all.edit, words)
+        if !safe { s.desk[i].say("Both are one now. The first alone could not go to the Trash, and lies in $made until the Mac restarts.", .None) }
     }
 }
 
@@ -72,5 +81,15 @@ priv fn both_told(a: vial.Project, b: vial.Project) -> Option<str> needs { std.s
 /// Empty when there is nobody to hear.
 priv fn told(p: vial.Project) -> Option<reel.Transcript> needs { std.sys.Fs } {
     if !p.take.system && !p.take.mic { return .Some(reel.Transcript {}) }
-    try { .Some(reel.Transcript.decode(std.sys.Fs.read_text("${p.dir}/words.json")?)?) } catch { _ => .None }
+    let t = written(p.dir) ?? return .None
+    if t.until > 0.0 { .None } else { .Some(move t) }
+}
+/// What was said in the first of the two, so that nothing is lost when Vial ends before it has heard the rest.
+priv fn heard_so_far(p: vial.Project) -> Option<str> needs { std.sys.Fs } {
+    let t = written(p.dir) ?? return .None
+    if t.until == 0.0 { t.until = p.take.duration }
+    .Some(std.json.encode(t))
+}
+priv fn written(dir: str) -> Option<reel.Transcript> needs { std.sys.Fs } {
+    try { .Some(reel.Transcript.decode(std.sys.Fs.read_text("$dir/words.json")?)?) } catch { _ => .None }
 }

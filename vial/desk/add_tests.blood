@@ -64,6 +64,20 @@ test "the editor goes on while another recording comes in, and the change waits 
     }
 }
 
+test "it waits for whoever chooses a crop as well" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.expect(false)
+        films(lens.DONE, 1.0)
+        visit(mut d)
+        assert d.wishes.is_empty()
+        send(mut d, .Crop(.Accept))
+        d.wishes.clear()
+        come_to_rest(mut d)
+        assert d.wishes[0] is .Joined
+    }
+}
+
 test "the new part is chosen and under the playhead, and undo takes it out again" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -71,9 +85,12 @@ test "the new part is chosen and under the playhead, and undo takes it out again
         send(mut d, .Go(12.0))
         let (before, all) = (d.edit.clone(), longer(d))
         d.strip.images[3] = ui.ImageId { raw: 7 }
+        d.searched = true
         lens.Fake.world({ mut w => w.calls.clear() })
         d.renew(all.take, all.events, all.edit, .None)
         assert d.adding is .None && d.spent.len() == 1
+        // Nobody has searched the new part for secrets.
+        assert !d.searched
         assert d.pick == .Some(vial.desk.Pick { lane: .Clips, i: 1 }) && d.at == 60.0
         d.tick(2.0)
         lens.Fake.world({ mut w => { assert w.calls.any({ c => c.starts_with("open /t.vial") }); assert w.cuts.len() == 2 && w.cuts[1].a == 61.25 } })

@@ -3,7 +3,8 @@
     read.py VIDEO X Y W H
 
 The rectangle is where the stage sits in the picture, as shares of it. Frames in which the strip is
-cut off or blurred print `-`, so a check can tell a missing clock from a wrong one.
+cut off or blurred print `-`, so a check can tell a missing clock from a wrong one. So do those that are
+white all along it: that is something light in front of the clock, which would take 17 minutes to say so.
 """
 import json, subprocess, sys
 
@@ -19,5 +20,5 @@ line = subprocess.run(["ffmpeg", "-v", "fatal", "-i", video, "-vf", f"crop={W}:2
 for i, t in enumerate(times):
     pixels = line[i * W * 2:i * W * 2 + W]
     bits = [pixels[int((x + w * (b + 0.5) / BITS) * W)] for b in range(BITS)]
-    sure = all(v < 60 or v > 195 for v in bits)
+    sure = all(v < 60 or v > 195 for v in bits) and any(v < 60 for v in bits)
     print(f"{t:.4f}", f"{sum((v > 127) << (BITS - 1 - b) for b, v in enumerate(bits)) / 1000:.3f}" if sure else "-")

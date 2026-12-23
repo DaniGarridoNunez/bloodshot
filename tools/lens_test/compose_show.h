@@ -184,6 +184,28 @@ static void stills(NSString *out) {
 }
 
 // What is drawn over the picture: things hidden and lit, captions and keys.
+// Words and arrows over a recording that nobody made room in for them.
+static void callouts_over(NSString *(^to)(NSString *), bool light, int near) {
+    enum { WHITE = 0xFFFFFF, BLACK = 0x1D1D20, RED = 0xFF453A, YELLOW = 0xFFD60A, BLUE = 0x0A84FF };
+    const char *tone = light ? "light" : "dark";
+    for (int plate = 0; plate < 2; plate++) {
+        Callout list[] = {
+            { .a = 0, .b = 2, .x = 0.42f, .y = 0.3f, .size = 0.06f, .wide = 14, .rgb = WHITE, .kind = plate },
+            { .a = 0, .b = 2, .x = 0.62f, .y = 0.55f, .size = 0.045f, .wide = 14, .rgb = RED, .kind = plate },
+            { .a = 0, .b = 2, .x = 0.3f, .y = 0.72f, .size = 0.045f, .wide = 14, .rgb = YELLOW, .kind = plate },
+            { .a = 0, .b = 2, .x = 0.75f, .y = 0.2f, .size = 0.05f, .wide = 12, .rgb = BLUE, .kind = plate },
+            { .a = 0, .b = 2, .x = 0.55f, .y = 0.85f, .size = 0.05f, .wide = 14, .rgb = BLACK, .kind = plate },
+            { .a = 0, .b = 2, .x = 0.6f, .y = 0.34f, .to_x = 0.44f, .to_y = 0.52f, .rgb = RED, .kind = CALL_ARROW },
+            { .a = 0, .b = 2, .x = 0.1f, .y = 0.6f, .to_x = 0.24f, .to_y = 0.45f, .rgb = WHITE, .kind = CALL_ARROW },
+            { .a = 0, .b = 2, .x = 0.8f, .y = 0.75f, .to_x = 0.8f, .to_y = 0.45f, .rgb = YELLOW, .kind = CALL_ARROW },
+            { .a = 0, .b = 2, .x = 0.9f, .y = 0.3f, .to_x = 0.94f, .to_y = 0.32f, .rgb = BLUE, .kind = CALL_ARROW },
+        };
+        point_out(list, 9, @[ @"Press this 👋", @"It lands on the spot,\nat any frame rate", @"مرحبا بالعالم 2026", @"New", @"Donaudampfschiffahrtsgesellschaft, 漢字" ]);
+        shot(to([NSString stringWithFormat:@"call-%s-%d-%s.png", tone, near, plate ? "plate" : "bare"]), 0.5);
+    }
+    lens_callouts(NULL, 0, NULL, 0);
+}
+
 static void over(NSString *out) {
     NSString *(^to)(NSString *) = ^(NSString *n) { return [out stringByAppendingPathComponent:n]; };
     Cut all = { 0, 2, 1 };
@@ -204,6 +226,7 @@ static void over(NSString *out) {
             say(both, near ? @[ @"So that is the whole trick.", @"⌃⌥⇧⌘⎋" ] : @[ @"A spring lands where it was sent, at any frame rate, and that is what makes it feel right.", @"⇧⌘P" ]);
             shot(to([NSString stringWithFormat:@"text-%s-%d.png", light ? "light" : "dark", near]), 0.5);
             lens_labels(NULL, 0, NULL, 0);
+            callouts_over(to, light, near);
         }
 
         // Where there is less room: a tall video, and a large camera in one corner and in the other.

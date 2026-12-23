@@ -4,6 +4,9 @@
 //   compose_test make TAKE       writes the take the checks read
 //   compose_test look TAKE       colours, geometry, pointer, camera, cuts, motion blur
 //   compose_test ink TAKE        covers and text
+//   compose_test loupe TAKE      loupes
+//   compose_test crop TAKE       a part of the picture instead of all of it. SHOW as below
+//   compose_test callout TAKE    words and arrows on the picture
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
@@ -24,12 +27,15 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <objc/runtime.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #undef Style
+#import "encode.h"
 #import "lens.h"
 
 enum { BG_COLOR, BG_MESH, BG_IMAGE };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
+enum { CALL_TEXT, CALL_PLATE, CALL_ARROW };
 
 static int failures, checks;
 static NSString *folder;       // This run's own, deleted at its end.
@@ -309,7 +315,7 @@ static blood_f32x4 rgb(uint32_t c) { return (blood_f32x4) { (c >> 16 & 255) / 25
 
 // The picture filling a canvas of its own shape.
 static Style bare(void) {
-    return (Style) { .card = { 0, 0, 1, 1 }, .bg0 = rgb(0xFF00FF), .cam_uv = { 0, 0, 1, 1 }, .cur_pt = 1 / 800.0f, .aspect = 1.6f };
+    return (Style) { .card = { 0, 0, 1, 1 }, .bg0 = rgb(0xFF00FF), .cam_uv = { 0, 0, 1, 1 }, .crop = { 0, 0, 1, 1 }, .cur_pt = 1 / 800.0f, .aspect = 1.6f };
 }
 
 static double length_of(const Cut *cuts, size_t n) {
@@ -1416,6 +1422,15 @@ static void trouble(void) {
     check(j.phase == FAILED && last_error().length > 0, @"an unwritable folder fails: %@", last_error());
     export_to(in_folder(@"nowhere/no.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
     check(j.phase == FAILED, @"a missing folder fails: %@", last_error());
+    // As when the encoder in hardware is away. Speed is nothing that JPEG knows either.
+    NSDictionary *speed = @{ (id)kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: @YES };
+    NSMutableDictionary *film = [@{ AVVideoCodecKey: AVVideoCodecTypeJPEG, AVVideoWidthKey: @640, AVVideoHeightKey: @400, AVVideoCompressionPropertiesKey: speed } mutableCopy];
+    bool threw = false;
+    @try { (void)[AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:film]; } @catch (NSException *x) { threw = true; }
+    NSError *error = nil;
+    check(threw && picture_input(film, &error) && !error, @"an encoder that cannot hurry is used as it is");
+    film[AVVideoCompressionPropertiesKey] = @{ AVVideoProfileLevelKey: @"none" };
+    check(!picture_input(film, &error) && error.localizedDescription.length, @"no encoder at all fails: %@", error.localizedDescription);
 }
 
 static void strip_and_wave(void) {
@@ -1671,10 +1686,14 @@ static void unplugged(void) {
 }
 
 #include "made_test.h"
+#include "crop_test.h"
 #include "join_test.h"
 #include "song_test.h"
 #include "late_test.h"
 #include "still_test.h"
+#include "click_test.h"
+
+#include "callout_test.h"
 
 typedef struct {
     NSString *name;
@@ -1685,7 +1704,9 @@ static const Group groups[] = {
     { @"look", { colours, geometry, bezel, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
     { @"loupe", { loupe } },
+    { @"crop", { cropped, uncropped, straight } },
     { @"text", { texts } },
+    { @"callout", { words_stand, words_set, words_read, callouts_come, arrows_point } },
     { @"play", { preview, playing, winding, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
@@ -1693,7 +1714,7 @@ static const Group groups[] = {
     { @"still", { posters, one_moment } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
-    { @"song", { under_a_voice, over_and_over, no_song } },
+    { @"song", { under_a_voice, over_and_over, no_song, clicks_heard } },
     { @"person", { cut_out, nobody } },
     { @"face", { faces } },
     { @"tone", { looks } },

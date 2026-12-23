@@ -58,7 +58,7 @@ def desk():
         # Now and then something happens before the hand lets go.
         t += long + r.choice([-0.05, 0.05])
     elif z < 0.86:
-        say(f"key Desk {r.choice(NAMED + [ord(c) for c in 'zxschtfmbi?1234jjkll'])} {r.choice([0, 0, 0, SHIFT])}")
+        say(f"key Desk {r.choice(NAMED + [ord(c) for c in 'zxschrrtfmubiwp?1234jjkll'])} {r.choice([0, 0, 0, SHIFT])}")
     elif z < 0.93:
         # Undo, redo, copy a picture or the video, save a picture.
         say(f"key Desk {ord(r.choice('zzzzcs'))} {r.choice([COMMAND, COMMAND | SHIFT])}")

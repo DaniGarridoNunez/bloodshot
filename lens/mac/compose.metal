@@ -56,11 +56,17 @@ static float cubic(float x) {
     return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
 }
 
+constant bool with_covers [[function_constant(0)]];
+constant bool with_bezel [[function_constant(1)]];
+constant bool with_crop [[function_constant(2)]];
+constant bool with_callouts [[function_constant(3)]];
+
 // A Catmull-Rom kernel widened to `r` texels per output pixel, so nothing is skipped when a picture
-// shrinks and nothing is softened when it does not.
-static float4 resample(texture2d<float> t, float2 at, float r) {
+// shrinks and nothing is softened when it does not. Only the texels in `part` are read, as in `Source`.
+static float4 resample(texture2d<float> t, float2 at, float r, float4 part) {
     r = max(r, 1.0);
-    int2 last = int2(t.get_width(), t.get_height()) - 1;
+    int2 first = 0, last = int2(t.get_width(), t.get_height()) - 1;
+    if (with_crop) first = int2(part.xy), last = int2(part.zw) - 1;
     int2 lo = int2(ceil(at - 0.5 - 2 * r)), hi = int2(floor(at - 0.5 + 2 * r));
     float4 sum = 0;
     float total = 0;
@@ -69,7 +75,7 @@ static float4 resample(texture2d<float> t, float2 at, float r) {
         float weight = 0;
         for (int x = lo.x; x <= hi.x; x++) {
             float w = cubic((x + 0.5 - at.x) / r);
-            row += w * t.read(uint2(clamp(int2(x, y), 0, last)));
+            row += w * t.read(uint2(clamp(int2(x, y), first, last)));
             weight += w;
         }
         float w = cubic((y + 0.5 - at.y) / r);
@@ -79,6 +85,10 @@ static float4 resample(texture2d<float> t, float2 at, float r) {
     return sum / total;
 }
 
+static float4 resample(texture2d<float> t, float2 at, float r) {
+    return resample(t, at, r, float4(0, 0, t.get_width(), t.get_height()));
+}
+
 constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
 
 struct Film {
@@ -86,14 +96,17 @@ struct Film {
     texture2d<float> chroma;
 };
 
+// The same part of a plane of half the size.
+static float4 halved(float4 part) { return ceil(part / 2); }
+
 // The picture at texel `at`, `r` texels to an output pixel, in linear light.
 static float3 sharp_at(Film f, constant Source &s, float2 at, float r) {
     float4 v;
     if (s.planar) {
         float2 half_at = (at - s.chroma) / 2 + 0.5;
-        v = float4(resample(f.luma, at, r).r, resample(f.chroma, half_at, r / 2).rg, 1);
+        v = float4(resample(f.luma, at, r, s.part).r, resample(f.chroma, half_at, r / 2, halved(s.part)).rg, 1);
     } else {
-        v = float4(resample(f.luma, at, r).rgb, 1);
+        v = float4(resample(f.luma, at, r, s.part).rgb, 1);
     }
     return max(s.to_srgb * decode(saturate((s.to_rgb * v).rgb)), 0);
 }
@@ -101,8 +114,14 @@ static float3 sharp_at(Film f, constant Source &s, float2 at, float r) {
 // The same with one tap for each plane, for pictures that are being averaged along a path.
 static float3 quick_at(Film f, constant Source &s, float2 at) {
     float4 v;
+    float2 half_at = (at - s.chroma) / 2 + 0.5;
+    // The sampler itself holds on to the edges of a whole picture.
+    if (with_crop) {
+        float4 part = halved(s.part);
+        half_at = clamp(half_at, part.xy + 0.5, part.zw - 0.5);
+        at = clamp(at, s.part.xy + 0.5, s.part.zw - 0.5);
+    }
     if (s.planar) {
-        float2 half_at = (at - s.chroma) / 2 + 0.5;
         v = float4(f.luma.sample(smooth, at / s.size).r, f.chroma.sample(smooth, half_at / s.size * 2).rg, 1);
     } else {
         v = float4(f.luma.sample(smooth, at / s.size).rgb, 1);
@@ -173,9 +192,6 @@ static uint steps(float d) {
 static float2 onto(float2 p, float2 middle, float2 center, float zoom) {
     return (p - middle) / zoom + center;
 }
-
-constant bool with_covers [[function_constant(0)]];
-constant bool with_bezel [[function_constant(1)]];
 
 // A point of the bicubic patch over a hidden box, `at` 0..1.
 static float3 woven(constant float4 *points, float2 at) {
@@ -261,7 +277,7 @@ struct Painter {
             float2 q = onto(p, s.size / 2, mid, mid_zoom) - s.card.xy;
             float edge = round_box(q, s.card.zw, s.radius);
             float a = saturate(0.5 - edge * mid_zoom);
-            if (a > 0) out = (1 - blurred) * a * float4(covered(sharp_at(f, s.screen, (q + s.card.zw) * per, per.y / mid_zoom), q, mid_zoom), 1);
+            if (a > 0) out = (1 - blurred) * a * float4(covered(sharp_at(f, s.screen, s.screen.part.xy + (q + s.card.zw) * per, per.y / mid_zoom), q, mid_zoom), 1);
             if (with_bezel && a < 1) out += (1 - blurred) * (1 - a) * bezel(edge, mid_zoom);
         }
         if (blurred > 0) {
@@ -273,7 +289,7 @@ struct Painter {
                 float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(was.center, now.center, a), zoom) - s.card.xy;
                 float edge = round_box(q, s.card.zw, s.radius);
                 float in = saturate(0.5 - edge * zoom);
-                if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, (q + s.card.zw) * per), q, zoom), 1);
+                if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, s.screen.part.xy + (q + s.card.zw) * per), q, zoom), 1);
                 if (with_bezel && in < 1) sum += (1 - in) * bezel(edge, zoom);
             }
             out += blurred * sum / n;
@@ -359,7 +375,7 @@ struct Painter {
         float2 mid = (was.center + now.center) / 2;
         float zoom = (was.zoom + now.zoom) / 2;
 
-        float4 card = picture(screen, s.screen.size / (2 * s.card.zw), mid, zoom, d);
+        float4 card = picture(screen, (s.screen.part.zw - s.screen.part.xy) / (2 * s.card.zw), mid, zoom, d);
         float3 color = card.rgb;
         if (card.a < 1) {
             float edge = with_bezel ? s.bezel : 0;
@@ -408,13 +424,17 @@ fragment float4 compose(Corner in [[stage_in]], constant Shot &s [[buffer(0)]],
                         texture2d<float> back [[texture(0)]],
                         texture2d<float> screen_luma [[texture(1)]], texture2d<float> screen_chroma [[texture(2)]],
                         texture2d<float> cam_luma [[texture(3)]], texture2d<float> cam_chroma [[texture(4)]],
-                        texture2d<float> cursor [[texture(5)]]) {
+                        texture2d<float> cursor [[texture(5)]], texture2d<float> callouts [[texture(6), function_constant(with_callouts)]]) {
     float2 p = in.position.xy;
     float grain = noise(p);
     Painter paint { s, boxes, weave, s.was, s.now, p, grain };
     Film screen { screen_luma, screen_chroma };
     float4 color = paint.canvas(screen, back, cursor, with_covers && s.lit > 0);
     if (with_covers) for (uint i = 0; i < s.loupes; i++) color = paint.loupe(loupes[i], screen, back, cursor, color);
+    if (with_callouts) {
+        float4 over = callouts.read(uint2(p));
+        if (over.a > 0) color = float4(decode(encode(color.rgb) * (1 - over.a) + over.rgb), mix(color.a, 1, over.a));
+    }
     if (s.cam_alpha > 0) color.rgb = paint.bubble({ cam_luma, cam_chroma }, color.rgb);
 
     color.rgb = encode(color.rgb);

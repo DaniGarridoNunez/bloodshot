@@ -246,6 +246,7 @@ static void join_alike(void) {
     // In its place.
     check(lens_swap(bytes(dir), strlen(dir.UTF8String), bytes(first), strlen(first.UTF8String)) && [[NSFileManager.defaultManager contentsOfDirectoryAtPath:first error:NULL] containsObject:@"cursor-1.png"] && [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:NULL] containsObject:@"faces.bin"], @"it takes the place of the first, which is whole where the new one was");
     NSString *room = dir.stringByDeletingLastPathComponent;
+    [NSFileManager.defaultManager removeItemAtPath:dir error:NULL];
     lens_join_stop();
     lens_joined(&job);
     check(job.phase == IDLE && ![NSFileManager.defaultManager fileExistsAtPath:room], @"nothing is left behind");
@@ -374,8 +375,57 @@ static void join_trouble(void) {
     NSString *dir = join_two(a, b, first, second);
     check(!dir.length && [last_error() containsString:@"“torn” can't be read"] && [print_of(first) isEqual:was] && [print_of(second) isEqual:broken] && left() == 0, @"one that cannot be read changes nothing: “%@”", last_error());
 
+    // Nor may the camera be left out without a word.
+    Half c = { @"blind", 2, 0, JOIN_W, JOIN_H, 30, 200, true };
+    NSString *blind = make_half(c), *face = file_in(blind, @"camera.mov");
+    truncate(face.fileSystemRepresentation, [NSFileManager.defaultManager attributesOfItemAtPath:face error:NULL].fileSize / 2);
+    dir = join_two(a, c, first, blind);
+    check(!dir.length && [last_error() containsString:@"“blind” can't be read"] && left() == 0, @"one without a readable camera is not joined: “%@”", last_error());
+
+    // Once it was swapped, the first alone lies where the new one was made. Stop must not delete that.
+    Half d = { @"small", 1, -1, JOIN_W, JOIN_H, 30, 0, false };
+    NSString *alone = make_half(d), *there = in_folder(@"there.vial");
+    [NSFileManager.defaultManager copyItemAtPath:alone toPath:there error:NULL];
+    was = print_of(there);
+    dir = join_two(d, d, there, alone);
+    NSString *list = file_in(dir, @"cursors.txt");
+    chmod(list.fileSystemRepresentation, 0);
+    bool refused = !lens_swap(bytes(dir), strlen(dir.UTF8String), bytes(there), strlen(there.UTF8String));
+    check(refused && [print_of(there) isEqual:was], @"what is not surely on the disk takes nobody's place: “%@”", last_error());
+    chmod(list.fileSystemRepresentation, 0644);
+    NSData *made = print_of(dir);
+    bool swapped = lens_swap(bytes(dir), strlen(dir.UTF8String), bytes(there), strlen(there.UTF8String));
+    lens_join_stop();
+    check(swapped && [print_of(there) isEqual:made] && [print_of(dir) isEqual:was], @"the first alone is there after the swap, whatever is stopped");
+    [NSFileManager.defaultManager removeItemAtPath:dir.stringByDeletingLastPathComponent error:NULL];
+    was = print_of(first);
+
+    // A disk that goes away in the middle ends it.
+    NSString *image = in_folder(@"gone.dmg"), *disk = in_folder(@"gone");
+    bool (^run)(NSString *) = ^bool (NSString *line) {
+        NSTask *t = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/sh"] arguments:@[ @"-c", line ] error:NULL terminationHandler:nil];
+        [t waitUntilExit];
+        return t.terminationStatus == 0;
+    };
+    run([NSString stringWithFormat:@"hdiutil create -quiet -size 400m -fs APFS -volname VialGone '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, disk, image]);
+    NSString *away = file_in(disk, @"small.vial");
+    [NSFileManager.defaultManager copyItemAtPath:alone toPath:away error:NULL];
+    // Of another size, so that it is encoded and takes a while.
+    Half l = { @"long", 12, -1, 2560, 1600, 60, 0, false };
+    NSString *slow = make_half(l);
+    where = join_of(d, l);
+    lens_join(&where, bytes(away), strlen(away.UTF8String), bytes(slow), strlen(slow.UTF8String));
+    spin(20, ^bool { Job j; lens_joined(&j); return j.phase != WORKING || j.progress > 0.02; });
+    lens_joined(&j);
+    float far = j.progress;
+    bool pulled = j.phase == WORKING && run([NSString stringWithFormat:@"hdiutil detach -quiet -force '%@'", disk]);
+    double t0 = clock_now();
+    j = join_wait();
+    check(pulled && j.phase == FAILED && clock_now() - t0 < 10, @"a disk that goes away at %.0f %% ends it %.1f s later: “%@”", far * 100, clock_now() - t0, last_error());
+    lens_join_stop();
+
     // A disk with 40 MB.
-    NSString *image = in_folder(@"small.dmg");
+    image = in_folder(@"small.dmg");
     NSTask *t = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/sh"] arguments:@[ @"-c", [NSString stringWithFormat:@"hdiutil create -quiet -size 40m -fs APFS -volname VialJoin '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, in_folder(@"disk"), image] ] error:NULL terminationHandler:nil];
     [t waitUntilExit];
     NSString *small = [in_folder(@"disk") stringByAppendingPathComponent:@"small.vial"];

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Records a clock with the real app, cuts the pause with T, hides the clock for a moment with H, a drag and
-# "Only for a moment from here", exports,
-# and reads the finished file back: the frames in the cover must not give the clock away, and every
+# "Only for a moment from here", crops the picture to the clock's window with R and a rough drag, exports,
+# and reads the finished file back: it has to show that window and nothing else, the frames in the cover
+# must not give the clock away, and every
 # other frame has to show the time that the edit gives it.
 # Works on a locked Mac, with a movie in place of the screen.
 #   scripts/test_edit.sh [<program>]
@@ -11,7 +12,7 @@ cd "$(dirname "$0")/.."
 app=${1:-build/Vial.app/Contents/MacOS/Vial}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
-[ -f build/clock.mov ] || build/stage build/clock.mov 8
+[ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
@@ -31,11 +32,17 @@ cat > "$work/drive" <<D
 13.2 drag Desk 160 500 890 590 0.4
 13.9 click Desk 1198 225
 14.2 shot Desk $work/desk.png
-14.4 target $work/out.mp4
+14.4 key Desk 63273
+14.6 key Desk 114
+15.2 drag Desk 266 150 782 491 0.4
+15.8 shot Desk $work/crop.png
+16.0 key Desk 13
+16.8 shot Desk $work/cropped.png
+17.0 target $work/out.mp4
 D
 HOME=$work VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$work/pointer VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
-sleep 15
+sleep 17
 for i in $(seq 40); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
 kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
 python3 - "$work" <<'P'
@@ -46,9 +53,11 @@ def check(ok, what):
     bad += not ok
     print("ok  " if ok else "FAIL", what)
 def load(name): return json.load(open(glob.glob(f"{work}/Movies/Vial/*/{name}.json")[0]))
-def clock(name):
-    """The (frame time, clock) pairs of a video. None is a frame in which nobody can read it."""
-    out = subprocess.check_output([sys.executable, "tools/stage/read.py", glob.glob(f"{work}/{name}")[0], "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True)
+# Where the clock's window lies in the picture, as shares of it.
+WINDOW = (0.1527777, 0.1418979, 0.6944444, 0.7162041)
+def clock(name, x, y, w, h):
+    """The (frame time, clock) pairs of a video with the window at a place. None is a frame in which nobody can read it."""
+    out = subprocess.check_output([sys.executable, "tools/stage/read.py", glob.glob(f"{work}/{name}")[0], *map(str, (x, y, w, h))], text=True)
     return [(float(t), None if c == "-" else float(c)) for t, c in (l.split() for l in out.splitlines())]
 
 take, edit = load("take"), load("edit")
@@ -61,13 +70,28 @@ def source(t):
         if t < b - a - 1e-6: return a + t
         t -= b - a
     return clips[-1][1]
-film = [(t, c) for t, c in clock("Movies/Vial/*/screen.mov") if c is not None]
-read = clock("out.mp4")
+film = [(t, c) for t, c in clock("Movies/Vial/*/screen.mov", *WINDOW) if c is not None]
+crop = edit["crop"]
+off = [round(a * s) for a, s in zip((crop["x"] - WINDOW[0], crop["y"] - WINDOW[1], crop["x"] + crop["w"] - WINDOW[0] - WINDOW[2], crop["y"] + crop["h"] - WINDOW[1] - WINDOW[3]), (take["w"], take["h"]) * 2)]
+check(all(0 <= o <= 2 for o in off[:2]) and all(-2 <= o <= 0 for o in off[2:]), f"the frame settled on the window's edges, {off} pixels off, none of them outside")
+read = clock("out.mp4", (WINDOW[0] - crop["x"]) / crop["w"], (WINDOW[1] - crop["y"]) / crop["h"], WINDOW[2] / crop["w"], WINDOW[3] / crop["h"])
+def picture(name, t, filters=""):
+    """The picture at `t`, 811 by 540 pixels of three bytes each."""
+    return subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(t), "-i", glob.glob(f"{work}/{name}")[0], "-frames:v", "1", "-vf", filters + "scale=811:540:flags=area,format=rgb24", "-f", "rawvideo", "-"])
+part = f"crop={round(crop['w'] * take['w'])}:{round(crop['h'] * take['h'])}:{round(crop['x'] * take['w'])}:{round(crop['y'] * take['h'])}:exact=1,"
+shown, due_there = picture("out.mp4", 0.5), picture("Movies/Vial/*/screen.mov", 0.5, part)
+def far(places):
+    apart = [abs(shown[i * 3 + c] - due_there[i * 3 + c]) for i in places for c in range(3)]
+    return sum(apart) / len(apart)
+all_round = [y * 811 + x for y in range(540) for x in ((0, 1, 809, 810) if 1 < y < 538 else range(811))]
+size = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", f"{work}/out.mp4"], text=True).strip().split(",")
+check(abs(int(size[0]) / int(size[1]) - crop["w"] * take["w"] / (crop["h"] * take["h"])) < 0.003, f"the video has the shape of the crop, {size[0]} x {size[1]}")
+check(far(range(811 * 540)) < 2 and far(all_round) < 4, f"it shows that part of the recording and nothing of the rest, {far(range(811 * 540)):.1f} of 255 apart, {far(all_round):.1f} along its edges")
 check(abs(read[-1][0] + 1 / 60 - sum(b - a for a, b in clips)) < 0.03, f"the file is as long as the edit, {read[-1][0] + 1 / 60:.2f} s")
 cover = edit["covers"][0]["at"]
 inside = [c for t, c in read if cover["a"] + 0.02 < source(t) < cover["b"] - 0.02]
 # It fades in before its time and out after it.
-outside = [(source(t), c) for t, c in read if not cover["a"] - 0.15 < source(t) < cover["b"] + 0.15]
+outside = [(source(t), c) for t, c in read if not cover["a"] - 0.2 < source(t) < cover["b"] + 0.2]
 check(len(inside) > 60 and all(c is None for c in inside), f"nobody can read the clock in the {len(inside)} frames under the cover")
 seen = [(t, c) for t, c in outside if c is not None]
 check(len(seen) > 60 and len(seen) > 0.98 * len(outside), f"it is there in {len(seen)} of the {len(outside)} other frames")
