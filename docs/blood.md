@@ -24,7 +24,10 @@ second.
   files. `reel` needs nothing, and the compiler holds it to that. That is why most of the logic can
   be tested without a screen.
 - **Tests are quick to write and to run.** Layers replace the capture host with one in memory.
-  Property tests found cuts and zooms nobody had thought of. A second run only repeats what changed.
+  A second run only repeats what changed.
+- **Property tests find what nobody thinks of.** `blood test --seeds 5000:200` runs them with fresh numbers. Shortly
+  before 1.0, 3000 of those found four faults that 700 other tests had missed. One was a short cover that moved away
+  from what it hid.
 - **The user interface library is a good one.** Glass, springs, focus, text and accessibility are
   there, and a window can show a Metal texture without a copy.
 

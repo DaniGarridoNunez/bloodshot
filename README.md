@@ -74,6 +74,7 @@ one second at most.
 ## Test it
 
     blood test                    # the rules about time, zoom, pointer and both windows
+    blood test --seeds 5000:200   # the same rules with other made up recordings and edits
     scripts/test_first.sh         # four clicks from the first launch to a finished file
     scripts/test_app.sh           # records a clock with the real app and reads every exported frame
     scripts/test_edit.sh          # cuts, covers and a crop, read back from the finished file
