@@ -36,7 +36,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `take.json` | Vial | `reel.Take` |
 | `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
 | `edit.json` | Vial | `reel.Edit`. A recording without one, or with one that cannot be read, has lost it: it had one before it had a `take.json` |
-| `waiting-<time>.json` | Vial | What the person did while an agent had the lock, see Agents. Absent but for a moment |
+| `waiting-<number>.json` | Vial | What the person did while an agent had the lock, see Agents. Absent but for a moment |
 | `left.json` | `vial` | The output second at which the editor was closed. Absent until then |
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `agent.json` | Vial | `vial.agent.Trail`: what agents changed, for their undo and for the line that tells the person. Absent until one did |
@@ -702,11 +702,18 @@ dies.
 
 - Nobody writes `edit.json` without the lock. An agent may be stopped in the middle of a change, go on minutes later
   and write what it has. The editor does not wait for that longer than 30 ms: it writes what the person did into
-  `waiting-<time>.json`, with the edit that both last agreed on. No agent ever writes over that file.
+  `waiting-<number>.json`: the edit as the editor wrote it last, and as it is now. What they do next goes into another
+  file with the next number. No agent ever writes over these files. They are a chain, so doing them again to an edit
+  that has them already changes nothing, wherever Vial stopped.
 - `vial.kept` is the one way to read an edit, for the app and for agents. It puts what waits together with
   `edit.json`, so what the person hid is hidden from the moment that the hand let go. Whoever has the lock next writes
-  that down and drops the file (`vial.fold`), by its name, so one that comes meanwhile stays. The editor tries again at
-  each turn, and when it is closed before, the next one to have the lock does it.
+  that down and drops the files (`vial.fold`), the oldest first and by name, so one that comes meanwhile stays. Nobody
+  writes `edit.json` while an older one waits there, or that would be done to it again. If the disk does not let go of
+  one, or is full, the editor's next change waits behind it and an agent is refused.
+- `Trail.was`, which Undo in the app comes back to, gets what waited too, and before `edit.json` does. So Undo of what
+  an agent did never takes away what the person did meanwhile.
+- The editor asks for the lock at each turn, and when it is closed before it gets it, the next one to have it does all
+  this.
 - An edit that cannot be read, or is not there, is never taken for a new one. An agent is refused, and the app says
   that what was hidden shows again and keeps the old file as `edit-unreadable.json`.
 

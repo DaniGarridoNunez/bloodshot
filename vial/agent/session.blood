@@ -77,7 +77,7 @@ priv const PATIENCE_MS: u64 = 1000
 fn Server.change(mut s: Server, k: Kept, change: |mut vial.desk.Desk| -> str fails E) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, E } {
     let l = try { lock(PATIENCE_MS)? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
     defer std.sys.Fs.close_quiet(move l)
-    vial.fold(k.dir)
+    folded(k.dir)?
     let old = if s.desk.len() > 0 && s.desk[0].dir == k.dir { s.words.clone() } else { "" }
     s.open(k)?
     let words = if s.words == old { "" } else { move old }
@@ -92,6 +92,15 @@ fn Server.change(mut s: Server, k: Kept, change: |mut vial.desk.Desk| -> str fai
     s.leave(k.dir, move t)
     s.desk[0].sit()
     "${sentence(did)} “${k.name}” is now ${secs(s.desk[0].edit.duration())} s of video."
+}
+
+/// Puts what waits beside the edit into it. An agent's change can go into nothing else.
+priv fn folded(dir: str) needs { std.sys.Fs } fails { Refused } {
+    try { let _ = vial.fold(dir)? } catch {
+        // `open` says more.
+        vial.Lost {} => {}
+        std.sys.IoError { .. } => fail Refused { why: UNSAVED }
+    }
 }
 
 priv const UNSAVED: str = "The change could not be saved. The disk may be full."
@@ -111,7 +120,7 @@ priv fn Server.leave(mut s: Server, dir: str, move t: Trail) needs { std.sys.Fs 
 fn Server.take_back(mut s: Server, k: Kept) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused } {
     let l = try { lock(PATIENCE_MS)? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
     defer std.sys.Fs.close_quiet(move l)
-    vial.fold(k.dir)
+    folded(k.dir)?
     s.open(k)?
     let t = Trail.load(k.dir)
     let .Some(step) = t.steps.try_pop() else {
