@@ -270,7 +270,8 @@ A face goes through the same rules as a line of text. It is a `Row` without lett
 - A face has a number, `Cover.face`, that all its covers share. Deleting one of them lets that person go wherever
   the page scrolls.
 - The cover of a profile picture hides all of the picture. In a larger one it hides the head with its hair.
-- A face that the last looks miss stays hidden to the end, unless all else there went with it. Nothing is followed from
+- A face that the last looks miss stays hidden to the end, unless most of the picture around it changed at once, as
+  when a photo is closed (`reel.LEFT`). Nothing is followed from
   one recording into another that was added to it.
 - One pass finds both. Whoever asks for faces after secrets has the answer at once.
 - `test_secrets.sh` draws its people, from a profile picture of 24 points to a video call. On a display
