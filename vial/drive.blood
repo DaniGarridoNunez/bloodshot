@@ -138,7 +138,9 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
                 let refused = false
                 with_named(mut r, s, cue.win) { mut w => { refused = !w.screenshot(path) } }
                 // A window whose picture has just changed cannot be photographed until it draws again.
-                if refused && s.now < cue.at + 1.0 { p.next -= 1; return }
+                if refused && s.now < cue.at + 1.0 { p.next -= 1 }
+                // One takes 60 ms, and what is photographed has to go on between two of them.
+                return
             }
             .Event { kind, mods, a, b } => with_named(mut r, s, cue.win) { mut w => { let _ = w.post_event(kind, mods, a, b) } }
         }

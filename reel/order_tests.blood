@@ -22,6 +22,22 @@ test "a clip takes what lies on it along" {
     assert (try reel.Edit.decode(e.encode())).is_err()
 }
 
+test "what is hidden from the first second to the last stays hidden, whatever is moved, trimmed and pulled back" {
+    let take = take_of(60.0)
+    let e = reel.Edit { clips: [clip(5.0, 20.0), clip(30.0, 60.0)], covers: [reel.Cover { at: span(0.0, 60.0), kind: .Blur, x: 0.1, y: 0.1, w: 0.2, h: 0.2 }] }
+    e.move_clip(1, 0)
+    assert e.covers.len() == 2
+    e.trim(take, 1, .Start, 0.0)
+    e.trim(take, 1, .End, 27.0)
+    e.trim(take, 0, .Start, 28.0)
+    assert e.clips == [clip(28.0, 60.0), clip(0.0, 27.0)]
+    for c in e.clips { assert e.covers.any({ o => o.at.a <= c.at.a && o.at.b >= c.at.b }) }
+    // A cover over both parts of the video has no end that a hand could take, so nothing comes to light.
+    e.covers = [reel.Cover { at: span(0.0, 60.0), ..e.covers[0] }]
+    assert e.resize_cover(take, 0, .End, 55.0) == 0 && e.move_cover(take, 0, 3.0) == 0
+    assert e.covers[0].at == span(0.0, 60.0)
+}
+
 test "clips in another order are cut and trimmed as ever" {
     let take = take_of(30.0)
     let e = reel.Edit { clips: [clip(20.0, 25.0), clip(2.0, 8.0), clip(10.0, 15.0)] }
