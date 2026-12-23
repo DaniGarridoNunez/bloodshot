@@ -8,7 +8,7 @@ enum { LOOKS = 5 }; // A second.
 
 // Vision on the GPU, because the neural engine can hang for half a minute and then fail. A look takes 8 ms
 // there and 2 ms of the CPU. A person mask, which holds the face too, takes three times that.
-static VNDetectFaceRectanglesRequest *request(void) {
+VNDetectFaceRectanglesRequest *face_request(void) {
     VNDetectFaceRectanglesRequest *r = [VNDetectFaceRectanglesRequest new];
     NSDictionary<VNComputeStage, NSArray<id<MLComputeDeviceProtocol>> *> *stages = [r supportedComputeStageDevicesAndReturnError:NULL];
     for (VNComputeStage stage in stages) {
@@ -85,7 +85,7 @@ static Face pick(NSArray<VNFaceObservation *> *found, const Face *before) {
 }
 
 + (void)look:(uint32_t)n in:(Film *)film for:(__weak Faces *)weak {
-    VNDetectFaceRectanglesRequest *find = request();
+    VNDetectFaceRectanglesRequest *find = face_request();
     VNSequenceRequestHandler *vision = [VNSequenceRequestHandler new];
     Lane *lane = [[Lane alloc] initWithFilm:film];
     NSError *error;

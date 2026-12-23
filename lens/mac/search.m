@@ -7,11 +7,6 @@
 
 // Seconds between two looks while something changes. Text that is gone sooner is not found.
 static const double EVERY = 0.1;
-// Rows are compared in bands this high, about half a line of text on a Retina screen.
-enum { BAND = 16 };
-// Pictures narrower than this come from a display with one pixel to a point. Its letters are too small to
-// read, twice the size they are not.
-enum { FINE = 2560 };
 
 @interface Search : NSObject {
 @public
@@ -92,6 +87,7 @@ static unsigned char plain(unichar c) {
     // With room for the lines that are cut by its edges.
     size_t top = from > 3 ? (from - 3) * BAND : 0, bottom = MIN(h, (to + 3) * BAND);
     vImage_Buffer part = { (uint8_t *)known.data + top * known.rowBytes, bottom - top, w, known.rowBytes }, large = {};
+    // Its letters are too small to read. Twice the size they are not.
     if (w < FINE) {
         vImageBuffer_Init(&large, part.height * 2, w * 2, 8, kvImageNoFlags);
         vImageScale_Planar8(&part, &large, NULL, kvImageNoFlags);

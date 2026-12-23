@@ -1,0 +1,179 @@
+// Finds the faces on a screen, from a profile picture to a person in a video call. Vision sees a face only when it
+// is a twentieth as wide as the picture it is given, and a look costs the same at any size. So whatever looks like
+// a photo is cut out of the screen, and many cuttings go onto one sheet.
+#import "compose.h"
+#import <Accelerate/Accelerate.h>
+#import <Vision/Vision.h>
+
+enum { SHEET = 1200 }; // Pixels. Vision finds fewer faces on a smaller one.
+
+typedef struct { int x, y, side; float light; } Clipping; // Pixels of the screen, and how bright its middle is, of 255.
+
+@implementation Crowd {
+    VNDetectFaceRectanglesRequest *find;
+    CVPixelBufferRef sheet;
+    NSMutableData *clippings[3]; // Profile pictures, larger photos, and those that need a sheet for themselves.
+}
+
+// How many clippings a sheet has across. Vision misses some small faces by a hair, and at another size it misses
+// others. So profile pictures are looked at in two sizes.
+static const struct { int kind, across; } LOOKS[] = { { 0, 6 }, { 0, 4 }, { 1, 2 }, { 2, 1 } };
+
+- (instancetype)init {
+    self = [super init];
+    find = face_request();
+    CVPixelBufferCreate(NULL, SHEET, SHEET, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }, &sheet);
+    for (int i = 0; i < 3; i++) clippings[i] = NSMutableData.new;
+    return self;
+}
+
+- (void)dealloc { CVPixelBufferRelease(sheet); }
+
+// Whether the pixel whose colours are at `c` can be part of a photo: it has a colour, and the pixels beside it another.
+// Letters have none, and the colour of a button stays the same.
+static bool varies(const uint8_t *c, size_t row) {
+    return abs(c[0] - 128) + abs(c[1] - 128) > 6 && (c[0] != c[2] || c[1] != c[3] || c[0] != c[row] || c[1] != c[row + 1]);
+}
+
+// Whether a block of `size` pixels is part of a photo.
+static bool is_photo(const uint8_t *c, size_t row, int size) {
+    int n = 0;
+    for (int y = 0; y < size / 2; y++, c += row) for (int x = 0; x < size; x += 2) n += varies(c + x, row);
+    return n * 16 > size * size;
+}
+
+// How many of the lines of pixels from `c` on are one colour from end to end, at most `most`. A line is `n` long and
+// goes by `along`, the next one is `next` away.
+static int bare(const uint8_t *c, int n, ptrdiff_t along, ptrdiff_t next, int most) {
+    for (int k = 0; k < most; k++) for (int i = 1; i < n; i++) if (abs(c[k * next + i * along] - c[k * next]) > 2) return k;
+    return most;
+}
+
+// Squares along the longer side of a photo at `x, y`, half over each other, so that one of them has all of a face. They
+// are a little narrower than the photo: Vision finds more faces when nothing else is around them.
+- (void)clip:(int)x :(int)y :(int)w :(int)h of:(CVPixelBufferRef)screen block:(int)size {
+    int side = MIN(w, h) * 10 / 11, way = MAX(w, h) - side, n = way * 3 > side ? (way * 2 + side - 1) / side : 0;
+    const uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(screen, 0);
+    size_t row = CVPixelBufferGetBytesPerRowOfPlane(screen, 0);
+    for (int i = 0; i <= n; i++) {
+        int along = n ? way * i / n : way / 2, over = (MIN(w, h) - side) / 2;
+        Clipping c = { (x + (w > h ? along : over)) & ~1, (y + (w > h ? over : along)) & ~1, side, 0 };
+        enum { N = 24 };
+        double sum = 0, squares = 0;
+        for (int j = 0; j < N * N; j++) {
+            double l = luma[(c.y + side * 3 / 10 + j / N * side * 2 / 5 / N) * row + c.x + side * 3 / 10 + j % N * side * 2 / 5 / N];
+            sum += l, squares += l * l;
+        }
+        c.light = sum / N / N;
+        // A wall behind somebody has no eyes.
+        if (squares / N / N < c.light * c.light * 1.004) continue;
+        [clippings[side <= 12 * size ? 0 : side <= 75 * size ? 1 : 2] appendBytes:&c length:sizeof c];
+    }
+}
+
+- (void)photos:(CVPixelBufferRef)screen in:(const bool *)changed {
+    int width = (int)CVPixelBufferGetWidth(screen), height = (int)CVPixelBufferGetHeight(screen);
+    // Eight points.
+    int size = width < FINE ? 8 : 16, w = width / size, h = height / size;
+    const uint8_t *colour = CVPixelBufferGetBaseAddressOfPlane(screen, 1);
+    size_t row = CVPixelBufferGetBytesPerRowOfPlane(screen, 1);
+    const uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(screen, 0);
+    ptrdiff_t line = CVPixelBufferGetBytesPerRowOfPlane(screen, 0);
+    bool *photo = malloc(w * h);
+    for (int i = 0; i < w * h; i++) photo[i] = is_photo(colour + i / w * size / 2 * row + i % w * size, row, size);
+    int *todo = malloc(w * h * sizeof *todo);
+    for (int first = 0; first < w * h; first++) {
+        if (!photo[first]) continue;
+        int n = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+        bool here = false;
+        photo[first] = false;
+        for (todo[n++] = first; n;) {
+            int i = todo[--n], x = i % w, y = i / w;
+            x0 = MIN(x0, x), y0 = MIN(y0, y), x1 = MAX(x1, x + 1), y1 = MAX(y1, y + 1);
+            here = here || changed[y * size / BAND];
+            for (int v = MAX(y - 1, 0); v <= MIN(y + 1, h - 1); v++) for (int u = MAX(x - 1, 0); u <= MIN(x + 1, w - 1); u++) {
+                if (photo[v * w + u]) photo[v * w + u] = false, todo[n++] = v * w + u;
+            }
+        }
+        if (!here || x1 - x0 < 2 || y1 - y0 < 2) continue;
+        // From blocks to pixels. The photo ends in the outermost ones or a little beyond, where the page has one colour.
+        x0 = MAX(x0 - 1, 0) * size, y0 = MAX(y0 - 1, 0) * size, x1 = MIN(x1 + 1, w) * size, y1 = MIN(y1 + 1, h) * size;
+        const uint8_t *c = luma + y0 * line + x0;
+        int wide = x1 - x0, high = y1 - y0;
+        int left = bare(c, high, line, 1, 2 * size), right = bare(c + wide - 1, high, line, -1, 2 * size);
+        int top = bare(c, wide, 1, line, 2 * size), bottom = bare(c + (high - 1) * line, wide, 1, -line, 2 * size);
+        [self clip:x0 + left :y0 + top :wide - left - right :high - top - bottom of:screen block:size];
+    }
+    free(todo), free(photo);
+}
+
+static void clear(CVPixelBufferRef p) {
+    for (int plane = 0; plane < 2; plane++) memset(CVPixelBufferGetBaseAddressOfPlane(p, plane), plane ? 128 : 240, CVPixelBufferGetBytesPerRowOfPlane(p, plane) * CVPixelBufferGetHeightOfPlane(p, plane));
+}
+
+// Room around each, or two halves would make a face.
+static CGRect place(int i, int across) {
+    double cell = SHEET / across, gap = cell / 20;
+    return CGRectMake(i % across * cell + gap, i / across * cell + gap, cell - 2 * gap, cell - 2 * gap);
+}
+
+// Puts a clipping at `r`, its middle as bright as that of every other. Vision overlooks more dark faces than light ones.
+static void paste(CVPixelBufferRef from, Clipping c, CVPixelBufferRef to, CGRect r) {
+    vImage_Buffer d[2];
+    for (int plane = 0; plane < 2; plane++) {
+        size_t a = CVPixelBufferGetBytesPerRowOfPlane(from, plane), b = CVPixelBufferGetBytesPerRowOfPlane(to, plane), half = plane + 1, size = (size_t)r.size.width / 2 * 2 / half;
+        // Both planes have as many bytes in a row as there are pixels.
+        vImage_Buffer s = { (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(from, plane) + c.y / half * a + c.x, c.side / half, c.side / half, a };
+        d[plane] = (vImage_Buffer){ (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(to, plane) + (size_t)r.origin.y / 2 * 2 / half * b + (size_t)r.origin.x / 2 * 2, size, size, b };
+        if (plane) vImageScale_CbCr8(&s, &d[1], NULL, kvImageNoFlags);
+        else vImageScale_Planar8(&s, &d[0], NULL, kvImageNoFlags);
+    }
+    uint8_t table[256];
+    for (int i = 0; i < 256; i++) table[i] = fminf(255, i * fmaxf(1, 165 / fmaxf(c.light, 16)));
+    vImageTableLookUp_Planar8(&d[0], &d[0], table, kvImageNoFlags);
+}
+
+// Adds a face, or makes one of two that are the same: a square that clippings through a face finds a part of it.
+static void add(NSMutableData *faces, CGRect f) {
+    CGRect *all = faces.mutableBytes;
+    for (size_t i = 0; i < faces.length / sizeof f; i++) {
+        CGRect both = CGRectIntersection(all[i], f);
+        double least = fmin(all[i].size.width * all[i].size.height, f.size.width * f.size.height);
+        if (both.size.width * both.size.height < least / 2) continue;
+        if (f.size.width > all[i].size.width) all[i] = f;
+        return;
+    }
+    [faces appendBytes:&f length:sizeof f];
+}
+
+- (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed error:(NSError **)error {
+    NSMutableData *faces = NSMutableData.new;
+    [self photos:screen in:changed];
+    CVBufferPropagateAttachments(screen, sheet);
+    for (size_t look = 0; look < sizeof LOOKS / sizeof *LOOKS; look++) {
+        const Clipping *all = clippings[LOOKS[look].kind].bytes;
+        int n = (int)(clippings[LOOKS[look].kind].length / sizeof *all), across = LOOKS[look].across, each = across * across;
+        for (int from = 0; from < n; from += each) @autoreleasepool {
+            int count = MIN(n - from, each);
+            CVPixelBufferLockBaseAddress(sheet, 0);
+            clear(sheet);
+            for (int i = 0; i < count; i++) paste(screen, all[from + i], sheet, place(i, across));
+            CVPixelBufferUnlockBaseAddress(sheet, 0);
+            if (![[[VNImageRequestHandler alloc] initWithCVPixelBuffer:sheet options:@{}] performRequests:@[ find ] error:error]) return nil;
+            for (VNFaceObservation *o in find.results) {
+                // Vision counts from the bottom.
+                CGRect b = CGRectMake(o.boundingBox.origin.x * SHEET, (1 - CGRectGetMaxY(o.boundingBox)) * SHEET, o.boundingBox.size.width * SHEET, o.boundingBox.size.height * SHEET);
+                int i = (int)(CGRectGetMidX(b) * across / SHEET) + (int)(CGRectGetMidY(b) * across / SHEET) * across;
+                if (i >= count) continue;
+                CGRect at = place(i, across);
+                Clipping c = all[from + i];
+                double k = c.side / at.size.width;
+                add(faces, CGRectMake(c.x + (b.origin.x - at.origin.x) * k, c.y + (b.origin.y - at.origin.y) * k, b.size.width * k, b.size.height * k));
+            }
+        }
+    }
+    for (int i = 0; i < 3; i++) clippings[i].length = 0;
+    return faces;
+}
+
+@end

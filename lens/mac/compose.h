@@ -140,6 +140,24 @@ typedef struct {
 - (size_t)rows:(uint64_t)from into:(Face *)out cap:(size_t)cap;
 @end
 
+// Vision's search for faces, on the GPU.
+@class VNDetectFaceRectanglesRequest;
+VNDetectFaceRectanglesRequest *face_request(void);
+
+// search.m and crowd.m
+
+// The rows of a screen are compared in bands this high, about half a line of text on a Retina screen.
+enum { BAND = 16 };
+// Pictures narrower than this come from a display with one pixel to a point.
+enum { FINE = 2560 };
+
+// Finds every face on a screen, however small.
+@interface Crowd : NSObject
+// The boxes of the faces, `CGRect`s in pixels from the top left, or nil when that failed. It looks only at what
+// reaches into the bands that `changed` names. `screen` is 420f and locked for reading.
+- (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed error:(NSError **)error;
+@end
+
 // A pointer picture.
 typedef struct {
     simd_float4 rect;        // From tip to top left, then size, in points.
