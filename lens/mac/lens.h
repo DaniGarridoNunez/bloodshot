@@ -57,6 +57,10 @@ void lens_export_cancel(void);
 void lens_job(Job *out);
 bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n);
 
+void lens_hear(Bytes dir, size_t n, Bytes language, size_t m);
+void lens_hear_stop(void);
+void lens_heard(Heard *out);
+
 void lens_tray(uint32_t state, uint32_t seconds);
 uint32_t lens_tray_took(void);
 size_t lens_tray_file(uint8_t *out, size_t cap);

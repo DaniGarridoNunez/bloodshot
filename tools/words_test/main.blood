@@ -1,0 +1,41 @@
+/// Goes the whole way as the editor does: hears the words in a recording, takes out the fillers, and
+/// prints the captions and the `.srt` file.
+///   captions <folder.vial> [<language>]
+namespace tools.words_test
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, reel.Unreadable } {
+    provide { lens.Mac, lens.Host.Live } {
+        let dir = std.sys.Env.arg(0).unwrap_or("")
+        lens.Host.hear(dir, std.sys.Env.arg(1).unwrap_or(""))
+        let h = lens.Heard { phase: lens.IDLE, progress: 0.0 }
+        let phase = lens.IDLE
+        loop {
+            lens.Host.heard(mut h)
+            if h.phase != phase {
+                phase = h.phase
+                std.sys.Stdio.write_out("phase $phase\n")?
+            }
+            if phase == lens.DONE || phase == lens.FAILED { break }
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        if phase == lens.FAILED {
+            let why: [u8; 400] = [0u8; 400]
+            let n = lens.Host.error(mut why)
+            std.sys.Stdio.write_out("${lens.text(why[0..n])}\n")?
+            return 1u8
+        }
+        let take = reel.Take.decode(std.sys.Fs.read_text("$dir/take.json")?)?
+        let t = reel.Transcript.decode(std.sys.Fs.read_text("$dir/words.json")?)?
+        let e = try { reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)? } catch { _ => reel.Edit.fresh(take, []) }
+        let found = reel.fillers(e, t)
+        for i in found { let _ = reel.cut_words(mut e, take, t.words, i, i) }
+        std.sys.Stdio.write_out("${t.words.len()} words in ${t.language}, ${found.len()} fillers\n")?
+        for l in reel.captions(e, t.words) {
+            std.sys.Stdio.write_out("${tenths(l.a)} ${tenths(l.b)} ${std.text.replace(l.text, "\n", " / ")}\n")?
+        }
+        std.sys.Stdio.write_out(reel.srt(e, t.words))?
+    }
+    0u8
+}
+
+priv fn tenths(t: f64) -> f64 { (t * 10.0).round() / 10.0 }
