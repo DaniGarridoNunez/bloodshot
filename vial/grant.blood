@@ -124,7 +124,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     if a_film(path) { fetch(path); s.desk[i].fetch(file_name(path)) } else { try { bring(mut s, vial.load(path)?) } catch { vial.NotARecording {} => s.desk[i].say("That recording can't be added. Part of it is missing.", .None) } }
                     r.invalidate_all()
                 }
-                .Brought(film, a) => add(mut s, of_film(film, a, kept), false)
+                .Brought(film, a) => add_film(mut s, film, a, kept)
                 .Joined => { settle(mut s); r.invalidate_all() }
                 .More => { s.after = .More; tell(mut r, mut s, .Desk(.Close)) }
                 .Close => {

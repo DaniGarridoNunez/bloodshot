@@ -54,8 +54,9 @@ test "a recording comes in whole, in one step, and only one made for it goes to 
 test "a movie comes in from where it was made, and is let go of then" {
     provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
         let s = with_one_open()?
+        std.sys.Fs.make_dir_all("/tmp/y/movie.vial")?
         lens.Fake.world({ mut w => { w.made = "/tmp/y/movie.vial"; w.calls.clear() } })
-        add(mut s, of_film("Two.mov", lens.Adopted { seconds: 6.0, phase: lens.DONE, progress: 1.0, w: 800, h: 600, sound: 0 }, vial.Settings {}), false)
+        add_film(mut s, "Two.mov", lens.Adopted { seconds: 6.0, phase: lens.DONE, progress: 1.0, w: 800, h: 600, sound: 0 }, vial.Settings {})
         lens.Fake.world({ mut w => assert w.calls == ["join /r/One.vial /tmp/y/movie.vial"] })
         films_made()?
         settle(mut s)

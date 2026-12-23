@@ -35,6 +35,15 @@ fn of_film(film: str, a: lens.Adopted, kept: vial.Settings) -> vial.Project need
     vial.begin(std.text.from_utf8_lossy(path[0..n]), take, [], reel.Camera {}, kept)
 }
 
+/// Puts it behind the open recording. What belongs beside its film is written first, because it is read again before the
+/// two become one.
+fn add_film(mut s: vial.App, film: str, a: lens.Adopted, kept: vial.Settings) needs { lens.Host, std.sys.Fs, std.sys.Clock } {
+    let p = of_film(film, a, kept)
+    if try { vial.save(p)?; true } catch { std.sys.IoError { .. } => false } { add(mut s, move p, false); return }
+    lens.Host.adopt_stop()
+    for i in 0..s.desk.len() { s.desk[i].refuse("“$film” could not be put in. The disk may be full.") }
+}
+
 /// Moves it to the recordings. None when that cannot be, and then nothing is left of it.
 fn keep_film(film: str, a: lens.Adopted, kept: vial.Settings) -> Option<vial.Project> needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let p = of_film(film, a, kept)
