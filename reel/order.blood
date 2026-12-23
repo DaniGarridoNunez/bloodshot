@@ -103,6 +103,8 @@ fn Edit.part(mut e: reel.Edit) {
         for at in parts_of(e, all, c.at) {
             // What hides something must not go because it is short. It may lie over others, so it grows.
             let s = stretch_of(e, at)
+            // Nor may it lose what is cut out now and may come back.
+            let at = reel.Span { a: std.f64.min(at.a, std.f64.max(c.at.a, s.from)), b: std.f64.max(at.b, std.f64.min(c.at.b, s.to)) }
             let (lo, hi) = (e.clips[s.first].at.a, e.clips[s.end - 1].at.b)
             let a = if at.b - at.a < LEAST { std.f64.max(std.f64.min(at.a, hi - LEAST), lo) } else { at.a }
             covers.push(reel.Cover { at: reel.Span { a, b: std.f64.max(at.b, std.f64.min(a + LEAST, hi)) }, ..c })
@@ -123,6 +125,9 @@ priv fn parts_of(e: reel.Edit, all: Vec<Stretch>, at: reel.Span) -> Vec<reel.Spa
     let out = [reel.Span { a: std.f64.max(at.a, e.clips[s.first].at.a), b: std.f64.min(at.b, e.clips[s.end - 1].at.b) } for s in all if seen_in(e, s, at)]
     if out.len() < 2 { [at] } else { out }
 }
+
+/// Whether more than one stretch shows `at`. Such a cover has no end or place of its own that could be dragged.
+fn Edit.scattered(e: reel.Edit, at: reel.Span) -> bool { stretches(e).count({ s => seen_in(e, s, at) }) > 1 }
 
 /// Each stretch as an edit of its own, and the output second at which it begins.
 priv fn alone(e: reel.Edit) -> Vec<(f64, reel.Edit)> {

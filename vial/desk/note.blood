@@ -74,7 +74,7 @@ fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 fn floats(left: f32, right: f32) -> ui.Style {
     ui.Style {
         corners: .Capsule, pad: ui.Insets { left, top: 0.0, right, bottom: 0.0 }
-        shadow_blur: 20.0, shadow_dy: 6.0, fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter), ..vial.kit.floating()
+        shadow_blur: 20.0, shadow_dy: 6.0, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter), ..vial.kit.floating()
     }
 }
 
