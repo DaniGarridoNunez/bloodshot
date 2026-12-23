@@ -469,8 +469,8 @@ the camera if there is another way. `room_for` takes the first of these that has
 3. beside the camera, on the side with more room,
 4. above or below the camera, whichever is nearer.
 
-A camera that takes 60% of the width or more is read over, because there is no beside. Pressed keys stay at the
-bottom, and make way for a caption that is there too.
+A camera that takes 60% of the width or more is read over, because there is no beside. Its own width counts, not the
+way it goes while the caption shows. Pressed keys stay at the bottom, and make way for a caption that is there too.
 
 ## The editor
 
