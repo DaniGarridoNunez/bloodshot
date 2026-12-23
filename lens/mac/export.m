@@ -152,7 +152,7 @@ static NSString *write_movie(Work *j, Take *take) {
     if (!writer) return reason(error, j->path);
     writer.shouldOptimizeForNetworkUse = YES;
 
-    AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:video_settings(e)];
+    AVAssetWriterInput *video = video_input(video_settings(e));
     NSDictionary *attrs = @{ (id)kCVPixelBufferPixelFormatTypeKey: @(k.pixels), (id)kCVPixelBufferWidthKey: @(e->w), (id)kCVPixelBufferHeightKey: @(e->h),
                              (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES };
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:attrs];

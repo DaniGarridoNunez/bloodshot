@@ -232,10 +232,10 @@ static NSMutableData *middle(NSData *a, NSData *b, NSData *c) {
     NSURL *made = [room URLByAppendingPathComponent:@"mask.mov"];
     AVAssetWriter *writer = room ? [AVAssetWriter assetWriterWithURL:made fileType:AVFileTypeQuickTimeMovie error:&error] : nil;
     if (!writer) return [weak over:error];
-    AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
+    AVAssetWriterInput *input = video_input(@{
         AVVideoCodecKey: AVVideoCodecTypeHEVC, AVVideoWidthKey: @(film->size.x), AVVideoHeightKey: @(film->size.y),
         AVVideoColorPropertiesKey: @{ AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2 },
-        AVVideoCompressionPropertiesKey: @{ AVVideoQualityKey: @0.75, AVVideoMaxKeyFrameIntervalDurationKey: @1, AVVideoAllowFrameReorderingKey: @NO, (id)kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: @YES } }];
+        AVVideoCompressionPropertiesKey: @{ AVVideoQualityKey: @0.75, AVVideoMaxKeyFrameIntervalDurationKey: @1, AVVideoAllowFrameReorderingKey: @NO, (id)kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: @YES } });
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input sourcePixelBufferAttributes:nil];
     [writer addInput:input];
     [writer startWriting];

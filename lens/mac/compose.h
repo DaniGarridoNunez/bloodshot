@@ -360,6 +360,9 @@ Take *open_take(void);
 dispatch_queue_t loading(void);
 NSString *text(Bytes bytes, size_t n);
 
+// An input that writes video with `settings`, whatever else is being encoded. See movie.m.
+AVAssetWriterInput *video_input(NSDictionary *settings);
+
 // strip.m
 
 void stop_strip(void);
