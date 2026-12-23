@@ -63,9 +63,9 @@ cannot be read out of a recording. ⇧ alone does not make a shortcut.
 ## Time
 
 Source seconds are positions in the take with pauses removed. Output seconds are positions in the
-finished video. Clips, zooms, scenes and covers are stored in source seconds, so trimming the start
+finished video. Clips, zooms, scenes, covers and callouts are stored in source seconds, so trimming the start
 never moves a zoom off the click it belongs to. `Edit.to_src` and `Edit.to_out` are the only
-conversions. Key labels are in source seconds too. The host draws covers and labels by `Frame.src`.
+conversions. Key labels are in source seconds too. The host draws covers, callouts and labels by `Frame.src`.
 
 ## Units on the canvas
 
@@ -85,6 +85,26 @@ before its span and goes back after it, always lies over the box it came from, a
 In the editor it is taken hold of where it is seen, not where it looks. What is hidden is hidden in it as
 well. A light does not dim it. The pointer is enlarged with the rest and passes under the rim. The camera
 and the captions lie on top.
+
+A callout is words or an arrow that somebody put on the picture (`Edit.callouts`, `lens/mac/callout.m`). Like a
+cover it is placed in shares of the recorded picture, so it stays on what it points at and grows with the zoom. It
+lies over the picture, the pointer and every cover, and under the camera and the captions. Words lie over arrows, so an
+arrow can start under them.
+
+- It is whole from its first second to its last, so what the playhead shows is what was made. Words spring up in the
+  0.42 s before it, an arrow draws itself from its tail to its head in the 0.35 s before it, and both fade in the
+  0.18 s after it. These are seconds of the video, whatever the speed of the clip.
+- The type is SF Pro semibold with the system's fonts for emoji and other scripts. Its size is a share of the
+  height of the picture. A line that would be wider than the picture breaks at a word, or in it when it is one long word.
+- With a plate the words are black or white, whichever reads better on it. Without one, and round an arrow, there is an
+  edge of the opposite lightness and a soft shadow. So any colour reads on any picture.
+- An arrow bends upwards whichever way it points, its line gets wider towards the head, and both shrink when it
+  is short.
+- The type is set once at 100 points and scaled, so a line breaks at the same letter in the window and in a 4K file.
+  Letters are printed at 1.5 times the pixels they cover at the zoom of the moment, and again when the zoom doubles.
+- They have a layer of their own that is drawn again only when something in it moved. A still frame at 3840x2160
+  takes 2.3 ms of the GPU, and 2.5 with words and an arrow on it. One that zooms takes 4.3 and 6.0. Without
+  callouts it costs what it did before there were any (M4 Pro, `tools/lens_test`).
 
 ## Motion
 
@@ -306,8 +326,8 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
 
 - The new one begins `reel.SEAM` after the end of the first, 1.25 s in which nothing was recorded. No clip shows
   them, and they keep a camera picture or a resting pointer of the one out of the other.
-- The edit of the first stays as it is. The new one brings its clips, zooms, scenes, covers and corrections, and
-  leaves its look behind.
+- The edit of the first stays as it is. The new one brings its clips, zooms, scenes, covers, callouts and
+  corrections, and leaves its look behind.
 - `lens.Host.join` copies the pictures when both films have the same size and format. Otherwise it encodes the new
   one again, whole and in the middle of the shape of the first, on black. So a phone behind a Mac stands between two
   black sides, and a Mac behind a phone lies across its middle. The sound becomes one AAC track of each kind, silent
@@ -381,6 +401,18 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   recording that another one is added to keeps its Hide to itself.
 - Covers overlap in their lane. One that begins later or ends sooner lies higher, so that something of each can be
   taken. The selected one comes up, but not over what lies all inside it.
+- The same menu begins with Text (W, for write) and Arrow (P, for point). They share the lane and all the ways of a
+  cover, and last 3 s from the playhead on. A click with W opens a pen right where the words will stand, in the size
+  and look they will have, `vial/desk/pen.blood`. Return, Escape or a click elsewhere ends it, ⇧Return starts a
+  line, and what is empty goes without a trace. All that was typed is one step of undo.
+- What is written while the video is zoomed looks as large as what was written before, so it is smaller on the
+  picture. Words stay on the picture while they are typed and dragged, also when it was clicked near a side.
+- Words that are dragged snap to the middle of the picture and to the middles and sides of other words that
+  are there at the time, and a line shows to what.
+- Both have five colours and words a plate, and nothing else to choose. The next one starts with the last choice.
+  Until there is one, words stand on a white plate and an arrow is red.
+- A callout takes part in what happens to clips: it moves with its clip, is parted like a zoom when clips
+  change places, and comes along when a recording is joined to another, at the same height of type.
 - The page of the text is the transcript itself. A click on a word goes to its time, a selection and
   Delete cut it out of the video, and a cut word stays readable, so a click brings it back. What can be
   done with a selection stands right beside it. When no "ums" are found the page says that Macs often
@@ -459,7 +491,7 @@ they take the path a real click takes and never move the real pointer.
 | `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
 | `scroll <window> <dx> <dy> [<modifier bits>]` | Scrolls at the last place moved to |
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
-| `type <window> <word>` | Types plain letters |
+| `type <window> <word>` | Types plain letters. A space is `key <window> 32` |
 | `focus <window>` | Tells the window that the keys go to it, which a locked Mac never does |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them. One a turn, so a row of them shows what a person saw |
 | `open <folder.vial>` | Opens a recording in the editor |
