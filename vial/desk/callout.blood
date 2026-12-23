@@ -378,7 +378,7 @@ fn about_callout(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
         }
     }
     if c.says is .Text(p) { vial.kit.switch(mut v, "plate", "On a plate", FULL_W, p.plate, .Choose(.Plate(!p.plate))) }
-    hint(mut v, if d.is_text(i) { "Double-click the words to change them. Pull a corner to make them larger." } else { "Pull an end to start or point somewhere else." })
+    hint(mut v, if d.pen is .Some(_) { "Return ends it. Shift Return starts a new line." } else if d.is_text(i) { "Double-click the words to change them. Pull a corner to make them larger." } else { "Pull an end to start or point somewhere else." })
     let p = vial.desk.Pick { lane: .Callouts, i }
     steps(mut v, "At the same time", p, d.pile(p))
 }

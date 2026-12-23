@@ -228,8 +228,8 @@ fn pressed(key: ui.KeyIn, m: ui.Mods) -> Option<vial.desk.PenMsg> {
     }
 }
 
-/// What `draw_pen` draws gets the keys.
-fn pen_id() -> ui.Id { ui.key("root").child("desk").child("pen").child("page") }
+/// What `draw_pen` draws gets the keys. The first "desk" is the window, see vial/main.blood.
+fn pen_id() -> ui.Id { ui.key("desk").child("desk").child("pen").child("page") }
 
 fn draw_pen(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let .Some(p) = d.pen else { return }
