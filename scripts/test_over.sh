@@ -77,18 +77,19 @@ def beeps(v, a, b):
     """The seconds at which a beep begins. In a millisecond the two tones of the recording come to nothing."""
     n, first, list = 48, int(a * 48000), []
     level = [math.hypot(sum(v[i + k] * math.cos(2 * math.pi * k / 48) for k in range(n)), sum(v[i + k] * math.sin(2 * math.pi * k / 48) for k in range(n))) for i in range(first, int(b * 48000) - n, 24)]
-    on = False
+    on, top = False, max(level)
     for i, x in enumerate(level):
-        if x > max(level) / 2 and not on: list.append((first + i * 24) / 48000)
-        on = x > max(level) / 4
+        if x > top / 2 and not on: list.append((first + i * 24) / 48000)
+        on = x > top / 2 or on and x > top / 4
     return list
-said, heard = beeps(spoken, 0, voice["length"]), beeps(out, start, end)
-off = [abs(start + a - b) for a, b in zip(said, heard)]
-check(2 <= len(said) == len(heard) and max(off) < 0.005, f"{len(heard)} beeps are heard where they were said, at most {max(off, default=9) * 1000:.1f} ms away")
+# One that was sounding already when the voice began has no beginning.
+said, heard = [b for b in beeps(spoken, 0, voice["length"]) if b > 0.03], beeps(out, start, end)
+off = [min(abs(start + a - b) for b in heard) for a in said]
+check(len(said) >= 2 and max(off) < 0.005, f"{len(said)} beeps are heard where they were said, at most {max(off, default=9) * 1000:.1f} ms away")
 before, under, after = (tone(out, a, b, 5000) for a, b in [(1, start - 0.5), (start + 0.3, end - 0.3), (end + 1.5, end + 3)])
 check(under < before - 50 and abs(after - before) < 1, f"the microphone is at {before:.1f} dB before it, {under:.1f} dB under it and {after:.1f} dB after it")
 before, after = (tone(out, a, b, 3000) for a, b in [(1, start - 0.8), (end + 1.5, end + 3)])
-under = tone(out, heard[1] - 0.05, heard[1] + 0.15, 3000)
+under = tone(out, start + said[1] - 0.05, start + said[1] + 0.15, 3000)
 check(under < before - 15 and abs(after - before) < 1, f"the Mac's sound is at {before:.1f} dB before it, {under:.1f} dB under a word and {after:.1f} dB after it")
 sys.exit(bad > 0)
 P

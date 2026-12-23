@@ -6,6 +6,8 @@ enum { RATE = 48000 };
 
 // LUFS of a voice in an export, and the most decibels that a soft one is raised by: more would be mostly room.
 static const double LOUD = -16, MOST = 30;
+// What its peaks stay under, with room for the bits that an encoder adds and for what is left of the other sounds.
+static const double CEILING = 0.85;
 // Decibels that the Mac's sound goes down by. As for the song, twenty is what WCAG 1.4.7 asks for.
 static const double UNDER = 20;
 // Seconds. Sound that jumps clicks, so it dips on each side of a cut, and a voice comes and goes over a moment.
@@ -48,6 +50,18 @@ static NSMutableDictionary<NSNumber *, Spoke *> *known;
 }
 
 @end
+
+// What makes a voice as loud as it should be without clipping its words. Of its hundredths of a second one in 500
+// may be louder, or a knock on the desk would make all of it soft.
+static float evened(Wave *w) {
+    // Where nobody says a word there is nothing to go by.
+    if (!isfinite(w.voice)) return 1;
+    NSMutableData *ranked = w.peaks.mutableCopy;
+    size_t n = ranked.length / sizeof(float);
+    vDSP_vsort(ranked.mutableBytes, n, 1);
+    double peak = ((float *)ranked.mutableBytes)[n - 1 - n / 500];
+    return fmin(pow(10, fmin(LOUD - w.voice, MOST) / 20), CEILING / peak);
+}
 
 NSString *over_folder(void) { return opening.folder; }
 void forget_over(uint32_t n) { [known removeObjectForKey:@(n)]; }
@@ -135,8 +149,7 @@ bool lay_overs(Plan *plan, AVMutableComposition *out, NSMutableArray *inputs, NS
     each_over(plan, ^(Spoke *s, Over o) {
         CMTime (^at)(double) = ^(double t) { return CMTimeMakeWithSeconds(t, RATE); };
         ok = ok && [track insertTimeRange:CMTimeRangeFromTimeToTime(at(o.from), at(o.from + o.length)) ofTrack:s.track atTime:at(o.at) error:&why];
-        // Where nobody says a word there is nothing to go by.
-        float level = o.level * (isfinite(s.wave.voice) ? pow(10, fmin(LOUD - s.wave.voice, MOST) / 20) : 1);
+        float level = o.level * evened(s.wave);
         [input setVolumeRampFromStartVolume:0 toEndVolume:level timeRange:CMTimeRangeFromTimeToTime(at(o.at), at(o.at + EDGE))];
         [input setVolumeRampFromStartVolume:level toEndVolume:0 timeRange:CMTimeRangeFromTimeToTime(at(o.at + o.length - EDGE), at(o.at + o.length))];
     });

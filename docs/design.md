@@ -261,9 +261,10 @@ heard, a volume, and one second of the recording.
   as long as the editor is open, so Undo always finds the file it needs.
 - The file grows on the disk every second, as `screen.mov` does, and `edit.json` hears of it as often. A crash costs a
   second at most.
-- `lay_overs` builds them for preview and export alike. Each is brought to -16 LUFS by one gain for the whole file. The microphone of the recording is silent under a voice, the Mac's sound goes down by
-  20 dB and a song gives way as it does to the microphone, and all come back after it. An export of a video whose
-  voice cannot be read stops and says so.
+- `lay_overs` builds them for preview and export alike. Each is brought to -16 LUFS by one gain for the
+  whole file, or to less where its peaks would go over -1.4 dB. The microphone of the recording is silent under a
+  voice, the Mac's sound goes down by 20 dB and a song gives way as it does to the microphone, and all come back
+  after it. An export of a video whose voice cannot be read stops and says so.
 - "Clean voice" does not work on them yet. `Voice` in `voice.m` reads the microphone's track of a take, and would have
   to take a file as well and keep a clean copy beside each.
 - They are not in the captions. For that `hear` has to listen to each file, `words.json` has to keep the words by the
