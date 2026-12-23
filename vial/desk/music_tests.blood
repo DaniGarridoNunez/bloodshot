@@ -1,0 +1,122 @@
+namespace vial.desk
+
+/// The song of the edit, and how loud it is.
+priv fn song(d: vial.desk.Desk) -> (str, f32) { if d.edit.music is .Some(m) { (m.file.clone(), m.level) } else { ("", 0.0) } }
+
+priv fn asked_for(call: str) needs { lens.Fake } {
+    let said = false
+    lens.Fake.world({ mut w => said = w.calls.contains(call) })
+    assert said
+}
+
+test "a chosen song is copied beside the recording and plays once it is there, in one step of undo" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        lens.Fake.world({ mut w => w.song = lens.Job { bytes: 0, phase: lens.WORKING, progress: 0.4 } })
+        send(mut d, .Music("/Users/me/Music/Dr. No - Theme.MP3"))
+        d.tick(1.1)
+        assert d.edit == before && d.tune.progress == 0.4 && d.beat() > 0
+        asked_for("bring /Users/me/Music/Dr. No - Theme.MP3 /t.vial/music-1.mp3")
+        lens.Fake.world({ mut w => w.song = lens.Job { bytes: 0, phase: lens.DONE, progress: 1.0 } })
+        d.tick(1.2)
+        assert d.edit.music == .Some(reel.Music { file: "music-1.mp3", name: "Dr. No - Theme", level: 1.0 })
+        assert d.wishes.len() == 1
+        d.tick(1.3)
+        asked_for("music /t.vial/music-1.mp3 1.0")
+        send(mut d, .Undo)
+        assert d.edit == before
+        d.tick(1.4)
+        asked_for("music  1.0")
+    }
+}
+
+test "another song gets a file of its own and stays as loud, so undo brings the first one back" {
+    provide { lens.Host.Memory } {
+        let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }], music: .Some(reel.Music { file: "music-4.wav", name: "Old", level: 0.5 }) }
+        let d = vial.desk.Desk.open("/t.vial", reel.Take { name: "", w: 1600, h: 900, duration: 60.0 }, [], e)
+        d.tick(1.0)
+        send(mut d, .Music("/new.m4a"))
+        d.tick(1.1)
+        assert song(d) == ("music-5.m4a", 0.5)
+        send(mut d, .Undo)
+        assert song(d) == ("music-4.wav", 0.5)
+    }
+}
+
+test "the song waits for a hand that is turning something else" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Down })
+        send(mut d, .Music("/a.mp3"))
+        d.tick(1.1)
+        assert d.edit.music is .None
+        send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Up })
+        d.tick(1.2)
+        assert d.edit.music is .Some(_) && d.edit.look.pad == 0.1
+        send(mut d, .Undo)
+        assert d.edit.music is .None && d.edit.look.pad == 0.1
+    }
+}
+
+test "the slider and the cross change the song, one step each" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Music("/a.mp3"))
+        d.tick(1.1)
+        send(mut d, .Turn { knob: .Music, to: 0.6, hold: .Down })
+        send(mut d, .Turn { knob: .Music, to: 0.3, hold: .Move })
+        d.tick(1.2)
+        asked_for("music /t.vial/music-1.mp3 0.3")
+        send(mut d, .Turn { knob: .Music, to: 0.3, hold: .Up })
+        send(mut d, .Choose(.Silence))
+        assert d.edit.music is .None
+        send(mut d, .Undo)
+        assert song(d) == ("music-1.mp3", 0.3)
+        send(mut d, .Undo)
+        assert song(d) == ("music-1.mp3", 1.0)
+    }
+}
+
+test "a file that is no song changes nothing and is said" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        lens.Fake.world({ mut w => w.song.phase = lens.FAILED })
+        send(mut d, .Music("/notes.mp3"))
+        d.tick(1.1)
+        assert d.edit == before && d.tune.coming is .None && d.note is .Some(_)
+    }
+}
+
+test "a song that is gone is said once, and no longer once it is taken away" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.song.phase = lens.FAILED })
+        let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }], music: .Some(reel.Music { file: "music-1.mp3", name: "Gone" }) }
+        let d = vial.desk.Desk.open("/t.vial", reel.Take { name: "", w: 1600, h: 900, duration: 60.0 }, [], e)
+        d.tick(1.0)
+        assert d.tune.lost && d.note is .Some(_)
+        d.tick(20.0)
+        send(mut d, .Turn { knob: .Music, to: 0.5, hold: .Up })
+        d.tick(20.1)
+        assert d.tune.lost && d.note is .None
+        send(mut d, .Choose(.Silence))
+        d.tick(20.2)
+        assert !d.tune.lost
+    }
+}
+
+test "a song that takes too long can be stopped, and the one before stays" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Music("/a.mp3"))
+        d.tick(1.1)
+        lens.Fake.world({ mut w => w.song.phase = lens.WORKING })
+        send(mut d, .Music("/hours.wav"))
+        d.tick(1.2)
+        send(mut d, .Choose(.Silence))
+        lens.Fake.world({ mut w => w.song.phase = lens.DONE })
+        d.tick(1.3)
+        assert song(d) == ("music-1.mp3", 1.0) && d.wishes.len() == 1
+    }
+}

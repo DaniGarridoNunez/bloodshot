@@ -58,7 +58,7 @@ priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, h: f32, body: |mut ui.Vie
 priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let pages: Vec<vial.desk.Page> = [.Backdrop, .Pointer]
     if d.take.cam_w > 0 { pages.push(.Camera) }
-    if d.take.system || d.take.mic { pages.push(.Sound) }
+    pages.push(.Sound)
     if d.take.mic { pages.push(.Words) }
     let at: u64 = 0
     for i in 0..pages.len() { if pages[i] == d.page { at = i } }
@@ -266,6 +266,7 @@ priv fn sound(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         let label = if d.cleaning is .Some(p) && d.edit.sound.clean { "Cleaning, ${(p * 100.0).to_u32()}%" } else { "Clean voice" }
         vial.kit.switch(mut v, "clean", label, FULL_W, d.edit.sound.clean, .Choose(.Clean(!d.edit.sound.clean)))
     }
+    music(d, mut v)
 }
 
 /// A button as wide as the panel that does one thing. `symbol` may be empty.

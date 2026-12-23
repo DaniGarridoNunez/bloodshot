@@ -36,6 +36,8 @@ pub struct World {
     pub faced: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// What `brought` and `song` answer.
+    pub song: lens.Job = lens.Job { bytes: 0, phase: DONE, progress: 1.0 }
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
     /// `IDLE` until `search`, which sets it to `WORKING`. At `DONE` it hands over `reading`.
     pub search: u32 = IDLE
@@ -159,6 +161,18 @@ pub layer Host.Memory: Host, Fake {
     }
     fn cleaned(mut out: lens.Job) {
         out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.cleaned })
+    }
+    fn bring(from: str, to: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("bring $from $to") })
+    }
+    fn brought(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.song })
+    }
+    fn music(path: str, level: f32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("music $path $level") })
+    }
+    fn song(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.song })
     }
     fn frames(frames: [reel.Frame], fps: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.frames = std.slice.to_vec(frames) })

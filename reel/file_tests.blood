@@ -18,6 +18,7 @@ test "an edit survives a round trip" (seed: u64) {
     e.camera.tone = reel.grades()[4].tone
     e.pointer.loop = true
     e.sound.clean = true
+    e.music = .Some(reel.Music { file: "music-1.mp3", name: "Größer \"live\"", level: 0.4 })
     e.keys.show = true
     e.motion.pace = .Quick
     e.captions = true
@@ -43,7 +44,7 @@ test "a file the first version wrote opens as it was, with what is new at rest" 
     assert e.pointer == reel.Pointer { size: 3.0, r#loop: false }
     assert e.camera == reel.Camera { x: 0.87, shape: .Circle, dodge: true, back: .Keep }
     assert e.sound == reel.Sound { mic: 1.5, clean: false }
-    assert e.covers.is_empty() && !e.keys.show && !e.captions && e.fixes.is_empty()
+    assert e.covers.is_empty() && !e.keys.show && !e.captions && e.fixes.is_empty() && e.music is .None
 }
 
 test "text that is not a document is unreadable" {
