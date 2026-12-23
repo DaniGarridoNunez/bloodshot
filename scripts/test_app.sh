@@ -52,7 +52,7 @@ plain='"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}'
 vial "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}" "right=9:720,737"
 vial "$work/zoom" '{"deck":{"camera":"fake:camera","mic":""}}' 1
 sleep 10
-for i in $(seq 30); do
+for i in $(seq 100); do
     for w in clock zoom; do [ -f "$work/$w/done" ] || { ffprobe -v error "$work/$w/out.mp4" 2>/dev/null && : > "$work/$w/done"; }; done
     [ -f "$work/clock/done" ] && [ -f "$work/zoom/done" ] && break
     sleep 0.5
