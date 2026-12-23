@@ -13,7 +13,7 @@ pub enum Page { Backdrop, Pointer, Camera, Sound, Words }
 
 /// What the answer to `Wish.SaveAs` is for.
 @derive(Copy, Eq)
-enum Asked { Video, Srt }
+pub enum Asked { Video, Srt, Picture }
 
 /// A block on the timeline.
 @derive(Copy, Eq, Show)
@@ -30,7 +30,7 @@ pub enum Msg {
     /// A shortcut of the window. The control that was clicked last lets go of the keyboard, or the
     /// key would light it up.
     Stroke(std.Box<vial.desk.Msg>)
-    /// The answer to `Wish.SaveAs`.
+    /// The answer to `Wish.SaveAs`, empty for Cancel.
     Target(str)
     /// The answer to `Wish.Image`.
     Image(str)
@@ -47,6 +47,8 @@ pub enum Msg {
     Sized { w: f32, h: f32, scale: f32 }
 
     Play
+    /// Plays forwards with 1 and backwards with -1, and twice as fast each time. Stops with 0.
+    Wind(f32)
     /// Plays what the message is about: the next place where something was cut, or the selected zoom.
     See
     /// Moves the playhead by seconds.
@@ -80,6 +82,12 @@ pub enum Msg {
     Shear(reel.Edge)
     /// Opens the menu of the song at this point of the window.
     AboutSong(f32, f32)
+    /// Opens the menu of the picture at this point of the window.
+    AboutPicture(f32, f32)
+    CopyPicture
+    SavePicture
+    /// Whether the clipboard took the picture.
+    PictureCopied(bool)
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
@@ -131,7 +139,7 @@ pub enum Wish {
     /// Listen for this language from now on.
     Language(str)
     Write { path: str, text: str }
-    /// Choose where the export goes. The argument is the suggested file name. Answered with `Msg.Target`.
+    /// Choose where the file goes that is being made. The argument is the suggested name. Answered with `Msg.Target`.
     SaveAs(str)
     /// A place for a new file of this name, without asking anybody. Answered with `Msg.Target`.
     Place(str)
@@ -143,6 +151,8 @@ pub enum Wish {
     Reveal(str)
     /// Put the file on the clipboard.
     Copy(str)
+    /// Put the picture in this file on the clipboard, and drop the file. Answered with `Msg.PictureCopied`.
+    CopyPicture(str)
     /// Put these words there.
     CopyText(str)
     /// Read words from it. Answered with `PenMsg.Write`.
@@ -175,6 +185,8 @@ pub struct Desk {
     pub name: str
     /// What its files are called, without an ending.
     pub file: str
+    /// The folder in which an export is made before it goes to its place.
+    pub bench: str = ""
     /// It got another name, which its folder does not have yet.
     pub renamed: bool = false
     pub looks: vial.desk.Looks = vial.desk.Looks {}
@@ -206,11 +218,17 @@ pub struct Desk {
     menu: Option<(f32, f32)> = .None
     /// Where in the window the menu of what can be done with a part of the picture has its lower left corner.
     marks: Option<(f32, f32)> = .None
+    /// It is the menu of the picture.
+    on_picture: bool = false
+    /// A picture of the video is being made.
+    taking: Option<vial.desk.Snap> = .None
     ship: vial.desk.Ship
 
     /// The playhead in output seconds.
     at: f64 = 0.0
     playing: bool = false
+    /// How many times as fast it plays, backwards below 0.
+    rate: f32 = 1.0
     /// A part of the video plays to be judged: until this output second, and then the playhead goes to the other.
     trial: Option<(f64, f64)> = .None
     /// The host still has to be told about `at`.
@@ -259,7 +277,8 @@ pub struct Desk {
     /// When somebody clicked or set a mark.
     moments: Vec<f64>
     pub prose: vial.desk.Prose
-    asked: vial.desk.Asked = .Video
+    /// The panel that asks where a file goes is open.
+    pub asked: Option<vial.desk.Asked> = .None
     /// An .srt file is being written, and somebody waits to hear of it.
     subtitling: bool = false
     /// The text on the video is not what the edit says.
@@ -435,16 +454,27 @@ fn Desk.adopt(mut d: vial.desk.Desk, e: reel.Edit, words: Option<str>) needs { l
     d.set_words()
 }
 
-fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
-    if on && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
+fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } { d.run(if on { 1.0 } else { 0.0 }) }
+
+/// Plays `rate` times as fast, backwards below 0, or stops at 0.
+priv fn Desk.run(mut d: vial.desk.Desk, rate: f32) needs { lens.Host } {
+    let on = rate != 0.0
+    if rate > 0.0 && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
     d.trial = .None
     d.playing = on
+    d.rate = rate
     d.follow = on
     d.prose.follow = d.prose.follow || on
     d.placed = false
     d.send(d.aiming())
-    lens.Host.play(on)
+    lens.Host.play(rate)
 }
+
+/// Plays forwards or backwards, and twice as fast each time.
+priv fn Desk.wind(mut d: vial.desk.Desk, way: f32) needs { lens.Host } {
+    d.run(if d.playing && d.rate * way > 0.0 { std.num.clamp<f32>(d.rate * 2.0, -8.0, 8.0) } else { way })
+}
+fn Desk.winding(d: vial.desk.Desk) -> bool { d.playing && d.rate != 1.0 }
 
 /// Plays from output second `a` to `b`, and leaves the playhead at `then`.
 priv fn Desk.try_out(mut d: vial.desk.Desk, a: f64, b: f64, then: f64) needs { lens.Host } {
@@ -609,7 +639,7 @@ priv fn Desk.kept(mut d: vial.desk.Desk, ok: bool) needs { lens.Host } {
 /// Whether `m` shows that the person goes on editing after asking to close.
 pub fn Msg.stays(m: vial.desk.Msg) -> bool {
     match m {
-        .Close | .Quit | .CloseAnyway | .Kept(_) | .Sized { .. } | .Prose(.Hand { touch: .Move | .Leave, .. }) | .Line { touch: .Move | .Leave, .. } | .Stage { touch: .Move | .Leave, .. } => false
+        .Close | .Quit | .CloseAnyway | .Kept(_) | .PictureCopied(_) | .Sized { .. } | .Prose(.Hand { touch: .Move | .Leave, .. }) | .Line { touch: .Move | .Leave, .. } | .Stage { touch: .Move | .Leave, .. } => false
         .Crop(.Touch { touch: .Move | .Leave, .. }) => false
         _ => true
     }
@@ -617,15 +647,21 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 
 /// Whether a marking tool stays in hand through `m`: it marks, looks around for the place, or comes from the host.
 priv fn Msg.marks(m: vial.desk.Msg) -> bool {
-    m is .Stroke(_) | .Mark(_) | .Stage { .. } | .Line { .. } | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Escape | .Caret(_) | .Ship(.Copied(_)) | .Prose(.Read(_) | .Wrote(_))
+    m is .Stroke(_) | .Mark(_) | .Stage { .. } | .Line { .. } | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Escape | .Caret(_) | .Ship(.Copied(_)) | .PictureCopied(_) | .Prose(.Read(_) | .Wrote(_))
 }
 
 /// Whether `m` lays something over the window or takes a tool in hand. There is one such thing at a time.
 priv fn Msg.opens(m: vial.desk.Msg) -> bool {
-    m is .Mark(_) | .Marks(true) | .Menu(.Some(_)) | .AboutSong(_, _) | .Add(.Menu(true)) | .Keys(true) | .Ship(.Open(true)) | .TypeOver(_, _) | .Crop(.Toggle)
+    m is .Mark(_) | .Marks(true) | .Menu(.Some(_)) | .AboutSong(_, _) | .AboutPicture(_, _) | .Add(.Menu(true)) | .Keys(true) | .Ship(.Open(true)) | .TypeOver(_, _) | .Crop(.Toggle)
 }
 
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
+    // Winding goes on until something else is done. A look at another part of the timeline is nothing.
+    if d.winding() && !(m is .Stroke(_) | .Play | .Wind(_) | .Pan(_)) && m.stays() {
+        d.play(false)
+        // A click on the picture plays or stops, and that was it.
+        if m is .Stage { touch: .Down, .. } { return }
+    }
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
     if d.marking is .Some(_) && m.stays() && !m.marks() { d.marking = .None }
@@ -665,6 +701,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .CloseAnyway => if d.adding is .Some(_) { d.forgo(); d.leave() } else { d.go() }
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.deep = vial.desk.Spring { x: d.depth() }; d.reframe(false) }
         .Play => { let on = !d.playing; d.play(on) }
+        .Wind(way) => d.wind(way)
         .See => d.see()
         .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
         .Go(t) => { d.seek(t); d.reveal() }
@@ -695,8 +732,12 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Redo => d.travel(false)
         .Escape => d.escape()
         .Take(p) => { d.pick = .Some(p); d.glance(p) }
-        .AboutSong(x, y) => d.menu = .Some((x, y))
-        .Menu(at) => { d.menu = .None; if at is .Some((x, y)) && !d.busy() { d.offer(x, y) } }
+        .AboutSong(x, y) => { d.menu = .Some((x, y)); d.on_picture = false }
+        .AboutPicture(x, y) => d.about_picture(x, y)
+        .CopyPicture => d.copy_picture()
+        .SavePicture => d.save_picture()
+        .PictureCopied(ok) => d.say(if ok { "The picture is on the clipboard." } else { "The clipboard did not take the picture." }, .None)
+        .Menu(at) => { d.menu = .None; d.on_picture = false; if at is .Some((x, y)) && !d.busy() { d.offer(x, y) } }
         .Shear(edge) => d.shear(edge)
         .Nudge { part, by } => d.nudge(part, by)
         .TypeOver(what, id) => { d.type_over(what); c.after(std.time.millis(1), .Caret(id)) }
@@ -732,8 +773,11 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             d.prosing(move m)
         }
         .Add(m) => d.extend(move m)
-        .Target(path) => if path != "" {
-            match d.asked { .Video => d.launch(move path), .Srt => { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) } }
+        .Target(path) => match std.mem.replace(mut d.asked, .None) {
+            .Some(.Video) => d.land(move path)
+            .Some(.Srt) => if path != "" { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) }
+            .Some(.Picture) => if path != "" { d.snap(.File, path) }
+            .None => {}
         }
     }
     d.set_words()
@@ -859,7 +903,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 || d.crop_moves() { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) || d.adding is .Some(_) || d.pen is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.taking is .Some(_) || d.note is .Some(_) || d.adding is .Some(_) || d.pen is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -897,6 +941,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     d.found()
     d.gather()
     if d.eager && !d.strip.want_mic && !d.strip.want_system && !d.busy() { d.tighten() }
+    d.develop()
     d.watch()
     d.set_words()
 }
@@ -1000,7 +1045,15 @@ pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {
 
 /// Seconds for which a picture is kept that another one has replaced. The window may draw its last frame again.
 priv const LINGER: f64 = 0.5
-fn Desk.spend(mut d: vial.desk.Desk, image: ui.ImageId) { if !image.is_none() { d.spent.push((d.now + LINGER, image)) } }
+pub fn Desk.spend(mut d: vial.desk.Desk, image: ui.ImageId) { if !image.is_none() { d.spent.push((d.now + LINGER, image)) } }
+
+/// All pictures that the window keeps for this desk.
+pub fn Desk.images(d: vial.desk.Desk) -> Vec<ui.ImageId> {
+    let out = [image for (_, image) in d.spent]
+    for list in [d.strip.images.clone(), d.swatches.clone(), d.grades.images.clone(), [o.image for o in d.others], [p.image for p in d.pictures], [p.soft for p in d.pictures]] { out.append_copy(list) }
+    out.retain { x => !x.is_none() }
+    out
+}
 
 /// The pictures that no window shows any more.
 pub fn Desk.rubbish(mut d: vial.desk.Desk) -> Vec<ui.ImageId> {

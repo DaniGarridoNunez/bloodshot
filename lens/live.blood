@@ -53,7 +53,7 @@ pub extern service Mac {
     fn caption(at: f64, aspect: f32, mut box: [f32]) -> bool = "lens_caption"
     fn callouts(list: [lens.Callout], bytes: [u8]) = "lens_callouts"
     fn letters(words: [u8], wide: f32, mut carets: [lens.Caret], mut out: lens.Block) = "lens_letters"
-    fn play(on: bool) = "lens_play"
+    fn play(rate: f32) = "lens_play"
     fn seek(at: f64) = "lens_seek"
     fn player(mut out: lens.Play) = "lens_player"
     fn preview(w: u32, h: u32) -> u64 = "lens_preview"
@@ -65,10 +65,13 @@ pub extern service Mac {
     fn portrait_take(mut rgba: [u8]) -> i32 = "lens_portrait_take"
     fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
     fn picture(path: [u8], w: u32, h: u32, mut rgba: [u8]) -> bool = "lens_picture"
-    fn export(e: lens.Export, path: [u8]) -> bool = "lens_export"
+    fn export(e: lens.Export, bench: [u8]) = "lens_export"
+    fn export_to(path: [u8]) = "lens_export_to"
     fn export_cancel() = "lens_export_cancel"
     fn job(mut out: lens.Job) = "lens_job"
-    fn still(at: f64, w: u32, h: u32, path: [u8]) -> bool = "lens_still"
+    fn still(at: f64, w: u32, h: u32, path: [u8]) = "lens_still"
+    fn stilled(mut out: lens.Job) = "lens_stilled"
+    fn poster(at: f64, w: u32, h: u32, dir: [u8]) = "lens_poster"
     fn hear(dir: [u8], language: [u8]) = "lens_hear"
     fn hear_stop() = "lens_hear_stop"
     fn heard(mut out: lens.Heard) = "lens_heard"
@@ -143,7 +146,7 @@ pub layer Host.Live: Host needs { Mac } {
         Mac.letters(words, wide, mut carets, mut b)
         b
     }
-    fn play(on: bool) { Mac.play(on) }
+    fn play(rate: f32) { Mac.play(rate) }
     fn seek(at: f64) { Mac.seek(at) }
     fn player(mut out: lens.Play) { Mac.player(mut out) }
     fn preview(w: u32, h: u32) -> u64 { Mac.preview(w, h) }
@@ -155,10 +158,13 @@ pub layer Host.Live: Host needs { Mac } {
     fn portrait_take(mut rgba: [u8]) -> i32 { Mac.portrait_take(mut rgba) }
     fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { Mac.picture(path, w, h, mut rgba) }
-    fn export(e: lens.Export, path: str) -> bool { Mac.export(e, path) }
+    fn export(e: lens.Export, bench: str) { Mac.export(e, bench) }
+    fn export_to(path: str) { Mac.export_to(path) }
     fn export_cancel() { Mac.export_cancel() }
     fn job(mut out: lens.Job) { Mac.job(mut out) }
-    fn still(at: f64, w: u32, h: u32, path: str) -> bool { Mac.still(at, w, h, path) }
+    fn still(at: f64, w: u32, h: u32, path: str) { Mac.still(at, w, h, path) }
+    fn stilled(mut out: lens.Job) { Mac.stilled(mut out) }
+    fn poster(at: f64, w: u32, h: u32, dir: str) { Mac.poster(at, w, h, dir) }
     fn hear(dir: str, language: str) { Mac.hear(dir, language) }
     fn hear_stop() { Mac.hear_stop() }
     fn heard(mut out: lens.Heard) { Mac.heard(mut out) }

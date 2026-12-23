@@ -63,7 +63,7 @@ bool lens_caption(double at, float aspect, float *box, size_t n);
 void lens_callouts(const Callout *list, size_t n, Bytes words, size_t bytes);
 void lens_letters(Bytes words, size_t n, float wide, Caret *carets, size_t cap, Block *out);
 
-void lens_play(bool on);
+void lens_play(float rate);
 void lens_seek(double at);
 void lens_player(Play *out);
 uint64_t lens_preview(uint32_t w, uint32_t h);
@@ -77,10 +77,13 @@ int32_t lens_portrait_take(uint8_t *rgba, size_t cap);
 bool lens_wave(uint32_t track, float *out, size_t n);
 bool lens_picture(Bytes path, size_t n, uint32_t w, uint32_t h, uint8_t *rgba, size_t cap);
 
-bool lens_export(const Export *e, Bytes path, size_t n);
+void lens_export(const Export *e, Bytes bench, size_t n);
+void lens_export_to(Bytes path, size_t n);
 void lens_export_cancel(void);
 void lens_job(Job *out);
-bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n);
+void lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n);
+void lens_stilled(Job *out);
+void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n);
 
 void lens_hear(Bytes dir, size_t n, Bytes language, size_t m);
 void lens_hear_stop(void);

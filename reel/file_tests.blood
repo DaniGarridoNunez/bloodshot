@@ -53,13 +53,22 @@ test "text that is not a document is unreadable" {
         "{\"clips\":[{\"at\":{\"a\":0,\"b\":5},\"speed\":0}]}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"zooms\":[{\"at\":{\"a\":1,\"b\":2},\"level\":0}]}"
         "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"covers\":[{\"at\":{\"a\":5,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":1,\"h\":1}]}"
         "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"covers\":[{\"at\":{\"a\":0,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":9,\"h\":1}]}"
-        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"x\":0.5,\"w\":0.6}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"y\":-0.1,\"h\":0.5}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"w\":0}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"h\":1e999}}"
-        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"callouts\":[{\"at\":{\"a\":0,\"b\":1},\"says\":{\"Arrow\":{\"0\":{\"x\":0,\"y\":0,\"to_x\":2,\"to_y\":1}}},\"rgb\":0}]}"
-        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"callouts\":[{\"at\":{\"a\":0,\"b\":1},\"says\":{\"Text\":{\"0\":{\"x\":0,\"y\":0,\"size\":0,\"words\":\"\"}}},\"rgb\":0}]}"]
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"x\":0.5,\"w\":0.6}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"y\":-0.1,\"h\":0.5}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"w\":0}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"h\":1e999}}"]
     for text in spans { assert (try reel.Edit.decode(text)).is_err() }
     for text in ["", "{}", "{\"name\":\"x\",\"w\":0,\"h\":9,\"duration\":1}", "{\"name\":\"x\",\"w\":9,\"h\":9,\"duration\":-1}"] {
         assert (try reel.Take.decode(text)).is_err()
     }
+}
+
+test "words and an arrow beside the picture are brought onto it, and take nothing with them" {
+    let e = reel.Edit { clips: [clip(0.0, 5.0)] }
+    e.hide_over(span(1.0, 2.0), 0.1, 0.1, 0.2, 0.2)
+    let _ = e.add_callout(reel.Callout { at: span(0.0, 1.0), rgb: 0, says: .Arrow(reel.Arrow { x: -0.167, y: 0.5, to_x: 0.5, to_y: 2.0 }) })
+    let _ = e.add_callout(reel.Callout { at: span(2.0, 3.0), rgb: 0, says: .Text(reel.Phrase { x: 0.5, y: 1.5, size: 0.0, words: "Here" }) })
+    let back = reel.Edit.decode(e.encode())?
+    assert back.covers == e.covers && back.clips == e.clips
+    assert back.callouts[0].says == .Arrow(reel.Arrow { x: 0.0, y: 0.5, to_x: 0.5, to_y: 1.0 })
+    assert back.callouts[1].says == .Text(reel.Phrase { x: 0.5, y: 1.0, size: reel.MIN_TYPE, words: "Here" })
 }
 
 test "events survive a round trip in 24 byte rows" (seed: u64) {

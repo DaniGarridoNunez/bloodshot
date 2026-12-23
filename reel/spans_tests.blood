@@ -27,14 +27,17 @@ test "a stretch plays faster and the rest as before" {
     assert e.clips[1] == reel.Clip { at: s(10.0, 20.0), speed: 2.0 } && e.clips.len() == 3
 }
 
-test "a zoom takes the place of those it touches" {
+test "a zoom takes the seconds it is given, and leaves the others theirs" {
     let e = minute()
     e.zoom_over(s(5.0, 10.0), 2.0, .Follow)
     e.zoom_over(s(20.0, 25.0), 2.0, .Follow)
     e.zoom_over(s(8.0, 15.0), 9.0, .At { x: 0.2, y: 1.4 })
-    assert [z.at for z in e.zooms] == [s(8.0, 15.0), s(20.0, 25.0)]
-    assert e.zooms[0].level == reel.MAX_LEVEL && e.zooms[0].focus == .At { x: 0.2, y: 1.0 }
-    assert e.unzoom(s(14.0, 22.0)) == 2 && e.zooms.is_empty()
+    assert [z.at for z in e.zooms] == [s(5.0, 8.0), s(8.0, 15.0), s(20.0, 25.0)]
+    assert [z.level for z in e.zooms] == [2.0, reel.MAX_LEVEL, 2.0] && e.zooms[1].focus == .At { x: 0.2, y: 1.0 }
+    // A rest of less than a second goes too.
+    assert e.unzoom(s(10.0, 24.5)) == 2 && [z.at for z in e.zooms] == [s(5.0, 8.0), s(8.0, 10.0)]
+    assert e.unzoom(s(6.0, 7.0)) == 1 && [z.at for z in e.zooms] == [s(5.0, 6.0), s(7.0, 8.0), s(8.0, 10.0)]
+    assert e.unzoom(s(0.0, 60.0)) == 3 && e.zooms.is_empty()
 }
 
 test "two who change different things at once both keep what they did" {
@@ -73,11 +76,17 @@ test "words and a crop from two hands are all there, and undo of one leaves the 
     let both = reel.merge(base, mine, theirs, mut clash)
     assert clash.is_empty() && both.callouts == [arrow, words.clone()] && both.crop == theirs.crop
     let back = reel.merge(theirs, both, base, mut clash)
-    assert clash.is_empty() && back.callouts == [words] && back.crop.whole()
+    assert clash.is_empty() && back.callouts == [words.clone()] && back.crop.whole()
     // Moved by one and taken away by the other.
     let moved = theirs.clone()
     moved.callouts[0].at = s(2.0, 4.0)
     assert reel.merge(theirs, moved, base, mut clash).callouts == moved.callouts && clash == ["words and arrows"]
+    // Changed by both. What only the other one added is kept.
+    let (louder, longer) = (theirs.clone(), theirs.clone())
+    louder.callouts[0].rgb = 0
+    longer.callouts[0].at = s(1.0, 6.0)
+    let _ = longer.add_callout(words.clone())
+    assert reel.merge(theirs, louder, longer, mut clash).callouts == [louder.callouts[0].clone(), words]
 }
 
 /// The fields of a JSON object with their values, and those of `look` one by one.

@@ -144,6 +144,9 @@ fn Server.wait(mut s: Server, share: |mut vial.desk.Desk| -> Option<(str, f32)>)
 /// Seconds that a picture waits for the face to be found, which the camera is framed by.
 priv const PATIENCE: f64 = 10.0
 
+/// A new place for what is only needed for a moment. The app clears its own when it starts.
+fn scratch() -> str needs { std.sys.Env, std.sys.Clock } { "${std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"}/vial-${std.sys.Clock.now()}" }
+
 /// The finished video at output second `t`, on its longer side `long` pixels.
 fn Server.picture(mut s: Server, t: f64, long: u32) -> str needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
     let until = s.now() + PATIENCE
@@ -151,8 +154,11 @@ fn Server.picture(mut s: Server, t: f64, long: u32) -> str needs { Line, lens.Ho
     let d = s.desk[0]
     let wide = d.aspect()
     let (w, h) = reel.canvas(d.take.through(d.edit.crop), d.edit.look, if wide > 1.0 { (long.to_f32() / wide).round().to_u32() } else { long })
-    let path = "${std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"}/vial-${std.sys.Clock.now()}.jpg"
-    if !lens.Host.still(t, w, h, path) { fail Refused { why: vial.desk.reason() } }
+    let path = "${scratch()}.jpg"
+    lens.Host.still(t, w, h, path)
+    let j = lens.Job { bytes: 0, phase: lens.WORKING, progress: 0.0 }
+    while j.phase == lens.WORKING { std.sys.Clock.sleep(std.time.millis(5)); lens.Host.stilled(mut j) }
+    if j.phase == lens.FAILED { fail Refused { why: vial.desk.reason() } }
     let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
     try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => {} }
     std.enc.base64_str(bytes, .Standard)

@@ -502,8 +502,8 @@ pub service Host {
     /// in the order of the text, from before its first byte to after its last.
     fn letters(words: str, wide: f32, mut carets: [lens.Caret]) -> lens.Block
 
-    /// Playing past the end stops there.
-    fn play(on: bool)
+    /// Plays `rate` times as fast, backwards below 0, or stops at 0. With sound at 1 only. Ends at either end.
+    fn play(rate: f32)
     fn seek(at: f64)
     fn player(mut out: lens.Play)
     /// The composed picture at `w` by `h` pixels, opaque BGRA, or 0 when nothing changed since the
@@ -533,13 +533,25 @@ pub service Host {
     /// The picture file at `path`, filling `w` by `h` pixels, as RGBA8. False when it cannot be read.
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool
 
-    /// Renders the open take to `path` with the frames, style, cuts and loudness set now. False when
-    /// another export still runs: `error` says so, and `job` goes on telling about that one.
-    fn export(e: lens.Export, path: str) -> bool
+    /// Renders the open take with the frames, style, cuts and loudness set now, in the folder `bench`, which is
+    /// made for this and gone afterwards. One that was cancelled and is still being taken apart is waited for.
+    fn export(e: lens.Export, bench: str)
+    /// Where the finished file goes, which nobody has to know before. The export is `FINISHING` until this is
+    /// said. A file that is there already is replaced once the new one is whole. On another disk than `bench` it
+    /// is copied, and `Job.progress` then starts again and says how far that is. A disk without room for `bench`
+    /// makes it wait for this, and the video is made on the disk it goes to.
+    fn export_to(path: str)
     fn export_cancel()
     fn job(mut out: lens.Job)
-    /// Writes one composed frame at output second `at` as a PNG, or as a JPEG when `path` ends in ".jpg".
-    fn still(at: f64, w: u32, h: u32, path: str) -> bool
+    /// Starts writing the composed picture at output second `at`, `w` by `h` pixels, to `path`: as a
+    /// JPEG when that ends in ".jpg", else as a PNG.
+    fn still(at: f64, w: u32, h: u32, path: str)
+    /// How far that is: `WORKING`, `DONE`, or `FAILED` and `error` says why.
+    fn stilled(mut out: lens.Job)
+    /// Starts writing the same picture as `QuickLook/Preview.jpg`, and a small one as `Thumbnail.jpg`, into the
+    /// take's folder `dir`, where the Finder looks for them. It goes on after `close`, finds the folder when it
+    /// gets another name meanwhile, and holds up the end of the app until it is through.
+    fn poster(at: f64, w: u32, h: u32, dir: str)
 
     /// Writes down the words in the take in `dir`: what the microphone heard, or without one what the
     /// Mac played. At `DONE` they are in its `words.json`, for `reel.Transcript.decode`. Until then that

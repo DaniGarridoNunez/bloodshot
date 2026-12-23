@@ -220,14 +220,46 @@ test "the export has the size of what shows" {
         let d = desk()
         d.edit.crop = reel.Crop.between(d.take, 0.0, 0.0, 0.5, 1.0)
         d.ship.size = 1080
-        assert d.pixels() == (1080, 1350)
+        assert d.pixels(d.size()) == (1080, 1350)
         d.edit.crop = reel.Crop.between(d.take, 0.0, 0.0, 500.0 / 2880.0, 300.0 / 1800.0)
         assert d.sizes().contains(300)
         d.ship.size = 300
-        assert d.pixels() == (500, 300)
+        assert d.pixels(d.size()) == (500, 300)
         // The recording's own size is what it is after another crop too.
         d.edit.crop = reel.Crop {}
-        assert d.pixels() == (2880, 1800)
+        assert d.pixels(d.size()) == (2880, 1800)
+    }
+}
+
+test "a copied picture shows what the video shows, and so does the one for the Finder" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.bench = "/bench"
+        visit(mut d)
+        pull_frame(mut d, 1.0, 0.45, 0.5, 0.45)
+        // Copying accepts the crop first.
+        send(mut d, .CopyPicture)
+        assert !d.crop.open && is_at(d.edit.crop, 0.0, 0.0, 0.5, 1.0)
+        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "still 1440x1800 at 0.0 /bench.png"; w.stilled.phase = lens.DONE } })
+        // That it is on the clipboard ends no other visit.
+        visit(mut d)
+        d.tick(d.now + 1.0)
+        send(mut d, .PictureCopied(true))
+        assert d.crop.open && d.note is .Some(_)
+        send(mut d, .Escape)
+        come_to_rest(mut d)
+        d.sit()
+        lens.Fake.world({ mut w => assert w.calls[w.calls.len() - 1] == "poster 1200x1500 at 30.0 /t.vial" })
+    }
+}
+
+test "a visit goes on while the recording is wound" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        visit(mut d)
+        pull_frame(mut d, 0.2, 0.2, 0.8, 0.8)
+        send(mut d, .Wind(1.0))
+        assert d.playing && d.crop.open && d.edit.crop == reel.Crop {}
     }
 }
 

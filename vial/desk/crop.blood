@@ -185,7 +185,7 @@ fn Desk.crop_undo(mut d: vial.desk.Desk) -> bool {
 /// goes on to anything else has accepted what is chosen.
 fn Desk.crop_stays(d: vial.desk.Desk, m: vial.desk.Msg) -> bool {
     match m {
-        .Crop(_) | .Stroke(_) | .Escape | .Play | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Keys(_) | .Prose(.Read(_) | .Wrote(_)) => true
+        .Crop(_) | .Stroke(_) | .Escape | .Play | .Wind(_) | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Keys(_) | .Prose(.Read(_) | .Wrote(_)) => true
         .Undo => d.crop.box != d.edit.crop
         .Line { touch: .Down, x, y } => d.hit(x, y) is .Nothing | .Ruler | .Block { pick: vial.desk.Pick { lane: .Clips, .. }, part: .Body }
         .Line { .. } => true

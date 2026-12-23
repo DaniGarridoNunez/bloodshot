@@ -53,6 +53,12 @@ pub struct CaptionStyle {
     pub bottom: f32
     /// and how far down between them the captions stand, 0..1.
     pub at: f32
+    /// The camera's bubble at its full size, by its middle, in shares of the canvas. 0 wide without a camera. Captions
+    /// make way for all of it even while it is smaller, or they would change places with every zoom.
+    pub cam_x: f32
+    pub cam_y: f32
+    pub cam_w: f32
+    pub cam_h: f32
 }
 
 /// Which look the captions have in this video.
@@ -74,11 +80,13 @@ pub fn caption_style(take: reel.Take, e: reel.Edit) -> reel.CaptionStyle {
         .Quiet => (LETTERS_QUIET, 0.04, 26.0)
         _ => (LETTERS_PLATE, 0.043, 24.0)
     }
+    let cam = bubble_at_rest(take.through(e.crop), e)
     reel.CaptionStyle {
         letters: kind, rgb: l.lit ?? 0xFFFFFF, em: em * l.size, wide
         side: if clear { 0.12 } else { 0.06 }
         top: if clear { 0.14 } else { 0.055 * short }, bottom: 1.0 - (if clear { 0.2 } else { 0.055 * short })
         at: l.at ?? 1.0
+        cam_x: cam.x.to_f32(), cam_y: cam.y.to_f32(), cam_w: cam.w.to_f32(), cam_h: cam.h.to_f32()
     }
 }
 

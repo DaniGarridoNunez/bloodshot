@@ -352,8 +352,12 @@ typedef struct CaptionStyle {
     float top;
     float bottom;
     float at;
+    float cam_x;
+    float cam_y;
+    float cam_w;
+    float cam_h;
 } CaptionStyle;
-_Static_assert(sizeof(CaptionStyle) == 32, "CaptionStyle: size");
+_Static_assert(sizeof(CaptionStyle) == 48, "CaptionStyle: size");
 _Static_assert(_Alignof(CaptionStyle) == 4, "CaptionStyle: align");
 _Static_assert(offsetof(CaptionStyle, letters) == 0, "CaptionStyle.letters: offset");
 _Static_assert(offsetof(CaptionStyle, rgb) == 4, "CaptionStyle.rgb: offset");
@@ -363,6 +367,10 @@ _Static_assert(offsetof(CaptionStyle, side) == 16, "CaptionStyle.side: offset");
 _Static_assert(offsetof(CaptionStyle, top) == 20, "CaptionStyle.top: offset");
 _Static_assert(offsetof(CaptionStyle, bottom) == 24, "CaptionStyle.bottom: offset");
 _Static_assert(offsetof(CaptionStyle, at) == 28, "CaptionStyle.at: offset");
+_Static_assert(offsetof(CaptionStyle, cam_x) == 32, "CaptionStyle.cam_x: offset");
+_Static_assert(offsetof(CaptionStyle, cam_y) == 36, "CaptionStyle.cam_y: offset");
+_Static_assert(offsetof(CaptionStyle, cam_w) == 40, "CaptionStyle.cam_w: offset");
+_Static_assert(offsetof(CaptionStyle, cam_h) == 44, "CaptionStyle.cam_h: offset");
 
 typedef struct Edge {
     float at;
