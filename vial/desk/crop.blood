@@ -523,7 +523,7 @@ priv fn crop_bar(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect, i
             v.row("pill", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, style: v.style(ui.Style {
                 corners: .Capsule, pad: ui.Insets { left: 14.0, top: 0.0, right: 4.0, bottom: 0.0 }, shadow_blur: 20.0, shadow_dy: 6.0, opacity: ink, ..vial.kit.floating()
             }) }) { mut v =>
-                if d.crop.box.whole() && !d.crop.lines.is_empty() { v.text("way", "Double-click a window to fit it.", v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) })) }
+                if d.crop.box.whole() && !d.crop.lines.is_empty() && !d.phone() { v.text("way", "Double-click a window to fit it.", v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) })) }
                 // As wide as the longest, so that the buttons hold still.
                 v.row("size", ui.Box { w: .Fixed { pt: 92.0 }, h: .Hug, justify: .Center }) { mut v => v.text("t", "$w × $h", v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(vial.kit.FULL)) })) }
                 if !d.crop.box.whole() { vial.kit.pill(mut v, "whole", "Whole picture", "", .Bare, .Crop(.Whole)) }
