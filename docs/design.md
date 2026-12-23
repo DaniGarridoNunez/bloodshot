@@ -30,7 +30,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | --- | --- | --- |
 | `screen.mov` | `lens` | HEVC picture with no pointer in it, then up to two audio tracks: system, mic |
 | `camera.mov` | `lens` | HEVC camera picture, no sound. Absent without a camera |
-| `cursor-<n>.png`, `cursors.txt` | `lens` | Each pointer picture seen. A line `<n> <hot x> <hot y> <w> <h>` in points for each |
+| `cursor-<n>.png`, `cursors.txt` | `lens` | Each pointer picture seen. A line `<n> <hot x> <hot y> <w> <h>` in points for each. Absent for a phone |
 | `events.bin` | Vial | Packed `reel.Event` |
 | `take.json` | Vial | `reel.Take` |
 | `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
@@ -90,8 +90,8 @@ at 4x does not make the zoom four times as fast. Pointer smoothing is done in so
 
 - Zoom level eases in log space, so 1x to 2x feels like 2x to 4x.
 - While following, the view holds still until the pointer leaves the middle 40 percent of it.
-- The view never shows anything outside the canvas. Magnified and at rest it shows only the picture, or
-  has it in the middle when the picture is smaller than the view.
+- The view never shows anything outside the canvas. Magnified and at rest it shows only the picture and
+  its bezel, or has them in the middle when they are smaller than the view.
 - Side by side the view is less than 1x, which makes the picture smaller and moves it over. The
   backdrop stays as it is.
 - When a cut skips content the view snaps to where it was going. The cut hides it.
@@ -225,6 +225,34 @@ not work is told when it happens, never only at the end:
 
 When the Mac is locked a recording pauses, so the lock screen is in no video. It goes on when it is asked to.
 
+## An iPhone or iPad
+
+macOS shows the screen of a device on the cable as a capture device, once a program sets
+`kCMIOHardwarePropertyAllowScreenCaptureDevices`. The host sets it on its scan queue after the first
+list is out. It takes up to 90 ms there and keeps a helper of Apple's running with 10 MB. Nothing is
+captured by that, and the device shows nothing. Reading its screen needs the camera permission.
+
+- Its first picture sets the size of the video. Once it is turned, its picture is fitted into that size, on black.
+- There is no pointer and no key in such a take, and a mark is in the middle.
+- A device that is locked, or does not trust this Mac yet, gives nothing or black. The recording waits for
+  its first real picture as long as it takes.
+- Pictures and sound may arrive half a second late. They are placed by the time they were made.
+- In the bar it stands beside Display, Window and Area under its own name, with the next number as its key.
+  That moves the buttons beside it, so while the pointer is near only the tip says that it is there.
+- The phone that was recorded last is chosen again when it comes back. Until then the last choice of the
+  Mac counts.
+- It lies on no display. The countdown and the camera bubble are where the bar is.
+
+The edit opens with the phone lying on a wide canvas in `Look.bezel`, a dark edge with a line of metal
+around it, which the shader draws outside of the picture and inside of the padding and the shadow.
+
+- The corners start as a share of the picture's shorter side: a seventh for a phone without a home button, a
+  fiftieth for everything else. The edge follows them. The resolution does not say which model it was.
+- The camera stands beside it, their lower edges level, if the canvas has room. A phone on its side leaves none.
+- It takes the backdrop and the shadow of the last edit, and hands on only those. So does a preset, unless it
+  was made from a phone.
+- Nobody can tell when it was touched. So only a mark makes a zoom, on the middle, and no pause is cut.
+
 ## Speaker notes
 
 A glass panel under the camera holds the words somebody wants to say. It is out while the bar is
@@ -305,9 +333,10 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it |
+| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `VIAL_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
+| `VIAL_PHONE=<movie>` | Adds an iPhone on the cable, `Test iPhone`, and leaves out real ones. It shows `<movie>-tall.mov`, or `<movie>-wide.mov` on its side, a fifth of a second late, and beeps with 880 Hz for 100 ms at each whole second. `stage phone` draws both |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
 | `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |
 

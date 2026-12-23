@@ -29,8 +29,7 @@ pub const FAR: f32 = 14.0
 pub const RECORD_W: f32 = 98.0
 /// The middle of the recording light in the capsule.
 pub const LIGHT: f32 = 23.0
-priv const DEVICES: f32 = PAD + 3.0 * SEG_W + 4.0 + FAR
-priv const FULL_W: f32 = DEVICES + 3.0 * BUTTON + 2.0 * NEAR + FAR + RECORD_W + NEAR + BUTTON + PAD
+priv const TOOLS_W: f32 = FAR + 3.0 * BUTTON + 2.0 * NEAR + FAR + RECORD_W + NEAR + BUTTON + PAD
 pub const MENU_W: f32 = 288.0
 pub const ROW_H: f32 = 30.0
 /// A line with a picture, and the room for a hairline between two groups of lines.
@@ -95,6 +94,42 @@ fn Deck.target(d: vial.deck.Deck, kind: u32, id: u64) -> Option<lens.Target> {
 fn Deck.whole(d: vial.deck.Deck, i: u64) -> vial.deck.Shot {
     let at = bounds(d.screens[i])
     vial.deck.Shot { source: .Display, id: d.screens[i].id, at, home: at }
+}
+
+/// An iPhone or iPad on the cable.
+@derive(Eq, Show)
+pub struct Phone { pub id: u64, pub name: str }
+
+fn Deck.attached(d: vial.deck.Deck) -> Vec<vial.deck.Phone> {
+    let out: Vec<vial.deck.Phone> = []
+    for t in d.targets { if t.kind == lens.PHONE { out.push(vial.deck.Phone { id: t.id, name: lens.text(t.name) }) } }
+    out
+}
+
+/// The phone that Record stands for. None when it is something of the Mac.
+fn Deck.phone(d: vial.deck.Deck) -> Option<vial.deck.Phone> {
+    for p in d.phones { if p.id == d.prefs.phone { return .Some(p.clone()) } }
+    .None
+}
+
+/// One that is attached and not in the bar yet, and its place among all.
+fn Deck.newcomer(d: vial.deck.Deck) -> Option<(u64, vial.deck.Phone)> {
+    let all = d.attached()
+    for i in 0..all.len() { if !d.phones.contains(all[i]) { return .Some((i, all[i].clone())) } }
+    .None
+}
+
+/// Its place in the bar, with its symbol and its name.
+fn Phone.seg(p: vial.deck.Phone) -> vial.kit.Seg {
+    let label = short(p.name, 116.0)
+    vial.kit.Seg { symbol: if std.text.contains(p.name, "iPad") { "ipad" } else { "iphone" }, more: std.num.max<f32>(wide(label) + 46.0 - SEG_W, 0.0), label: move label }
+}
+
+/// Where the choice of what to record ends, in points into the bar.
+fn Deck.sources_end(d: vial.deck.Deck) -> f32 {
+    let x = PAD + 3.0 * SEG_W + 4.0
+    for p in d.phones { x += SEG_W + p.seg().more }
+    x
 }
 
 fn Deck.last_area(d: vial.deck.Deck) -> vial.deck.Marquee {
@@ -259,7 +294,19 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
 fn Deck.word(d: vial.deck.Deck) -> str {
     if !(d.stage is .Tape { .. }) { return "" }
     if d.plaint(true) is .Some(p) { return p.1.clone() }
+    if d.sleeps() { return "Unlock ${short(d.prefs.phone_name, 130.0)} and tap Trust." }
     if d.now < d.slow { "Dropping frames" } else if d.space < LITTLE { "Disk almost full" } else { "" }
+}
+
+/// The phone gives nothing yet. One that is awake takes a second or two.
+fn Deck.sleeps(d: vial.deck.Deck) -> bool {
+    d.stage is .Tape { shot, .. } && shot.source == .Phone && d.rec.phase == lens.STARTING && d.now > d.begun + 3.0
+}
+
+/// The symbol before that word when somebody should do something.
+fn Deck.alarm(d: vial.deck.Deck) -> Option<str> {
+    if d.plaint(true) is .Some(p) { return .Some(if p.0 == lens.MIC { "mic.slash.fill" } else { "video.slash.fill" }) }
+    if d.sleeps() { .Some("lock.fill") } else { .None }
 }
 
 /// About how wide a line is in 13 point type. The bar must know its size before it is drawn, and the
@@ -303,11 +350,11 @@ fn Deck.bar_size(d: vial.deck.Deck) -> (f32, f32) {
         return (20.0 + text + 16.0 + buttons + 2.0, 48.0)
     }
     match d.stage {
-        .Ready(_) | .Away => (FULL_W, 56.0)
+        .Ready(_) | .Away => (d.sources_end() + TOOLS_W, 56.0)
         _ => {
             let word = d.word()
             let hour = if d.rec.elapsed >= 3600.0 { 18.0 } else { 0.0 }
-            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + if d.plaint(true) is .Some(_) { 38.0 } else { 14.0 } }, 48.0)
+            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + if d.alarm() is .Some(_) { 38.0 } else { 14.0 } }, 48.0)
         }
     }
 }
@@ -331,16 +378,16 @@ priv fn Deck.off_bar(d: vial.deck.Deck, x: f32, w: f32, h: f32) -> vial.deck.Rec
 }
 
 /// The middle of a button of the idle bar.
-fn button_x(of: vial.deck.Menu) -> f32 {
+fn Deck.button_x(d: vial.deck.Deck, of: vial.deck.Menu) -> f32 {
     match of {
-        .Camera => DEVICES + BUTTON / 2.0
-        .Mic => DEVICES + BUTTON * 1.5 + NEAR
-        .More => FULL_W - PAD - BUTTON / 2.0
+        .Camera => d.sources_end() + FAR + BUTTON / 2.0
+        .Mic => d.sources_end() + FAR + BUTTON * 1.5 + NEAR
+        .More => d.sources_end() + TOOLS_W - PAD - BUTTON / 2.0
     }
 }
 
 fn Deck.menu_rect(d: vial.deck.Deck, of: vial.deck.Menu) -> vial.deck.Rect {
-    let all = d.off_bar(button_x(of), MENU_W, high(d.rows(of)))
+    let all = d.off_bar(d.button_x(of), MENU_W, high(d.rows(of)))
     // It grows from the side the bar is on.
     let h = 24.0 + (all.h - 24.0) * d.grow.at(d.now)
     vial.deck.Rect { y: if all.y < d.bar.at(d.now).y { all.y + all.h - h } else { all.y }, h, ..all }
@@ -514,7 +561,7 @@ pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
     let choosing = match d.stage {
         .Away => return out
         .Screens(_) | .Windows(_) | .Area(_) => true
-        .Count { shot, .. } => shot.source != .Display
+        .Count { shot, .. } => shot.source == .Window || shot.source == .Area
         _ => false
     }
     // Below the bar, over the menu bar and the Dock.

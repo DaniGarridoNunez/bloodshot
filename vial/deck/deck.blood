@@ -70,10 +70,10 @@ pub enum Ask { Restart, Discard }
 @derive(Copy, Eq, Show)
 pub struct Shot {
     pub source: reel.Source
-    /// The display or the window. For an area, its display.
+    /// The display, the window or the phone. For an area, its display.
     pub id: u64
     pub at: vial.deck.Rect
-    /// The display it is on.
+    /// The display it is on. A phone is on none, so for one both are the display with the bar.
     pub home: vial.deck.Rect
 }
 
@@ -120,6 +120,8 @@ pub enum Msg {
     /// Escape, or the button it stands for.
     Back
     Source(reel.Source)
+    /// Record the phone with this id.
+    Phone(u64)
     Sound
     Browse
     Open(vial.deck.Menu)
@@ -188,7 +190,11 @@ pub enum Msg {
 /// Remembered between launches.
 @derive(Eq, Show, std.Json)
 pub struct Prefs {
+    /// What to record of the Mac.
     pub source: reel.Source = .Display
+    /// The phone that was chosen after that, 0 for none. While it is not there `source` counts.
+    pub phone: u64 = 0
+    pub phone_name: str = ""
     /// Device ids. Empty for none.
     pub camera: str = ""
     pub mic: str = ""
@@ -295,6 +301,8 @@ pub struct Deck {
     screens: Vec<lens.Screen> = []
     gen: u64 = 0
     targets: Vec<lens.Target> = []
+    /// The phones the bar shows.
+    phones: Vec<vial.deck.Phone> = []
     cameras: Vec<lens.Device> = []
     mics: Vec<lens.Device> = []
     /// `lens.allowed` for the screen, the camera and the microphone.
@@ -354,6 +362,8 @@ pub struct Deck {
     /// The bubble was closed during this recording.
     tucked: bool = false
     dir: str = ""
+    /// When the host was asked to start.
+    begun: f64 = 0.0
     /// Quit once the recording is saved.
     leaving: bool = false
     /// The camera width in the last `Wish.Draft`. The camera may start later than the screen.
@@ -440,7 +450,16 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
         .Key(letter) => { c.focus(ui.Id.none()); d.update(letter.get(), mut c); return }
         .Go => go(mut d)
         .Back => back(mut d)
-        .Source(s) => if d.stage is .Ready(_) { d.prefs.source = s; d.stage = .Ready(.Bare) }
+        .Source(s) => if d.stage is .Ready(_) { d.prefs.source = s; d.prefs.phone = 0; d.stage = .Ready(.Bare) }
+        .Phone(id) => if d.stage is .Ready(_) {
+            d.phones = d.attached()
+            d.prefs.phone = id
+            d.stage = .Ready(.Bare)
+            match d.phone() {
+                .Some(p) => { d.prefs.phone_name = p.name.clone(); need(mut d, lens.CAMERA) }
+                .None => d.complain(GONE)
+            }
+        }
         .Sound => if d.stage is .Ready(_) { d.prefs.system = !d.prefs.system }
         .Browse => if d.stage is .Ready(_) { d.stage = .Ready(.Bare); d.wishes.push(.Browse) }
         .Open(of) => if d.stage is .Ready(o) {
@@ -564,7 +583,7 @@ priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
         .Ready(.Bare) | .Ready(.Need(lens.SCREEN)) => d.stage = .Hidden
         .Ready(.Menu { .. }) | .Ready(.Lacks) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
         .Ready(.Need(what)) => {
-            if what == lens.CAMERA { d.prefs.camera = "" } else { d.prefs.mic = "" }
+            if what == lens.CAMERA { d.prefs.camera = ""; d.prefs.phone = 0 } else { d.prefs.mic = "" }
             d.stage = .Ready(.Bare)
         }
         .Tape { shot, ask: .Some(_) } => d.stage = .Tape { shot, ask: .None }
@@ -573,17 +592,28 @@ priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
     }
 }
 
+/// The bar can still show a phone that went.
+priv const GONE: str = "It is not connected any more. Check the cable."
+
 /// Starts choosing what to record, or counts down at once when there is nothing to choose. `waived`
 /// when it may lack a device that was picked for it.
 priv fn record(mut d: vial.deck.Deck, waived: bool) needs { lens.Host } {
     for what in [lens.MIC, lens.CAMERA] { if d.plight(what) == .Some(.Barred) { need(mut d, what); return } }
     for what in [lens.MIC, lens.CAMERA] { d.waived[what.to_u64()] = waived && d.plight(what) == .Some(.Lost) }
+    if d.phone() is .Some(p) && !d.attached().contains(p) { d.complain(GONE); return }
+    // To macOS a phone is one more camera.
+    if d.phone() is .Some(_) && d.may[lens.CAMERA.to_u64()] != lens.GRANTED { need(mut d, lens.CAMERA); return }
     if d.lacks() { d.stage = .Ready(.Lacks); return }
+    if d.phone() is .Some(p) {
+        let home = bounds(d.screen_at(d.bar.at(d.now).middle()))
+        d.stage = .Count { shot: vial.deck.Shot { source: .Phone, id: p.id, at: home, home }, since: .None }
+        return
+    }
     let p = pointer()
     d.stage = match d.prefs.source {
         .Display => if d.screens.len() == 1 { .Count { shot: d.whole(0), since: .None } } else { .Screens(d.screen_under(p)) }
         .Window => .Windows(d.window_under(p))
-        .Area => .Area(d.last_area())
+        _ => .Area(d.last_area())
     }
     lens.Host.scan()
 }
@@ -634,6 +664,7 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
         }
         .Some(dir) => {
             d.dir = move dir
+            d.begun = d.now
             d.events.clear()
             d.asides.clear()
             d.rec = lens.blank()
@@ -646,6 +677,7 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
                 .Display => c
                 .Window => lens.Capture { kind: lens.WINDOW, ..c }
                 .Area => lens.Capture { kind: lens.AREA, x: shot.at.x - shot.home.x, y: shot.at.y - shot.home.y, w: shot.at.w, h: shot.at.h, ..c }
+                .Phone => lens.Capture { kind: lens.PHONE, ..c }
             }, d.dir)
             d.stage = .Tape { shot, ask: .None }
         }
@@ -708,6 +740,7 @@ pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
     if d.stage is .Away || d.stage is .Hidden { return }
     if now >= d.glance {
         look(mut d)
+        greet(mut d)
         d.glance = now + 0.5
     }
     match d.stage {
@@ -784,6 +817,13 @@ priv fn look(mut d: vial.deck.Deck) needs { lens.Host } {
     d.mics = std.slice.to_vec(devices[0..lens.Host.devices(lens.MIC, mut devices)])
     if d.device(lens.CAMERA) is .Some(i) { d.prefs.camera_name = lens.text(d.cameras[i].name) }
     if d.device(lens.MIC) is .Some(i) { d.prefs.mic_name = lens.text(d.mics[i].name) }
+}
+
+/// Shows the phones that came and drops those that went. That moves the buttons beside them, so it
+/// waits while a hand is near.
+priv fn greet(mut d: vial.deck.Deck) needs { lens.Host } {
+    let near = d.held is .Some(_) || d.stage is .Ready(.Menu { .. }) || d.bar.at(d.now).inset(-40.0).holds(pointer())
+    if !(d.stage is .Ready(_)) || !near { d.phones = d.attached() }
 }
 
 /// Runs exactly the devices that should run.

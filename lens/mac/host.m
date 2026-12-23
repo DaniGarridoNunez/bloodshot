@@ -4,8 +4,8 @@
 
 bool fake_devices;
 static NSArray<NSString *> *fakes;
-static double unplugged, plugged; // host seconds
-NSString *pointer_script, *screen_movie;
+static double faked_at; // host seconds
+NSString *pointer_script, *screen_movie, *phone_movie;
 
 static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
 static NSString *why;
@@ -61,16 +61,19 @@ static NSEvent *pinch(NSEvent *e) {
 void set_fakes(NSString *words) {
     fakes = [words componentsSeparatedByString:@" "];
     fake_devices = words.length > 0;
-    unplugged = plugged = 0;
-    double from, to, now = host_now();
-    for (NSString *w in fakes) if (sscanf(w.UTF8String, "unplug=%lf-%lf", &from, &to) == 2) {
-        unplugged = now + from, plugged = now + to;
+    faked_at = host_now();
+    double from, to;
+    for (NSString *w in fakes) if (sscanf(w.UTF8String, "unplug=%lf-%lf", &from, &to) == 2 || sscanf(w.UTF8String, "pull=%lf-%lf", &from, &to) == 2)
         for (int i = 0; i < 2; i++)
             dispatch_after(dispatch_time(0, (int64_t)((i ? to : from) * NSEC_PER_SEC) + 1000000), dispatch_get_main_queue(), ^{ lens_scan(); });
-    }
 }
 bool fake(NSString *word) { return [fakes containsObject:word]; }
-bool fake_unplugged(void) { double now = host_now(); return now >= unplugged && now < plugged; }
+bool fake_during(NSString *word) {
+    double from, to, now = host_now() - faked_at;
+    for (NSString *w in fakes)
+        if ([w hasPrefix:word] && sscanf(w.UTF8String + word.length, "=%lf-%lf", &from, &to) == 2) return now >= from && now < to;
+    return false;
+}
 
 void lens_boot(void) {
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify handler:^NSEvent *(NSEvent *e) { return pinch(e); }];
@@ -79,6 +82,7 @@ void lens_boot(void) {
     set_fakes(env[@"VIAL_FAKE"]);
     pointer_script = env[@"VIAL_POINTER"];
     screen_movie = env[@"VIAL_SCREEN"];
+    phone_movie = env[@"VIAL_PHONE"];
     screen_allowed = CGPreflightScreenCaptureAccess();
 }
 
@@ -191,6 +195,12 @@ static NSArray<NSData *> *list_targets(NSDictionary<NSNumber *, NSString *> *nam
     return out;
 }
 
+static NSArray<NSData *> *list_phones(void) {
+    NSMutableArray *out = NSMutableArray.new;
+    each_phone(^(uint64_t id, NSString *name) { [out addObject:target((Target){.id = id, .kind = PHONE}, name, @"")]; });
+    return out;
+}
+
 static NSData *device(NSString *id, NSString *name) {
     Device d;
     put_text(d.id, sizeof d.id, id);
@@ -212,7 +222,7 @@ static NSArray<NSData *> *list_devices(uint32_t what) {
         [d.uniqueID isEqual:first] ? [out insertObject:row atIndex:0] : [out addObject:row];
     }
     // Ahead of the real ones, so a test that takes the first never opens a real one.
-    if (fake_devices && !fake_unplugged()) [out insertObject:what == CAMERA ? device(@"fake:camera", @"Test Camera") : device(@"fake:mic", @"Test Microphone") atIndex:0];
+    if (fake_devices && !fake_during(@"unplug")) [out insertObject:what == CAMERA ? device(@"fake:camera", @"Test Camera") : device(@"fake:mic", @"Test Microphone") atIndex:0];
     return out;
 }
 
@@ -229,11 +239,15 @@ void lens_scan(void) {
     NSMutableDictionary *names = NSMutableDictionary.new;
     for (NSScreen *s in NSScreen.screens) names[@(s.CGDirectDisplayID)] = s.localizedName;
     dispatch_async(queue, ^{
-        NSArray *t = list_targets(names), *c = list_devices(CAMERA), *m = list_devices(MIC);
+        NSArray *t = [list_targets(names) arrayByAddingObjectsFromArray:list_phones()], *c = list_devices(CAMERA), *m = list_devices(MIC);
         os_unfair_lock_lock(&lock);
         targets = t, cameras = c, mics = m;
         gen++;
         os_unfair_lock_unlock(&lock);
+        // After the first list, which nobody should wait for. A phone brings a scan of its own.
+        static bool allowed;
+        if (!allowed) allow_phones();
+        allowed = true;
     });
 }
 

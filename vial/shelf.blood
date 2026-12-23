@@ -90,16 +90,21 @@ pub fn follow(dir: str, take: reel.Take) needs { std.sys.Fs, std.sys.Clock } fai
 }
 
 /// The first edit of a recording: its own zooms and camera, and the look somebody chose for every
-/// recording, or else the look of the last edit.
+/// recording, or else the look of the last edit. A phone keeps its own shape and has the camera beside it.
 pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Camera, s: vial.Settings) -> vial.Project {
     let e = reel.Edit.fresh(take, events)
-    e.look = s.look.clone()
+    let phone = take.source == .Phone
+    e.look = if phone { e.look.on(s.look) } else { s.look.clone() }
     e.camera = reel.Camera { follow: true, ..camera }
     e.pointer = s.pointer
     e.motion = s.motion
     if s.looks.start is .Some(i) && i < s.looks.count() { e.apply(s.looks.get(i)) }
-    // Its place is a share of what was recorded, and the video may have another shape.
-    e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), e.camera, reel.aspect(take, e.look))
+    if phone {
+        e.step_beside(take)
+    } else {
+        // Its place is a share of what was recorded, and the video may have another shape.
+        e.camera = vial.desk.keep_place(camera, take.w.to_f32() / take.h.to_f32(), e.camera, reel.aspect(take, e.look))
+    }
     vial.Project { dir: dir.clone(), take: take.clone(), events: events.clone(), edit: e }
 }
 

@@ -2,6 +2,7 @@
 //
 //     stage X Y W H SECONDS        opens it in a window at a top left point and prints the window number
 //     stage OUT.mov SECONDS [STEPS] draws a desktop with the app on it into a movie, for VIAL_SCREEN
+//     stage phone OUT SECONDS      draws a phone with the app on it into OUT-tall.mov and OUT-wide.mov, for VIAL_PHONE
 //
 // The strip of squares along the bottom edge of the app is the time in milliseconds, 20 bits, highest
 // first, white for one. A test reads the time a picture was taken straight out of the pixels.
@@ -97,17 +98,9 @@ func openWindow(_ a: [Double]) {
 	app.run()
 }
 
-/// The size of the main display, with the app where `StandIn.window` says it is.
-func draw(movie: URL, seconds: Double, steps: String?) throws {
-	let screen = CGDisplayBounds(CGMainDisplayID()).size, scale = 2.0
-	let place = NSRect(x: (screen.width - 1200) / 2, y: (screen.height - 800) / 2, width: 1200, height: 800)
-	let stage = Stage(frame: NSRect(origin: .zero, size: place.size))
-	stage.presses = try steps.map { try String(contentsOfFile: $0, encoding: .utf8).split(separator: "\n").compactMap { line in
-		let f = line.split(separator: " ")
-		guard f.count == 4, f[3] == "down", let t = Double(f[0]), let x = Double(f[1]), let y = Double(f[2]) else { return nil }
-		return (t, NSPoint(x: x - place.minX, y: y - place.minY))
-	} }
-	let w = Int(screen.width * scale), h = Int(screen.height * scale)
+/// Writes a movie of `w` by `h` pixels. `paint` draws a frame from the top left, and is asked only
+/// when `same` says that the picture is another one than before.
+func film(_ movie: URL, _ w: Int, _ h: Int, scale: Double, seconds: Double, same: (Double, Double) -> Bool = { _, _ in false }, paint: (CGContext, Double) -> Void) throws {
 	try? FileManager.default.removeItem(at: movie)
 	let writer = try AVAssetWriter(url: movie, fileType: .mov)
 	let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -122,15 +115,12 @@ func draw(movie: URL, seconds: Double, steps: String?) throws {
 	writer.add(input)
 	writer.startWriting()
 	writer.startSession(atSourceTime: .zero)
-	let desktop = NSGradient(colors: [rgb(0xB9D0DA), rgb(0xE8E0D4), rgb(0xE6B89C)])!
-	// With a script only a press changes the picture.
-	var last: (presses: Int, pixels: CVPixelBuffer)?
+	var last: (t: Double, pixels: CVPixelBuffer)?
 	for frame in 0..<Int(seconds * 60) {
 		while !input.isReadyForMoreMediaData { usleep(1000) }
 		autoreleasepool {
-			let at = CMTime(value: Int64(frame), timescale: 60)
-			let pressed = stage.presses?.filter { $0.t < Double(frame) / 60 }.count
-			if let last, last.presses == pressed {
+			let at = CMTime(value: Int64(frame), timescale: 60), t = Double(frame) / 60
+			if let last, same(last.t, t) {
 				adaptor.append(last.pixels, withPresentationTime: at)
 				return
 			}
@@ -141,23 +131,10 @@ func draw(movie: URL, seconds: Double, steps: String?) throws {
 			g.translateBy(x: 0, y: CGFloat(h))
 			g.scaleBy(x: scale, y: -scale)
 			NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: true)
-			desktop.draw(in: NSRect(origin: .zero, size: screen), angle: 60)
-			let shape = NSBezierPath(roundedRect: place, xRadius: stage.presses == nil ? 0 : 12, yRadius: stage.presses == nil ? 0 : 12)
-			NSGraphicsContext.saveGraphicsState()
-			let shadow = NSShadow()
-			shadow.shadowColor = .black.withAlphaComponent(0.45)
-			shadow.shadowBlurRadius = 60
-			shadow.shadowOffset = NSSize(width: 0, height: -36)
-			shadow.set()
-			shape.fill()
-			NSGraphicsContext.restoreGraphicsState()
-			shape.addClip()
-			g.translateBy(x: place.minX, y: place.minY)
-			stage.now = Double(frame) / 60
-			stage.draw(stage.bounds)
+			paint(g, t)
 			CVPixelBufferUnlockBaseAddress(pixels, [])
 			adaptor.append(pixels, withPresentationTime: at)
-			if let pressed { last = (pressed, pixels) }
+			last = (t, pixels)
 		}
 	}
 	input.markAsFinished()
@@ -167,12 +144,77 @@ func draw(movie: URL, seconds: Double, steps: String?) throws {
 	if let e = writer.error { throw e }
 }
 
+/// The size of the main display, with the app where `StandIn.window` says it is.
+func draw(movie: URL, seconds: Double, steps: String?) throws {
+	let screen = CGDisplayBounds(CGMainDisplayID()).size, scale = 2.0
+	let place = NSRect(x: (screen.width - 1200) / 2, y: (screen.height - 800) / 2, width: 1200, height: 800)
+	let stage = Stage(frame: NSRect(origin: .zero, size: place.size))
+	stage.presses = try steps.map { try String(contentsOfFile: $0, encoding: .utf8).split(separator: "\n").compactMap { line in
+		let f = line.split(separator: " ")
+		guard f.count == 4, f[3] == "down", let t = Double(f[0]), let x = Double(f[1]), let y = Double(f[2]) else { return nil }
+		return (t, NSPoint(x: x - place.minX, y: y - place.minY))
+	} }
+	let desktop = NSGradient(colors: [rgb(0xB9D0DA), rgb(0xE8E0D4), rgb(0xE6B89C)])!
+	// With a script only a press changes the picture.
+	let same = { (a: Double, b: Double) in stage.presses.map { all in !all.contains { $0.t >= a && $0.t < b } } ?? false }
+	try film(movie, Int(screen.width * scale), Int(screen.height * scale), scale: scale, seconds: seconds, same: same) { g, t in
+		desktop.draw(in: NSRect(origin: .zero, size: screen), angle: 60)
+		let shape = NSBezierPath(roundedRect: place, xRadius: stage.presses == nil ? 0 : 12, yRadius: stage.presses == nil ? 0 : 12)
+		NSGraphicsContext.saveGraphicsState()
+		let shadow = NSShadow()
+		shadow.shadowColor = .black.withAlphaComponent(0.45)
+		shadow.shadowBlurRadius = 60
+		shadow.shadowOffset = NSSize(width: 0, height: -36)
+		shadow.set()
+		shape.fill()
+		NSGraphicsContext.restoreGraphicsState()
+		shape.addClip()
+		g.translateBy(x: place.minX, y: place.minY)
+		stage.now = t
+		stage.draw(stage.bounds)
+	}
+}
+
+/// An iPhone of 402 by 874 points, upright or on its side. The strip with the time lies in the app, 16 points a square.
+func phone(_ size: NSSize, _ now: Double) {
+	let stage = Stage(frame: NSRect(origin: .zero, size: size)), wide = size.width > size.height
+	let left = wide ? 74.0 : 20.0, top = wide ? 24.0 : 74.0, w = size.width - 2 * left
+	rgb(0xF6F4EF).setFill()
+	NSRect(origin: .zero, size: size).fill()
+	if !wide {
+		stage.text("9:41", 52, 22, 17, .semibold, rgb(0x1E1C1A))
+		for i in 0..<4 { stage.block(290 + Double(i) * 5, 36 - Double(i) * 2.5, 3.5, 4 + Double(i) * 2.5, 1, rgb(0x1E1C1A)) }
+		stage.block(322, 27, 26, 13, 4, rgb(0x1E1C1A))
+	}
+	stage.text("Launch plan", left, top, 32, .bold, rgb(0x1E1C1A))
+	stage.text("Everything before Friday", left, top + 40, 15, .regular, rgb(0x8A857C))
+	let columns = wide ? 2 : 1, cell = (w - Double(columns - 1) * 12) / Double(columns)
+	for (i, item) in stage.rows.enumerated() {
+		let x = left + Double(i % columns) * (cell + 12), y = top + 78 + Double(i / columns) * 78
+		stage.block(x, y, cell, 66, 16, .white)
+		stage.block(x + 14, y + 18, 30, 30, 9, rgb([0xE4572E, 0x17BEBB, 0xFFC914, 0x76B041, 0x6C5CE7, 0x2E86AB][i]))
+		stage.text(item.0, x + 58, y + 13, 16, .semibold, rgb(0x2A2825))
+		stage.text(item.1, x + 58, y + 35, 12, .regular, rgb(0x9A958B))
+	}
+	let foot = size.height - (wide ? 58 : 150)
+	stage.block(left + (now * 160).truncatingRemainder(dividingBy: w - 44), foot, 44, 14, 7, rgb(0xE4572E))
+	let ms = Int(now * 1000), strip = (size.width - Double(bits) * 16) / 2
+	for i in 0..<bits {
+		(ms >> (bits - 1 - i) & 1 == 1 ? NSColor.white : .black).setFill()
+		NSRect(x: strip + Double(i) * 16, y: foot + 24, width: 16, height: 12).fill()
+	}
+	stage.block(size.width / 2 - 70, size.height - 13, 140, 5, 2.5, rgb(0x1E1C1A))
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 let numbers = args.compactMap(Double.init)
 if numbers.count == 5 {
 	openWindow(numbers)
+} else if args.count == 3, args[0] == "phone", let seconds = Double(args[2]) {
+	try film(URL(fileURLWithPath: args[1] + "-tall.mov"), 1206, 2622, scale: 3, seconds: seconds) { phone(NSSize(width: 402, height: 874), $1) }
+	try film(URL(fileURLWithPath: args[1] + "-wide.mov"), 2622, 1206, scale: 3, seconds: seconds) { phone(NSSize(width: 874, height: 402), $1) }
 } else if args.count >= 2, let seconds = Double(args[1]) {
 	try draw(movie: URL(fileURLWithPath: args[0]), seconds: seconds, steps: args.count > 2 ? args[2] : nil)
 } else {
-	fatalError("stage X Y W H SECONDS, or stage OUT.mov SECONDS [STEPS]")
+	fatalError("stage X Y W H SECONDS, stage OUT.mov SECONDS [STEPS], or stage phone OUT SECONDS")
 }

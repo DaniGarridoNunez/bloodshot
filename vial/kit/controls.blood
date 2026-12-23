@@ -66,16 +66,22 @@ pub struct Seg {
     pub label: str
     /// What a choice without a label is called, for a pointer that waits and for VoiceOver.
     pub name: str = ""
+    /// By how many points it is wider than `item_w`.
+    pub more: f32 = 0.0
 }
 
 /// One of a few, side by side, with a thumb that slides to the choice.
 pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u64, item_w: f32, h: f32, pick: |u64| -> Msg) {
-    let n = items.len.to_f32()
-    v.stack(key, ui.Box { w: .Fixed { pt: item_w * n + 4.0 }, h: .Fixed { pt: h }, style: v.style(ui.Style {
+    // Where each choice starts, and where the last one ends.
+    let from: Vec<f32> = [0.0]
+    for i in 0..items.len { from.push(from[i] + item_w + items[i].more) }
+    let all = from[items.len]
+    v.stack(key, ui.Box { w: .Fixed { pt: all + 4.0 }, h: .Fixed { pt: h }, style: v.style(ui.Style {
         corners: .Capsule, bg: .Some(vial.kit.white(0.07)), pad: ui.Insets.all(2.0)
     }) }) { mut v =>
-        let x = v.spring("x", at.to_f32() * item_w, ui.motion.SETTLE)
-        v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: 0.0, right: item_w * (n - 1.0) - x, bottom: 0.0 } }) }) { mut v =>
+        let x = v.spring("x", from[at], ui.motion.SETTLE)
+        let end = v.spring("end", from[at + 1], ui.motion.SETTLE)
+        v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: 0.0, right: all - end, bottom: 0.0 } }) }) { mut v =>
             v.decorative()
             v.rect("thumb", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(vial.kit.white(0.16)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.25 }) })
         }
@@ -83,7 +89,7 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
         v.row("items", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             for i in 0..items.len {
                 let ink = vial.kit.white(if i == at { vial.kit.FULL } else { vial.kit.HALF })
-                v.row_ix(i, ui.Box { w: .Fixed { pt: item_w }, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+                v.row_ix(i, ui.Box { w: .Fixed { pt: item_w + items[i].more }, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
                     corners: .Capsule, bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(if i == at { 0.0 } else { 0.06 })), pressed_bg: .Some(vial.kit.white(0.12)), focus_for: v.scope_id().index(i)
                 }) }) { mut v =>
                     v.on_click(pick(i))
@@ -103,7 +109,7 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
         }
         for i in 0..items.len {
             if items[i].name == "" { continue }
-            vial.kit.at(mut v, "name", i, ui.Rect.new(item_w * i.to_f32(), 0.0, item_w, h - 4.0)) { mut v => vial.kit.tip(mut v, ids[i], items[i].name, "", item_w, h - 4.0, .Below, if i + 1 == items.len() { .Right } else { .Middle }) }
+            vial.kit.at(mut v, "name", i, ui.Rect.new(from[i], 0.0, item_w + items[i].more, h - 4.0)) { mut v => vial.kit.tip(mut v, ids[i], items[i].name, "", item_w + items[i].more, h - 4.0, .Below, if i + 1 == items.len() { .Right } else { .Middle }) }
         }
     }
 }
