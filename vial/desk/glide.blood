@@ -43,6 +43,8 @@ pub struct Slide {
     left: vial.desk.Spring = vial.desk.Spring { x: 1.0 }
     /// Under way. A hand that trims a start holds it still.
     free: bool = false
+    /// The clip that a hand carries, and how many seconds from its place it is drawn.
+    held: Option<(u64, f64)> = .None
 }
 
 /// Where output second `t` is drawn, itself an output second. Something that begins where two clips
@@ -52,6 +54,7 @@ fn Slide.of(s: vial.desk.Slide, t: f64, tail: bool) -> f64 {
         let w = s.ways[i]
         let inside = if tail { t < w.now.b + 1e-6 } else { t < w.now.b - 1e-6 }
         if !inside && i + 1 < s.ways.len() { continue }
+        if s.held is .Some(h) && h.0 == i { return t + h.1 }
         let k = if inside { (t - w.now.a) / (w.now.b - w.now.a) } else { 1.0 }
         return t + (w.was.a + (w.was.b - w.was.a) * k - (w.now.a + (w.now.b - w.now.a) * k)) * s.left.x
     }
@@ -60,15 +63,41 @@ fn Slide.of(s: vial.desk.Slide, t: f64, tail: bool) -> f64 {
 
 /// Lets the clips glide from where they are drawn, as `was` had them, to where they are now.
 fn Desk.slide_from(mut d: vial.desk.Desk, was: reel.Edit) {
-    if d.edit.clips == was.clips { return }
+    if d.edit.clips == was.clips && d.slide.held is .None { return }
     let ways: Vec<vial.desk.Way> = []
     let a: f64 = 0.0
     for c in d.edit.clips {
         let b = a + c.length()
-        ways.push(vial.desk.Way { now: reel.Span { a, b }, was: reel.Span { a: d.slide.of(was.to_out(c.at.a), false), b: d.slide.of(was.to_out(c.at.b), true) } })
+        let old = was.out_span(c.at)
+        ways.push(vial.desk.Way { now: reel.Span { a, b }, was: reel.Span { a: d.slide.of(old.a, false), b: d.slide.of(old.b, true) } })
         a = b
     }
     d.slide = vial.desk.Slide { ways: move ways, free: true }
+}
+
+/// Carries clip `i` of the document as it was at the press, so that it begins at output second `want`. The
+/// others make room as soon as it covers half of one. The playhead stays on its moment.
+fn Desk.carry_clip(mut d: vial.desk.Desk, i: u64, want: f64) {
+    let to: u64 = 0
+    let others: f64 = 0.0
+    for k in 0..d.old.clips.len() {
+        if k == i { continue }
+        let len = d.old.clips[k].length()
+        if want > others + len / 2.0 { to += 1 }
+        others += len
+    }
+    let was = std.mem.replace(mut d.edit, d.old.clone())
+    d.edit.move_clip(i, to)
+    if d.edit.clips != was.clips { d.slide_from(was) }
+    if d.slide.ways.is_empty() {
+        for k in 0..d.edit.clips.len() {
+            let s = vial.desk.span(d.edit, vial.desk.Pick { lane: .Clips, i: k })
+            d.slide.ways.push(vial.desk.Way { now: s, was: s })
+        }
+    }
+    d.pick = .Some(vial.desk.Pick { lane: .Clips, i: to })
+    d.slide.held = .Some((to, std.num.clamp<f64>(want, 0.0, others) - vial.desk.span(d.edit, vial.desk.Pick { lane: .Clips, i: to }).a))
+    d.seek(d.edit.to_out(d.old.to_src(d.old_at)))
 }
 
 /// Steps every glide by `dt` seconds.
@@ -92,7 +121,9 @@ fn Desk.drift(mut d: vial.desk.Desk, dt: f64) {
     }
     if d.slide.free {
         d.slide.left = d.slide.left.toward(0.0, dt)
-        if d.slide.left.x < 0.0005 { d.slide = vial.desk.Slide {} }
+        if d.slide.left.x < 0.0005 {
+            if d.slide.held is .Some(_) { d.slide.left = vial.desk.Spring {}; d.slide.free = false } else { d.slide = vial.desk.Slide {} }
+        }
     }
 }
 

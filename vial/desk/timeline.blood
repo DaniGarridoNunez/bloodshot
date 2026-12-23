@@ -84,7 +84,7 @@ priv fn Desk.clear(d: vial.desk.Desk, a: f32, b: f32) -> f32 {
 
 priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.desk.Lane, w: f32) {
     let (top, h) = (d.lane_y(lane), lane_h(lane))
-    let (from, to) = (std.num.max<f32>(d.axis.x(0.0), -ROUND), std.num.min<f32>(d.x(d.edit.duration(), true), w + ROUND))
+    let (from, to) = (std.num.max<f32>(d.axis.x(0.0), -ROUND), std.num.min<f32>(d.tail(), w + ROUND))
     if !(lane is .Clips) {
         vial.kit.mark(mut v, "bed", top.to_u64(), ui.Rect.new(from, top, to - from, h), vial.kit.white(0.04), ROUND)
         if count(d.edit, lane) == 0 && d.hover.ghost is .None { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
@@ -103,8 +103,10 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
     }
     if lane is .Covers && d.folded() { secrets(d, mut v, top, w) }
     let n = count(d.edit, lane)
+    // The clip in the hand lies on the others.
+    let held: Option<u64> = if lane is .Clips { d.slide.held.map({ move h => h.0 }) } else { .None }
     for back in 0..n + 1 {
-        let i = if lane is .Covers { d.layer(n - back) ?? continue } else if back < n { back } else { break }
+        let i = if lane is .Covers { d.layer(n - back) ?? continue } else if back < n { if held == .Some(back) { continue }; back } else { held ?? break }
         let p = vial.desk.Pick { lane, i }
         let .Some((a, b)) = d.ends(p) else { continue }
         let (lo, hi) = (std.num.max<f32>(a, -20.0), std.num.min<f32>(if lane is .Clips { b - SEAM } else { b - 1.0 }, w + 20.0))
@@ -233,6 +235,7 @@ priv fn handles(mut v: ui.View<vial.desk.Msg>, r: ui.Rect, start: bool, end: boo
 
 /// The handle at the film's start or end. It stands beside the film, where the playhead does not cover it.
 priv fn film_end(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, part: vial.desk.Part, w: f32) {
+    if d.slide.held is .Some(_) { return }
     let first = part is .Start
     let i = if first { 0 } else { d.edit.clips.len() - 1 }
     let (a, b) = d.sides(vial.desk.Pick { lane: .Clips, i })
@@ -267,6 +270,9 @@ priv fn clip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, r: ui.Rec
     let rate = (c.at.b - c.at.a) / (b - a).to_f64()
     vial.kit.at(mut v, "clip", i, r) { mut v =>
         let none = vial.kit.white(0.0)
+        if d.slide.held is .Some(h) && h.0 == i {
+            v.rect("lift", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: ROUND, bg: .Some(vial.kit.panel()), shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.7 }) })
+        }
         v.stack("film", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: ROUND, clip_children: true, bg: .Some(vial.kit.white(0.09)) }) }) { mut v =>
             v.decorative()
             let tile = std.num.max<f32>(CLIP_H * d.strip.w.to_f32() / TALL.to_f32(), 8.0)

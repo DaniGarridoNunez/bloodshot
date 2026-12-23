@@ -1391,3 +1391,105 @@ test "a click on a zoom goes to the pointer, but not to where the zoom is on its
         assert close(d.at, 11.0)
     }
 }
+
+/// Three parts of 10, 20 and 30 seconds, with a zoom in the first.
+priv fn in_three() -> vial.desk.Desk needs { lens.Host } {
+    let d = desk()
+    for t in [10.0f64, 30.0] { send(mut d, .Go(t)); send(mut d, .Split) }
+    d.edit.zooms = [reel.Zoom { at: reel.Span { a: 2.0, b: 5.0 } }]
+    d.wishes.clear()
+    d.tick(2.0)
+    d
+}
+/// Lets every glide come to its end.
+priv fn rest(mut d: vial.desk.Desk) needs { lens.Host } { for _ in 0..60 { d.tick(d.now + 0.016) } }
+/// Where clip `i` is drawn.
+priv fn under(d: vial.desk.Desk, i: u64) -> f32 { d.sides(vial.desk.Pick { lane: .Clips, i }).0 }
+priv fn starts(d: vial.desk.Desk) -> Vec<f64> { [c.at.a for c in d.edit.clips] }
+
+test "a clip dragged past its neighbours changes places with them, in one step" {
+    provide { lens.Host.Memory } {
+        let d = in_three()
+        send(mut d, .Go(3.0))
+        // It covers half of the second, and not of the third.
+        drag(mut d, .Clips, 5.0, 17.0)
+        assert starts(d) == [10.0, 0.0, 30.0] && d.pick == .Some(vial.desk.Pick { lane: .Clips, i: 1 })
+        // What lies on it and the playhead went along.
+        assert d.edit.out_span(d.edit.zooms[0].at) == reel.Span { a: 22.0, b: 25.0 }
+        assert close(d.at, 23.0)
+        assert d.wishes.len() == 1
+        rest(mut d)
+        drag(mut d, .Clips, 25.0, 59.0)
+        assert starts(d) == [10.0, 30.0, 0.0]
+        rest(mut d)
+        drag(mut d, .Clips, 55.0, 0.0)
+        assert starts(d) == [0.0, 10.0, 30.0]
+        for _ in 0..3 { send(mut d, .Undo) }
+        assert starts(d) == [0.0, 10.0, 30.0]
+        send(mut d, .Redo)
+        assert starts(d) == [10.0, 0.0, 30.0]
+    }
+}
+
+test "a carried clip stays under the hand while the others glide to make room" {
+    provide { lens.Host.Memory } {
+        let d = in_three()
+        let y = d.lane_y(.Clips) + 5.0
+        let (from, third) = (d.axis.x(5.0), d.x(30.0))
+        send(mut d, .Line { touch: .Move, x: from, y })
+        send(mut d, .Line { touch: .Down, x: from, y })
+        send(mut d, .Line { touch: .Move, x: d.axis.x(17.0), y })
+        assert (under(d, 1) - d.axis.x(12.0)).abs() < 0.1
+        // The second has not moved yet, and is where it belongs half a second later.
+        assert (under(d, 0) - d.axis.x(10.0)).abs() < 0.1
+        rest(mut d)
+        assert (under(d, 0) - d.axis.x(0.0)).abs() < 0.1 && (under(d, 1) - d.axis.x(12.0)).abs() < 0.1 && (under(d, 2) - third).abs() < 0.1
+        send(mut d, .Line { touch: .Up, x: d.axis.x(17.0), y })
+        assert (under(d, 1) - d.axis.x(12.0)).abs() < 0.1
+        rest(mut d)
+        assert (under(d, 1) - d.axis.x(20.0)).abs() < 0.1 && d.slide.ways.is_empty()
+        d.tick(20.0)
+        assert d.beat() == 0 || d.strip.waiting(d.now)
+    }
+}
+
+test "Escape puts a carried clip back, and a click on a clip still goes there" {
+    provide { lens.Host.Memory } {
+        let d = in_three()
+        let before = d.edit.clone()
+        let y = d.lane_y(.Clips) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(5.0), y })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(5.0), y })
+        send(mut d, .Line { touch: .Move, x: d.axis.x(50.0), y })
+        assert starts(d) == [10.0, 30.0, 0.0]
+        send(mut d, .Escape)
+        send(mut d, .Line { touch: .Up, x: d.axis.x(50.0), y })
+        assert d.edit == before && d.wishes.is_empty() && d.slide.held is .None
+        click(mut d, .Clips, 20.0)
+        assert close(d.at, 20.0) && d.pick == .Some(vial.desk.Pick { lane: .Clips, i: 1 }) && d.wishes.is_empty()
+    }
+}
+
+test "a clip steps past its neighbour with the arrow keys, and no further than the end" {
+    provide { lens.Host.Memory } {
+        let d = in_three()
+        send(mut d, .Take(vial.desk.Pick { lane: .Clips, i: 0 }))
+        for _ in 0..3 { send(mut d, .Nudge { part: .Body, by: 0.1 }) }
+        assert starts(d) == [10.0, 30.0, 0.0] && d.wishes.len() == 2
+        send(mut d, .Nudge { part: .Body, by: -0.1 })
+        assert starts(d) == [10.0, 0.0, 30.0]
+    }
+}
+
+test "the end of a zoom stops where the video goes on with another part" {
+    provide { lens.Host.Memory } {
+        let d = in_three()
+        drag(mut d, .Clips, 5.0, 17.0)
+        rest(mut d)
+        // The zoom ends at 25 now, and its part at 30.
+        drag(mut d, .Zooms, 24.95, 45.0)
+        assert d.edit.zooms[0].at == reel.Span { a: 2.0, b: 10.0 }
+        drag(mut d, .Zooms, 26.0, 44.0)
+        assert d.edit.zooms[0].at.a >= 30.0
+    }
+}
