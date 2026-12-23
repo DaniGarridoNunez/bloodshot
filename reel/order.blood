@@ -100,13 +100,15 @@ fn Edit.part(mut e: reel.Edit) {
     for c in e.scenes { for at in parts_of(e, all, c.at) { if at.b - at.a >= reel.MIN_SPAN { scenes.push(reel.Scene { at, ..c }) } } }
     let covers: Vec<reel.Cover> = []
     for c in e.covers {
+        // One that lies in a cut has nothing to grow into, and would leave the place where it is needed once more.
+        if !all.any({ s => seen_in(e, s, c.at) }) { covers.push(c); continue }
         for at in parts_of(e, all, c.at) {
             // What hides something must not go because it is short. It may lie over others, so it grows.
             let s = stretch_of(e, at)
             // Nor may it lose what is cut out now and may come back.
             let at = reel.Span { a: std.f64.min(at.a, std.f64.max(c.at.a, s.from)), b: std.f64.max(at.b, std.f64.min(c.at.b, s.to)) }
             let (lo, hi) = (e.clips[s.first].at.a, e.clips[s.end - 1].at.b)
-            let a = if at.b - at.a < LEAST { std.f64.max(std.f64.min(at.a, hi - LEAST), lo) } else { at.a }
+            let a = if at.b - at.a < LEAST { std.f64.min(at.a, std.f64.max(hi - LEAST, lo)) } else { at.a }
             covers.push(reel.Cover { at: reel.Span { a, b: std.f64.max(at.b, std.f64.min(a + LEAST, hi)) }, ..c })
         }
     }
