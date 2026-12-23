@@ -2,6 +2,7 @@
 namespace vial.desk
 
 fn draw_stage(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    if d.crop.on { draw_crop(d, mut v); return }
     let r = d.picture()
     vial.kit.at(mut v, "stage", 0, r) { mut v =>
         let size = ui.Size { w: r.w, h: r.h }

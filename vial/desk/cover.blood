@@ -53,7 +53,8 @@ fn Desk.box_at(d: vial.desk.Desk, x: f32, y: f32) -> Option<vial.desk.Held> {
     .None
 }
 priv fn Desk.shows(d: vial.desk.Desk, i: u64, now: f64) -> bool {
-    now >= d.edit.covers[i].at.a && now < d.edit.covers[i].at.b && d.on_screen()
+    let (c, k) = (d.edit.covers[i], d.edit.crop)
+    now >= c.at.a && now < c.at.b && d.on_screen() && c.x < k.x + k.w && c.x + c.w > k.x && c.y < k.y + k.h && c.y + c.h > k.y
 }
 /// Whether the camera fills the picture, so that nothing of the recording shows.
 priv fn behind(f: reel.Frame) -> bool { f.cam_alpha > 0.5 && f.cam_w > 0.98 && f.cam_h > 0.98 }
@@ -208,7 +209,7 @@ fn draw_boxes(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 }
 
 /// How round the host draws a cover, in points. See `lay_covers` in lens/mac/ink.m.
-priv fn corner(d: vial.desk.Desk, r: ui.Rect) -> f32 { 0.012 * d.window().h * r.h }
+priv fn corner(d: vial.desk.Desk, r: ui.Rect) -> f32 { 0.012 * d.window().h * d.edit.crop.h * r.h }
 
 priv fn frame(mut v: ui.View<vial.desk.Msg>, k: u64, b: ui.Rect, radius: f32, ink: f32) {
     let round = std.num.min<f32>(radius, std.num.min<f32>(b.w, b.h) / 2.0)

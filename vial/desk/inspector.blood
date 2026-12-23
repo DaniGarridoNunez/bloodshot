@@ -145,6 +145,8 @@ priv fn backdrop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     vial.kit.heading(mut v, "shape", "Shape")
     let shapes: Vec<vial.desk.Choice> = [.Aspect(.Auto), .Aspect(.Wide), .Aspect(.Classic), .Aspect(.Square), .Aspect(.Tall)]
     choose(mut v, "aspect", [seg("", "Auto"), seg("", "16:9"), seg("", "4:3"), seg("", "1:1"), seg("", "9:16")], match look.aspect { .Auto => 0, .Wide => 1, .Classic => 2, .Square => 3, .Tall => 4 }, shapes)
+    let (w, h) = d.edit.crop.pixels(d.take)
+    deed(mut v, "crop", "crop", if d.crop.open { "Done" } else if d.edit.crop.whole() { "Crop" } else { "Crop, $w × $h" }, .Crop(.Toggle))
     looks(d, mut v)
 }
 

@@ -269,17 +269,20 @@ priv fn clip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, r: ui.Rec
         let none = vial.kit.white(0.0)
         v.stack("film", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: ROUND, clip_children: true, bg: .Some(vial.kit.white(0.09)) }) }) { mut v =>
             v.decorative()
-            let tile = std.num.max<f32>(CLIP_H * d.strip.w.to_f32() / TALL.to_f32(), 8.0)
+            // Each picture is of the whole screen, and as large as makes the crop fill its tile.
+            let k = d.edit.crop
+            let all = ui.Size { w: CLIP_H / k.h * d.strip.w.to_f32() / TALL.to_f32(), h: CLIP_H / k.h }
+            let tile = std.num.max<f32>(all.w * k.w, 8.0)
             let first = ((r.x - a) / tile).floor()
             let lead = first * tile - (r.x - a)
             let n = ((r.w - lead) / tile).to_u64() + 1
             vial.kit.at(mut v, "tiles", 0, ui.Rect.new(lead, 0.0, tile * n.to_f32(), CLIP_H)) { mut v =>
                 v.row("row", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                    for k in 0..n {
-                        let t = c.at.a + ((first + k.to_f32() + 0.5) * tile).to_f64() * rate
-                        v.stack_ix(k, ui.Box { w: .Fixed { pt: tile }, h: .Fill }) { mut v =>
+                    for i in 0..n {
+                        let t = c.at.a + ((first + i.to_f32() + 0.5) * tile).to_f64() * rate
+                        v.stack_ix(i, ui.Box { w: .Fixed { pt: tile }, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                             let picture = d.strip.near(std.num.min<f64>(t, c.at.b), d.take.duration)
-                            if picture != ui.ImageId.none() { v.image("i", ui.Size { w: tile, h: CLIP_H }, picture) }
+                            if picture != ui.ImageId.none() { vial.kit.at(mut v, "i", 0, ui.Rect.new(-k.x * all.w, -k.y * all.h, all.w, all.h)) { mut v => v.image("p", all, picture) } }
                         }
                     }
                 }

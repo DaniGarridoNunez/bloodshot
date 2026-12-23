@@ -1,0 +1,265 @@
+namespace vial.desk
+
+/// Presses at one place of the whole recorded picture, in shares of it, goes to another in steps and lets go.
+priv fn pull_frame(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32, free: bool = false) needs { lens.Host } {
+    let (t, r) = (d.table(), d.room().stage)
+    let (ax, ay) = (t.x - r.x + x0 * t.w, t.y - r.y + y0 * t.h)
+    let (bx, by) = (t.x - r.x + x1 * t.w, t.y - r.y + y1 * t.h)
+    send(mut d, .Crop(.Touch { touch: .Move, x: ax, y: ay, free }))
+    send(mut d, .Crop(.Touch { touch: .Down, x: ax, y: ay, free }))
+    for i in 1..11 { let k = i.to_f32() / 10.0; send(mut d, .Crop(.Touch { touch: .Move, x: ax + (bx - ax) * k, y: ay + (by - ay) * k, free })) }
+    send(mut d, .Crop(.Touch { touch: .Up, x: bx, y: by, free }))
+}
+
+/// Waits until nothing moves.
+priv fn rest(mut d: vial.desk.Desk) needs { lens.Host } { for _ in 0..120 { d.tick(d.now + 1.0 / 60.0) } }
+
+/// In the middle of a visit, with all of the picture in view.
+priv fn visit(mut d: vial.desk.Desk) needs { lens.Host } {
+    send(mut d, .Crop(.Toggle))
+    rest(mut d)
+}
+
+priv fn is_at(c: reel.Crop, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+    (c.x - x0).abs() < 0.002 && (c.y - y0).abs() < 0.002 && (c.x + c.w - x1).abs() < 0.002 && (c.y + c.h - y1).abs() < 0.002
+}
+
+test "a visit to the crop is one step, whatever the hand did in it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        visit(mut d)
+        // Whoever drags in the whole picture draws a frame, then pulls a side and a corner of it, then moves it.
+        pull_frame(mut d, 0.2, 0.3, 0.6, 0.7)
+        assert is_at(d.crop.box, 0.2, 0.3, 0.6, 0.7)
+        pull_frame(mut d, 0.6, 0.45, 0.7, 0.2)
+        assert is_at(d.crop.box, 0.2, 0.3, 0.7, 0.7)
+        pull_frame(mut d, 0.2, 0.3, 0.3, 0.4)
+        assert is_at(d.crop.box, 0.3, 0.4, 0.7, 0.7)
+        pull_frame(mut d, 0.45, 0.6, 0.35, 0.55)
+        assert is_at(d.crop.box, 0.2, 0.35, 0.6, 0.65)
+        assert d.edit == before && d.wishes.is_empty()
+        send(mut d, .Crop(.Accept))
+        assert is_at(d.edit.crop, 0.2, 0.35, 0.6, 0.65) && d.wishes.len() == 1
+        rest(mut d)
+        assert !d.crop.on
+        send(mut d, .Undo)
+        assert d.edit == before
+        send(mut d, .Redo)
+        assert is_at(d.edit.crop, 0.2, 0.35, 0.6, 0.65)
+    }
+}
+
+test "Escape gives up a drag first and then the visit" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        visit(mut d)
+        pull_frame(mut d, 0.2, 0.2, 0.8, 0.8)
+        let was = d.crop.box
+        let (t, r) = (d.table(), d.room().stage)
+        let at = (t.x - r.x + 0.5 * t.w, t.y - r.y + 0.5 * t.h)
+        send(mut d, .Crop(.Touch { touch: .Down, x: at.0, y: at.1, free: false }))
+        send(mut d, .Crop(.Touch { touch: .Move, x: at.0 + 50.0, y: at.1, free: false }))
+        assert d.crop.box != was
+        send(mut d, .Escape)
+        assert d.crop.open && d.crop.box == was
+        send(mut d, .Escape)
+        assert !d.crop.open
+        rest(mut d)
+        assert !d.crop.on && d.edit == before && d.wishes.is_empty()
+    }
+}
+
+test "a drag outside the frame draws a new one, a click changes nothing, and one button brings everything back" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        visit(mut d)
+        pull_frame(mut d, 0.1, 0.1, 0.4, 0.4)
+        pull_frame(mut d, 0.9, 0.9, 0.6, 0.5)
+        assert is_at(d.crop.box, 0.6, 0.5, 0.9, 0.9)
+        pull_frame(mut d, 0.2, 0.2, 0.2, 0.2)
+        assert is_at(d.crop.box, 0.6, 0.5, 0.9, 0.9)
+        send(mut d, .Undo)
+        assert d.crop.box.whole() && d.crop.open
+        pull_frame(mut d, 0.1, 0.1, 0.4, 0.4)
+        send(mut d, .Crop(.Whole))
+        assert d.crop.box.whole()
+        // The corners lie on the edge of the picture and can be taken from outside of it.
+        pull_frame(mut d, -0.01, -0.01, 0.24, 0.24)
+        assert is_at(d.crop.box, 0.25, 0.25, 1.0, 1.0)
+    }
+}
+
+test "a side settles just inside a line that runs along it, and on none with Command held" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        // Pixel 577 of 2880 and pixel 1440, and a line far below the frame.
+        lens.Fake.world({ mut w => { w.edges = [
+            lens.Edge { at: 577.0 / 2880.0, from: 0.1, to: 0.9, upright: 1 }
+            lens.Edge { at: 0.5, from: 0.1, to: 0.9, upright: 1 }
+            lens.Edge { at: 0.3, from: 0.95, to: 1.0, upright: 1 }
+        ] } })
+        visit(mut d)
+        pull_frame(mut d, 0.196, 0.2, 0.503, 0.8)
+        let (x, w) = ((d.crop.box.x * 2880.0).round(), (d.crop.box.w * 2880.0).round())
+        // On the next even pixel, so nothing of pixel 576 shows.
+        assert x == 578.0 && x + w == 1440.0
+        assert is_at(d.crop.box, x / 2880.0, 0.2, 0.5, 0.8)
+        // A line that only meets the corner of the frame is no reason to stop.
+        pull_frame(mut d, x / 2880.0, 0.5, 0.302, 0.5)
+        assert is_at(d.crop.box, 0.302, 0.2, 0.5, 0.8)
+        send(mut d, .Crop(.Whole))
+        pull_frame(mut d, 0.196, 0.2, 0.503, 0.8, true)
+        assert is_at(d.crop.box, 0.196, 0.2, 0.503, 0.8)
+        // Moved, it keeps its size and the nearer side settles.
+        let size = (d.crop.box.w, d.crop.box.h)
+        pull_frame(mut d, 0.3, 0.5, 0.305, 0.5)
+        assert (d.crop.box.x * 2880.0).round() == 578.0
+        assert (d.crop.box.w - size.0).abs() < 1e-5 && (d.crop.box.h - size.1).abs() < 1e-5
+    }
+}
+
+test "wherever a hand goes, the side it does not hold stays" (seed: u64) {
+    provide { lens.Host.Memory } {
+        let r = std.rand.seeded(seed)
+        let d = desk()
+        visit(mut d)
+        pull_frame(mut d, 0.3, 0.3, 0.7, 0.7, true)
+        let was = d.crop.box
+        let (x, y) = (r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2))
+        pull_frame(mut d, 0.3, 0.5, x, y, true)
+        let b = d.crop.box
+        assert b.y == was.y && b.h == was.h && b.x >= 0.0 && b.x + b.w <= 1.0
+        let (w, _) = b.pixels(d.take)
+        assert w >= reel.MIN_CROP
+        let right = was.x + was.w
+        assert (b.x + b.w - right).abs() < 1e-5 || (b.x - right).abs() < 1e-5
+    }
+}
+
+test "playing and going through the video stay in the visit, and anything else accepts it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        visit(mut d)
+        pull_frame(mut d, 0.1, 0.1, 0.5, 0.5)
+        send(mut d, .Go(20.0))
+        send(mut d, .Line { touch: .Down, x: d.axis.x(30.0), y: d.lane_y(.Clips) + 20.0 })
+        send(mut d, .Line { touch: .Up, x: d.axis.x(30.0), y: d.lane_y(.Clips) + 20.0 })
+        send(mut d, .Play)
+        send(mut d, .Play)
+        assert d.crop.open && d.edit.crop.whole() && close(d.at, 30.0)
+        send(mut d, .Crop(.Nudge { x: 20.0, y: -2000.0 }))
+        assert is_at(d.crop.box, 0.1 + 20.0 / 2880.0, 0.0, 0.5 + 20.0 / 2880.0, 0.4)
+        send(mut d, .Choose(.Aspect(.Wide)))
+        assert !d.crop.open && !d.edit.crop.whole() && d.edit.look.aspect == .Wide
+        // Two things were done, so there are two to take back.
+        send(mut d, .Undo)
+        assert !d.edit.crop.whole() && d.edit.look.aspect == .Auto
+        send(mut d, .Undo)
+        assert d.edit.crop.whole()
+    }
+}
+
+test "the picture glides from where it lies in the video to all of it and back, without a jump" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.edit.crop = reel.Crop.between(d.take, 0.25, 0.25, 0.75, 0.75)
+        // In the middle of a zoom.
+        send(mut d, .Go(12.0))
+        rest(mut d)
+        let start = d.spread()
+        let (p, seen) = (d.picture(), d.window())
+        assert (start.x - p.x - seen.x * p.w).abs() < 0.01 && start.w > d.table().w
+        send(mut d, .Crop(.Toggle))
+        let was = start
+        for i in 0..150 {
+            // Turns round half way, and comes back.
+            if i == 32 || i == 38 { send(mut d, .Crop(.Toggle)) }
+            d.tick(d.now + 1.0 / 60.0)
+            let now = d.spread()
+            assert (now.x - was.x).abs() < start.w * 0.13 && (now.w - was.w).abs() < start.w * 0.13
+            was = now
+        }
+        assert d.spread() == d.table()
+        send(mut d, .Escape)
+        rest(mut d)
+        assert !d.crop.on && d.spread() == start
+    }
+}
+
+test "what a hand does on the video lands on the recorded picture through the crop" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.edit.zooms = []
+        d.edit.crop = reel.Crop.between(d.take, 0.5, 0.0, 1.0, 0.5)
+        d.edit.look.pad = 0.0
+        rest(mut d)
+        // The middle of the stage is the middle of the crop.
+        send(mut d, .Mark)
+        send(mut d, .Stage { touch: .Down, x: 0.5, y: 0.5 })
+        send(mut d, .Stage { touch: .Move, x: 0.75, y: 0.75 })
+        send(mut d, .Stage { touch: .Up, x: 0.75, y: 0.75 })
+        let c = d.edit.covers[0]
+        assert is_at(reel.Crop { x: c.x, y: c.y, w: c.w, h: c.h }, 0.75, 0.25, 0.875, 0.375)
+        rest(mut d)
+        // The host is told where that lies in what shows.
+        lens.Fake.world({ mut w => assert (w.veils[0].x - 0.5).abs() < 0.002 && (w.veils[0].w - 0.25).abs() < 0.002 })
+        // What is cut away cannot be touched on the video.
+        d.edit.crop = reel.Crop.between(d.take, 0.0, 0.5, 0.5, 1.0)
+        send(mut d, .Take(vial.desk.Pick { lane: .Covers, i: 0 }))
+        for i in 0..20 { for k in 0..20 { assert d.box_at(i.to_f32() / 20.0, k.to_f32() / 20.0) is .None } }
+    }
+}
+
+test "the export has the size of what shows" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.edit.crop = reel.Crop.between(d.take, 0.0, 0.0, 0.5, 1.0)
+        d.ship.size = 1080
+        assert d.pixels() == (1080, 1350)
+        d.edit.crop = reel.Crop.between(d.take, 0.0, 0.0, 500.0 / 2880.0, 300.0 / 1800.0)
+        assert d.sizes().contains(300)
+        d.ship.size = 300
+        assert d.pixels() == (500, 300)
+    }
+}
+
+test "a camera in its corner stays there, and one beside a phone stays beside it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let gap = (1.0 - d.edit.camera.x) * d.aspect()
+        visit(mut d)
+        pull_frame(mut d, 1.0, 0.45, 0.4, 0.45)
+        send(mut d, .Crop(.Accept))
+        assert d.aspect() < 0.7 && ((1.0 - d.edit.camera.x) * d.aspect() - gap).abs() < 0.001
+
+        let take = reel.Take { w: 1178, h: 2556, scale: 3.0, source: .Phone, ..take_of() }
+        let e = reel.Edit.fresh(take, [])
+        e.step_beside(take)
+        let p = vial.desk.Desk.open("/p.vial", take, [], e)
+        p.tick(1.0)
+        // Without its lower half the screen is larger and leaves less room at its side.
+        visit(mut p)
+        pull_frame(mut p, 0.5, 1.0, 0.5, 0.6)
+        send(mut p, .Crop(.Accept))
+        let b = p.edit.camera
+        let want = p.edit.clone()
+        want.step_beside(take.through(p.edit.crop))
+        assert b.x > e.camera.x && b == want.camera
+        let shown = reel.style(take, p.edit).card.to_array()
+        let half = p.cam_size().0 / p.aspect() / 2.0
+        assert b.x - half > shown[0] + shown[2]
+    }
+}
+
+test "what is hidden is hidden while the crop is chosen" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.edit.covers = [reel.Cover { at: reel.Span { a: 0.0, b: 60.0 }, kind: .Blur, x: 0.1, y: 0.2, w: 0.3, h: 0.1 }, reel.Cover { at: reel.Span { a: 0.0, b: 60.0 }, kind: .Light, x: 0.5, y: 0.2, w: 0.3, h: 0.1 }]
+        d.edit.crop = reel.Crop.between(d.take, 0.0, 0.0, 0.5, 1.0)
+        visit(mut d)
+        let _ = d.textures()
+        lens.Fake.world({ mut w => assert w.kept_hidden.len() == 1 && w.kept_hidden[0].x == 0.1 && w.kept_hidden[0].w == 0.3 && w.kept_hidden[0].kind == lens.VEIL_HIDE })
+    }
+}

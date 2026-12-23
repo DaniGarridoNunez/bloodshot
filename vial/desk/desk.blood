@@ -99,6 +99,7 @@ pub enum Msg {
     Fit
 
     Ship(vial.desk.ShipMsg)
+    Crop(vial.desk.CropMsg)
 }
 
 /// Something only the app can do.
@@ -190,6 +191,8 @@ pub struct Desk {
     hover: vial.desk.Hover = vial.desk.Hover {}
     /// What a press on the picture would take hold of, while the pointer is over it.
     near: Option<vial.desk.Held> = .None
+    /// Which part of the recorded picture shows is being chosen.
+    crop: vial.desk.Cropping = vial.desk.Cropping {}
     /// The panel with all shortcuts is open.
     keys: bool = false
     /// The next press on the picture begins a cover.
@@ -273,7 +276,7 @@ pub fn Desk.pane(d: vial.desk.Desk) -> vial.kit.Pane<()> {
 
 fn Desk.room(d: vial.desk.Desk) -> vial.desk.Room { d.room_with(d.deep.x.to_f32()) }
 priv fn Desk.room_with(d: vial.desk.Desk, covers: f32) -> vial.desk.Room { vial.desk.Room.of(d.w, d.h, covers + if d.take.cam_w > 0 { 1.0 } else { 0.0 }) }
-fn Desk.picture(d: vial.desk.Desk) -> ui.Rect { vial.desk.fit(d.room().stage, reel.aspect(d.take, d.edit.look)) }
+fn Desk.picture(d: vial.desk.Desk) -> ui.Rect { vial.desk.fit(d.room().stage, d.aspect()) }
 /// How much of the lane for covers there should be. It waits for the first box to be let go, so that
 /// the picture holds still under the hand.
 fn Desk.depth(d: vial.desk.Desk) -> f64 { if d.edit.covers.is_empty() { 0.0 } else if d.grip is .Some(_) { d.deep.x.round() } else { 1.0 } }
@@ -409,6 +412,7 @@ priv fn shorter(seconds: f64) -> str {
 
 fn Desk.escape(mut d: vial.desk.Desk) {
     if d.grip is .Some(_) { d.cancel() }
+    else if d.crop.open { d.crop_escape() }
     else if d.marking { d.marking = false }
     else if d.ship.open { d.ship.open = false }
     else if d.reading() { d.prose.pick = .None }
@@ -418,6 +422,7 @@ fn Desk.escape(mut d: vial.desk.Desk) {
 /// Ends what a hand or the keyboard is in the middle of, and keeps it.
 priv fn Desk.finish(mut d: vial.desk.Desk) needs { lens.Host } {
     d.type_end(true)
+    if d.crop.open { d.crop_accept() }
     // A press that went nowhere yet is no click.
     if d.grip is .Some(g) { if g.moved || g.held is .Aim { d.release() } else { d.cancel() } }
     if d.changing { d.keep() }
@@ -468,6 +473,7 @@ priv fn Desk.kept(mut d: vial.desk.Desk, ok: bool) needs { lens.Host } {
 pub fn Msg.stays(m: vial.desk.Msg) -> bool {
     match m {
         .Close | .Quit | .CloseAnyway | .Kept(_) | .Sized { .. } | .Prose(.Hand { touch: .Move | .Leave, .. }) | .Line { touch: .Move | .Leave, .. } | .Stage { touch: .Move | .Leave, .. } => false
+        .Crop(.Touch { touch: .Move | .Leave, .. }) => false
         _ => true
     }
 }
@@ -476,6 +482,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = false }
     if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
+    if d.crop.open && !d.crop_stays(m) { d.crop_accept() }
     match move m {
         .Stroke(b) => {
             let m = b.get()
@@ -511,7 +518,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         }
         .Find => d.find()
         .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
-        .Undo => d.travel(true)
+        .Undo => if !d.crop_undo() { d.travel(true) }
         .Redo => d.travel(false)
         .Escape => d.escape()
         .Take(p) => { d.pick = .Some(p); d.glance(p) }
@@ -542,6 +549,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Scale { by, x } => d.zoom_axis(by, x)
         .Fit => d.reframe(true)
         .Ship(s) => { d.shipping(s); c.focus(ui.Id.none()) }
+        .Crop(m) => { d.cropping(m); if !(m is .Touch { .. }) { c.focus(ui.Id.none()) } }
         .Prose(m) => {
             if m is .Correct(field) { c.after(std.time.millis(1), .Caret(field)) }
             d.prosing(move m)
@@ -571,7 +579,7 @@ priv fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
 
 /// All of `e` that `reel.bake` looks at.
 priv fn moves(e: reel.Edit) -> reel.Edit {
-    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: reel.Camera { tone: reel.Tone {}, ..e.camera }, motion: e.motion, look: reel.Look {
+    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: reel.Camera { tone: reel.Tone {}, ..e.camera }, motion: e.motion, crop: e.crop, look: reel.Look {
         aspect: e.look.aspect, pad: e.look.pad
         // Side by side the camera has the corners of the screen.
         radius: if e.scenes.any({ s => s.shot == .Side }) { e.look.radius } else { 0.0 }
@@ -614,14 +622,14 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
     let e = d.shown(flat)
     if all || e != d.sent {
         if all { d.bake(e) } else if moves(e) != moves(d.sent) { if d.changing { d.bake_near(e) } else { d.bake(e) } }
-        if all || e.look != d.sent.look || e.pointer != d.sent.pointer || e.camera != d.sent.camera || e.motion != d.sent.motion {
+        if all || e.look != d.sent.look || e.pointer != d.sent.pointer || e.camera != d.sent.camera || e.motion != d.sent.motion || e.crop != d.sent.crop {
             if all || e.look.backdrop != d.sent.look.backdrop {
                 lens.Host.backdrop(if e.look.backdrop is .Image(path) { path.clone() } else { "" })
             }
             lens.Host.style(reel.style(d.take, e))
         }
-        if all || e.covers != d.sent.covers {
-            let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: match c.kind { .Blur => lens.VEIL_HIDE, .Light => lens.VEIL_LIGHT, .Loupe => lens.VEIL_LOUPE } } for c in e.covers]
+        if all || e.covers != d.sent.covers || e.crop != d.sent.crop {
+            let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: match c.kind { .Blur => lens.VEIL_HIDE, .Light => lens.VEIL_LIGHT, .Loupe => lens.VEIL_LOUPE } } for c in e.through(d.take).covers]
             lens.Host.veils(veils)
         }
         if e.clips != d.sent.clips { d.prose.recount(e) }
@@ -653,7 +661,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
-    if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
+    if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 || d.crop_moves() { 8 }
     else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) { 60 }
     else { 0 }
 }
@@ -675,6 +683,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
         if d.follow { d.reveal() }
     }
     d.drift(dt)
+    d.crop_drift(dt)
     d.read_along(dt)
     if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }
     d.strip.listen(now)
@@ -724,10 +733,15 @@ pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs {
     let r = vial.desk.fit(d.room_with(d.depth().to_f32()).stage, d.aspect())
     let px: f32 = d.scale
     let buffer = lens.Host.preview((r.w * px).to_u32() & ~1u32, (r.h * px).to_u32() & ~1u32)
-    if buffer == 0 { return [] }
-    d.awake = if d.live { std.num.max<f64>(d.awake, d.now + 0.25) } else { d.now + 0.5 }
-    d.live = true
-    [vial.kit.Texture { win: (), slot: PREVIEW, buffer }]
+    let out: Vec<vial.kit.Texture<()>> = []
+    if buffer != 0 {
+        d.awake = if d.live { std.num.max<f64>(d.awake, d.now + 0.25) } else { d.now + 0.5 }
+        d.live = true
+        if !d.crop.open { d.crop.until = 0.0 }
+        out.push(vial.kit.Texture { win: (), slot: PREVIEW, buffer })
+    }
+    if d.crop.on { if d.whole_picture() is .Some(t) { out.push(t) } }
+    out
 }
 
 /// Small pictures to upload this turn: the backdrops first, then the filmstrip as it gets ready.

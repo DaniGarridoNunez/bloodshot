@@ -29,7 +29,8 @@ priv const SETTLE: f32 = 9.0
 /// Between a settled camera and the edge of the picture.
 priv const MARGIN: f32 = 0.045
 
-fn Desk.aspect(d: vial.desk.Desk) -> f32 { reel.aspect(d.take, d.edit.look) }
+/// Of the canvas, width divided by height.
+fn Desk.aspect(d: vial.desk.Desk) -> f32 { reel.aspect(d.take.through(d.edit.crop), d.edit.look) }
 
 /// The frame shown now.
 fn Desk.frame(d: vial.desk.Desk) -> Option<reel.Frame> {
@@ -95,14 +96,16 @@ priv fn keep_side(at: f32, size: f32, room: f32, now: f32, now_room: f32) -> f32
 /// After the camera or the picture changed shape or size.
 fn Desk.hug(mut d: vial.desk.Desk) {
     let (was, c) = (d.old.camera, d.edit.camera)
-    if was.size == c.size && was.shape == c.shape && d.old.look.aspect == d.edit.look.aspect { return }
-    d.edit.camera = keep_place(was, reel.aspect(d.take, d.old.look), c, d.aspect())
+    if was.size == c.size && was.shape == c.shape && d.old.look.aspect == d.edit.look.aspect && d.old.crop == d.edit.crop { return }
+    d.edit.camera = keep_place(was, reel.aspect(d.take.through(d.old.crop), d.old.look), c, d.aspect())
 }
 
-/// The recorded picture inside the canvas: x, y, w, h, each 0..1.
+/// The recorded picture on the canvas: x, y, w, h, where 0..1 is on it. All of it, also what a crop cuts away,
+/// because the document counts in shares of all of it.
 fn Desk.card(d: vial.desk.Desk) -> ui.Rect {
-    let c = reel.style(d.take, d.edit).card
-    ui.Rect.new(std.simd.f32x4.lane(c, 0), std.simd.f32x4.lane(c, 1), std.simd.f32x4.lane(c, 2), std.simd.f32x4.lane(c, 3))
+    let (c, crop) = (reel.style(d.take, d.edit).card.to_array(), d.edit.crop)
+    let (w, h) = (c[2] / crop.w, c[3] / crop.h)
+    ui.Rect.new(c[0] - crop.x * w, c[1] - crop.y * h, w, h)
 }
 
 /// What the selected zoom will show: the middle and half the size of its view, 0..1 of the canvas.
@@ -233,10 +236,11 @@ fn Desk.fence(mut d: vial.desk.Desk) {
 fn Desk.gaze(d: vial.desk.Desk, z: reel.Zoom) -> reel.Focus {
     let now = d.edit.to_src(d.at)
     let t = if now >= z.at.a && now < z.at.b { now } else { z.at.a + 1.0 }
-    let (x, y): (f32, f32) = (0.5, 0.5)
+    let c = d.edit.crop
+    let (x, y) = (c.x + c.w / 2.0, c.y + c.h / 2.0)
     for ev in d.events {
         if ev.t > t { break }
-        if ev.x >= 0.0 && ev.x <= 1.0 && ev.y >= 0.0 && ev.y <= 1.0 { x = ev.x; y = ev.y }
+        if ev.x >= c.x && ev.x <= c.x + c.w && ev.y >= c.y && ev.y <= c.y + c.h { x = ev.x; y = ev.y }
     }
     .At { x, y }
 }

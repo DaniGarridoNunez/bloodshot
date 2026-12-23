@@ -29,6 +29,7 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     stroke(mut v, .Char { ch: 'z' }, none, .AddZoom)
     stroke(mut v, .Char { ch: 'c' }, none, .AddScene)
     stroke(mut v, .Char { ch: 'h' }, none, .Mark)
+    stroke(mut v, .Char { ch: 'r' }, none, .Crop(.Toggle))
     stroke(mut v, .Char { ch: 'f' }, none, .Fit)
     let head = d.axis.x(d.at)
     stroke(mut v, .Char { ch: '=' }, cmd, .Scale { by: 1.5, x: head })
@@ -48,10 +49,21 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     stroke(mut v, .Char { ch: '?' }, none, .Keys(true))
     stroke(mut v, .Char { ch: '?' }, shift, .Keys(true))
     let frame = 1.0 / FPS.to_f64()
-    stroke(mut v, .Left, none, .Step(-frame))
-    stroke(mut v, .Right, none, .Step(frame))
-    stroke(mut v, .Left, shift, .Step(-1.0))
-    stroke(mut v, .Right, shift, .Step(1.0))
+    if d.crop.open {
+        stroke(mut v, .Enter, none, .Crop(.Accept))
+        for mods in [none, shift] {
+            let by: f32 = if mods.shift { 20.0 } else { 2.0 }
+            stroke(mut v, .Left, mods, .Crop(.Nudge { x: -by, y: 0.0 }))
+            stroke(mut v, .Right, mods, .Crop(.Nudge { x: by, y: 0.0 }))
+            stroke(mut v, .Up, mods, .Crop(.Nudge { x: 0.0, y: -by }))
+            stroke(mut v, .Down, mods, .Crop(.Nudge { x: 0.0, y: by }))
+        }
+    } else {
+        stroke(mut v, .Left, none, .Step(-frame))
+        stroke(mut v, .Right, none, .Step(frame))
+        stroke(mut v, .Left, shift, .Step(-1.0))
+        stroke(mut v, .Right, shift, .Step(1.0))
+    }
     stroke(mut v, .Home, none, .Go(0.0))
     stroke(mut v, .End, none, .Go(d.edit.duration()))
     let opt = ui.Mods { opt: true }

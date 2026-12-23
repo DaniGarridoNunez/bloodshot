@@ -1,0 +1,482 @@
+/// Choosing which part of the recorded picture shows. The picture grows out of the video to all that was
+/// recorded, a hand puts a frame around what counts, and it goes back. The document hears of it once, at
+/// the end.
+namespace vial.desk
+
+/// The texture slot of the whole recorded picture.
+pub const WHOLE: u32 = 2u32
+
+@derive(Copy, Eq, Show)
+pub enum CropMsg {
+    /// Begins to choose, or accepts what is chosen.
+    Toggle
+    Accept
+    /// Takes all of the picture.
+    Whole
+    /// Points of the stage. `free` keeps the frame from settling on lines.
+    Touch { touch: vial.desk.Touch, x: f32, y: f32, free: bool }
+    /// Moves the frame by recorded pixels.
+    Nudge { x: f32, y: f32 }
+}
+
+/// What a hand has of the frame, for each axis: -1 is its first side, 1 its last and 0 neither.
+/// By neither on both it moves.
+@derive(Copy, Eq, Show)
+struct Sides {
+    x: f32
+    y: f32
+    /// It is a frame that the press begins.
+    fresh: bool = false
+}
+
+@derive(Copy)
+struct CropGrip {
+    sides: vial.desk.Sides
+    /// Where it was pressed, in shares of the picture.
+    x: f32
+    y: f32
+    /// What it pulls on, and what to go back to when the drag is given up.
+    from: reel.Crop
+    old: reel.Crop
+    moved: bool = false
+}
+
+/// All lengths are shares of the whole recorded picture.
+pub struct Cropping {
+    /// The picture is on its way to a hand, there, or on its way back.
+    on: bool = false
+    /// A hand may change it.
+    open: bool = false
+    box: reel.Crop = reel.Crop {}
+    /// 0 is the video, 1 the whole recorded picture.
+    way: vial.desk.Spring = vial.desk.Spring {}
+    grip: Option<vial.desk.CropGrip> = .None
+    near: Option<vial.desk.Sides> = .None
+    /// The lines on which the frame has settled.
+    on_x: Option<f32> = .None
+    on_y: Option<f32> = .None
+    lines: Vec<lens.Edge> = []
+    /// The host has handed the whole picture over.
+    there: bool = false
+    /// The way waits for a picture from the host, at most until then.
+    until: f64 = 0.0
+}
+
+/// Seconds the host has for a picture before the way goes on without.
+priv const PATIENT: f64 = 0.4
+/// Points between the whole picture and the edge of the stage, and below it, where the bar is.
+priv const AIR: f32 = 26.0
+priv const BELOW: f32 = 68.0
+/// Points around a side and around a corner that take hold of it.
+priv const SIDE_GRAB: f32 = 10.0
+priv const CORNER_GRAB: f32 = 18.0
+/// Points within which a side settles on a line.
+priv const MAGNET: f32 = 6.0
+
+/// Where the whole picture lies in the window while a hand chooses.
+fn Desk.table(d: vial.desk.Desk) -> ui.Rect {
+    let r = d.room().stage
+    vial.desk.fit(ui.Rect.new(r.x + AIR, r.y + AIR, r.w - AIR * 2.0, r.h - AIR - BELOW), d.take.w.to_f32() / d.take.h.to_f32())
+}
+
+/// Where it lies in the window in the video as it is now, most of it unseen.
+priv fn Desk.home(d: vial.desk.Desk) -> ui.Rect {
+    let (r, w) = (d.picture(), d.window())
+    ui.Rect.new(r.x + w.x * r.w, r.y + w.y * r.h, w.w * r.w, w.h * r.h)
+}
+
+/// Where it lies on the way between the two.
+fn Desk.spread(d: vial.desk.Desk) -> ui.Rect { between(d.home(), d.table(), d.crop.way.x.to_f32()) }
+
+priv fn between(a: ui.Rect, b: ui.Rect, t: f32) -> ui.Rect {
+    ui.Rect.new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t)
+}
+
+priv fn common(a: ui.Rect, b: ui.Rect) -> ui.Rect {
+    let (x, y) = (std.num.max<f32>(a.x, b.x), std.num.max<f32>(a.y, b.y))
+    ui.Rect.new(x, y, std.num.max<f32>(std.num.min<f32>(a.x + a.w, b.x + b.w) - x, 0.0), std.num.max<f32>(std.num.min<f32>(a.y + a.h, b.y + b.h) - y, 0.0))
+}
+
+/// `r` with its edges between two pixels of the screen.
+priv fn sharp(r: ui.Rect, scale: f32) -> ui.Rect {
+    let (x, y) = ((r.x * scale).round() / scale, (r.y * scale).round() / scale)
+    ui.Rect.new(x, y, (r.right() * scale).round() / scale - x, (r.bottom() * scale).round() / scale - y)
+}
+
+/// Share `c` of `r`.
+priv fn part_of(r: ui.Rect, c: ui.Rect) -> ui.Rect { ui.Rect.new(r.x + c.x * r.w, r.y + c.y * r.h, c.w * r.w, c.h * r.h) }
+priv fn rect_of(c: reel.Crop) -> ui.Rect { ui.Rect.new(c.x, c.y, c.w, c.h) }
+
+fn Desk.cropping(mut d: vial.desk.Desk, m: vial.desk.CropMsg) needs { lens.Host } {
+    match m {
+        .Toggle => if d.crop.open { d.crop_accept() } else { d.crop_begin() }
+        .Accept => d.crop_accept()
+        .Whole => d.crop.box = reel.Crop {}
+        .Touch { touch, x, y, free } => if d.crop.open { d.crop_touch(touch, x, y, free) }
+        .Nudge { x, y } => {
+            let (b, px, py) = (d.crop.box, d.take.w.to_f32(), d.take.h.to_f32())
+            let (dx, dy) = (std.num.clamp<f32>(x / px, -b.x, 1.0 - b.x - b.w), std.num.clamp<f32>(y / py, -b.y, 1.0 - b.y - b.h))
+            d.crop.box = reel.Crop.between(d.take, b.x + dx, b.y + dy, b.x + b.w + dx, b.y + b.h + dy)
+        }
+    }
+}
+
+priv fn Desk.crop_begin(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.playing { d.play(false) }
+    d.note = .None
+    d.crop.on = true
+    d.crop.open = true
+    d.crop.box = d.edit.crop
+    d.crop.until = d.now + PATIENT
+}
+
+/// Ends the visit and keeps what was chosen, as one step.
+fn Desk.crop_accept(mut d: vial.desk.Desk) needs { lens.Host } {
+    let c = d.crop.box
+    d.crop_leave()
+    if c == d.edit.crop { return }
+    d.begin()
+    let beside = d.stands_beside()
+    d.edit.recrop(d.take, d.events, c)
+    d.hug()
+    if beside { d.beside_again() }
+    // The automatic zooms are others now.
+    d.pick = .None
+    d.keep()
+    d.send(false)
+    // On the way back the video has to show what was chosen.
+    d.crop.until = d.now + PATIENT
+}
+
+/// Ends it, and what was chosen is gone.
+fn Desk.crop_leave(mut d: vial.desk.Desk) {
+    d.crop.open = false
+    d.crop.grip = .None
+    d.crop.near = .None
+    d.crop.on_x = .None
+    d.crop.on_y = .None
+    d.crop.until = 0.0
+}
+
+/// Escape gives up a drag, and otherwise the visit.
+fn Desk.crop_escape(mut d: vial.desk.Desk) {
+    if d.crop.grip is .Some(_) { d.crop_touch(.Cancel, 0.0, 0.0, false) } else { d.crop_leave() }
+}
+
+/// Undo during a visit takes back what the hand did in it. False when that was nothing.
+fn Desk.crop_undo(mut d: vial.desk.Desk) -> bool {
+    if !d.crop.open || d.crop.box == d.edit.crop { return false }
+    d.crop.box = d.edit.crop
+    true
+}
+
+/// Whether the visit goes on through `m`. Playing, looking around in time and saving do not end it. Whoever
+/// goes on to anything else has accepted what is chosen.
+fn Desk.crop_stays(d: vial.desk.Desk, m: vial.desk.Msg) -> bool {
+    match m {
+        .Crop(_) | .Stroke(_) | .Escape | .Play | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Keys(_) | .Prose(.Read(_) | .Wrote(_)) => true
+        .Undo => d.crop.box != d.edit.crop
+        .Line { touch: .Down, x, y } => d.hit(x, y) is .Nothing | .Ruler | .Block { pick: vial.desk.Pick { lane: .Clips, .. }, part: .Body }
+        .Line { .. } => true
+        _ => !m.stays()
+    }
+}
+
+/// Whether the camera stands where `Edit.step_beside` puts it.
+priv fn Desk.stands_beside(d: vial.desk.Desk) -> bool {
+    let (e, c) = (d.edit.clone(), d.edit.camera)
+    // It would stay where it is without room for it, so it has to come from somewhere else.
+    e.camera.x = if c.x < 0.5 { 0.49 } else { 0.51 }
+    e.step_beside(d.take.through(e.crop))
+    d.take.cam_w > 0 && (e.camera.x - c.x).abs() < 0.002 && (e.camera.y - c.y).abs() < 0.002
+}
+
+/// Puts it beside the picture that shows now, or in the corner where there is no room left.
+priv fn Desk.beside_again(mut d: vial.desk.Desk) {
+    let col: u64 = if d.edit.camera.x < 0.5 { 0 } else { 2 }
+    let (x, y) = d.place(col, 2)
+    d.edit.camera.x = x
+    d.edit.camera.y = y
+    d.edit.step_beside(d.take.through(d.edit.crop))
+}
+
+/// One step on the way in or out.
+fn Desk.crop_drift(mut d: vial.desk.Desk, dt: f64) needs { lens.Host } {
+    if !d.crop.on { return }
+    let waits = d.now < d.crop.until
+    if d.crop.open && waits && !d.crop.there { return }
+    let goal: f64 = if d.crop.open || waits { 1.0 } else { 0.0 }
+    d.crop.way = d.crop.way.toward(goal, dt)
+    if (d.crop.way.x - goal).abs() < 0.001 {
+        d.crop.way = vial.desk.Spring { x: goal }
+        d.crop.on = goal == 1.0
+    }
+    if !d.crop.open { return }
+    // Nobody sees the video now, so what was selected on it can go without a jump.
+    if d.crop.way.x > 0.99 && d.grip is .None { d.pick = .None }
+    let found: [lens.Edge; 64] = [lens.Edge { at: 0.0, from: 0.0, to: 0.0, upright: 0 }; 64]
+    let n = lens.Host.edges(mut found)
+    d.crop.lines = [found[i] for i in 0..n]
+}
+/// Whether anything still moves, or is waited for.
+fn Desk.crop_moves(d: vial.desk.Desk) -> bool { d.crop.on && (d.now < d.crop.until || d.crop.way.x != if d.crop.open { 1.0 } else { 0.0 }) }
+
+/// The whole picture, when the host has a new one. What is hidden is hidden here too.
+fn Desk.whole_picture(mut d: vial.desk.Desk) -> Option<vial.kit.Texture<()>> needs { lens.Host } {
+    let r = d.table()
+    let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: lens.VEIL_HIDE } for c in d.edit.covers if c.kind == .Blur]
+    let buffer = lens.Host.whole((r.w * d.scale).to_u32() & ~1u32, (r.h * d.scale).to_u32() & ~1u32, veils)
+    if buffer == 0 { return .None }
+    d.crop.there = true
+    d.awake = std.num.max<f64>(d.awake, d.now + 0.25)
+    .Some(vial.kit.Texture { win: (), slot: WHOLE, buffer })
+}
+
+// The hand.
+
+/// What a press at a point of the picture, in shares of it, would take hold of.
+priv fn Desk.crop_reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Sides {
+    let (t, b) = (d.table(), d.crop.box)
+    let (w, h) = (b.w * t.w, b.h * t.h)
+    let (px, py) = ((x - b.x) * t.w, (y - b.y) * t.h)
+    let corner = (end_near(px, w, CORNER_GRAB), end_near(py, h, CORNER_GRAB))
+    if corner.0 != 0.0 && corner.1 != 0.0 { return vial.desk.Sides { x: corner.0, y: corner.1 } }
+    let inside = px >= 0.0 && px <= w && py >= 0.0 && py <= h
+    let (sx, sy) = (end_near(px, w, SIDE_GRAB), end_near(py, h, SIDE_GRAB))
+    if sx != 0.0 && py >= 0.0 && py <= h { return vial.desk.Sides { x: sx, y: 0.0 } }
+    if sy != 0.0 && px >= 0.0 && px <= w { return vial.desk.Sides { x: 0.0, y: sy } }
+    // All of the picture cannot be moved, so whoever drags in it means to begin.
+    vial.desk.Sides { x: 0.0, y: 0.0, fresh: !inside || b.whole() }
+}
+/// Which end of something `long` points is within `grab` of `at`. The middle third of it stays free.
+priv fn end_near(at: f32, long: f32, grab: f32) -> f32 {
+    let within = std.num.min<f32>(grab, long / 3.0)
+    if at > -grab && at < within { -1.0 } else if at < long + grab && at > long - within { 1.0 } else { 0.0 }
+}
+
+priv fn Desk.crop_touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, px: f32, py: f32, free: bool) {
+    let (t, r) = (d.table(), d.room().stage)
+    let (x, y) = ((px + r.x - t.x) / t.w, (py + r.y - t.y) / t.h)
+    match touch {
+        .Down => {
+            let (sides, old) = (d.crop_reach(x, y), d.crop.box)
+            let from = if sides.fresh { reel.Crop { x: std.num.clamp<f32>(x, 0.0, 1.0), y: std.num.clamp<f32>(y, 0.0, 1.0), w: 0.0, h: 0.0 } } else { old }
+            if sides.fresh { sides.x = 1.0; sides.y = 1.0 }
+            d.crop.grip = .Some(vial.desk.CropGrip { sides, x, y, from, old })
+        }
+        .Move => match d.crop.grip {
+            .Some(g) => {
+                let moved = g.moved || (x - g.x).abs() * t.w > 3.0 || (y - g.y).abs() * t.h > 3.0
+                if !moved { return }
+                d.crop.grip = .Some(vial.desk.CropGrip { moved, ..g })
+                d.crop_pull(g, x - g.x, y - g.y, free)
+            }
+            .None => d.crop.near = .Some(d.crop_reach(x, y))
+        }
+        .Up | .Cancel => {
+            if d.crop.grip is .Some(g) { if touch is .Cancel { d.crop.box = g.old } }
+            d.crop.grip = .None
+            d.crop.on_x = .None
+            d.crop.on_y = .None
+            d.crop.near = if touch is .Up { .Some(d.crop_reach(x, y)) } else { .None }
+        }
+        .Leave => d.crop.near = .None
+    }
+}
+
+/// One axis of a frame in the hand: its two ends, which of them go along, and the line one has settled on.
+@derive(Copy)
+priv struct Pulled {
+    a: f32
+    b: f32
+    first: bool
+    last: bool
+    line: Option<f32> = .None
+}
+
+/// The hand has gone `dx, dy` since it took hold.
+priv fn Desk.crop_pull(mut d: vial.desk.Desk, g: vial.desk.CropGrip, dx: f32, dy: f32, free: bool) {
+    let (t, b, s) = (d.table(), g.from, g.sides)
+    let moves = s.x == 0.0 && s.y == 0.0
+    let x = if s.x == 0.0 && !moves { Pulled { a: b.x, b: b.x + b.w, first: false, last: false } } else { pull_ends(b.x, b.x + b.w, s.x, dx, d.take.w) }
+    let y = if s.y == 0.0 && !moves { Pulled { a: b.y, b: b.y + b.h, first: false, last: false } } else { pull_ends(b.y, b.y + b.h, s.y, dy, d.take.h) }
+    if s.fresh { x.first = true; x.last = true; y.first = true; y.last = true }
+    if !free {
+        let (raw_x, raw_y) = (x, y)
+        x = settle_ends(raw_x, moves, d.lines_by(1, raw_y), MAGNET / t.w, d.take.w)
+        y = settle_ends(raw_y, moves, d.lines_by(0, raw_x), MAGNET / t.h, d.take.h)
+    }
+    d.crop.on_x = x.line
+    d.crop.on_y = y.line
+    d.crop.box = reel.Crop.between(d.take, x.a, y.a, x.b, y.b)
+}
+
+/// The end on `side` goes along by `by`, past the other one if the hand does, and by neither both do. They
+/// stay on the picture and as far apart as a crop has to be.
+priv fn pull_ends(a: f32, b: f32, side: f32, by: f32, size: u32) -> Pulled {
+    if side == 0.0 {
+        let by = std.num.clamp<f32>(by, -a, 1.0 - b)
+        return Pulled { a: a + by, b: b + by, first: true, last: true }
+    }
+    let least = reel.MIN_CROP.to_f32() / size.to_f32()
+    let still = if side < 0.0 { b } else { a }
+    let to = std.num.clamp<f32>(if side < 0.0 { a + by } else { b + by }, 0.0, 1.0)
+    if to < still { Pulled { a: std.num.min<f32>(to, still - least), b: still, first: true, last: false } }
+    else { Pulled { a: still, b: std.num.max<f32>(to, still + least), first: false, last: true } }
+}
+
+/// Puts the ends that go along on the nearest line within `reach`, just inside of it, so that rounding to
+/// whole pixels lets nothing in from beyond. One that is moved keeps its length.
+priv fn settle_ends(p: Pulled, moves: bool, lines: Vec<f32>, reach: f32, size: u32) -> Pulled {
+    let inside = 0.9 / size.to_f32()
+    let out = p
+    let (off_a, off_b) = (reach, reach)
+    for l in lines {
+        if p.first && (l - p.a).abs() < off_a.abs() { off_a = l - p.a; out.a = l + inside; out.line = .Some(l) }
+        if p.last && (l - p.b).abs() < off_b.abs() { off_b = l - p.b; out.b = l - inside; out.line = .Some(l) }
+    }
+    if moves {
+        if off_a.abs() <= off_b.abs() { if off_a.abs() < reach { out.b = out.a + p.b - p.a; out.line = .Some(p.a + off_a) } }
+        else { out.a = out.b - (p.b - p.a); out.line = .Some(p.b + off_b) }
+    }
+    if out.a < -inside || out.b > 1.0 + inside || out.b - out.a < reel.MIN_CROP.to_f32() / size.to_f32() { p } else { out }
+}
+
+/// Where the lines are that run along a frame from `across.a` to `across.b` of the other axis, and the
+/// edges of the picture.
+priv fn Desk.lines_by(d: vial.desk.Desk, upright: u32, across: Pulled) -> Vec<f32> {
+    let out: Vec<f32> = [0.0, 1.0]
+    for e in d.crop.lines {
+        if e.upright != upright { continue }
+        let shared = std.num.min<f32>(e.to, across.b) - std.num.max<f32>(e.from, across.a)
+        if shared >= 0.5 * std.num.min<f32>(e.to - e.from, across.b - across.a) { out.push(e.at) }
+    }
+    out
+}
+
+/// The shape of the pointer over the picture. The toolkit has none for a corner.
+fn Desk.crop_cursor(d: vial.desk.Desk) -> ui.PointerCursor {
+    let s = if d.crop.grip is .Some(g) { g.sides } else if d.crop.near is .Some(s) { s } else { return .Default }
+    if s.x != 0.0 && s.y == 0.0 { .ResizeEW } else if s.y != 0.0 && s.x == 0.0 { .ResizeNS } else { .Default }
+}
+
+// The drawing.
+
+/// How bright what is cut away stays. Light adds up here, so this looks like a good third.
+priv const REST: f32 = 0.13
+/// Points along a side that a handle covers.
+priv const ARM: f32 = 20.0
+
+fn draw_crop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    let r = d.room().stage
+    let t = ui.clamp01(d.crop.way.x.to_f32())
+    vial.kit.at(mut v, "crop", 0, r) { mut v =>
+        let (home, now) = (d.home(), d.spread())
+        let all = ui.Rect.new(now.x - r.x, now.y - r.y, now.w, now.h)
+        // What shows in the video, on its way to all that the frame holds.
+        let p = d.picture()
+        let seen = common(rect_of(d.edit.crop), ui.Rect.new((p.x - home.x) / home.w, (p.y - home.y) / home.h, p.w / home.w, p.h / home.h))
+        let box = sharp(part_of(all, between(seen, rect_of(d.crop.box), t)), d.scale)
+        // The frame and the bar come once the picture has settled, and go before it leaves.
+        let ink = ui.clamp01((t - 0.5) / 0.5)
+        v.stack("glass", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            v.decorative()
+            if d.crop.there { if ui.ExternalSlot.new(WHOLE) is .Some(slot) {
+                let (size, image) = (ui.Size { w: all.w, h: all.h }, ui.ImageId.external(slot))
+                vial.kit.at(mut v, "rest", 0, all) { mut v => v.image_styled("p", size, image, v.style(ui.Style { opacity: REST * t * t })) }
+                vial.kit.at(mut v, "part", 0, box) { mut v =>
+                    v.stack("in", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                        vial.kit.at(mut v, "all", 0, ui.Rect.new(all.x - box.x, all.y - box.y, all.w, all.h)) { mut v => v.image("p", size, image) }
+                    }
+                }
+            } }
+            // The video lies on top and goes along, so that everything in it stays where it is.
+            if t < 1.0 && d.live { if ui.ExternalSlot.new(PREVIEW) is .Some(slot) {
+                let k = now.w / home.w
+                let size = ui.Size { w: p.w * k, h: p.h * k }
+                vial.kit.at(mut v, "video", 0, ui.Rect.new(all.x + (p.x - home.x) * k, all.y + (p.y - home.y) * k, size.w, size.h)) { mut v =>
+                    v.stack("in", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 10.0, squircle: true, clip_children: true, opacity: 1.0 - t }) }) { mut v => v.image("p", size, ui.ImageId.external(slot)) }
+                }
+            } }
+            if ink > 0.0 { v.canvas_static("frame", ui.Size { w: r.w, h: r.h }, { mut c => crop_frame(d, mut c, box, ink) }) }
+        }
+        v.stack("hand", ui.Box { w: .Fill, h: .Fill }) { mut v => v.describe(0u8, "All of the recorded picture. Drag to choose what shows.") }
+        v.on_input { move ev =>
+            let (x, y, free) = (ev.x, ev.y, ev.mods.cmd)
+            match ev.kind {
+                .Down { button: .Left, .. } => .Send(.Crop(.Touch { touch: .Down, x, y, free }))
+                .Move => .Send(.Crop(.Touch { touch: .Move, x, y, free }))
+                .Up { .. } => .Send(.Crop(.Touch { touch: .Up, x, y, free }))
+                .Leave => .Send(.Crop(.Touch { touch: .Leave, x, y, free }))
+                .Cancel => .Send(.Crop(.Touch { touch: .Cancel, x, y, free }))
+                _ => .Pass
+            }
+        }
+        if ink > 0.0 { crop_bar(d, mut v, r, ink) }
+    }
+}
+
+/// The frame with its handles, all around the picture and nowhere on it. What lies there is dim or
+/// empty, so white always shows, and a hairline parts it from what is white inside.
+priv fn crop_frame(d: vial.desk.Desk, mut c: ui.canvas.Ctx, b: ui.Rect, ink: f32) {
+    let k = d.crop.box
+    let hair = ui.canvas.StrokeStyle { width: 1.0, ink: vial.kit.black(0.4 * ink) }
+    let held: Option<vial.desk.Sides> = if d.crop.grip is .Some(g) { .Some(g.sides) } else { d.crop.near }
+    let ends: [f32; 3] = [-1.0, 0.0, 1.0]
+    for i in 0..2 {
+        // A side that lies on a line of the picture says so.
+        let side = i.to_f32()
+        let (x, y) = (b.x - 0.5 + (b.w + 1.0) * side, b.y - 0.5 + (b.h + 1.0) * side)
+        c.line(ui.canvas.Pt.new(x, b.y - 1.0), ui.canvas.Pt.new(x, b.bottom() + 1.0), hair)
+        c.line(ui.canvas.Pt.new(b.x, y), ui.canvas.Pt.new(b.right(), y), hair)
+        let (x, y) = (x + 2.0 * side - 1.0, y + 2.0 * side - 1.0)
+        c.line(ui.canvas.Pt.new(x, b.y - 1.0), ui.canvas.Pt.new(x, b.bottom() + 1.0), crop_line(1.0, lies_on(d.crop.on_x, i == 0, k.x, k.w), ink))
+        c.line(ui.canvas.Pt.new(b.x - 1.0, y), ui.canvas.Pt.new(b.right() + 1.0, y), crop_line(1.0, lies_on(d.crop.on_y, i == 0, k.y, k.h), ink))
+    }
+    for sx in ends { for sy in ends {
+        // A short side has none in its middle.
+        if sx == 0.0 && (sy == 0.0 || b.w < ARM * 4.0) || sy == 0.0 && b.h < ARM * 4.0 { continue }
+        let lit = if held is .Some(s) { !s.fresh && s.x == sx && s.y == sy } else { false }
+        let w: f32 = if lit { 4.5 } else { 3.0 }
+        let st = crop_line(w, false, ink)
+        let (x, y) = (b.x + b.w * (sx + 1.0) / 2.0 + sx * (1.0 + w / 2.0), b.y + b.h * (sy + 1.0) / 2.0 + sy * (1.0 + w / 2.0))
+        if sy != 0.0 { let (p, q) = arm(x, sx, b.w, w / 2.0); c.line(ui.canvas.Pt.new(p, y), ui.canvas.Pt.new(q, y), st) }
+        if sx != 0.0 { let (p, q) = arm(y, sy, b.h, w / 2.0); c.line(ui.canvas.Pt.new(x, p), ui.canvas.Pt.new(x, q), st) }
+    } }
+}
+/// From where to where a handle goes along a side `long` points long: inwards from a corner, and to both
+/// sides of the middle.
+priv fn arm(at: f32, end: f32, long: f32, half: f32) -> (f32, f32) {
+    let reach = std.num.min<f32>(ARM, long / 3.0)
+    if end == 0.0 { (at - reach / 2.0, at + reach / 2.0) } else { (at + end * half, at - end * reach) }
+}
+priv fn crop_line(width: f32, on: bool, ink: f32) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width, ink: if on { vial.kit.blood(ink) } else { vial.kit.white(ink) } } }
+/// Whether the first or the last side of a frame is the one that has settled on `line`.
+priv fn lies_on(line: Option<f32>, first: bool, from: f32, long: f32) -> bool {
+    if line is .Some(l) { first == ((l - from).abs() < (l - from - long).abs()) } else { false }
+}
+
+/// Its size in recorded pixels and what can be done with it, below the picture.
+priv fn crop_bar(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect, ink: f32) {
+    let (w, h) = d.crop.box.pixels(d.take)
+    vial.kit.at(mut v, "bar", 0, ui.Rect.new(0.0, r.h - 52.0, r.w, 40.0)) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: ink }) }) { mut v =>
+            v.row("pill", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, style: v.style(ui.Style {
+                corners: .Capsule, bg: .Some(ui.Color.srgb(46, 46, 51, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.16)), pad: ui.Insets { left: 14.0, top: 0.0, right: 4.0, bottom: 0.0 }
+                shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.5
+            }) }) { mut v =>
+                // As wide as the longest, so that the buttons hold still.
+                v.row("size", ui.Box { w: .Fixed { pt: 92.0 }, h: .Hug, justify: .Center }) { mut v => v.text("t", "$w × $h", v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(vial.kit.FULL)) })) }
+                if !d.crop.box.whole() { vial.kit.pill(mut v, "whole", "Whole picture", "", .Bare, .Crop(.Whole)) }
+                v.row("done", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, style: v.style(ui.Style {
+                    corners: .Capsule, bg: .Some(vial.kit.white(0.95)), hover_bg: .Some(vial.kit.white(1.0)), pressed_bg: .Some(vial.kit.white(0.8)), pad: ui.Insets.xy(16.0, 0.0), focus_for: v.scope_id().child("done")
+                }) }) { mut v =>
+                    v.on_click(.Crop(.Accept))
+                    v.describe(0u8, "Done")
+                    v.text("t", "Done", v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.room()) }))
+                }
+                vial.kit.ringed(mut v)
+            }
+        }
+    }
+}

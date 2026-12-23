@@ -58,7 +58,8 @@ const GIF_RATES: [u32; 2] = [12, 25]
 /// The shorter sides on offer. The last one is the recording's own, when it is none of the others.
 fn Desk.sizes(d: vial.desk.Desk) -> Vec<u32> {
     let out: Vec<u32> = if d.ship.format is .Gif { [480, 720, 1080] } else { [720, 1080, 2160] }
-    let own = std.num.min<u32>(d.take.w, d.take.h) & ~1u32
+    let (w, h) = d.edit.crop.pixels(d.take)
+    let own = std.num.min<u32>(w, h) & ~1u32
     if !out.contains(own) && !(d.ship.format is .Gif) { out.push(own) }
     out
 }
@@ -71,7 +72,7 @@ pub fn size_name(size: u32) -> str {
 fn Desk.pixels(d: vial.desk.Desk) -> (u32, u32) {
     let wide = d.aspect()
     let h = if wide < 1.0 { (d.ship.size.to_f32() / wide).round().to_u32() } else { d.ship.size }
-    reel.canvas(d.take, d.edit.look, h)
+    reel.canvas(d.take.through(d.edit.crop), d.edit.look, h)
 }
 
 fn Desk.order(d: vial.desk.Desk) -> lens.Export {

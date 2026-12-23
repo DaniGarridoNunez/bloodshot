@@ -236,6 +236,7 @@ fn Desk.crowding(d: vial.desk.Desk) -> f32 {
 
 /// The shape of the pointer, which says what it would do.
 pub fn Desk.cursor(d: vial.desk.Desk) -> ui.PointerCursor {
+    if d.crop.open && !d.hover.on { return d.crop_cursor() }
     let part: vial.desk.Part = if d.grip is .Some(g) {
         if g.held is .Block { part, .. } { part } else { .Body }
     } else if d.hover.over is .Block { part, .. } { part } else { .Body }
