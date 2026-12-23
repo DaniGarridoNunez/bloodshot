@@ -30,7 +30,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdi
         let found = reel.fillers(e, t)
         for i in found { let _ = reel.cut_words(mut e, take, t.words, i, i) }
         std.sys.Stdio.write_out("${t.words.len()} words in ${t.language}, ${found.len()} fillers\n")?
-        for l in reel.captions(e, t.words) {
+        for l in reel.captions(take, e, t.words) {
             std.sys.Stdio.write_out("${tenths(l.a)} ${tenths(l.b)} ${std.text.replace(l.text, "\n", " / ")}\n")?
         }
         std.sys.Stdio.write_out(reel.srt(e, t.words))?

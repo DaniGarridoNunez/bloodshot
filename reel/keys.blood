@@ -1,13 +1,22 @@
 /// The shortcuts somebody pressed, as labels for the viewer.
 namespace reel
 
-/// Keys to show from `a` to `b`, in source seconds.
+/// Keys or words to show from `a` to `b`, in source seconds.
 @derive(Eq, Show)
 pub struct Label {
     pub a: f64
     pub b: f64
     /// Modifiers in Apple's order, then the key: "⌃⌥⇧⌘K".
     pub text: str
+    /// When each word of a caption is said, in the order of the text.
+    pub beats: Vec<reel.Beat> = []
+}
+
+/// A word that begins with byte `from` of its text and is said from `t` on.
+@derive(Copy, Eq, Show)
+pub struct Beat {
+    pub t: f64
+    pub from: u32
 }
 
 /// Seconds a label stays after its keys were last pressed. Enough to notice it and read four signs.

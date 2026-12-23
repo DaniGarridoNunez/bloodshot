@@ -230,6 +230,8 @@ pub struct Desk {
     hover: vial.desk.Hover = vial.desk.Hover {}
     /// What a press on the picture would take hold of, while the pointer is over it.
     near: Option<vial.desk.Held> = .None
+    /// The caption that the pointer may take hold of, in shares of the picture.
+    said: Option<ui.Rect> = .None
     /// Which part of the recorded picture shows is being chosen.
     crop: vial.desk.Cropping = vial.desk.Cropping {}
     /// The panel with all shortcuts is open.
@@ -737,18 +739,20 @@ priv fn moves(e: reel.Edit) -> reel.Edit {
 
 /// The text on the video, in the order in which it shows.
 priv fn Desk.lines(d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
-    let all: Vec<(f64, f64, u32, str)> = []
-    if e.captions { for l in reel.captions(e, d.prose.text.words) { all.push((l.a, l.b, lens.TEXT_CAPTION, l.text.clone())) } }
-    if e.keys.show { for l in d.shortcuts { all.push((l.a, l.b, lens.TEXT_KEYS, l.text.clone())) } }
-    all.sort_by { p, q => p.0.cmp(q.0) }
+    let all: Vec<(u32, reel.Label)> = []
+    if e.captions { for l in reel.captions(d.take, e, d.prose.text.words) { all.push((lens.TEXT_CAPTION, l.clone())) } }
+    if e.keys.show { for l in d.shortcuts { all.push((lens.TEXT_KEYS, l.clone())) } }
+    all.sort_by { p, q => p.1.a.cmp(q.1.a) }
     let bytes: Vec<u8> = []
     let list: Vec<lens.Text> = []
-    for l in all {
+    let beats: Vec<lens.Beat> = []
+    for (kind, l) in all {
         let from = bytes.len().to_u32()
-        bytes.push_bytes(std.bytes.of_str(l.3))
-        list.push(lens.Text { a: l.0, b: l.1, from, len: bytes.len().to_u32() - from, kind: l.2 })
+        bytes.push_bytes(std.bytes.of_str(l.text))
+        for b in l.beats { beats.push(lens.Beat { a: b.t, from: from + b.from }) }
+        list.push(lens.Text { a: l.a, b: l.b, from, len: bytes.len().to_u32() - from, kind })
     }
-    lens.Host.labels(list, bytes)
+    lens.Host.labels(list, beats, bytes)
 }
 
 /// Seconds a hand has to hold still before all of the video follows it.
@@ -781,6 +785,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: match c.kind { .Blur => lens.VEIL_HIDE, .Light => lens.VEIL_LIGHT, .Loupe => lens.VEIL_LOUPE } } for c in e.through(d.take).covers]
             lens.Host.veils(veils)
         }
+        d.tell_letters(e, all)
         if all || e.callouts != d.sent.callouts || e.look != d.sent.look || e.crop != d.sent.crop { d.show_callouts(e) }
         if e.clips != d.sent.clips { d.prose.recount(e) }
         if e.fixes != d.sent.fixes { d.prose.recount(e); d.prose.respell(e) }
@@ -844,6 +849,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
         if d.follow { d.reveal() }
         if d.trial is .Some((end, then)) && (d.at >= end || !d.playing) { d.play(false); d.seek(then); d.reveal() }
     }
+    d.said = if d.near is .Some(_) || d.grip is .Some(_) { d.caption_now() } else { .None }
     d.drift(dt)
     d.crop_drift(dt)
     d.read_along(dt)
