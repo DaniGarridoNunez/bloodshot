@@ -104,7 +104,7 @@ check(max(abs(a - b) for a, b in zip(wide, near)) > 12, f"the backdrop at the le
 check(abs(seconds("zoom", "v:0") - load("zoom", "take")["duration"]) < 0.03, "all of it is exported")
 # The lights on the clock behind the drawn person count thirtieths of a second.
 camera = glob.glob(f"{work}/zoom/Movies/Vial/*/camera.mov")[0]
-times = [float(t.strip(",")) for t in subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time", "-of", "csv=p=0", camera], text=True).split()]
+times = [float(t.strip(",")) for t in subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "frame=pts_time", "-of", "csv=p=0", camera], text=True).split()]
 lights = subprocess.check_output(["ffmpeg", "-v", "error", "-i", camera, "-fps_mode", "passthrough", "-vf", "crop=144:144:258:562,scale=4:4:flags=area", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
 counts = [int("".join(str(int(v > 90)) for v in lights[i:i + 16]), 2) for i in range(0, len(lights), 16)]
 off = max(abs((c - counts[0]) % 65536 / 30 - (t - times[0])) for c, t in zip(counts, sorted(times)))
