@@ -77,6 +77,23 @@ test "words are cut by dragging over them and pressing Backspace, and a click br
     }
 }
 
+test "words that can't be cut stay, and it says why" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.learn("{\"language\":\"en-US\",\"words\":[{\"a\":3,\"b\":3.14,\"text\":\"I\"},{\"a\":3.14,\"b\":3.36,\"text\":\"went\"}]}")
+        send(mut d, .Page(.Words))
+        d.edit.clips = [reel.Clip { at: reel.Span { a: 2.95, b: 3.26 }, speed: 1.0 }]
+        d.tick(2.0)
+        let was = d.edit.clone()
+        sweep(mut d, 0, 0)
+        send(mut d, .Delete)
+        assert d.edit == was && d.note is .Some(n) && n.text == "The words beside them are too close to cut these."
+        sweep(mut d, 0, 1)
+        send(mut d, .Delete)
+        assert d.edit == was && d.note is .Some(n) && n.text == "Something has to stay in the video."
+    }
+}
+
 test "Backspace is for the block on the timeline when that was clicked last" {
     provide { lens.Host.Memory } {
         let d = spoken_desk()
