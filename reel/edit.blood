@@ -152,7 +152,8 @@ pub fn Edit.resize_cover(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.E
     e.place_cover(i, at)
 }
 
-priv fn Edit.place_cover(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
+/// Shows cover `i` from one second of the take to another, whatever is cut out in between or at the ends.
+pub fn Edit.place_cover(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
     let c = reel.Cover { at, ..e.covers[i] }
     e.covers.try_remove(i)
     insert(mut e.covers, c) { c => c.at }

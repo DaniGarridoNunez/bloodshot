@@ -53,8 +53,10 @@ pub enum Msg {
     Split
     AddZoom
     AddScene
-    /// Waits for a box on the picture, or no longer.
-    Mark
+    /// Waits for a box on the picture that becomes a cover of this kind, or no longer.
+    Mark(reel.CoverKind)
+    /// Shows or hides the menu of all that can be done with a part of the picture.
+    Marks(bool)
     /// Looks for secrets on the screen, to hide them all. While it looks, it stops.
     Find
     Delete
@@ -168,6 +170,8 @@ pub struct Desk {
     pick: Option<vial.desk.Pick> = .None
     /// Where in the window the menu of the selected block stands.
     menu: Option<(f32, f32)> = .None
+    /// The menu of what can be done with a part of the picture is open.
+    marks: bool = false
     ship: vial.desk.Ship
 
     /// The playhead in output seconds.
@@ -192,8 +196,8 @@ pub struct Desk {
     near: Option<vial.desk.Held> = .None
     /// The panel with all shortcuts is open.
     keys: bool = false
-    /// The next press on the picture begins a cover.
-    marking: bool = false
+    /// The next press on the picture begins a cover of this kind.
+    marking: Option<reel.CoverKind> = .None
     /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
     finding: Option<f32> = .None
     /// When that search began.
@@ -410,7 +414,7 @@ priv fn shorter(seconds: f64) -> str {
 
 fn Desk.escape(mut d: vial.desk.Desk) {
     if d.grip is .Some(_) { d.cancel() }
-    else if d.marking { d.marking = false }
+    else if d.marking is .Some(_) { d.marking = .None }
     else if d.ship.open { d.ship.open = false }
     else if d.reading() { d.prose.pick = .None }
     else { d.pick = .None }
@@ -476,7 +480,7 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = false }
-    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
+    if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = .None }
     match move m {
         .Stroke(b) => {
             let m = b.get()
@@ -484,8 +488,10 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if d.changing && m.stays() && !(m is .Escape) { return }
             c.focus(ui.Id.none())
             // A menu closes on any key, and Escape does no more than that.
-            let menu = std.mem.replace(mut d.menu, .None)
-            if !(menu is .Some(_) && m is .Escape) { d.update(move m, mut c) }
+            let menu = d.menu is .Some(_) || d.marks
+            d.menu = .None
+            d.marks = false
+            if !(menu && m is .Escape) { d.update(move m, mut c) }
         }
         .Kept(ok) => d.kept(ok)
         .Close => { d.quitting = false; d.leave() }
@@ -503,12 +509,13 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         }
         .AddZoom => d.add(.Zooms, d.at)
         .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
-        .Mark => {
+        .Marks(on) => d.marks = on
+        .Mark(kind) => {
             if d.playing { d.play(false) }
             d.pick = .None
             d.note = .None
             if !d.on_screen() { d.say("The camera covers the screen here. Go where the screen shows.", .None) }
-            else { d.marking = !d.marking && d.grip is .None }
+            else { d.marking = if d.marking == .Some(kind) || d.grip is .Some(_) { .None } else { .Some(kind) } }
         }
         .Find => d.find()
         .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
