@@ -98,7 +98,9 @@ priv fn knob(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, k: vial.desk.Knob
     let x = k.get(d.edit, d.pick)
     // The display of a phone is rounder than any window.
     let hi: f32 = if k is .Corners && d.phone() { 80.0 } else { spec.hi }
-    vial.kit.slider(mut v, "$k", spec.label, k.show(x), FULL_W, x, spec.lo, hi, { to, hold => vial.desk.Msg.Turn { knob: k, to, hold } })
+    // Nobody knows where the sound of a movie came from.
+    let label = if k is .Mic && d.take.source == .Movie { "Sound" } else { spec.label }
+    vial.kit.slider(mut v, "$k", label, k.show(x), FULL_W, x, spec.lo, hi, { to, hold => vial.desk.Msg.Turn { knob: k, to, hold } })
 }
 
 priv fn shape(symbol: str, name: str) -> vial.kit.Seg { vial.kit.Seg { symbol: symbol.clone(), label: "", name: name.clone() } }

@@ -53,7 +53,7 @@ priv fn date(t: reel.Take) -> str needs { std.sys.Clock } {
 fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     let (e, t) = (d.edit.clone(), d.take.clone())
     let out: Vec<str> = []
-    out.push("“${k.name}”, recorded ${date(t)}: ${secs(t.duration)} s, ${t.w} × ${t.h} pixels${if t.cam_w > 0 { ", with a camera" } else { "" }}${if t.mic { ", with a microphone" } else { "" }}${if t.system { ", with the sound of the Mac" } else { "" }}.")
+    out.push("“${k.name}”, recorded ${date(t)}: ${secs(t.duration)} s, ${t.w} × ${t.h} pixels${if t.cam_w > 0 { ", with a camera" } else { "" }}${if t.source == .Movie { if t.mic { ", a movie from elsewhere with its sound" } else { ", a movie from elsewhere without a sound" } } else if t.mic { ", with a microphone" } else { "" }}${if t.system { ", with the sound of the Mac" } else { "" }}.")
     out.push("The finished video is ${secs(e.duration())} s long. Every time below is a second of the recording, unless it says video.")
 
     let at: f64 = 0.0
@@ -451,7 +451,7 @@ priv fn restyle(mut d: vial.desk.Desk, k: Kept, g: Given) -> str needs { std.sys
     if g.flag("pointer") is .Some(on) { d.edit.pointer.show = on; did.push("the pointer") }
     if g.flag("click_sound") is .Some(on) { d.choose(.ClickSound(on)); did.push("the sound of clicks") }
     if g.flag("clean_voice") is .Some(on) {
-        if !d.take.mic { fail Refused { why: "“${k.name}” was recorded without a microphone." } }
+        if !d.take.mic { fail Refused { why: "“${k.name}” has no sound of a microphone." } }
         d.choose(.Clean(on))
         did.push("the voice")
     }

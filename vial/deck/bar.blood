@@ -107,8 +107,10 @@ priv fn controls(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
 /// A sentence, and the one or two things to do about it.
 priv fn notice(n: vial.deck.Notice, mut v: ui.View<vial.deck.Msg>) {
     v.row(n.text, ui.Box { w: .Fill, h: .Fill, gap: NEAR, align: .Center, style: v.style(ui.Style { fade_enter: true, pad: ui.Insets { left: 20.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
-        v.text("text", n.text, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
-        v.space()
+        // In a box of its own, or the buttons would line up with its first line when it has two.
+        v.col("says", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+            v.text("text", n.text, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+        }
         if n.share is .Some(p) {
             v.text("share", "${(p * 100.0).to_u32()}%", v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(vial.kit.HALF)) }))
             gap(mut v, "s", 4.0)

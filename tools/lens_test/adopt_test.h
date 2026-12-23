@@ -17,6 +17,7 @@ static const Bringing movies[] = {
     { "onekey.mp4", 3456, 2232, 60, false, false, 0, 4 },
     { "turned.mov", 1728, 1116, 60, false, true, 0, 4 },
     { "hdr.mov", 1728, 1116, 60, false, true, 0, 16 },
+    { "hdr10.mov", 1728, 1116, 60, false, true, 0, 16 },
     { "prores.mov", 1728, 1116, 24, false, true, 0, 4 },
     { "odd.mov", 1726, 1114, 30, false, false, 0, 4 },
     { "squeezed.mp4", 1728, 1116, 60, false, true, 0.5, 4 },
@@ -44,7 +45,8 @@ static NSString *adopted_dir(void) {
     return [[NSString alloc] initWithBytes:path length:lens_adopt_dir(path, sizeof path) encoding:NSUTF8StringEncoding];
 }
 
-static void adopt(NSString *path) { lens_adopt(bytes(path), strlen(path.UTF8String), bytes(folder), strlen(folder.UTF8String)); }
+static void adopt_near(NSString *path, NSString *near) { lens_adopt(bytes(path), strlen(path.UTF8String), bytes(near), strlen(near.UTF8String)); }
+static void adopt(NSString *path) { adopt_near(path, folder); }
 
 // The file that a movie is being written to. macOS lets nobody list the folder it is in, but this process has it open.
 static NSString *writing(void) {
@@ -52,6 +54,12 @@ static NSString *writing(void) {
     for (int fd = 0; fd < 256; fd++)
         if (fcntl(fd, F_GETPATH, path) == 0 && [@(path) hasSuffix:@"movie.vial/screen.mov"]) return @(path);
     return nil;
+}
+
+static bool shell(NSString *line) {
+    NSTask *t = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/sh"] arguments:@[ @"-c", line ] error:NULL terminationHandler:nil];
+    [t waitUntilExit];
+    return t.terminationStatus == 0;
 }
 
 // The largest difference of any colour of `p` from what is there in `was`, on a grid, away from edges.
@@ -126,16 +134,24 @@ static void adopt_all(NSString *where) {
     }
     struct { const char *file, *why; } bad[] = {
         { "sound.mp4", "There is no picture in “sound.mp4”, only sound." },
-        { "broken.mp4", "“broken.mp4” can't be opened. It is damaged, or no movie that macOS can play." },
+        { "broken.mp4", "“broken.mp4” is damaged, or no movie that macOS can play." },
         { "short.mp4", "“short.mp4” is damaged. The end of it is missing." },
-        { "hlg.cube", "“hlg.cube” can't be opened. It is damaged, or no movie that macOS can play." },
-        { "gone.mp4", "“gone.mp4” can't be opened. It is damaged, or no movie that macOS can play." },
+        { "hlg.cube", "“hlg.cube” is damaged, or no movie that macOS can play." },
+        { "gone.mp4", "“gone.mp4” is damaged, or no movie that macOS can play." },
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         adopt(movie(bad[i].file));
         Adopted a = adopt_wait();
         check(a.phase == FAILED && [last_error() isEqual:@(bad[i].why)] && !lens_adopt_dir((uint8_t[1024]) {}, 1024), @"%s", last_error().UTF8String);
     }
+    // A disk with 200 KB left.
+    NSString *disk = in_folder(@"full"), *image = in_folder(@"full.dmg");
+    bool ready = shell([NSString stringWithFormat:@"hdiutil create -quiet -size 3m -fs HFS+ -volname VialFull '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@' && head -c $(($(df -k '%@' | awk 'END { print $4 }') * 1024 - 200000)) /dev/zero > '%@/filler'", image, disk, image, disk, disk]);
+    adopt_near(movie("onekey.mp4"), disk);
+    Adopted full = adopt_wait();
+    check(ready && full.phase == FAILED && [last_error() isEqual:@"The disk is full."], @"with no room left: %s", last_error().UTF8String);
+    shell([NSString stringWithFormat:@"hdiutil detach -quiet -force '%@'", disk]);
+    // Stopped in the middle.
     adopt(movie("onekey.mp4"));
     spin(20, ^bool { Adopted a; lens_adopted(&a); return a.progress > 0.2; });
     NSString *room = writing().stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;

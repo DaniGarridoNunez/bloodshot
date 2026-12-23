@@ -19,7 +19,13 @@ static const double MOST = 7680;
 @implementation Adopting
 
 - (NSString *)into { return [room stringByAppendingPathComponent:@"movie.vial"]; }
-- (NSError *)no:(NSString *)why { return because([NSString stringWithFormat:why, first.lastPathComponent]); }
+- (NSError *)no:(NSString *)why {
+    NSString *name = first.lastPathComponent;
+    // The sentence has to fit into the bar.
+    if (name.length > 36) name = [NSString stringWithFormat:@"%@…%@", [name substringWithRange:[name rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 24)]],
+                                  [name substringWithRange:[name rangeOfComposedCharacterSequencesForRange:NSMakeRange(name.length - 10, 10)]]];
+    return because([NSString stringWithFormat:why, name]);
+}
 
 // 8 bits a channel, with half the colour each way.
 static bool plain(CMVideoFormatDescriptionRef format) {
@@ -86,7 +92,7 @@ static bool fits(AVAssetTrack *track, Film *film) {
     // The system's own way from HDR to a screen makes white a grey, so `Pictures` does that part.
     bool hdr = bright(format);
     how.colorPrimaries = hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2;
-    how.colorTransferFunction = hdr ? AVVideoTransferFunction_ITU_R_2100_HLG : screen ? AVVideoTransferFunction_IEC_sRGB : AVVideoTransferFunction_ITU_R_709_2;
+    how.colorTransferFunction = hdr ? (__bridge NSString *)CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_TransferFunction) : screen ? AVVideoTransferFunction_IEC_sRGB : AVVideoTransferFunction_ITU_R_709_2;
     how.colorYCbCrMatrix = hdr ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2;
 
     AVAssetReaderVideoCompositionOutput *output = [AVAssetReaderVideoCompositionOutput assetReaderVideoCompositionOutputWithVideoTracks:@[ track ] videoSettings:@{
@@ -109,7 +115,7 @@ static bool fits(AVAssetTrack *track, Film *film) {
     dispatch_semaphore_t known = dispatch_semaphore_create(0);
     [movie loadValuesAsynchronouslyForKeys:@[ @"tracks", @"duration", @"hasProtectedContent" ] completionHandler:^{ dispatch_semaphore_signal(known); }];
     dispatch_semaphore_wait(known, DISPATCH_TIME_FOREVER);
-    NSString *const damaged = @"“%@” can't be opened. It is damaged, or no movie that macOS can play.";
+    NSString *const damaged = @"“%@” is damaged, or no movie that macOS can play.";
     if ([movie statusOfValueForKey:@"tracks" error:NULL] != AVKeyValueStatusLoaded) return [self no:damaged];
     if (movie.hasProtectedContent) return [self no:@"“%@” is protected against copying, so Vial can't open it."];
     NSArray<AVAssetTrack *> *filmed = [movie tracksWithMediaType:AVMediaTypeVideo], *all = [movie tracksWithMediaType:AVMediaTypeAudio];

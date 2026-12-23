@@ -29,7 +29,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 
 | File | Written by | Holds |
 | --- | --- | --- |
-| `screen.mov` | `lens` | HEVC picture with no pointer in it, then up to two audio tracks: system, mic |
+| `screen.mov` | `lens` | HEVC picture with no pointer in it, or the H.264 of a movie that was opened, then up to two audio tracks: system, mic |
 | `camera.mov` | `lens` | HEVC camera picture, no sound. Absent without a camera |
 | `cursor-<n>.png`, `cursors.txt` | `lens` | Each pointer picture seen. A line `<n> <hot x> <hot y> <w> <h>` in points for each. Absent for a phone |
 | `events.bin` | Vial | Packed `reel.Event` |
@@ -348,6 +348,35 @@ around it, which the shader draws outside of the picture and inside of the paddi
   goes by one: its page is called Zoom, and Cut the pauses, Follow and Avoid the pointer are not there.
 - The Backdrop page has a switch for the frame, and Corners goes up to 80 instead of 40.
 
+## Movies from elsewhere
+
+Vial opens any `.mp4`, `.mov` and `.m4v` that macOS can play: from the bar's menu, the menu bar, "Open with" in the
+Finder and the Dock icon. It becomes a recording of its own that is named after the file, and the file is only read.
+The same choice behind the plus on the timeline puts a movie behind the open recording.
+
+`lens.Host.adopt` writes the `screen.mov` in a folder of its own, on the disk of the recordings, which macOS empties
+after a crash. `vial/film.blood` writes the rest beside it and moves the folder to the recordings in one step, so the
+list never shows half of one. One that is added to a recording is joined from there and never gets into the list.
+
+- The pictures are copied when the editor can work with them: H.264 or HEVC in 8 bit, upright, in square pixels, not
+  over 61 a second or 7680 wide, in one piece. No jump may have to decode more than 600 million pixels first, which
+  takes up to half a second. That lets the usual key frame every 250 pictures through in 1080p, but not in 4K.
+- Everything else is encoded again as the recorder writes it, upright, in the colours of a screen, with an even
+  number of pixels each way. Pictures keep their times. Over 61 a second becomes 60.
+- HDR goes through `CIToneMapHeadroom`, because what AVFoundation makes of it by itself turns white into a grey of
+  187. With it white stays white and other colours are up to 14 levels of 255 off.
+- All sound becomes one track in the place of the microphone's, because there the speech engine, Clean voice and
+  music look for it. The Sound page calls it Sound.
+- Nobody can tell what the hand did in it. As on a phone, what goes by the pointer is left out, a zoom holds a spot
+  and no pause is cut. It has no frame, and it gets the look of the last edit as a recording of the Mac does.
+- `Take.scale` says that its shorter side is 1000 points, so that corners and shadows look as on a recording.
+- A file without a picture, a damaged or protected one and a full disk are one sentence each, and leave nothing behind.
+- Ten minutes of H.264 in 1080p are open after 3 s, most of which goes to the sound. What has to be encoded takes a
+  sixth of its length in 1080p60 and half of it at 3456x2232 (M4 Pro).
+
+`scripts/movies.sh` makes such movies, `compose_test adopt` reads back what becomes of each, and
+`scripts/test_bring.sh` opens, cuts, zooms, adds and exports with the real app.
+
 ## Several recordings in one
 
 The plus behind the last clip brings in another recording: one made now, or one that is there. Out of the two comes
@@ -612,11 +641,11 @@ they take the path a real click takes and never move the real pointer.
 | `type <window> <word>` | Types plain letters. A space is `key <window> 32` |
 | `focus <window>` | Tells the window that the keys go to it, which a locked Mac never does |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them. One a turn, so a row of them shows what a person saw |
-| `open <folder.vial>` | Opens a recording in the editor |
+| `open <folder.vial>` | Opens a recording in the editor, or a movie as one |
 | `size <window> <w> <h>` | Resizes the window |
 | `target <file>` | Starts the export into that file, as the save panel's answer does |
 | `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
-| `add <folder.vial>` | Adds that recording behind the open one, as the open panel's answer does |
+| `add <folder.vial>` | Adds that recording or movie behind the open one, as the open panel's answer does |
 | `music <file>` | Puts that song under the video, as the open panel's answer does |
 | `toggle` | Does what the hotkey does: starts, or stops a recording |
 | `quit` | Quits as Command Q does: a recording is saved first |
