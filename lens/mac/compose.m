@@ -417,7 +417,9 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         shot.ring_rgba.w *= left * sqrtf(left) * fminf(1, age * 12);
     }
 
-    if (camera && f->cam_alpha > 0 && f->cam_h > 0) {
+    // It may have been unplugged halfway.
+    bool filmed = camera && f->src - take->cam_start < take->camera->duration + 0.5;
+    if (filmed && f->cam_alpha > 0 && f->cam_h > 0) {
         // A camera that fills the canvas has no rim and nothing to cast a shadow on.
         float rim = 1 - smooth(0.8f, 1, fminf(f->cam_w, f->cam_h));
         shot.camera = camera->source;

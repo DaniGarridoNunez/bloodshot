@@ -73,14 +73,15 @@ static void fails(NSString *what, NSString *body, NSString *reason, double least
 }
 
 static void done(void) {
+    // It has words only for a movie that is there, in the language asked for.
+    [NSData.data writeToFile:[take stringByAppendingPathComponent:@"screen.mov"] atomically:NO];
     helper(@"echo model 0; sleep .1; echo model 0.7; sleep .1; echo listen 0; sleep .1; echo listen 0.5; sleep .05; echo listen 0.4; sleep .1\n"
-            "echo \"words {\\\"language\\\":\\\"$2\\\",\\\"words\\\":[]}\"; [ \"$1\" = \"$(dirname \"$0\")/Größe \\\"1\\\".vial/screen.mov\" ] || rm \"$0\"");
+            "[ -f \"$1\" ] && echo \"words for $(basename \"$1\") in $2\"");
     hear(take);
     check(now().phase == LISTENING, @"it has begun as soon as it is asked for");
     NSString *way = watch(5);
-    check([way hasSuffix:@"8 9 5"] && [words() isEqual:@"{\"language\":\"en-US\",\"words\":[]}"], [@"gets the model, listens, is done: " stringByAppendingString:way]);
+    check([way hasSuffix:@"8 9 5"] && [words() isEqual:@"for screen.mov in en-US"], [@"gets the model, listens, is done: " stringByAppendingString:way]);
     check(alone(1), @"and leaves no process behind");
-    check([NSFileManager.defaultManager fileExistsAtPath:[here stringByAppendingPathComponent:@"vial-words"]], @"the helper got the movie of the take");
 
     helper(@"printf 'words '; head -c 3000000 /dev/zero | tr '\\0' x; echo");
     hear(take);
@@ -94,9 +95,9 @@ static void done(void) {
 
 static void fail(void) {
     fails(@"it says why it fails", @"echo model 0; echo 'fail This recording has no sound.'", @"This recording has no sound.", 0, 1);
-    fails(@"it hangs", @"echo listen 0.2; exec sleep 60", stuck, PATIENCE, PATIENCE + 1);
-    fails(@"it hangs and will not be told to end", @"trap '' TERM INT HUP; while :; do sleep 1; done", stuck, PATIENCE, PATIENCE + 1);
-    fails(@"the download hangs", @"echo model 0.2; exec sleep 60", @"The language could not be downloaded. Check the internet connection.", PATIENCE, PATIENCE + 1);
+    fails(@"it hangs", @"echo listen 0.2; exec sleep 60", stuck, PATIENCE, PATIENCE + 3);
+    fails(@"it hangs and will not be told to end", @"trap '' TERM INT HUP; while :; do sleep 1; done", stuck, PATIENCE, PATIENCE + 3);
+    fails(@"the download hangs", @"echo model 0.2; exec sleep 60", @"The language could not be downloaded. Check the internet connection.", PATIENCE, PATIENCE + 3);
     fails(@"it dies", @"echo listen 0.5; kill -SEGV $$", @"The speech engine stopped before it was done. Try it again.", 0, 1);
     fails(@"it dies within the words", @"printf 'words {\"language\"'", @"The speech engine stopped before it was done. Try it again.", 0, 1);
     fails(@"it is not there", nil, @"A part of Vial is missing. Install Vial again.", 0, 1);

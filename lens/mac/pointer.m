@@ -71,7 +71,7 @@ uint32_t kept_of_key(NSEvent *e) {
                 if (e.isARepeat || IsSecureEventInputEnabled()) return;
                 p.kind = KEY, p.arg = kept_of_key(e);
         }
-        dispatch_async(self->queue, ^{ self->poke(p); });
+        dispatch_async(self->queue, ^{ if (self->poke) self->poke(p); });
     }];
 }
 
@@ -157,7 +157,10 @@ static NSData *read_script(NSString *path) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self->monitor) [NSEvent removeMonitor:self->monitor];
     });
-    dispatch_group_notify(writing, queue, done);
+    dispatch_group_notify(writing, queue, ^{
+        self->poke = nil; // it holds on to the recorder, which holds on to this
+        done();
+    });
 }
 
 @end

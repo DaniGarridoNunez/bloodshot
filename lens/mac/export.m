@@ -84,6 +84,8 @@ static Planes planes(const Kind *k) {
     };
 }
 
+static NSString *const unreadable = @"The recording cannot be read.";
+
 static NSString *size_text(double bytes) { return [NSByteCountFormatter stringFromByteCount:bytes countStyle:NSByteCountFormatterCountStyleFile]; }
 
 static NSString *reason(NSError *e, NSString *path) {
@@ -128,13 +130,16 @@ static dispatch_queue_t pump(AVAssetWriterInput *input, dispatch_group_t group, 
 
 // Two tracks at up to twice their volume can pass full scale. Bends the peaks instead of cutting them.
 static void soften(CMSampleBufferRef s) {
-    float *v;
-    size_t size;
-    if (CMBlockBufferGetDataPointer(CMSampleBufferGetDataBuffer(s), 0, NULL, &size, (char **)&v) != noErr) return;
+    CMBlockBufferRef bytes = CMSampleBufferGetDataBuffer(s);
+    size_t size = bytes ? CMBlockBufferGetDataLength(bytes) : 0;
     const float knee = 0.8f;
-    for (size_t i = 0; i < size / sizeof *v; i++) {
-        float over = fabsf(v[i]) - knee;
-        if (over > 0) v[i] = copysignf(knee + (1 - knee) * tanhf(over / (1 - knee)), v[i]);
+    float *v;
+    for (size_t at = 0, run; at < size; at += run) {
+        if (CMBlockBufferGetDataPointer(bytes, at, &run, NULL, (char **)&v) != noErr) return;
+        for (size_t i = 0; i < run / sizeof *v; i++) {
+            float over = fabsf(v[i]) - knee;
+            if (over > 0) v[i] = copysignf(knee + (1 - knee) * tanhf(over / (1 - knee)), v[i]);
+        }
     }
 }
 
@@ -154,8 +159,10 @@ static NSString *write_movie(Work *j, Take *take) {
     [writer addInput:video];
 
     AVMutableAudioMix *mix;
-    AVMutableComposition *sound = cut_sound(j->plan, take, &mix);
+    error = nil;
+    AVMutableComposition *sound = cut_sound(j->plan, take, &mix, &error);
     AVAssetReader *reader = sound ? [AVAssetReader assetReaderWithAsset:sound error:&error] : nil;
+    if (error) return unreadable;
     AVAssetReaderAudioMixOutput *mixed;
     AVAssetWriterInput *audio;
     if (reader) {
@@ -164,7 +171,7 @@ static NSString *write_movie(Work *j, Take *take) {
         mixed.audioMix = mix;
         mixed.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
         [reader addOutput:mixed];
-        [reader startReading];
+        if (![reader startReading]) return unreadable;
         audio = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{ AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2, AVEncoderBitRateKey: @256000 }];
         [writer addInput:audio];
     }
@@ -172,7 +179,7 @@ static NSString *write_movie(Work *j, Take *take) {
     [writer startSessionAtSourceTime:kCMTimeZero];
 
     double dt = 1.0 / e->fps;
-    int64_t frames = llround(j->plan.duration * e->fps);
+    int64_t frames = [j->plan pictures:e->fps];
     Feed *feed = [[Feed alloc] initWithPlan:j->plan take:take every:dt];
     Renderer *renderer = [Renderer new];
     Planes to = planes(&k);
@@ -185,7 +192,7 @@ static NSString *write_movie(Work *j, Take *take) {
     NSDictionary *tags = @{ (id)kCVImageBufferColorPrimariesKey: (id)kCVImageBufferColorPrimaries_ITU_R_709_2, (id)kCVImageBufferTransferFunctionKey: (id)kCVImageBufferTransferFunction_sRGB,
                             (id)kCVImageBufferYCbCrMatrixKey: (id)kCVImageBufferYCbCrMatrix_ITU_R_709_2, (id)kCVImageBufferChromaLocationTopFieldKey: (id)kCVImageBufferChromaLocation_Left };
 
-    __block NSString *failure = nil;
+    __block NSString *failure = nil, *deaf = nil;
     __block int64_t begun = 0, done = 0;
     Slot *slots = calloc(SLOTS, sizeof *slots);
     dispatch_group_t group = dispatch_group_create();
@@ -194,12 +201,15 @@ static NSString *write_movie(Work *j, Take *take) {
         while (begun < frames && begun < done + SLOTS) {
             Still *screen, *camera;
             if (![feed at:begun * dt screen:&screen camera:&camera]) {
-                failure = @"The recording cannot be read.";
+                failure = unreadable;
                 return false;
             }
             CVPixelBufferRef buffer = NULL;
             // A writer that has failed, on a full disk for one, has no pool any more.
-            if (!adaptor.pixelBufferPool || CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) != kCVReturnSuccess) return false;
+            if (!adaptor.pixelBufferPool || CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) != kCVReturnSuccess) {
+                failure = reason(writer.error, j->path);
+                return false;
+            }
             CVBufferSetAttachments(buffer, (__bridge CFDictionaryRef)tags, kCVAttachmentMode_ShouldPropagate);
             id<MTLCommandBuffer> work = [renderer->queue commandBuffer];
             [renderer draw:begun * dt every:dt plan:j->plan take:take screen:screen camera:camera into:canvas on:work];
@@ -217,6 +227,10 @@ static NSString *write_movie(Work *j, Take *take) {
         if (done == frames) return false;
         Slot *s = &slots[done % SLOTS];
         [s->work waitUntilCompleted];
+        if (s->work.status == MTLCommandBufferStatusError) {
+            failure = @"The Mac's graphics gave up. Close some programs and export again.";
+            return false;
+        }
         bool ok = [adaptor appendPixelBuffer:s->buffer withPresentationTime:CMTimeMake(done, e->fps)];
         CVPixelBufferRelease(s->buffer);
         *s = (Slot) {};
@@ -224,8 +238,9 @@ static NSString *write_movie(Work *j, Take *take) {
         j->progress = (float)done / frames;
         return ok;
     });
-    if (audio) pump(audio, group, j, ^bool {
+    dispatch_queue_t mixing = !audio ? nil : pump(audio, group, j, ^bool {
         CMSampleBufferRef s = [mixed copyNextSampleBuffer];
+        if (!s && reader.status == AVAssetReaderStatusFailed) deaf = unreadable;
         if (!s) return false;
         soften(s);
         bool ok = [audio appendSampleBuffer:s];
@@ -235,14 +250,15 @@ static NSString *write_movie(Work *j, Take *take) {
     // A stop has to get through even when no input asks for more.
     while (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC)) && !j->stop && writer.status == AVAssetWriterStatusWriting) {}
     [feed stop];
-    if (j->stop || failure || writer.status != AVAssetWriterStatusWriting) {
-        NSString *why = failure ?: writer.status == AVAssetWriterStatusFailed ? reason(writer.error, j->path) : nil;
+    if (j->stop || failure || deaf || writer.status != AVAssetWriterStatusWriting) {
+        NSString *why = failure ?: deaf ?: writer.status == AVAssetWriterStatusFailed ? reason(writer.error, j->path) : nil;
         // After this no piece is begun, and the one being made is waited for.
         j->stop = true;
         dispatch_sync(drawing, ^{});
+        if (mixing) dispatch_sync(mixing, ^{});
         [writer cancelWriting];
         [reader cancelReading];
-        for (int i = 0; i < SLOTS; i++) CVPixelBufferRelease(slots[i].buffer);
+        for (int i = 0; i < SLOTS; i++) CVPixelBufferRelease(slots[i].buffer), slots[i] = (Slot) {};
         free(slots);
         return why;
     }
@@ -267,8 +283,12 @@ static NSString *write_animation(Work *j, Take *take) {
     return ok || j->stop ? nil : trouble(why, j->path);
 }
 
+static bool busy(void) { return job && (job->phase == WORKING || job->phase == FINISHING); }
+
 bool lens_export(const Export *e, Bytes path, size_t n) {
-    if (job && (job->phase == WORKING || job->phase == FINISHING)) {
+    // One that was cancelled is gone in a moment.
+    for (int i = 0; busy() && job->stop && i < 100; i++) usleep(10000);
+    if (busy()) {
         lens_fail("Another export is still running.");
         return false;
     }
