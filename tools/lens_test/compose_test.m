@@ -4,6 +4,7 @@
 //   compose_test make TAKE       writes the take the checks read
 //   compose_test look TAKE       colours, geometry, pointer, camera, cuts, motion blur
 //   compose_test ink TAKE        covers and text
+//   compose_test callout TAKE    words and arrows on the picture
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
@@ -31,6 +32,7 @@
 enum { BG_COLOR, BG_MESH, BG_IMAGE };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
+enum { CALL_TEXT, CALL_PLATE, CALL_ARROW };
 
 static int failures, checks;
 static NSString *folder;       // This run's own, deleted at its end.
@@ -1612,6 +1614,8 @@ static void unplugged(void) {
 #include "song_test.h"
 #include "click_test.h"
 
+#include "callout_test.h"
+
 typedef struct {
     NSString *name;
     void (*checks[8])(void);
@@ -1622,6 +1626,7 @@ static const Group groups[] = {
     { @"ink", { covers } },
     { @"loupe", { loupe } },
     { @"text", { texts } },
+    { @"callout", { words_stand, words_set, words_read, callouts_come, arrows_point } },
     { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },

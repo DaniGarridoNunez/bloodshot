@@ -3,12 +3,12 @@
 /// `ui` draws a text of many lines but edits only single ones, so the editing is here. Widths come
 /// from the app, which can measure type: `Page.unknown` asks, `Page.learn` answers, and a letter
 /// nobody has measured yet is guessed.
-namespace vial.deck
+namespace vial.kit
 
 pub struct Page {
     /// What stands on the page, with `raw` in it.
     pub text: str
-    pub lines: Vec<vial.deck.Line> = []
+    pub lines: Vec<vial.kit.Line> = []
     /// The selection goes from `anchor` to `caret`.
     pub anchor: u64 = 0
     pub caret: u64 = 0
@@ -25,9 +25,9 @@ pub struct Page {
     priv known: Map<str, f32>
     /// Where Up and Down are heading.
     priv aim: Option<f32> = .None
-    priv past: Vec<vial.deck.Moment> = []
-    priv future: Vec<vial.deck.Moment> = []
-    priv run: Option<vial.deck.Run> = .None
+    priv past: Vec<vial.kit.Moment> = []
+    priv future: Vec<vial.kit.Moment> = []
+    priv run: Option<vial.kit.Run> = .None
 }
 
 /// Bytes `from..to` of the text. A line that wraps keeps the space it broke at.
@@ -55,25 +55,46 @@ pub enum Reach { Letter, Word, Line, All }
 @derive(Copy, Eq, Show)
 pub enum Stroke {
     /// Moves the caret, and the end of the selection with it when `pick`.
-    Back { by: vial.deck.Reach, pick: bool }
-    Fore { by: vial.deck.Reach, pick: bool }
+    Back { by: vial.kit.Reach, pick: bool }
+    Fore { by: vial.kit.Reach, pick: bool }
     Rows { by: i32, pick: bool }
     /// Deletes before the caret, or after it.
-    Rub(vial.deck.Reach)
-    Clear(vial.deck.Reach)
+    Rub(vial.kit.Reach)
+    Clear(vial.kit.Reach)
     Everything
     Undo
     Redo
 }
 
-pub fn Page.new(text: str, size: f32, room: f32) -> vial.deck.Page {
-    let p = vial.deck.Page { text: text.clone(), anchor: text.len, caret: text.len, size, room, known: Map.new<str, f32>() }
+/// What a key does to a page. None for one that means something else to each page.
+pub fn stroke_of(key: ui.KeyIn, m: ui.Mods) -> Option<vial.kit.Stroke> {
+    let by: vial.kit.Reach = if m.cmd { .Line } else if m.opt { .Word } else { .Letter }
+    match key {
+        .Left => .Some(.Back { by, pick: m.shift })
+        .Right => .Some(.Fore { by, pick: m.shift })
+        .Up => .Some(if m.cmd { .Back { by: .All, pick: m.shift } } else { .Rows { by: -1, pick: m.shift } })
+        .Down => .Some(if m.cmd { .Fore { by: .All, pick: m.shift } } else { .Rows { by: 1, pick: m.shift } })
+        .Home => .Some(.Back { by: .Line, pick: m.shift })
+        .End => .Some(.Fore { by: .Line, pick: m.shift })
+        .Backspace => .Some(.Rub(by))
+        .Delete => .Some(.Clear(by))
+        .Char { ch } => if !m.cmd { .None } else { match ch {
+            'a' => .Some(.Everything)
+            'z' => .Some(if m.shift { .Redo } else { .Undo })
+            _ => .None
+        } }
+        _ => .None
+    }
+}
+
+pub fn Page.new(text: str, size: f32, room: f32) -> vial.kit.Page {
+    let p = vial.kit.Page { text: text.clone(), anchor: text.len, caret: text.len, size, room, known: Map.new<str, f32>() }
     wrap(mut p)
     p
 }
 
 /// Sets the type anew.
-pub fn Page.set(mut p: vial.deck.Page, size: f32, room: f32) {
+pub fn Page.set(mut p: vial.kit.Page, size: f32, room: f32) {
     if size == p.size && room == p.room { return }
     if size != p.size {
         // Nearly right until they are measured again, so nothing jumps meanwhile.
@@ -87,15 +108,20 @@ pub fn Page.set(mut p: vial.deck.Page, size: f32, room: f32) {
 }
 
 /// What the person has written, without what is only being composed.
-pub fn Page.words(p: vial.deck.Page) -> str { "${p.text[0..p.caret - p.raw]}${p.text[p.caret..p.text.len]}" }
+pub fn Page.words(p: vial.kit.Page) -> str { "${p.text[0..p.caret - p.raw]}${p.text[p.caret..p.text.len]}" }
 
 /// The selected bytes, in order.
-pub fn Page.picked(p: vial.deck.Page) -> (u64, u64) { (std.num.min<u64>(p.anchor, p.caret), std.num.max<u64>(p.anchor, p.caret)) }
+pub fn Page.picked(p: vial.kit.Page) -> (u64, u64) { (std.num.min<u64>(p.anchor, p.caret), std.num.max<u64>(p.anchor, p.caret)) }
+
+/// Text from elsewhere, as a page can hold it.
+pub fn plain(text: str) -> str {
+    std.text.replace(std.text.replace(std.text.replace(text, "\r\n", "\n"), "\r", "\n"), "\t", " ")
+}
 
 // Changing
 
 /// Puts `said` in place of the selection.
-pub fn Page.write(mut p: vial.deck.Page, said: str) {
+pub fn Page.write(mut p: vial.kit.Page, said: str) {
     drop_raw(mut p)
     let (a, b) = p.picked()
     // A word is undone as one, and so is everything pasted.
@@ -105,7 +131,7 @@ pub fn Page.write(mut p: vial.deck.Page, said: str) {
 }
 
 /// Shows what an input method has so far, in place of what it had. Empty when it gave up.
-pub fn Page.compose(mut p: vial.deck.Page, said: str) {
+pub fn Page.compose(mut p: vial.kit.Page, said: str) {
     if p.raw == 0 && p.anchor != p.caret { p.write("") }
     drop_raw(mut p)
     let at = p.caret
@@ -113,7 +139,7 @@ pub fn Page.compose(mut p: vial.deck.Page, said: str) {
     p.raw = said.len
 }
 
-pub fn Page.stroke(mut p: vial.deck.Page, s: vial.deck.Stroke) {
+pub fn Page.stroke(mut p: vial.kit.Page, s: vial.kit.Stroke) {
     drop_raw(mut p)
     match s {
         .Back { by, pick } => {
@@ -141,7 +167,7 @@ pub fn Page.stroke(mut p: vial.deck.Page, s: vial.deck.Stroke) {
 }
 
 /// Puts the caret at `to`, and leaves the other end of the selection where it is when `pick`.
-pub fn Page.place(mut p: vial.deck.Page, to: u64, pick: bool) {
+pub fn Page.place(mut p: vial.kit.Page, to: u64, pick: bool) {
     drop_raw(mut p)
     p.caret = std.num.min<u64>(to, p.text.len)
     if !pick { p.anchor = p.caret }
@@ -150,7 +176,7 @@ pub fn Page.place(mut p: vial.deck.Page, to: u64, pick: bool) {
 }
 
 /// Selects the word around `at`, or with `whole` the paragraph.
-pub fn Page.grab(mut p: vial.deck.Page, at: u64, whole: bool) {
+pub fn Page.grab(mut p: vial.kit.Page, at: u64, whole: bool) {
     drop_raw(mut p)
     let (a, b) = (at, at)
     while a > 0 && together(p.text.byte(a - 1), whole) { a -= 1 }
@@ -163,7 +189,7 @@ pub fn Page.grab(mut p: vial.deck.Page, at: u64, whole: bool) {
 
 priv fn together(b: u8, whole: bool) -> bool { if whole { b != 10 } else { in_word(b) } }
 
-priv fn rub(mut p: vial.deck.Page, to: u64) {
+priv fn rub(mut p: vial.kit.Page, to: u64) {
     let (a, b) = p.picked()
     if a == b { a = std.num.min<u64>(to, p.caret); b = std.num.max<u64>(to, p.caret) }
     if a == b { return }
@@ -171,7 +197,7 @@ priv fn rub(mut p: vial.deck.Page, to: u64) {
     swap(mut p, a, b, "")
 }
 
-priv fn swap(mut p: vial.deck.Page, a: u64, b: u64, said: str) {
+priv fn swap(mut p: vial.kit.Page, a: u64, b: u64, said: str) {
     p.text = "${p.text[0..a]}$said${p.text[b..p.text.len]}"
     p.caret = a + said.len
     p.anchor = p.caret
@@ -179,19 +205,19 @@ priv fn swap(mut p: vial.deck.Page, a: u64, b: u64, said: str) {
     wrap(mut p)
 }
 
-priv fn drop_raw(mut p: vial.deck.Page) {
+priv fn drop_raw(mut p: vial.kit.Page) {
     let n = std.mem.replace(mut p.raw, 0)
     if n > 0 { let at = p.caret; swap(mut p, at - n, at, "") }
 }
 
-priv fn remember(mut p: vial.deck.Page, run: vial.deck.Run, joins: bool) {
-    if !joins || p.run != .Some(run) { p.past.push(vial.deck.Moment { text: p.text.clone(), caret: p.caret }) }
+priv fn remember(mut p: vial.kit.Page, run: vial.kit.Run, joins: bool) {
+    if !joins || p.run != .Some(run) { p.past.push(vial.kit.Moment { text: p.text.clone(), caret: p.caret }) }
     p.run = .Some(run)
     p.future.clear()
 }
 
-priv fn travel(mut p: vial.deck.Page, back: bool) {
-    let now = vial.deck.Moment { text: p.text.clone(), caret: p.caret }
+priv fn travel(mut p: vial.kit.Page, back: bool) {
+    let now = vial.kit.Moment { text: p.text.clone(), caret: p.caret }
     let to = try { if back { p.past.pop()? } else { p.future.pop()? } } catch { NotFound { .. } => return }
     if back { p.future.push(move now) } else { p.past.push(move now) }
     p.text = to.text.clone()
@@ -203,7 +229,7 @@ priv fn travel(mut p: vial.deck.Page, back: bool) {
 
 priv fn in_word(b: u8) -> bool { b >= 128 || b == 39 || (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
 
-fn Page.before(p: vial.deck.Page, at: u64, by: vial.deck.Reach) -> u64 {
+fn Page.before(p: vial.kit.Page, at: u64, by: vial.kit.Reach) -> u64 {
     if at == 0 { return 0 }
     match by {
         .Letter => std.text.prev_grapheme(p.text, at)
@@ -218,7 +244,7 @@ fn Page.before(p: vial.deck.Page, at: u64, by: vial.deck.Reach) -> u64 {
     }
 }
 
-fn Page.after(p: vial.deck.Page, at: u64, by: vial.deck.Reach) -> u64 {
+fn Page.after(p: vial.kit.Page, at: u64, by: vial.kit.Reach) -> u64 {
     if at == p.text.len { return at }
     match by {
         .Letter => std.text.next_grapheme(p.text, at)
@@ -234,19 +260,19 @@ fn Page.after(p: vial.deck.Page, at: u64, by: vial.deck.Reach) -> u64 {
 }
 
 /// The last place for a caret on `row`. The end of a line that wraps is the start of the next.
-priv fn Page.end_of(p: vial.deck.Page, row: u64) -> u64 {
+priv fn Page.end_of(p: vial.kit.Page, row: u64) -> u64 {
     let l = p.lines[row]
     if row + 1 < p.lines.len() && p.lines[row + 1].from == l.to && l.to > l.from { std.text.prev_grapheme(p.text, l.to) } else { l.to }
 }
 
-pub fn Page.row_of(p: vial.deck.Page, at: u64) -> u64 {
+pub fn Page.row_of(p: vial.kit.Page, at: u64) -> u64 {
     let row: u64 = 0
     for i in 0..p.lines.len() { if p.lines[i].from <= at { row = i } }
     row
 }
 
 /// How far from the start of its line `at` is, in points.
-pub fn Page.x_of(p: vial.deck.Page, at: u64) -> f32 {
+pub fn Page.x_of(p: vial.kit.Page, at: u64) -> f32 {
     let l = p.lines[p.row_of(at)]
     let x: f32 = 0.0
     let i = l.from
@@ -259,7 +285,7 @@ pub fn Page.x_of(p: vial.deck.Page, at: u64) -> f32 {
 }
 
 /// Where line `row` ends, in points.
-pub fn Page.x_to(p: vial.deck.Page, row: u64) -> f32 {
+pub fn Page.x_to(p: vial.kit.Page, row: u64) -> f32 {
     let x: f32 = 0.0
     let i = p.lines[row].from
     while i < p.lines[row].to { let j = std.text.next_grapheme(p.text, i); x += p.advance(i, j); i = j }
@@ -267,7 +293,7 @@ pub fn Page.x_to(p: vial.deck.Page, row: u64) -> f32 {
 }
 
 /// The place for a caret on `row` nearest to `x`.
-pub fn Page.offset_at(p: vial.deck.Page, row: u64, x: f32) -> u64 {
+pub fn Page.offset_at(p: vial.kit.Page, row: u64, x: f32) -> u64 {
     let end = p.end_of(row)
     let at: f32 = 0.0
     let i = p.lines[row].from
@@ -284,7 +310,7 @@ pub fn Page.offset_at(p: vial.deck.Page, row: u64, x: f32) -> u64 {
 // Setting type
 
 /// How far the letter `i..j` moves the pen. Letters lean on the one that follows.
-priv fn Page.advance(p: vial.deck.Page, i: u64, j: u64) -> f32 {
+priv fn Page.advance(p: vial.kit.Page, i: u64, j: u64) -> f32 {
     if j < p.text.len && p.text.byte(j) != 10 {
         let k = std.text.next_grapheme(p.text, j)
         if p.known.get_view_str(p.text[i..k]) is .Some(both) && p.known.get_view_str(p.text[j..k]) is .Some(next) { return both.to_owned() - next.to_owned() }
@@ -293,8 +319,8 @@ priv fn Page.advance(p: vial.deck.Page, i: u64, j: u64) -> f32 {
     p.size * if p.text.byte(i) == 32 { 0.25 } else { 0.55 }
 }
 
-priv fn wrap(mut p: vial.deck.Page) {
-    let lines: Vec<vial.deck.Line> = []
+priv fn wrap(mut p: vial.kit.Page) {
+    let lines: Vec<vial.kit.Line> = []
     let n = p.text.len
     let (from, i) = (0u64, 0u64)
     let (x, letters) = (0.0f32, 0u32)
@@ -302,7 +328,7 @@ priv fn wrap(mut p: vial.deck.Page) {
     let fold: Option<(u64, u32)> = .None
     while i < n {
         if p.text.byte(i) == 10 {
-            lines.push(vial.deck.Line { from, to: i, letters })
+            lines.push(vial.kit.Line { from, to: i, letters })
             i += 1
             from = i; x = 0.0; letters = 0; fold = .None
             continue
@@ -313,7 +339,7 @@ priv fn wrap(mut p: vial.deck.Page) {
         // A space may hang over the edge, where nobody sees it.
         if !space && x + w > p.room && i > from {
             let (to, had) = fold ?? (i, letters)
-            lines.push(vial.deck.Line { from, to, letters: had })
+            lines.push(vial.kit.Line { from, to, letters: had })
             i = to
             from = i; x = 0.0; letters = 0; fold = .None
             continue
@@ -324,7 +350,7 @@ priv fn wrap(mut p: vial.deck.Page) {
         // Chinese and Japanese may break between any two letters.
         if space || p.text.byte(j - 1) == 45 || han || (j < n && in_han(p.text.byte(j))) { fold = .Some((i, letters)) }
     }
-    lines.push(vial.deck.Line { from, to: n, letters })
+    lines.push(vial.kit.Line { from, to: n, letters })
     p.lines = move lines
     p.unsure = true
 }
@@ -333,7 +359,7 @@ priv fn wrap(mut p: vial.deck.Page) {
 priv fn in_han(b: u8) -> bool { b >= 0xE3 && b <= 0xED }
 
 /// What has to be measured, at `Page.size`, before the lines are right.
-pub fn Page.unknown(mut p: vial.deck.Page) -> Vec<str> {
+pub fn Page.unknown(mut p: vial.kit.Page) -> Vec<str> {
     if !p.unsure { return [] }
     p.unsure = false
     let out: Vec<str> = []
@@ -355,7 +381,7 @@ pub fn Page.unknown(mut p: vial.deck.Page) -> Vec<str> {
 }
 
 /// Takes the width of each of `asked`, and sets the lines anew.
-pub fn Page.learn(mut p: vial.deck.Page, asked: Vec<str>, widths: Vec<f32>) {
+pub fn Page.learn(mut p: vial.kit.Page, asked: Vec<str>, widths: Vec<f32>) {
     for i in 0..asked.len() { p.known.insert(asked[i].clone(), widths[i]) }
     wrap(mut p)
     p.unsure = false

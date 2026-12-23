@@ -94,12 +94,18 @@ priv const MOMENT: f64 = 3.0
 
 /// Shows cover `i` for a moment from the playhead on.
 fn Desk.last_here(mut d: vial.desk.Desk, i: u64) -> u64 {
+    let s = d.moment()
+    d.last(i, s.a, s.b)
+}
+
+/// `MOMENT` seconds of the video from the playhead on, or the last ones, in source seconds.
+fn Desk.moment(d: vial.desk.Desk) -> reel.Span {
     let from = std.num.max<f64>(std.num.min<f64>(d.at, d.edit.duration() - MOMENT), 0.0)
     let s = d.edit.to_src(from)
     let here = reel.Span { a: s, b: s }
-    let end = d.edit.along(here, from + MOMENT)
+    let b = d.edit.along(here, from + MOMENT)
     // Where the video goes on with another part of the recording it ends sooner, so it begins sooner.
-    d.last(i, d.edit.along(here, d.edit.out_span(reel.Span { a: s, b: end }).b - MOMENT), end)
+    reel.Span { a: d.edit.along(here, d.edit.out_span(reel.Span { a: s, b }).b - MOMENT), b }
 }
 
 /// Whether cover `i` is there from the first second to the last. When clips change places it becomes several.
@@ -233,8 +239,6 @@ fn Desk.bar(d: vial.desk.Desk) -> (f32, f32) {
     let s = d.secret_span()
     (d.x(d.edit.to_out(s.a)), d.x(d.edit.to_out(s.b), true))
 }
-/// Cover `i` and all that lie under or over it in the lane, from end to end.
-fn Desk.pile(d: vial.desk.Desk, i: u64) -> Vec<u64> { [k for k in 0..d.edit.covers.len() if d.edit.covers[k].at == d.edit.covers[i].at] }
 /// The secret that is hidden at output second `t`, or the next one to it.
 fn Desk.secret_at(d: vial.desk.Desk, t: f64) -> u64 {
     let best: u64 = 0
@@ -248,10 +252,10 @@ fn Desk.secret_at(d: vial.desk.Desk, t: f64) -> u64 {
     best
 }
 
-/// The first output second at which cover `i` is all in view, for one that is picked on the timeline.
-fn Desk.best_look(d: vial.desk.Desk, i: u64) -> Option<f64> {
-    let c = d.edit.covers[i]
-    let s = vial.desk.span(d.edit, vial.desk.Pick { lane: .Covers, i })
+/// The first output second at which a cover, words or an arrow are all in view, for what is picked on the timeline.
+fn Desk.best_look(d: vial.desk.Desk, p: vial.desk.Pick) -> Option<f64> {
+    let c = if p.lane is .Covers { let c = d.edit.covers[p.i]; ui.Rect.new(c.x, c.y, c.w, c.h) } else { d.extent(p.i) }
+    let s = vial.desk.span(d.edit, p)
     let last = std.num.min<u64>((s.b * FPS.to_f64()).to_u64(), d.frames.len())
     let k = (s.a * FPS.to_f64()).ceil().to_u64()
     while k < last {
@@ -278,19 +282,25 @@ fn draw_boxes(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         frame(mut v, 1, b, corner(d, r), 0.95)
         // On a line of text they would touch.
         let big = std.num.clamp<f32>(std.num.min<f32>(b.w, b.h) / 2.0, 5.0, 10.0)
-        for k in 0..4 {
-            let (x, y) = (b.x + if k % 2 == 0 { 0.0 } else { b.w }, b.y + if k < 2 { 0.0 } else { b.h })
-            vial.kit.at(mut v, "grip", k, ui.Rect.new(x - big / 2.0, y - big / 2.0, big, big)) { mut v =>
-                v.rect("d", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.white(1.0)), shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.5 }) })
-            }
-        }
+        dots(mut v, 0, b, big)
     }
+}
+
+/// What a hand pulls, `big` points wide.
+fn dot(mut v: ui.View<vial.desk.Msg>, k: u64, x: f32, y: f32, big: f32) {
+    vial.kit.at(mut v, "grip", k, ui.Rect.new(x - big / 2.0, y - big / 2.0, big, big)) { mut v =>
+        v.rect("d", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.white(1.0)), shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.5 }) })
+    }
+}
+/// One on each corner of `b`, counted from `k`.
+fn dots(mut v: ui.View<vial.desk.Msg>, k: u64, b: ui.Rect, big: f32) {
+    for i in 0..4 { dot(mut v, k + i, b.x + if i % 2 == 0 { 0.0 } else { b.w }, b.y + if i < 2 { 0.0 } else { b.h }, big) }
 }
 
 /// How round the host draws a cover, in points. See `lay_covers` in lens/mac/ink.m.
 priv fn corner(d: vial.desk.Desk, r: ui.Rect) -> f32 { 0.012 * d.window().h * r.h }
 
-priv fn frame(mut v: ui.View<vial.desk.Msg>, k: u64, b: ui.Rect, radius: f32, ink: f32) {
+fn frame(mut v: ui.View<vial.desk.Msg>, k: u64, b: ui.Rect, radius: f32, ink: f32) {
     let round = std.num.min<f32>(radius, std.num.min<f32>(b.w, b.h) / 2.0)
     vial.kit.at(mut v, "frame", k, ui.Rect.new(b.x - 3.0, b.y - 3.0, b.w + 6.0, b.h + 6.0)) { mut v =>
         // A dark line around it, or it would be lost on a white window.

@@ -31,6 +31,7 @@ Package {
                 "mac/crowd.m"
                 "mac/compose.m"
                 "mac/ink.m"
+                "mac/callout.m"
                 "mac/player.m"
                 "mac/strip.m"
                 "mac/export.m"

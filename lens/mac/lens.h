@@ -57,6 +57,8 @@ void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
 void lens_veils(const Veil *list, size_t n);
 void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes);
+void lens_callouts(const Callout *list, size_t n, Bytes words, size_t bytes);
+void lens_letters(Bytes words, size_t n, float wide, Caret *carets, size_t cap, Block *out);
 
 void lens_play(bool on);
 void lens_seek(double at);

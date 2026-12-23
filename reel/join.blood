@@ -40,8 +40,8 @@ pub fn shapes(events: [reel.Event]) -> u32 {
     n + 1
 }
 
-/// The first keeps its edit as it is, and its name and size. Of the second's edit its clips, zooms, scenes, covers
-/// and corrected words come along. Its look does not.
+/// The first keeps its edit as it is, and its name and size. Of the second's edit its clips, zooms, scenes, covers,
+/// callouts and corrected words come along. Its look does not.
 pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.Take, next_events: [reel.Event], next_edit: reel.Edit) -> reel.Joined {
     let at = take.next_at()
     let f = fit_of(take, next)
@@ -59,6 +59,7 @@ pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.T
         let face = if c.face == 0 { 0 } else { c.face + faces }
         e.covers.push(reel.Cover { at: later(c.at, at), x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h, face, ..c })
     }
+    for c in next_edit.callouts { e.callouts.push(reel.Callout { at: later(c.at, at), says: said_in(c.says, f), rgb: c.rgb }) }
     for w in next_edit.fixes { e.fixes.push(reel.Fix { at: w.at + at, text: w.text.clone() }) }
     reel.Joined { take: take.with(next), events: events_of(take, events, next_events, at, f), edit: e }
 }
@@ -92,6 +93,14 @@ priv fn fit_of(into: reel.Take, next: reel.Take) -> Fit {
 
 /// A place in the second. Outside its picture stays outside, also where the first has black beside it.
 priv fn moved_in(at: f32, from: f32, size: f32) -> f32 { if at < 0.0 || at > 1.0 { at } else { from + at * size } }
+
+/// What the second says about its picture. In a smaller picture the words are smaller, but can still be read.
+priv fn said_in(says: reel.Remark, f: Fit) -> reel.Remark {
+    match says {
+        .Text(p) => .Text(reel.Phrase { x: f.x + p.x * f.w, y: f.y + p.y * f.h, size: std.f32.max(p.size * f.h, reel.MIN_TYPE), ..p.clone() })
+        .Arrow(a) => .Arrow(reel.Arrow { x: f.x + a.x * f.w, y: f.y + a.y * f.h, to_x: f.x + a.to_x * f.w, to_y: f.y + a.to_y * f.h })
+    }
+}
 
 priv fn events_of(take: reel.Take, events: [reel.Event], next: [reel.Event], at: f64, f: Fit) -> Vec<reel.Event> {
     let out = events.to_vec()

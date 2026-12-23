@@ -58,7 +58,7 @@ def desk():
         # Now and then something happens before the hand lets go.
         t += long + r.choice([-0.05, 0.05])
     elif z < 0.86:
-        say(f"key Desk {r.choice(NAMED + [ord(c) for c in 'zxschtfmbi?1234'])} {r.choice([0, 0, 0, SHIFT])}")
+        say(f"key Desk {r.choice(NAMED + [ord(c) for c in 'zxschtfmbiwp?1234'])} {r.choice([0, 0, 0, SHIFT])}")
     elif z < 0.93:
         say(f"key Desk {ord('z')} {r.choice([COMMAND, COMMAND | SHIFT])}")
     elif z < 0.97:

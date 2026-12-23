@@ -19,6 +19,7 @@ test "the first keeps its edit, and the second comes behind it" (seed: u64) {
     head.zooms.truncate(e.zooms.len())
     head.scenes.truncate(e.scenes.len())
     head.covers.truncate(e.covers.len())
+    head.callouts.truncate(e.callouts.len())
     head.fixes.truncate(1)
     assert head == e
     // What the second showed at a moment it shows as much later as the first lasts.

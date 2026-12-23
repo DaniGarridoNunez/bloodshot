@@ -159,7 +159,7 @@ pub enum Msg {
     Write(str)
     /// What an input method has so far, not text yet.
     Compose(str)
-    Stroke(vial.deck.Stroke)
+    Stroke(vial.kit.Stroke)
     /// Copies what is selected, and cuts it out if so.
     Copy(bool)
     Paste
@@ -343,7 +343,7 @@ pub struct Deck {
     /// The shade over the bar's glass, on its way to 0 or `DARK`.
     dark: vial.deck.Glide
 
-    page: vial.deck.Page
+    page: vial.kit.Page
     read: vial.deck.Read
     /// Whether keys go to the notes.
     typing: bool = false
@@ -385,7 +385,7 @@ pub struct Deck {
 
 pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck needs { lens.Host } {
     let none = vial.deck.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    let d = vial.deck.Deck { prefs: prefs.clone(), bar: vial.deck.Slab.still(none), bubble: vial.deck.Slab.still(none), laid_bar: none, laid_bubble: none, grow: vial.deck.Glide.still(0.0), dark: vial.deck.Glide.still(0.0), rec: lens.blank(), notes: vial.deck.Slab.still(none), laid_notes: none, page: vial.deck.Page.new(prefs.notes.text, prefs.notes.size, prefs.notes.w), read: vial.deck.Read { pace: prefs.notes.pace } }
+    let d = vial.deck.Deck { prefs: prefs.clone(), bar: vial.deck.Slab.still(none), bubble: vial.deck.Slab.still(none), laid_bar: none, laid_bubble: none, grow: vial.deck.Glide.still(0.0), dark: vial.deck.Glide.still(0.0), rec: lens.blank(), notes: vial.deck.Slab.still(none), laid_notes: none, page: vial.kit.Page.new(prefs.notes.text, prefs.notes.size, prefs.notes.w), read: vial.deck.Read { pace: prefs.notes.pace } }
     lens.Host.scan()
     look(mut d)
     d.bar = vial.deck.Slab.still(d.bar_rect())
@@ -519,7 +519,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             if d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
         }
         .Typing(on) => { d.typing = on; d.sweeping = false; if on { d.touched = d.now; c.focus(notes_id()) } }
-        .Write(said) => { d.page.write(plain(said)); d.fresh = true; d.show_caret() }
+        .Write(said) => { d.page.write(vial.kit.plain(said)); d.fresh = true; d.show_caret() }
         .Compose(said) => { d.page.compose(said); d.show_caret() }
         .Stroke(s) => { d.page.stroke(s); d.fresh = true; d.show_caret() }
         .Copy(cut) => {

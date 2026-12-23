@@ -684,13 +684,13 @@ test "sizes read like Finder's" {
 }
 
 /// A desk that has shown its first picture, so that it knows where the recording lies.
-priv fn seen() -> vial.desk.Desk needs { lens.Host } {
+fn seen() -> vial.desk.Desk needs { lens.Host } {
     let d = desk()
     d.tick(1.1)
     d
 }
 /// Drags on the picture between two points of the recording.
-priv fn pull_on(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32) needs { lens.Host } {
+fn pull_on(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32) needs { lens.Host } {
     let w = d.window()
     let (ax, ay, bx, by) = (w.x + x0 * w.w, w.y + y0 * w.h, w.x + x1 * w.w, w.y + y1 * w.h)
     send(mut d, .Stage { touch: .Move, x: ax, y: ay })
@@ -698,7 +698,7 @@ priv fn pull_on(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32) needs
     for i in 1..11 { send(mut d, .Stage { touch: .Move, x: ax + (bx - ax) * i.to_f32() / 10.0, y: ay + (by - ay) * i.to_f32() / 10.0 }) }
     send(mut d, .Stage { touch: .Up, x: bx, y: by })
 }
-priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.002 }
+fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.002 }
 
 test "H and a drag hide a part of the recording for the whole video, in one step" {
     provide { lens.Host.Memory } {
@@ -723,9 +723,9 @@ test "H and a drag hide a part of the recording for the whole video, in one step
 test "a light or a loupe lasts a moment from the playhead on, also at the very end" {
     provide { lens.Host.Memory } {
         let d = seen()
-        for (kind, at, from) in [(reel.CoverKind.Light, 30.0f64, 30.0f64), (reel.CoverKind.Loupe, 60.0f64, 57.0f64)] {
+        for (kind, mark, at, from) in [(reel.CoverKind.Light, vial.desk.Mark.Light, 30.0f64, 30.0f64), (.Loupe, .Loupe, 60.0f64, 57.0f64)] {
             send(mut d, .Go(at))
-            send(mut d, .Mark(kind))
+            send(mut d, .Mark(mark))
             pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
             let .Some(p) = d.pick else { assert false; return }
             let c = d.edit.covers[p.i]
@@ -803,12 +803,14 @@ test "two boxes for the whole video lie on one another, and what is shorter stay
         let y = d.lane_y(.Covers) + 4.0
         for i in 0..2 {
             send(mut d, .Take(vial.desk.Pick { lane: .Covers, i }))
-            assert d.pile(i) == [0, 1]
+            assert [p.i for p in d.pile(vial.desk.Pick { lane: .Covers, i })] == [0, 1]
             assert d.hit(d.x(21.0), y) is .Block { pick, .. } && pick.i == 2
             assert d.hit(d.x(40.0), y) is .Block { pick, .. } && pick.i == i
         }
     }
 }
+
+priv fn order_of(d: vial.desk.Desk) -> Vec<u64> { [if o is .Some(p) { p.i } else { 9 } for o in d.layers(.Covers)] }
 
 test "of covers that overlap in their lane the selected one is on top, and names stay apart" {
     provide { lens.Host.Memory } {
@@ -817,13 +819,13 @@ test "of covers that overlap in their lane the selected one is on top, and names
         let y = d.lane_y(.Covers) + 4.0
         let over = d.hit(d.x(33.5), y)
         assert over is .Block { pick, .. } && pick.i == 2
-        assert [i ?? 9 for i in d.layers(.Covers)] == [0, 1, 2]
+        assert order_of(d) == [0, 1, 2]
         // The name of the longest stands where nothing lies on it.
-        let free = d.bare([.Some(1), .Some(2)], d.x(30.0), d.x(40.0))
+        let free = d.bare(d.layers(.Covers)[1..], d.x(30.0), d.x(40.0))
         assert close(free.0.to_f64(), d.x(36.0).to_f64()) && close(free.1.to_f64(), d.x(40.0).to_f64())
         d.pick = .Some(vial.desk.Pick { lane: .Covers, i: 0 })
         // Its end would be under the second one, and the third would be out of reach under it.
-        assert [i ?? 9 for i in d.layers(.Covers)] == [1, 0, 2]
+        assert order_of(d) == [1, 0, 2]
         assert d.hit(d.x(35.0), y) is .Block { pick, .. } && pick.i == 0
         assert d.hit(d.x(33.5), y) is .Block { pick, .. } && pick.i == 2
     }
