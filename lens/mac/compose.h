@@ -69,6 +69,20 @@ typedef struct {
 
 // take.m: what is open.
 
+// voice.m
+
+// The microphone of a take, cleaned and evened out.
+@interface Voice : NSObject
+@property (atomic, readonly) AVAssetTrack *track; // Nil until it is made.
+@property (atomic, readonly) Job job;
+// `mic` is the track as recorded. Blocks for a moment when the voice was made before.
++ (instancetype)of:(AVAssetTrack *)mic in:(NSString *)folder;
+// Starts making it, the first time.
+- (void)make;
+// Waits until it is made or cannot be, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
 // A pointer picture.
 typedef struct {
     simd_float4 rect;        // From tip to top left, then size, in points.
@@ -82,7 +96,8 @@ typedef struct {
     Film *screen;
     Film *camera;            // Nil without one.
     double cam_start;
-    AVAssetTrack *sound[2];  // By `TRACK_SYSTEM`, `TRACK_MIC`. Nil without one.
+    AVAssetTrack *sound[2];  // By `TRACK_SYSTEM`, `TRACK_MIC`, as recorded. Nil without one.
+    Voice *voice;            // Nil without a microphone.
     NSArray<id<MTLTexture>> *cursors;
     NSData *cursor_shapes;   // A `Cursor` for each.
 }
@@ -101,6 +116,7 @@ typedef struct {
     uint32_t fps;
     NSData *cuts;
     float volume[2];
+    bool clean;
     Style style;
     Image *image;
     NSData *veils;
@@ -119,6 +135,9 @@ typedef struct {
 - (bool)runsOn:(double)a to:(double)b;
 @end
 
+// The track that plays for `TRACK_SYSTEM` or `TRACK_MIC`: the clean voice where the plan asks for it and it
+// is there. Nil when there is none.
+AVAssetTrack *track_for(Plan *plan, Take *take, int track);
 // The take's sound cut and stretched as the plan says, and the mix that sets its loudness. Nil when
 // there is none, or with an error when it cannot be read.
 AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error);

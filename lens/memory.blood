@@ -25,6 +25,8 @@ pub struct World {
     /// host is still listening.
     pub loud: [Vec<f32>; 2] = [[], []]
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
+    pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
     pub error: str = ""
     /// Every call that changes something, oldest first, as `name` or `name argument`.
@@ -133,6 +135,12 @@ pub layer Host.Memory: Host, Fake {
     }
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.cuts = std.slice.to_vec(cuts) })
+    }
+    fn clean(on: bool) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("clean $on"); w.cleaned.phase = if on { DONE } else { IDLE } })
+    }
+    fn cleaned(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.cleaned })
     }
     fn frames(frames: [reel.Frame], fps: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.frames = std.slice.to_vec(frames) })

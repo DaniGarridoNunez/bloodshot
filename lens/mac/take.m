@@ -26,6 +26,7 @@
     NSUInteger next = 0;
     if (system && next < tracks.count) sound[TRACK_SYSTEM] = tracks[next++];
     if (mic && next < tracks.count) sound[TRACK_MIC] = tracks[next++];
+    if (sound[TRACK_MIC]) voice = [Voice of:sound[TRACK_MIC] in:folder];
 
     NSMutableData *shapes = [NSMutableData data];
     cursors = load_cursors(folder, shapes);
@@ -44,6 +45,7 @@
     p->cuts = cuts;
     p->volume[0] = volume[0];
     p->volume[1] = volume[1];
+    p->clean = clean;
     p->style = style;
     p->image = image;
     p->veils = veils;
@@ -91,6 +93,10 @@
 
 @end
 
+AVAssetTrack *track_for(Plan *plan, Take *take, int track) {
+    return (track == TRACK_MIC && plan->clean ? take->voice.track : nil) ?: take->sound[track];
+}
+
 AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error) {
     // Fine enough that no sample at 48 kHz lands beside its place.
     const int32_t scale = 48000;
@@ -100,7 +106,7 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
     const Cut *cuts = plan->cuts.bytes;
     size_t n = plan->cuts.length / sizeof *cuts;
     for (int t = 0; t < 2; t++) {
-        AVAssetTrack *from = take->sound[t];
+        AVAssetTrack *from = track_for(plan, take, t);
         if (!from) continue;
         double end = CMTimeGetSeconds(CMTimeRangeGetEnd(from.timeRange));
         AVMutableCompositionTrack *track = [out addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];

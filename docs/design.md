@@ -37,10 +37,13 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |
+| `voice.m4a` | `lens` | The microphone cleaned and evened out, once somebody asked for it |
 
-A recording is whole once it has a `take.json`, and the last two files are gone then. If Vial dies
+A recording is whole once it has a `take.json`, and `events.part` and `draft.json` are gone then. If Vial dies
 before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
 picture, which is on disk to the last whole second.
+
+The last one is made from the recording and may be deleted: it is made again when it is needed.
 
 A take is never changed after recording stops. All editing lives in `edit.json`. A field that is
 added later has a default, so an old file keeps opening and looks as it did.
@@ -124,6 +127,14 @@ so doing one twice changes nothing. Each is one step of undo.
   counts as a pause unless its sound is in `loud`, so pass the louder of the microphone and the
   system sound when that sound matters.
 
+## Voice
+
+With `Sound.clean` the microphone track is replaced by one made from it. Apple's sound isolation unit
+takes out what is not a voice, a gain that turns slowly makes loud and quiet speech alike, and a limiter
+that looks 5 ms ahead keeps the peaks under -1 dB. The gain listens to the speech within about three
+seconds, so it does not pump, and a pause keeps the gain of the words around it, so silence stays silent.
+An export of the microphone alone comes out at -16 LUFS.
+
 ## Words
 
 `lens.Host.hear` writes down what was said. Apple's speech engine does it on the Mac itself, and no sound
@@ -175,7 +186,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=1` | Adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
+| `VIAL_FAKE=1` | Adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
