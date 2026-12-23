@@ -19,7 +19,9 @@ priv const FRESH: f64 = 3.0
 pub fn Edit.fresh(take: reel.Take, events: [reel.Event]) -> reel.Edit {
     reel.Edit {
         clips: [reel.Clip { at: reel.Span { a: 0.0, b: take.duration } }], zooms: reel.auto_zooms(take, events)
-        look: first_look(take), camera: reel.Camera { follow: true }
+        look: first_look(take)
+        // In the corner, as far from the side as from the bottom.
+        camera: reel.Camera { follow: true, x: std.num.max<f32>(1.0 - (1.0 - reel.Camera {}.y) * take.h.to_f32() / take.w.to_f32(), 0.5) }
     }
 }
 

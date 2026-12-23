@@ -4,7 +4,7 @@ namespace vial.desk
 
 /// The button beside the words.
 @derive(Copy, Eq, Show)
-pub enum Offer { None, Undo, Look, Leave, Find, Stop }
+pub enum Offer { None, Undo, Look, Leave, Find, Stop, Reveal }
 
 @derive(Eq, Show)
 pub struct Note {
@@ -48,7 +48,8 @@ fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                     .Look => answer(mut v, "Undo", .Look(.Undrop))
                     .Find => answer(mut v, "Find secrets", .Find)
                     .Stop => answer(mut v, "Stop", .Find)
-                    .Leave => answer(mut v, if d.quitting { "Quit anyway" } else { "Close anyway" }, if d.quitting { .Quit } else { .Close })
+                    .Leave => answer(mut v, if d.quitting { "Quit anyway" } else { "Close anyway" }, .CloseAnyway)
+                    .Reveal => answer(mut v, "Show in Finder", .Ship(.Reveal))
                 }
             }
         }

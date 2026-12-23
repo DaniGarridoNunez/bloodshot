@@ -39,7 +39,7 @@ priv fn home() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") 
 
 /// A new, empty folder named after the time now.
 pub fn new_folder() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
-    let dir = unused("${vial.movies()}/${dated(std.sys.Clock.wall())}")?
+    let dir = unused("${vial.movies()}/${dated(std.sys.Clock.wall())}", "vial")?
     std.sys.Fs.make_dir_all(dir)?
     dir
 }
@@ -47,12 +47,22 @@ priv fn dated(t: std.time.Timestamp) -> str needs { std.sys.Clock } { try { "Rec
 /// How the folders begin that Vial names.
 priv const OURS: str = "Recording 20"
 
-/// `base` as a folder that is not there yet.
-priv fn unused(base: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let dir = "$base.vial"
+/// `base` with this ending, and a number when that is there already.
+priv fn unused(base: str, ending: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$base.$ending"
     let n: u32 = 2
-    while std.sys.Fs.exists(dir)? { dir = "$base ($n).vial"; n += 1 }
-    dir
+    while std.sys.Fs.exists(path)? { path = "$base ($n).$ending"; n += 1 }
+    path
+}
+
+/// Where a video called `name` goes that nobody was asked about: beside the recordings, and never over
+/// another one.
+pub fn place(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let folder = "${vial.movies()}/Exports"
+    std.sys.Fs.make_dir_all(folder)?
+    let parts = std.text.split(name, ".")
+    let ending = parts[parts.len() - 1]
+    unused("$folder/${std.text.replace(name, ".$ending", "")}", ending)?
 }
 
 /// What a recording is called in words. A folder that got another name in the Finder counts as named.
@@ -76,7 +86,7 @@ pub fn stem(dir: str, take: reel.Take) -> str needs { std.sys.Clock } {
 /// Gives the folder of a recording its name, so that the Finder and Vial agree.
 pub fn follow(dir: str, take: reel.Take) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let want = vial.stem(dir, take)
-    if want != vial.deck.title(dir) { std.sys.Fs.rename(dir, unused("${std.text.replace(dir, "/${vial.deck.title(dir)}.vial", "")}/$want")?)? }
+    if want != vial.deck.title(dir) { std.sys.Fs.rename(dir, unused("${std.text.replace(dir, "/${vial.deck.title(dir)}.vial", "")}/$want", "vial")?)? }
 }
 
 /// The first edit of a recording: its own zooms and camera, and the look somebody chose for every
@@ -85,7 +95,7 @@ pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Ca
     let e = reel.Edit.fresh(take, events)
     let phone = take.source == .Phone
     e.look = if phone { e.look.on(s.look) } else { s.look.clone() }
-    e.camera = camera
+    e.camera = reel.Camera { follow: true, ..camera }
     e.pointer = s.pointer
     e.motion = s.motion
     if s.looks.start is .Some(i) && i < s.looks.count() { e.apply(s.looks.get(i)) }

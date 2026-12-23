@@ -437,10 +437,12 @@ fn place_in(look: reel.Camera, shot: vial.deck.Shot) -> reel.Camera {
     let half_w = half_h * ratio(look.shape) * shot.at.h / shot.at.w
     let x = (shot.home.x + look.x * shot.home.w - shot.at.x) / shot.at.w
     let y = (shot.home.y + look.y * shot.home.h - shot.at.y) / shot.at.h
-    reel.Camera { x: within(x, half_w), y: within(y, half_h), ..look }
+    // As far from the side as from the bottom, whatever shape the recording has.
+    let gap: f32 = 0.045
+    reel.Camera { x: within(x, half_w + gap * shot.at.h / shot.at.w), y: within(y, half_h + gap), ..look }
 }
 priv fn within(x: f32, half: f32) -> f32 {
-    let least = std.num.min<f32>(half + 0.03, 0.5)
+    let least = std.num.min<f32>(half, 0.5)
     std.num.clamp<f32>(x, least, 1.0 - least)
 }
 
