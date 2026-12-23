@@ -77,6 +77,7 @@ void warm_up(void) {
     drawing(@"compose", MTLPixelFormatRGBA8Unorm);
     drawing(@"mesh", MTLPixelFormatRGBA16Float);
     drawing(@"compose covers", MTLPixelFormatBGRA8Unorm);
+    drawing(@"compose crop", MTLPixelFormatBGRA8Unorm);
     kernel_state(@"weave");
     drawing(@"ink", MTLPixelFormatBGRA8Unorm);
     [Ink warmUp];
