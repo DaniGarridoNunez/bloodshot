@@ -105,8 +105,12 @@ static NSString *explain(NSError *e) {
     NSMutableArray *out = NSMutableArray.new;
     for (SCRunningApplication *a in all.applications)
         if (a.processID == getpid() || (what.quiet && [a.bundleIdentifier isEqual:@"com.apple.notificationcenterui"])) [out addObject:a];
+    NSMutableArray *icons = NSMutableArray.new;
+    for (SCWindow *w in all.windows)
+        if (what.bare && w.windowLayer == CGWindowLevelForKey(kCGDesktopIconWindowLevelKey)) [icons addObject:w];
+    // An exception from an app that is not left out is left out.
     for (SCDisplay *d in all.displays)
-        if (d.displayID == what.id) return [[SCContentFilter alloc] initWithDisplay:d excludingApplications:out exceptingWindows:@[]];
+        if (d.displayID == what.id) return [[SCContentFilter alloc] initWithDisplay:d excludingApplications:out exceptingWindows:icons];
     return nil;
 }
 
