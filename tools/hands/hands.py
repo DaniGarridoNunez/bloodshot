@@ -48,7 +48,7 @@ def desk():
     global t
     z = r.random()
     # Half of it on the timeline, where most can go wrong.
-    y = r.choice([r.randint(1, 859), r.randint(646, 859)])
+    y = r.choice([r.randint(1, 859), r.randint(610, 859)])
     if z < 0.42:
         say(f"click Desk {r.randint(1, 1359)} {y} {r.choice([0] * 8 + [SHIFT, RIGHT])}")
         t += 0.1

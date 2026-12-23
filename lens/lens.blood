@@ -470,6 +470,8 @@ pub service Host {
     /// How far that is: `IDLE` without a song. When it `FAILED` there is none in the preview, and an export with
     /// sound fails.
     fn song(mut out: lens.Job)
+    /// Seconds the song lasts before it begins again. 0 until it was listened to.
+    fn song_seconds() -> f64
     /// The baked frames. Frame `i` is shown at output second `i / fps`.
     fn frames(frames: [reel.Frame], fps: u32)
     fn style(s: reel.Style)

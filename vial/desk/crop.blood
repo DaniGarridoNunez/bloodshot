@@ -15,6 +15,8 @@ pub enum CropMsg {
     Whole
     /// Points of the stage. `free` keeps the frame from settling on lines.
     Touch { touch: vial.desk.Touch, x: f32, y: f32, free: bool }
+    /// Puts the frame around the window that lies at a point of the stage.
+    Around { x: f32, y: f32 }
     /// Moves the frame by recorded pixels.
     Nudge { x: f32, y: f32 }
 }
@@ -113,6 +115,10 @@ fn Desk.cropping(mut d: vial.desk.Desk, m: vial.desk.CropMsg) needs { lens.Host 
         .Accept => d.crop_accept()
         .Whole => d.crop.box = reel.Crop {}
         .Touch { touch, x, y, free } => if d.crop.open { d.crop_touch(touch, x, y, free) }
+        .Around { x, y } => if d.crop.open {
+            let (t, r) = (d.table(), d.room().stage)
+            if d.window_at((x + r.x - t.x) / t.w, (y + r.y - t.y) / t.h) is .Some(c) { d.crop.box = c }
+        }
         .Nudge { x, y } => {
             let (b, px, py) = (d.crop.box, d.take.w.to_f32(), d.take.h.to_f32())
             let (dx, dy) = (std.num.clamp<f32>(x / px, -b.x, 1.0 - b.x - b.w), std.num.clamp<f32>(y / py, -b.y, 1.0 - b.y - b.h))
@@ -359,6 +365,51 @@ priv fn Desk.lines_by(d: vial.desk.Desk, upright: u32, across: Pulled) -> Vec<f3
     out
 }
 
+/// How far a line may end from a corner and still make it. The corners of a window are round.
+priv const BEND: f32 = 0.02
+
+/// The window around a point of the picture, with the frame just inside of its four lines. A line that goes on
+/// past the corner belongs to something larger, so the title bar and the side bar of a window lose to all of it.
+/// Of what fits equally well the smallest wins.
+priv fn Desk.window_at(d: vial.desk.Desk, x: f32, y: f32) -> Option<reel.Crop> {
+    let (left, right) = d.lines_beside(1, x, y)
+    let (above, below) = d.lines_beside(0, y, x)
+    let best: Option<ui.Rect> = .None
+    let least: u32 = 0
+    for l in left { for r in right { for t in above { for b in below {
+        let misses: u32 = 0
+        let real: u32 = 0
+        let broken = false
+        for (e, from, to) in [(l, t.at, b.at), (r, t.at, b.at), (t, l.at, r.at), (b, l.at, r.at)] {
+            // The edge of the picture is one of everything that touches it, so it says less than a line.
+            if e.at <= 0.0 || e.at >= 1.0 { misses += 1; continue }
+            real += 1
+            if e.from < from - BEND || e.to > to + BEND { misses += 2 }
+            if e.from > from + BEND || e.to < to - BEND { misses += 2; broken = true }
+            if std.num.min<f32>(e.to, to) - std.num.max<f32>(e.from, from) < (to - from) / 2.0 { misses += 99 }
+        }
+        // One side of a window says nothing about what lies beside it.
+        if misses >= 99 || real == 0 || real == 1 && broken { continue }
+        let at = ui.Rect.new(l.at, t.at, r.at - l.at, b.at - t.at)
+        if best is .Some(old) && (misses > least || misses == least && at.w * at.h >= old.w * old.h) { continue }
+        best = .Some(at)
+        least = misses
+    } } } }
+    let .Some(at) = best else { return .None }
+    let (x_in, y_in) = (0.9 / d.take.w.to_f32(), 0.9 / d.take.h.to_f32())
+    .Some(reel.Crop.between(d.take, at.x + x_in, at.y + y_in, at.right() - x_in, at.bottom() - y_in))
+}
+
+/// The lines before `at` and after it that go by `across`, with the edges of the picture.
+priv fn Desk.lines_beside(d: vial.desk.Desk, upright: u32, at: f32, across: f32) -> (Vec<lens.Edge>, Vec<lens.Edge>) {
+    let (before, after): (Vec<lens.Edge>, Vec<lens.Edge>) = ([lens.Edge { at: 0.0, from: 0.0, to: 1.0, upright }], [lens.Edge { at: 1.0, from: 0.0, to: 1.0, upright }])
+    for e in d.crop.lines {
+        if e.upright != upright || across < e.from - BEND || across > e.to + BEND { continue }
+        if e.at < at { before.push(e) } else { after.push(e) }
+    }
+    (before, after)
+}
+
 /// The shape of the pointer over the picture. The toolkit has none for a corner.
 fn Desk.crop_cursor(d: vial.desk.Desk) -> ui.PointerCursor {
     let s = if d.crop.grip is .Some(g) { g.sides } else if d.crop.near is .Some(s) { s } else { return .Default }
@@ -412,6 +463,7 @@ fn draw_crop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         v.on_input { move ev =>
             let (x, y, free) = (ev.x, ev.y, ev.mods.cmd)
             match ev.kind {
+                .Down { button: .Left, clicks: 2 } => .Send(.Crop(.Around { x, y }))
                 .Down { button: .Left, .. } => .Send(.Crop(.Touch { touch: .Down, x, y, free }))
                 .Move => .Send(.Crop(.Touch { touch: .Move, x, y, free }))
                 .Up { .. } => .Send(.Crop(.Touch { touch: .Up, x, y, free }))
@@ -471,6 +523,7 @@ priv fn crop_bar(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect, i
             v.row("pill", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, style: v.style(ui.Style {
                 corners: .Capsule, pad: ui.Insets { left: 14.0, top: 0.0, right: 4.0, bottom: 0.0 }, shadow_blur: 20.0, shadow_dy: 6.0, opacity: ink, ..vial.kit.floating()
             }) }) { mut v =>
+                if d.crop.box.whole() && !d.crop.lines.is_empty() && !d.phone() { v.text("way", "Double-click a window to fit it.", v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) })) }
                 // As wide as the longest, so that the buttons hold still.
                 v.row("size", ui.Box { w: .Fixed { pt: 92.0 }, h: .Hug, justify: .Center }) { mut v => v.text("t", "$w × $h", v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(vial.kit.FULL)) })) }
                 if !d.crop.box.whole() { vial.kit.pill(mut v, "whole", "Whole picture", "", .Bare, .Crop(.Whole)) }

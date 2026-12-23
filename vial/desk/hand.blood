@@ -211,7 +211,6 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
                 d.pick = .Some(vial.desk.Pick { lane: .Callouts, i })
             }
             d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box, said: d.said, seat: was })
-            if held is .Aim { d.steer(x, y) }
         }
         .Move => if d.grip is .Some(_) { d.steer(x, y) } else { d.near = .Some(d.reach(x, y)) }
         .Up => { d.release(); d.near = .Some(d.reach(x, y)) }
@@ -222,13 +221,22 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
 
 /// The pointer moved over the picture with something in hand.
 priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) needs { lens.Host } {
-    let .Some(g) = d.grip else { return }
+    let g = match d.grip { .Some(g) => g, .None => return }
     let box = d.picture()
-    let moved = g.moved || (x - g.x).abs() * box.w > 3.0 || (y - g.y).abs() * box.h > 3.0
-    if moved != g.moved { d.grip = .Some(vial.desk.Grip { moved, ..g }) }
+    let moved = g.moved || (x - g.x).abs() * box.w > 4.0 || (y - g.y).abs() * box.h > 4.0
+    if moved && !g.moved {
+        // With a zoom in hand, a drag shows it where to look.
+        if g.held is .Picture && d.pick is .Some(p) && p.lane is .Zooms {
+            d.play(false)
+            d.begin()
+            g = vial.desk.Grip { held: .Aim, resume: false, ..g }
+        }
+        g = vial.desk.Grip { moved, ..g }
+        d.grip = .Some(g)
+    }
     let (at_x, at_y) = (x + g.dx, y + g.dy)
     match g.held {
-        .Aim => if d.pick is .Some(p) {
+        .Aim => if moved && d.pick is .Some(p) {
             let c = d.card()
             d.edit.set_zoom(p.i, d.edit.zooms[p.i].level, .At { x: (at_x - c.x) / c.w, y: (at_y - c.y) / c.h })
         }

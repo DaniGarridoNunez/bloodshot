@@ -94,12 +94,12 @@ priv fn events_through(events: [reel.Event], c: reel.Crop) -> Vec<reel.Event> {
 }
 
 /// The zooms `auto_zooms` chooses for what shows, in the document's own places. For each recording that the
-/// take was made of alone, as when it was new.
-priv fn zooms_through(take: reel.Take, events: [reel.Event], c: reel.Crop) -> Vec<reel.Zoom> {
+/// take was made of alone, as when it was new. Without `clicks` only a mark gets one.
+priv fn zooms_through(take: reel.Take, events: [reel.Event], c: reel.Crop, clicks: bool) -> Vec<reel.Zoom> {
     let out: Vec<reel.Zoom> = []
     for p in made_of(take) {
         let one = reel.Take { duration: p.at.b - p.at.a, source: p.source, parts: [], ..take.clone() }
-        let own = [reel.Event { t: e.t - p.at.a, ..e } for e in events_through(events, c) if e.t > p.at.a - SEAM / 2.0 && e.t < p.at.b + SEAM / 2.0]
+        let own = [reel.Event { t: e.t - p.at.a, ..e } for e in events_through(events, c) if e.t > p.at.a - SEAM / 2.0 && e.t < p.at.b + SEAM / 2.0 && (clicks || e.kind == reel.MARK)]
         for z in reel.auto_zooms(one, own) {
             let focus: reel.Focus = match z.focus { .Follow => .Follow, .At { x, y } => .At { x: c.x + x * c.w, y: c.y + y * c.h } }
             out.push(reel.Zoom { at: later(z.at, p.at.a), focus, ..z })
@@ -111,13 +111,13 @@ priv fn zooms_through(take: reel.Take, events: [reel.Event], c: reel.Crop) -> Ve
 /// Shows only `c`, and chooses the automatic zooms anew for it. Where one was removed or moved away none
 /// comes back, and somebody who removed all of them gets none.
 pub fn Edit.recrop(mut e: reel.Edit, take: reel.Take, events: [reel.Event], c: reel.Crop) {
-    let old = zooms_through(take, events, e.crop)
+    let old = zooms_through(take, events, e.crop, e.motion.clicks)
     let gone = old.filter { z => !e.zooms.any({ o => o.auto && overlap(o.at, z.at) }) }
     let unwanted = !old.is_empty() && gone.len() == old.len()
     e.crop = c
     e.zooms.retain { z => !z.auto }
     if unwanted { return }
-    for z in zooms_through(take, events, c) {
+    for z in zooms_through(take, events, c, e.motion.clicks) {
         if !e.zooms.any({ o => overlap(o.at, z.at) }) && !gone.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
     }
     e.part()

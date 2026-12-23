@@ -10,6 +10,8 @@ struct Tune {
     count: u64 = 0
     /// The host still listens to the one in the edit.
     unheard: bool = false
+    /// How long the one in the edit is. 0 while nobody knows.
+    seconds: f64 = 0.0
     /// The one in the edit cannot be read.
     lost: bool = false
 }
@@ -45,6 +47,7 @@ fn Desk.hum(mut d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
         .None => lens.Host.music("", 1.0)
     }
     d.tune.unheard = e.music is .Some(_)
+    d.tune.seconds = 0.0
     d.tune.lost = d.tune.lost && d.tune.unheard
 }
 
@@ -67,10 +70,14 @@ fn Desk.listen(mut d: vial.desk.Desk) needs { lens.Host } {
     lens.Host.song(mut j)
     if j.phase == lens.WORKING { return }
     d.tune.unheard = false
+    d.tune.seconds = lens.Host.song_seconds()
     let lost = j.phase == lens.FAILED
     if lost && !d.tune.lost && d.edit.music is .Some(m) { d.say("“${m.name}” can't be read any more. The video has no music.", .None) }
     d.tune.lost = lost
 }
+
+/// The song is over before the video is.
+fn Desk.song_repeats(d: vial.desk.Desk) -> bool { d.tune.seconds > 0.0 && d.tune.seconds < d.edit.duration() }
 
 /// The row of a song, without the button beside it.
 priv const SONG_W: f32 = FULL_W - SONG_H
@@ -99,6 +106,7 @@ fn music(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         } })
     }
     if d.take.mic || d.take.system { hint(mut v, "Gets quieter while somebody speaks.") }
+    if d.song_repeats() { hint(mut v, "Starts again when it ends.", "again") }
 }
 
 /// The song, and beside it the cross that takes it away.

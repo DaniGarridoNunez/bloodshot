@@ -95,13 +95,13 @@ priv const MOMENT: f64 = 3.0
 
 /// Shows cover `i` for a moment from the playhead on.
 fn Desk.last_here(mut d: vial.desk.Desk, i: u64) -> u64 {
-    let s = d.moment()
+    let s = d.moment(d.at)
     d.last(i, s.a, s.b)
 }
 
-/// `MOMENT` seconds of the video from the playhead on, or the last ones, in source seconds.
-fn Desk.moment(d: vial.desk.Desk) -> reel.Span {
-    let from = std.num.max<f64>(std.num.min<f64>(d.at, d.edit.duration() - MOMENT), 0.0)
+/// `MOMENT` seconds of the video from output second `t` on, or the last ones, in source seconds.
+fn Desk.moment(d: vial.desk.Desk, t: f64) -> reel.Span {
+    let from = std.num.max<f64>(std.num.min<f64>(t, d.edit.duration() - MOMENT), 0.0)
     let s = d.edit.to_src(from)
     let here = reel.Span { a: s, b: s }
     let b = d.edit.along(here, from + MOMENT)
@@ -216,11 +216,11 @@ priv fn counted(n: u32, what: str) -> str { if n == 1 { "1 $what" } else { "$n $
 
 /// What the covers that the search made hide, in words.
 fn Desk.hidden(d: vial.desk.Desk) -> str {
-    let (secrets, faces): (u32, u32) = (0, 0)
-    for i in d.secrets() { if d.edit.covers[i].face > 0 { faces += 1 } else { secrets += 1 } }
-    if faces == 0 { "${counted(secrets, "secret")} hidden" }
-    else if secrets == 0 { "${counted(faces, "face")} hidden" }
-    else { "${counted(secrets, "secret")} and ${counted(faces, "face")} hidden" }
+    let (places, faces): (u32, u32) = (0, 0)
+    for i in d.secrets() { if d.edit.covers[i].face > 0 { faces += 1 } else { places += 1 } }
+    if faces == 0 { "${counted(places, "place")} hidden" }
+    else if places == 0 { "${counted(faces, "face")} hidden" }
+    else { "${counted(places, "place")} and ${counted(faces, "face")} hidden" }
 }
 
 /// Whether what the search found stands in its lane as one bar. Whoever takes one of them sees each.

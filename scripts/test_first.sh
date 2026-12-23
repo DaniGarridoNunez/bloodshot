@@ -16,7 +16,7 @@ printf '0 864 900 move\n1.4 864 900 move\n2.2 558 370 move\n2.4 558 370 down\n2.
 cat > "$work/drive" <<E
 0.8 shot Bar $work/bar.png
 1.0 click Bar 459 28
-8.0 click Bar 270 24
+8.0 click Bar -48 24
 9.6 shot Desk $work/desk.png
 9.8 click Desk 1300 26
 10.6 shot Desk $work/panel.png

@@ -188,11 +188,9 @@ priv fn pointer(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         vial.kit.switch(mut v, "short", "Show shortcuts", FULL_W, d.edit.keys.show, .Choose(.ShowKeys(!d.edit.keys.show)))
     }
     vial.kit.heading(mut v, "zoom", "Zoom")
+    if d.events.any({ ev => ev.kind == reel.DOWN }) { vial.kit.switch(mut v, "clicks", "Zoom to clicks", FULL_W, d.edit.motion.clicks, .Choose(.ZoomClicks(!d.edit.motion.clicks))) }
     choose(mut v, "p", [seg("", "Calm"), seg("", "Smooth"), seg("", "Quick")], match d.edit.motion.pace { .Calm => 0, .Smooth => 1, .Quick => 2 }, [.Pace(.Calm), .Pace(.Smooth), .Pace(.Quick)])
     knob(d, mut v, .MotionBlur)
-    if d.moments.len() > 0 {
-        deed(mut v, "auto", "wand.and.stars", "Choose zooms again", .Choose(.Rezoom))
-    }
 }
 
 priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
@@ -322,6 +320,7 @@ priv fn about_zoom(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     let follow = d.edit.zooms[i].focus is .Follow
     knob(d, mut v, .Level)
     if d.take.part_at(d.edit.zooms[i].at.a).source != .Phone { choose(mut v, "focus", [seg("cursorarrow", "Follow pointer"), seg("scope", "Hold a spot")], if follow { 0 } else { 1 }, [.Follow(true), .Follow(false)]) }
+    hint(mut v, "Drag on the picture to aim it.")
     let level = d.edit.zooms[i].level
     if d.edit.zooms.any({ z => z.level != level }) { deed(mut v, "all", "plus.magnifyingglass", "All zooms this close", .Choose(.AllZooms)) }
 }
@@ -393,8 +392,8 @@ priv fn about_cover(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     hint(mut v, if always { "$when, the whole video." } else if at == 0 { "$when. Before and after it can be read." } else { "$when." }, "when")
     if always { deed(mut v, "here", "arrow.right.and.line.vertical.and.arrow.left", "Only for a moment from here", .Choose(.Lasting(false))) }
         else { deed(mut v, "all", "arrow.left.and.right", "For the whole video", .Choose(.Lasting(true))) }
-    if at == 0 { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking" }, .Find) }
-    if at == 0 && d.finding is .None { deed(mut v, "faces", "person.crop.circle", "Find faces", .FindFaces) }
+    if at == 0 { deed(mut v, "find", "key", if d.finding is .None { "Hide secrets" } else { "Stop looking" }, .Find) }
+    if at == 0 && d.finding is .None { deed(mut v, "faces", "person.crop.circle", "Hide faces", .FindFaces) }
 }
 
 /// Goes from one block to the next where the timeline cannot show each.

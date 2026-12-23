@@ -106,11 +106,11 @@ pub fn Edit.set_zoom(mut e: reel.Edit, i: u64, level: f32, focus: reel.Focus) {
 
 pub fn Edit.remove_zoom(mut e: reel.Edit, i: u64) { let _ = e.zooms.try_remove(i) }
 
-/// Replaces every `auto` zoom with a fresh choice. Zooms touched by hand stay, and win where a fresh
-/// one would overlap them.
+/// Replaces every `auto` zoom with a fresh choice, which `Motion.clicks` has a say in. Zooms touched by hand stay,
+/// and win where a fresh one would overlap them.
 pub fn Edit.rezoom(mut e: reel.Edit, take: reel.Take, events: [reel.Event]) {
     e.zooms.retain { z => !z.auto }
-    for z in zooms_through(take, events, e.crop) {
+    for z in zooms_through(take, events, e.crop, e.motion.clicks) {
         if !e.zooms.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
     }
     e.part()
