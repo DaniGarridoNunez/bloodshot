@@ -1,0 +1,62 @@
+namespace reel
+
+priv fn minute() -> reel.Edit { reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] } }
+priv fn s(a: f64, b: f64) -> reel.Span { reel.Span { a, b } }
+
+test "seconds that are cut are gone, with rests too short to see" {
+    let e = minute()
+    assert e.cut(s(10.0, 20.0)) && e.cut(s(20.1, 30.0)) && e.cut(s(0.0, 5.0))
+    assert [c.at for c in e.clips] == [s(5.0, 10.0), s(30.0, 60.0)]
+    // Nothing is there to cut, or nothing would be left.
+    assert !e.cut(s(12.0, 18.0)) && !e.cut(s(0.0, 60.0))
+    assert e.duration() == 35.0
+}
+
+test "a cut in a video in another order leaves the order" {
+    let e = reel.Edit { clips: [reel.Clip { at: s(30.0, 60.0) }, reel.Clip { at: s(0.0, 30.0), speed: 2.0 }] }
+    assert e.cut(s(25.0, 35.0))
+    assert e.clips == [reel.Clip { at: s(35.0, 60.0) }, reel.Clip { at: s(0.0, 25.0), speed: 2.0 }]
+}
+
+test "a stretch plays faster and the rest as before" {
+    let e = minute()
+    e.hasten(s(10.0, 20.0), 4.0)
+    assert e.clips == [reel.Clip { at: s(0.0, 10.0) }, reel.Clip { at: s(10.0, 20.0), speed: 4.0 }, reel.Clip { at: s(20.0, 60.0) }]
+    // Edges that are almost there already make no slivers.
+    e.hasten(s(10.1, 19.9), 2.0)
+    assert e.clips[1] == reel.Clip { at: s(10.0, 20.0), speed: 2.0 } && e.clips.len() == 3
+}
+
+test "a zoom takes the place of those it touches" {
+    let e = minute()
+    e.zoom_over(s(5.0, 10.0), 2.0, .Follow)
+    e.zoom_over(s(20.0, 25.0), 2.0, .Follow)
+    e.zoom_over(s(8.0, 15.0), 9.0, .At { x: 0.2, y: 1.4 })
+    assert [z.at for z in e.zooms] == [s(8.0, 15.0), s(20.0, 25.0)]
+    assert e.zooms[0].level == reel.MAX_LEVEL && e.zooms[0].focus == .At { x: 0.2, y: 1.0 }
+    assert e.unzoom(s(14.0, 22.0)) == 2 && e.zooms.is_empty()
+}
+
+test "two who change different things at once both keep what they did" {
+    let base = minute()
+    let (mine, theirs) = (base.clone(), base.clone())
+    mine.look.pad = 0.2
+    mine.hide_over(s(1.0, 5.0), 0.1, 0.1, 0.2, 0.2)
+    assert theirs.cut(s(10.0, 20.0))
+    theirs.look.backdrop = .Color { rgb: 0 }
+    theirs.hide_over(s(3.0, 9.0), 0.5, 0.5, 0.2, 0.2)
+    let clash: Vec<str> = []
+    let both = reel.merge(base, mine, theirs, mut clash)
+    assert clash.is_empty() && both.look.pad == 0.2 && both.look.backdrop == .Color { rgb: 0 } && both.clips == theirs.clips
+    assert [c.at.a for c in both.covers] == [1.0, 3.0]
+    assert reel.Edit.decode(both.encode())? == both
+}
+
+test "where both change the same thing the first one stays, and it is said" {
+    let base = minute()
+    let (mine, theirs) = (base.clone(), base.clone())
+    mine.zoom_over(s(1.0, 5.0), 2.0, .Follow)
+    theirs.zoom_over(s(3.0, 9.0), 3.0, .Follow)
+    let clash: Vec<str> = []
+    assert reel.merge(base, mine, theirs, mut clash).zooms == mine.zooms && clash == ["zooms"]
+}
