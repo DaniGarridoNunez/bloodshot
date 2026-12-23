@@ -1416,7 +1416,7 @@ static const Group groups[] = {
     { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
     { @"text", { texts } },
-    { @"play", { preview, playing, strip_and_wave } },
+    { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },

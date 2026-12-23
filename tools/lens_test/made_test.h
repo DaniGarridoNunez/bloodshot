@@ -393,3 +393,24 @@ static void share_sheet(void) {
     check(open && fabs(NSMidX(f) - at.x) < 2 && fabs(NSMaxY(f) - at.y) < 40, @"the share sheet hangs from the pointer (%.0f, %.0f from it, the call took %.0f ms)", NSMidX(f) - at.x, NSMaxY(f) - at.y, back * 1e3);
     [shown close];
 }
+
+// Reading the text on the screen while the video plays, and what can go wrong with it.
+static void search_beside(void) {
+    double rate, longest, busy_rate, busy_longest;
+    pace(1.5, &rate, &longest);
+    lens_search(bytes(take_folder), strlen(take_folder.UTF8String));
+    pace(1.5, &busy_rate, &busy_longest);
+    Found f;
+    lens_searched(&f);
+    check(f.phase != FAILED && f.progress > 0.3 && busy_rate > rate - 3 && busy_longest < 0.05, @"playing while %.0f%% of the film is searched: %.0f pictures a second, at most %.0f ms apart (%.0f and %.0f without)",
+          f.progress * 100, busy_rate, busy_longest * 1000, rate, longest * 1000);
+    lens_search_stop();
+    lens_searched(&f);
+    check(f.phase == IDLE, @"a search can be stopped");
+    NSString *nothing = in_folder(@"nothing.vial");
+    lens_search(bytes(nothing), strlen(nothing.UTF8String));
+    __block Found g;
+    bool over = spin(5, ^bool { lens_searched(&g); return g.phase != WORKING; });
+    check(over && g.phase == FAILED && [last_error() hasPrefix:@"“nothing.vial” could not be searched."], @"a recording that is not there fails with: %@", last_error());
+    lens_search_stop();
+}

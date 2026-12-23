@@ -150,6 +150,25 @@ that looks 5 ms ahead keeps the peaks under -1 dB. The gain listens to the speec
 seconds, so it does not pump, and a pause keeps the gain of the words around it, so silence stays silent.
 An export of the microphone alone comes out at -16 LUFS.
 
+## Secrets
+
+`lens.Host.search` reads the text on the screen and `reel.hide_secrets` makes covers for what nobody
+should see: mail addresses, phone and card numbers, keys, tokens and passwords. The editor adds them with
+`Edit.add_covers`, one step to undo. What was read stays in memory and is never written down.
+
+- The host goes through the film once and reads only the rows that changed, up to ten times a second. It
+  uses Vision's fast reader. The accurate one needs the neural engine.
+- The fast reader mixes up what looks alike and puts spaces into long words, so the rules ask for less
+  than a key has. A long hexadecimal number is a commit or an id unless something calls it a key.
+- Between two looks nobody knows what was on the screen. So a cover begins with the first change before its
+  text was read, ends with the look that no longer finds it, and holds the whole way of text that moved.
+- Text goes where the lines around it go. That tells where a key was before it could be read, half
+  behind the edge of a page.
+- A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
+- Text that is there for less than a tenth of a second can be missed.
+- A minute of a Retina screen at 60 pictures a second takes 11 s when somebody types and 18 s when much
+  scrolls (M4 Pro).
+
 ## Devices that fail
 
 `lens.Host.state` says whether the open camera or microphone gives anything. What somebody picked and does

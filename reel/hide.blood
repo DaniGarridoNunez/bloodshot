@@ -294,6 +294,8 @@ priv fn patch(row: reel.Row, part: (f32, f32), a: f64, b: f64, from: (f32, f32),
 priv const STEP: f64 = 0.35
 /// Text that is gone for less than this keeps its cover.
 priv const LAPSE: f64 = 0.5
+/// Two that come within this and go within this do it together.
+priv const TOGETHER: f64 = 0.15
 
 /// Few covers that hold all the patches, each for all of its time.
 priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
@@ -305,23 +307,21 @@ priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
         let still: Vec<Patch> = []
         for c in open { if c.b + LAPSE < p.a { done.push(c) } else { still.push(c) } }
         open = move still
-        let taken = false
         for c in mut open {
             if takes_in(c, p) {
                 c = spanning(c, p)
-                taken = true
                 break
             }
-        }
-        if !taken { open.push(p) }
+        } else { open.push(p) }
     }
     for c in open { done.push(c) }
 
     // Rows of a list that come and go together get one cover.
+    done.sort_by { p, q => p.a.cmp(q.a) }
     let i: u64 = 0
     while i < done.len() {
         let j = i + 1
-        while j < done.len() {
+        while j < done.len() && done[j].a - done[i].a < TOGETHER {
             if beside(done[i], done[j]) {
                 done[i] = spanning(done[i], done[j])
                 done.try_remove(j)
@@ -374,5 +374,5 @@ priv fn takes_in(c: Patch, p: Patch) -> bool {
 
 priv fn beside(p: Patch, q: Patch) -> bool {
     let between = std.f32.max(p.at.y0, q.at.y0) - std.f32.min(p.at.y1, q.at.y1)
-    (p.a - q.a).abs() < 0.15 && (p.b - q.b).abs() < 0.15 && shared_width(p.at, q.at) >= 0.5 && between < std.f32.min(p.high, q.high)
+    (p.a - q.a).abs() < TOGETHER && (p.b - q.b).abs() < TOGETHER && shared_width(p.at, q.at) >= 0.5 && between < std.f32.min(p.high, q.high)
 }
