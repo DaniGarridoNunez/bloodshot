@@ -1,7 +1,7 @@
 // Draws a recording of a screen with secrets on it: typed, scrolled past, in a field, in a window that is
 // dragged. All of them are made up. Beside it goes `truth.txt`: picture, x0, y0, x1, y1 for each part of a
-// secret that can be seen, 0..1 of the picture. With `people` it draws faces in place of secrets.
-//   screen <folder.vial> <pixels per point> [people]
+// secret that can be seen, 0..1 of the picture. With `faces` it draws people and notes where their faces are.
+//   screen <folder.vial> <pixels per point> <secrets or faces>
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 
@@ -94,7 +94,7 @@ static void picture(double t, bool faces) {
 int main(int n, char **argv) { @autoreleasepool {
     NSString *folder = @(argv[1]);
     double scale = atof(argv[2]);
-    bool faces = n > 3;
+    bool faces = !strcmp(argv[3], "faces");
     int seconds = faces ? 13 : 15;
     int w = W * scale, h = (int)(H * scale) / 2 * 2;
     truth = fopen([folder stringByAppendingPathComponent:@"truth.txt"].fileSystemRepresentation, "w");

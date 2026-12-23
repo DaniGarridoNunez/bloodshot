@@ -676,15 +676,69 @@ test "Find secrets hides all it finds in one step, and leaves what is selected s
         assert d.finding is .None && d.edit.covers.len() == 2 && d.edit.covers[1] == mine.covers[0]
         assert d.edit.covers[0].kind is .Blur && d.edit.covers[0].at.a < 5.1 && d.edit.covers[0].at.b > 8.9
         assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 1 })
-        assert d.note is .Some(n) && n.text.starts_with("Hid secrets in 1 place.") && n.offer is .Undo
+        assert d.note is .Some(n) && n.text == "Hid secrets in 1 place. It can miss some, so watch it once." && n.offer is .Undo
 
         // A second look finds the same.
         send(mut d, .Find)
         lens.Fake.world({ mut w => w.search = lens.DONE })
         d.tick(2.3)
-        assert d.edit.covers.len() == 2 && d.note is .Some(n) && n.text == "No other secrets found."
+        assert d.edit.covers.len() == 2 && d.note is .Some(n) && n.text.starts_with("No other secrets found.")
         send(mut d, .Undo)
         assert d.edit == mine
+    }
+}
+
+/// The fake Mac has read a mail address from second 5 to 9, beside a face that goes from the left to the right.
+priv fn read_chat() needs { lens.Fake } {
+    read_line("jane@test.com")
+    lens.Fake.world({ mut w =>
+        let line = w.reading.rows[0]
+        let face = reel.Row { x: 0.1, y: 0.2, w: 0.1, h: 0.15, from: 5000, len: 0 }
+        w.reading.rows = [line, face, line, reel.Row { x: 0.3, from: 7000, ..face }]
+        w.reading.glances = [
+            reel.Glance { a: 5.0, t: 5.0, top: 0.0, bottom: 1.0, first: 0, n: 2 }
+            reel.Glance { a: 7.0, t: 7.0, top: 0.0, bottom: 1.0, first: 2, n: 2 }
+            reel.Glance { a: 9.0, t: 9.0, top: 0.0, bottom: 1.0, first: 4, n: 0 }
+        ]
+    })
+}
+
+test "Find faces hides faces and no secrets, and what was read once answers both" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Find)
+        read_chat()
+        d.tick(2.0)
+        assert d.edit.covers.len() == 1 && d.edit.covers[0].face == 0 && d.hidden() == "1 secret hidden"
+        let before = d.edit.clone()
+        send(mut d, .FindFaces)
+        lens.Fake.world({ mut w => let n: u32 = 0; for c in w.calls { if c.starts_with("search ") { n += 1 } }; assert n == 1 })
+        d.tick(2.1)
+        assert d.note is .Some(n) && n.text == "Hid 1 face. It can miss some, so watch it once." && n.offer is .Undo
+        assert d.edit.covers.len() > 2 && d.hidden() == "1 secret and 1 face hidden"
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
+
+test "deleting a face lets it free wherever it goes, as one step" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .FindFaces)
+        read_chat()
+        d.tick(2.0)
+        d.tick(3.0)
+        send(mut d, .Find)
+        d.tick(3.1)
+        let all = d.edit.clone()
+        // The last of its covers stands for it as well as the first.
+        let last = d.edit.covers.len() - 1
+        while d.edit.covers[last].face == 0 { last -= 1 }
+        send(mut d, .Take(vial.desk.Pick { lane: .Covers, i: last }))
+        send(mut d, .Delete)
+        assert d.edit.covers.len() == 1 && d.edit.covers[0].face == 0 && d.hidden() == "1 secret hidden"
+        send(mut d, .Undo)
+        assert d.edit == all
     }
 }
 
@@ -695,7 +749,7 @@ test "Find secrets says when there are none and when the recording can't be read
         send(mut d, .Find)
         read_line("Hello there")
         d.tick(2.0)
-        assert d.note is .Some(n) && n.text == "No secrets found."
+        assert d.note is .Some(n) && n.text == "No mail addresses, phones, cards, keys or passwords found. It can miss some."
 
         send(mut d, .Find)
         lens.Fake.world({ mut w => w.search = lens.FAILED })

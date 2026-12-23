@@ -167,12 +167,13 @@ priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f
     let all = d.secrets()
     vial.kit.at(mut v, "secrets", 0, ui.Rect.new(lo, top, hi - lo, BLOCK_H)) { mut v =>
         let fill = vial.kit.white(if d.hover.over is .Secrets(_) { 0.15 } else { 0.1 })
-        v.button_box("b", "${all.len()} secrets hidden", .Fill, .Fill, v.style(ui.Style { radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill) }), .Take(vial.desk.Pick { lane: .Covers, i: all[0] }))
+        v.button_box("b", d.hidden(), .Fill, .Fill, v.style(ui.Style { radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill) }), .Take(vial.desk.Pick { lane: .Covers, i: all[0] }))
         v.stack("when", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
             // They overlap, so each begins where the ones before it are over.
             let done: f32 = 6.0
-            for i in all {
+            for i in 0..d.edit.covers.len() {
+                if !d.edit.covers[i].found { continue }
                 let (from, to) = d.sides(vial.desk.Pick { lane: .Covers, i })
                 let (from, to) = (std.num.max<f32>(from - lo, done), std.num.min<f32>(std.num.max<f32>(to, from + 2.0) - lo, hi - lo - 6.0))
                 if to - from < 0.5 { continue }
@@ -192,7 +193,7 @@ priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f
             v.row("mark", ui.Box { w: .Fill, h: .Fill, gap: 4.0, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
                 v.system_symbol("s", "eye.slash", 14.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: vial.kit.white(0.8) })
-                v.text("t", if wide > 130.0 { "${all.len()} secrets hidden" } else { "${all.len()}" }, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(0.8)) }))
+                v.text("t", if wide > if d.edit.covers.any({ c => c.found && c.face > 0 }) { 190.0 } else { 130.0 } { d.hidden() } else { "${all.len()}" }, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(0.8)) }))
             }
         } }
     }

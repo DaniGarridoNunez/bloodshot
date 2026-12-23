@@ -23,7 +23,7 @@ typedef struct { int x, y, side; float light; } Clipping; // Pixels of the scree
 }
 
 // How many clippings a sheet has across. Vision misses some small faces by a hair, and at another size it misses
-// others. So profile pictures are looked at in two sizes.
+// others. So profile pictures without a face are looked at once more.
 static const struct { int kind, across; } LOOKS[] = { { 0, 6 }, { 0, 4 }, { 1, 2 }, { 2, 1 } };
 
 - (instancetype)init {
@@ -57,6 +57,13 @@ static int bare(const uint8_t *c, int n, ptrdiff_t along, ptrdiff_t next, int mo
     return most;
 }
 
+// Whether one of the faces that did not change is in `r`.
+- (bool)knows:(CGRect)r {
+    const CGRect *f = faces.bytes;
+    for (size_t i = 0; i < faces.length / sizeof *f; i++) if (CGRectContainsPoint(r, CGPointMake(CGRectGetMidX(f[i]), CGRectGetMidY(f[i])))) return true;
+    return false;
+}
+
 // Squares along the longer side of a photo at `x, y`, half over each other, so that one of them has all of a face. They
 // are a little narrower than the photo: Vision finds more faces when nothing else is around them.
 - (void)clip:(int)x :(int)y :(int)w :(int)h of:(CVPixelBufferRef)screen block:(int)size {
@@ -74,8 +81,10 @@ static int bare(const uint8_t *c, int n, ptrdiff_t along, ptrdiff_t next, int mo
         }
         c.light = sum / N / N;
         // A wall behind somebody has no eyes.
-        if (squares / N / N < c.light * c.light * 1.004) continue;
-        [clippings[side <= 12 * size ? 0 : side <= 75 * size ? 1 : 2] appendBytes:&c length:sizeof c];
+        if (squares / N / N < c.light * c.light * 1.01) continue;
+        int kind = side <= 12 * size ? 0 : side <= 75 * size ? 1 : 2;
+        if (kind == 0 && [self knows:CGRectMake(c.x, c.y, side, side)]) continue;
+        [clippings[kind] appendBytes:&c length:sizeof c];
     }
 }
 
@@ -186,8 +195,10 @@ static void add(NSMutableData *faces, CGRect f) {
     [self photos:screen in:changed];
     CVBufferPropagateAttachments(screen, sheet);
     for (size_t look = 0; look < sizeof LOOKS / sizeof *LOOKS; look++) {
-        const Clipping *all = clippings[LOOKS[look].kind].bytes;
-        int n = (int)(clippings[LOOKS[look].kind].length / sizeof *all), across = LOOKS[look].across, each = across * across;
+        NSData *these = clippings[LOOKS[look].kind];
+        const Clipping *all = these.bytes;
+        int n = (int)(these.length / sizeof *all), across = LOOKS[look].across, each = across * across;
+        NSMutableData *without = clippings[LOOKS[look].kind] = NSMutableData.new;
         for (int from = 0; from < n; from += each) @autoreleasepool {
             int count = MIN(n - from, each);
             CVPixelBufferLockBaseAddress(sheet, 0);
@@ -195,16 +206,20 @@ static void add(NSMutableData *faces, CGRect f) {
             for (int i = 0; i < count; i++) paste(screen, all[from + i], sheet, place(i, across));
             CVPixelBufferUnlockBaseAddress(sheet, 0);
             if (![[[VNImageRequestHandler alloc] initWithCVPixelBuffer:sheet options:@{}] performRequests:@[ find ] error:error]) return nil;
+            bool seen[count];
+            memset(seen, 0, count);
             for (VNFaceObservation *o in find.results) {
                 // Vision counts from the bottom.
                 CGRect b = CGRectMake(o.boundingBox.origin.x * SHEET, (1 - CGRectGetMaxY(o.boundingBox)) * SHEET, o.boundingBox.size.width * SHEET, o.boundingBox.size.height * SHEET);
                 int i = (int)(CGRectGetMidX(b) * across / SHEET) + (int)(CGRectGetMidY(b) * across / SHEET) * across;
                 if (i >= count) continue;
+                seen[i] = true;
                 CGRect at = place(i, across);
                 Clipping c = all[from + i];
                 double k = c.side / at.size.width;
                 add(faces, CGRectMake(c.x + (b.origin.x - at.origin.x) * k, c.y + (b.origin.y - at.origin.y) * k, b.size.width * k, b.size.height * k));
             }
+            for (int i = 0; i < count; i++) if (!seen[i]) [without appendBytes:&all[from + i] length:sizeof *all];
         }
     }
     for (int i = 0; i < 3; i++) clippings[i].length = 0;
