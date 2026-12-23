@@ -86,6 +86,8 @@ typedef struct {
 + (instancetype)of:(AVAssetTrack *)mic in:(NSString *)folder;
 // Starts making it, the first time.
 - (void)make;
+// The same, and once more after it failed.
+- (void)again;
 // Waits until it is made or cannot be, or `*stop` is set.
 - (void)wait:(_Atomic bool *)stop;
 @end
@@ -230,7 +232,7 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
 
 // Fills in what `shot` says about the covers around source second `src` and returns their `Box`es, or
 // nil without any. `weave` gets the colours of the hidden ones.
-id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave);
+id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave);
 
 // The same for the loupes. The shutter opened at source second `was` and closed at `src`.
 id<MTLBuffer> lay_loupes(Plan *plan, double was, double src, double speed, Shot *shot);

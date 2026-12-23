@@ -109,6 +109,35 @@ static void clean_voice(void) {
     wait_ready();
     lens_cleaned(&j);
     check(j.phase == DONE, @"it is there at once the next time");
+
+    // The take gets another name while its voice is being made, and another take gets its old one.
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSString *moved = in_folder(@"renamed"), *torn = in_folder(@"torn");
+    lens_close();
+    [files removeItemAtPath:in_take(@"voice.m4a") error:NULL];
+    [files copyItemAtPath:with toPath:torn error:NULL];
+    lens_open(bytes(with), strlen(with.UTF8String), 2, 0, true, true);
+    lens_clean(true);
+    wait_ready();
+    lens_cleaned(&j);
+    lens_close();
+    bool early = j.phase == WORKING;
+    rename(with.fileSystemRepresentation, moved.fileSystemRepresentation);
+    [files createDirectoryAtPath:with withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *arrived = [moved stringByAppendingPathComponent:@"voice.m4a"];
+    spin(20, ^bool { return [files fileExistsAtPath:arrived]; });
+    check(early && [files fileExistsAtPath:arrived] && [files contentsOfDirectoryAtPath:with error:NULL].count == 0, @"it follows its take to a new name and leaves the next take with the old one alone");
+
+    // A recording whose second half cannot be read any more once it is open.
+    lens_open(bytes(torn), strlen(torn.UTF8String), 2, 0, true, true);
+    wait_ready();
+    lay(&whole, 1, 30, 0, NULL);
+    lens_cut(&whole, 1, 0, 1);
+    NSString *film = [torn stringByAppendingPathComponent:@"screen.mov"];
+    truncate(film.fileSystemRepresentation, [files attributesOfItemAtPath:film error:NULL].fileSize / 2);
+    lens_clean(true);
+    export_to(in_folder(@"torn.mp4"), small, &j);
+    check(j.phase == FAILED && ![files fileExistsAtPath:[torn stringByAppendingPathComponent:@"voice.m4a"]] && ![files fileExistsAtPath:in_folder(@"torn.mp4")], @"a voice that cannot be read to its end is not taken for silence: “%@”", last_error());
     take_folder = before;
 }
 
@@ -334,6 +363,22 @@ static void cut_out(void) {
     lens_player(&(Play) {});
     lens_matte(&j);
     check(j.phase == DONE, @"they are there at once the next time");
+
+    // Masks that cannot be read are made again.
+    lens_close();
+    spoil(in_take(@"mask.mov"), 30, 90, PERSON_FPS);
+    open();
+    show_person(2, 0x2040FF);
+    export_to(in_folder(@"spoiled.mp4"), (Export) { .w = 960, .h = 540, .fps = 30, .codec = HEVC, .quality = 0.5 }, &j);
+    frames = bad = 0;
+    read_film(in_folder(@"spoiled.mp4"), ^(CVPixelBufferRef b, double t) {
+        Pixels p = pixels_copy(b);
+        RGB wall = px(p, 60, 60);
+        bad += !(wall.b > 200 && wall.r < 60);
+        frames++;
+        free(p.at);
+    });
+    check(j.phase == DONE && frames == SECONDS * 30 && bad == 0, @"with a third of the masks damaged, %d of %d frames show the room", bad, frames);
     free(on_white.at), free(on_black.at), free(kept.at), free(blurred.at), free(again.at), free(a), free(truth);
     take_folder = before;
 }

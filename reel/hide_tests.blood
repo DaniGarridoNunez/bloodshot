@@ -188,6 +188,29 @@ test "a line that is misread now and then keeps its cover" {
     assert c.len() == 1 && leak(c, MAIL, f) == -1.0
 }
 
+test "a second secret in a line is covered from its first letter, too" {
+    let f = film(6.0, { t =>
+        let n = std.f64.clamp((t - 1.0) * 6.0, 0.0, MAIL.len.to_f64()).to_u64()
+        [written("alice@example.org, ${std.text.from_utf8_lossy(std.bytes.of_str(MAIL)[0..n])}", 0.2, 0.3)]
+    })
+    let c = covers_for(f)
+    assert leak(c, MAIL, f) == -1.0 && leak(c, "alice@example.org", f) == -1.0
+}
+
+test "one of two secrets that is misread now and then keeps its cover" {
+    let f = film(4.0, { t => [written("$TOKEN $MAIL", 0.2, 0.3), written("tick ${(t * 2.0).to_u64()}", 0.2, 0.29)] })
+    let r = read_all(f, { look, s => if look > 1 && look % 2 == 0 { std.text.replace(s, "@", "a") } else { s.clone() } })
+    let c = reel.hide_secrets(r, 4.0)
+    assert leak(c, MAIL, f) == -1.0 && leak(c, TOKEN, f) == -1.0
+}
+
+test "all words of a passphrase and all cards in a row are covered" {
+    for (line, secret) in [("passphrase: correct horse battery staple", "correct horse battery staple"), ("4242 4242 4242 4242  4111 1111 1111 1111", "4111 1111 1111 1111")] {
+        let f = film(3.0, { _ => [written(line, 0.2, 0.3)] })
+        assert leak(covers_for(f), secret, f) == -1.0
+    }
+}
+
 test "a list of addresses gets one cover" {
     let f = film(3.0, { t =>
         let out: Vec<Shown> = []

@@ -354,7 +354,8 @@ static NSMutableData *middle(NSData *a, NSData *b, NSData *c) {
 }
 
 - (void)wait:(Still *)picture {
-    if (!picture->mask) picture->mask = lane ? [lane wait:picture->at] : [matte maskNow:picture];
+    // One that cannot be read from the film is made again.
+    if (!picture->mask) picture->mask = [lane wait:picture->at] ?: [matte maskNow:picture];
 }
 
 - (void)stop { [lane stop]; }

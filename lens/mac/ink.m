@@ -14,17 +14,25 @@ static float eased(double x) {
     return (float)(x * x * (3 - 2 * x));
 }
 
-id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave) {
+id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave) {
     const Veil *veils = plan->veils.bytes;
     size_t n = plan->veils.length / sizeof *veils;
     NSMutableData *kinds[2] = { NSMutableData.new, NSMutableData.new };
     simd_float2 card = shot->card.zw;
     float brightest = 0;
+    // A picture that stands in for one that will not decode, or is not there yet, brings its own covers. They
+    // count for as long as it was on the screen.
+    double from = INFINITY, to = -INFINITY;
+    if ([film at:src] != screen->at) {
+        from = film->samples[film->order[screen->at]].pts;
+        to = screen->at + 1 < film->count ? film->samples[film->order[screen->at + 1]].pts : film->duration;
+    }
     for (size_t i = 0; i < n; i++) {
         const Veil *v = &veils[i];
         if (v->kind == VEIL_LOUPE) continue;
         // Only outside of its span does it fade, so that its first and last picture are whole.
         float alpha = eased(1 - fmax(v->a - src, src - v->b) / (VEIL_FADE * speed));
+        if (v->kind == VEIL_HIDE && v->a < to && v->b >= from) alpha = 1;
         if (alpha == 0) continue;
         simd_float2 reach = simd_make_float2(v->w, v->h) * card, middle = (simd_make_float2(v->x, v->y) * 2 + simd_make_float2(v->w, v->h) - 1) * card;
         float shorter = fminf(reach.x, reach.y), radius = fminf(0.024f * card.y, 0.5f * shorter);

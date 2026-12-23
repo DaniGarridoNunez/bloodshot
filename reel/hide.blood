@@ -218,16 +218,28 @@ priv fn fields(known: std.Map<u32, Meaning>, mut all: Vec<Seen>, stays: [u64], f
 
 /// A key that was read once stays one when the next look misreads it, and it was one while it was typed.
 priv fn settle(mut all: Vec<Seen>, i: u64, mut out: Vec<Patch>) {
-    let before = all[i].before
-    if before is .Some(g) { if all[i].parts.len() == 0 { all[i].parts = all[g].parts.clone() } }
-    while before is .Some(g) {
-        let s = all[g].row
-        if all[g].parts.len() > 0 { break }
-        for (x0, x1) in all[i].parts {
-            if x0 < s.x + s.w { out.push(patch(s, (x0, std.f32.min(x1, s.x + s.w)), all[g].a, all[g].b, (0.0, 0.0), (0.0, 0.0))) }
+    if all[i].before is .Some(g) { for p in all[g].parts.clone() { if !touches(all[i].parts, p) { all[i].parts.push(p) } } }
+    for (x0, x1) in all[i].parts.clone() {
+        let before = all[i].before
+        while before is .Some(g) {
+            let s = all[g].row
+            let part = (x0, std.f32.min(x1, s.x + s.w))
+            if part.0 >= part.1 || reach_over(all[g].parts, part, s.h * 0.25) { break }
+            out.push(patch(s, part, all[g].a, all[g].b, (0.0, 0.0), (0.0, 0.0)))
+            before = all[g].before
         }
-        before = all[g].before
     }
+}
+
+priv fn touches(parts: [(f32, f32)], p: (f32, f32)) -> bool {
+    for (x0, x1) in parts { if x0 < p.1 && x1 > p.0 { return true } }
+    false
+}
+
+/// Whether one of `parts` reaches over `p`, or misses it by less than `slack`, which every cover has to spare.
+priv fn reach_over(parts: [(f32, f32)], p: (f32, f32), slack: f32) -> bool {
+    for (x0, x1) in parts { if x0 <= p.0 + slack && x1 >= p.1 - slack { return true } }
+    false
 }
 
 priv fn common(a: [u8], b: [u8]) -> u64 {

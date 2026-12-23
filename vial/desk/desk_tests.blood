@@ -474,6 +474,19 @@ test "a disk that is full is spoken of once, and asked again before the editor c
     }
 }
 
+test "after going on, closing asks the disk again" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Kept(false))
+        send(mut d, .Close)
+        send(mut d, .Kept(false))
+        send(mut d, .Play)
+        d.wishes.clear()
+        send(mut d, .Close)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+    }
+}
+
 test "a disk with room again lets the editor close by itself" {
     provide { lens.Host.Memory } {
         let d = desk()

@@ -3,7 +3,9 @@
 #import "compose.h"
 #import <Accelerate/Accelerate.h>
 #import <AudioToolbox/AudioToolbox.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 enum {
     RATE = 48000,
@@ -19,7 +21,10 @@ static const double TARGET = -19;
 static const float CEILING = 0.875f;
 
 // The microphone as it plays: from second 0, with silence where nothing was recorded.
-@interface Tap : NSObject
+@interface Tap : NSObject {
+@public
+    bool torn;                 // The recording could not be read to its end.
+}
 @end
 @implementation Tap {
     AVAssetReader *reader;
@@ -37,8 +42,8 @@ static const float CEILING = 0.875f;
     output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:all.tracks audioSettings:@{
         AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1, AVLinearPCMBitDepthKey: @32,
         AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO }];
-    [reader addOutput:output];
-    [reader startReading];
+    if (reader) [reader addOutput:output];
+    torn = ![reader startReading];
     return self;
 }
 
@@ -46,6 +51,7 @@ static const float CEILING = 0.875f;
 
 // The next `n` samples, silent after the last.
 - (void)pour:(float *)out count:(size_t)n {
+    if (torn) return;
     while (n > 0) {
         size_t left = now ? CMSampleBufferGetNumSamples(now) - used : 0;
         if (left == 0) {
@@ -53,6 +59,7 @@ static const float CEILING = 0.875f;
             now = [output copyNextSampleBuffer];
             used = 0;
             if (now) continue;
+            torn = reader.status == AVAssetReaderStatusFailed;
             memset(out, 0, n * sizeof *out);
             return;
         }
@@ -172,9 +179,8 @@ static float true_peak(const float *v) {
 @end
 
 @implementation Voice {
-    NSString *file;
+    int folder;                // Held open: the take can get another name, and its old one can go to another take.
     AVAssetTrack *from;
-    dispatch_once_t begun;
     dispatch_group_t work;
     _Atomic uint32_t phase;
     _Atomic float progress;
@@ -182,23 +188,43 @@ static float true_peak(const float *v) {
 
 + (instancetype)of:(AVAssetTrack *)mic in:(NSString *)folder {
     // A take that is opened again while its voice is being made gets the one that is on its way.
-    static NSMapTable<NSString *, Voice *> *known;
+    static NSMapTable<NSNumber *, Voice *> *known;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ known = [NSMapTable strongToWeakObjectsMapTable]; });
+    int fd = open(folder.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0) return nil;
+    fstat(fd, &st);
     @synchronized (known) {
-        Voice *v = [known objectForKey:folder];
-        if (v) return v;
+        // Nothing else gets this number while a voice holds the folder open.
+        Voice *v = [known objectForKey:@(st.st_ino)];
+        if (v) {
+            close(fd);
+            @synchronized (v) { if (v->phase != WORKING) v->from = mic; }
+            return v;
+        }
         v = [[Voice alloc] init];
-        v->file = [folder stringByAppendingPathComponent:@"voice.m4a"];
+        v->folder = fd;
         v->from = mic;
         v->work = dispatch_group_create();
-        if ([NSFileManager.defaultManager fileExistsAtPath:v->file]) [v load];
-        [known setObject:v forKey:folder];
+        if (!faccessat(fd, "voice.m4a", R_OK, 0)) [v load];
+        [known setObject:v forKey:@(st.st_ino)];
         return v;
     }
 }
 
+- (void)dealloc { close(folder); }
+
+// Where the clean voice is or will be, whatever the take is called by now.
+- (NSString *)file {
+    char path[PATH_MAX];
+    if (fcntl(folder, F_GETPATH, path) == -1) return nil;
+    return [@(path) stringByAppendingPathComponent:@"voice.m4a"];
+}
+
 - (bool)load {
+    NSString *file = self.file;
+    if (!file) return false;
     AVURLAsset *a = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:file]];
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block AVAssetTrack *first;
@@ -213,22 +239,26 @@ static float true_peak(const float *v) {
     return first != nil;
 }
 
-- (void)make {
-    if (self.track) return;
-    dispatch_once(&begun, ^{
+- (void)make { if (phase != FAILED) [self again]; }
+
+- (void)again {
+    @synchronized (self) {
+        if (phase == WORKING || phase == DONE) return;
         phase = WORKING;
-        dispatch_group_async(work, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            NSError *error;
-            // On the take's volume, and the system empties it after a crash.
-            NSURL *room = [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:self->file] create:YES error:&error];
-            NSString *made = [room.path stringByAppendingPathComponent:@"voice.m4a"];
-            if (room) error = [self clean:room into:made];
-            bool ok = !error && !rename(made.fileSystemRepresentation, self->file.fileSystemRepresentation) && [self load];
-            if (room) [NSFileManager.defaultManager removeItemAtURL:room error:NULL];
-            if (ok) return;
-            lens_fail([NSString stringWithFormat:@"The voice could not be cleaned. %@", error.localizedDescription ?: @""].UTF8String);
-            self->phase = FAILED;
-        });
+        progress = 0;
+    }
+    dispatch_group_async(work, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error;
+        // On the take's volume, and the system empties it after a crash.
+        NSString *file = self.file;
+        NSURL *room = file ? [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:file] create:YES error:&error] : nil;
+        NSString *made = [room.path stringByAppendingPathComponent:@"voice.m4a"];
+        if (room) error = [self clean:room into:made];
+        bool ok = room && !error && !renameat(AT_FDCWD, made.fileSystemRepresentation, self->folder, "voice.m4a") && [self load];
+        if (room) [NSFileManager.defaultManager removeItemAtURL:room error:NULL];
+        if (ok) return;
+        lens_fail([NSString stringWithFormat:@"The voice could not be cleaned. %@", error.localizedDescription ?: @""].UTF8String);
+        self->phase = FAILED;
     });
 }
 
@@ -238,7 +268,7 @@ static float true_peak(const float *v) {
 
 - (Job)job {
     struct stat st;
-    return (Job) { .bytes = phase == DONE && !stat(file.fileSystemRepresentation, &st) ? st.st_size : 0, .phase = phase, .progress = phase == DONE ? 1 : progress };
+    return (Job) { .bytes = phase == DONE && !fstatat(folder, "voice.m4a", &st, 0) ? st.st_size : 0, .phase = phase, .progress = phase == DONE ? 1 : progress };
 }
 
 // Makes `made`, with room for its own files in `room`. Returns what went wrong, or nil.
@@ -287,11 +317,12 @@ static float true_peak(const float *v) {
         memcpy(recent, recent + CHUNK, 2 * EDGE * sizeof *recent);
         memcpy(recent + 2 * EDGE, v, CHUNK * sizeof *recent);
         for (int k = 0; k < BLOCK; k++) peak[i * BLOCK + k] = true_peak(recent + EDGE + k * TICK);
+        ok = ok && !tap->torn;
         progress = 0.9 * (i + 1) / blocks;
     }
     vDSP_biquad_DestroySetup(filter);
     [engine stop];
-    if (!ok) return error;
+    if (!ok) return error ?: [NSError errorWithDomain:NSPOSIXErrorDomain code:EIO userInfo:nil];
 
     // The gain, as a line through a point for each tick.
     even(power, blocks, gain);

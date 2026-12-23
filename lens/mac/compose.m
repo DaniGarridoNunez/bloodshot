@@ -458,9 +458,10 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         shot.ring_rgba.w *= left * sqrtf(left) * fminf(1, age * 12);
     }
 
-    bool filmed = camera && [take->camera covers:f->src - take->cam_start];
+    // Without its mask a camera would show the room that nobody should see.
+    bool filmed = camera && [take->camera covers:f->src - take->cam_start] && (!s->cam_back || camera->mask);
     if (filmed && f->cam_alpha > 0 && f->cam_h > 0) {
-        if (s->cam_back && camera->mask) camera = [cutter cut:camera how:s->cam_back on:work];
+        if (s->cam_back) camera = [cutter cut:camera how:s->cam_back on:work];
         // A camera that fills the canvas has no rim and nothing to cast a shadow on.
         float rim = 1 - smooth(0.8f, 1, fminf(f->cam_w, f->cam_h));
         shot.camera = camera->source;
@@ -477,7 +478,7 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     }
 
     double speed = [plan speedAt:t], opened = [plan runsOn:t - dt to:t] ? last->src : f->src;
-    id<MTLBuffer> weave, boxes = lay_covers(plan, f->src, speed, &shot, screen, work, &weave), loupes = lay_loupes(plan, opened, f->src, speed, &shot);
+    id<MTLBuffer> weave, boxes = lay_covers(plan, take->screen, f->src, speed, &shot, screen, work, &weave), loupes = lay_loupes(plan, opened, f->src, speed, &shot);
 
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = out;

@@ -5,6 +5,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     let changed = false
     if s.deck.prefs != kept.deck { kept.deck = s.deck.prefs.clone(); changed = true }
 
+    let unsaved = false
     let asked: Vec<vial.deck.Wish> = std.mem.take(mut s.deck.wishes)
     for w in move asked {
         match move w {
@@ -16,9 +17,9 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             .Edit(done) => {
                 done.take.created_ms = now_ms() - (done.take.duration * 1000.0).to_u64()
                 let p = vial.begin(done.dir, done.take, done.events, done.look, kept)
-                let whole = try { vial.save(p)?; true } catch { _ => false }
+                unsaved = try { vial.save(p)?; false } catch { _ => true }
                 edit(mut s, move p, kept)
-                if !whole { tell(mut r, mut s, .Desk(.Kept(false))) }
+                if unsaved { tell(mut r, mut s, .Desk(.Kept(false))) }
             }
             .Browse => vial.browse(mut r, mut s)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
@@ -33,7 +34,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             }
             // A panel that is shown takes the keys.
             .Keys => { let _ = r.with_window(vial.Win.Deck(.Bar)) { mut w => w.set_visible(true) } }
-            .Quit => r.request_quit()
+            // The editor tries once more and says what would be lost.
+            .Quit => if unsaved { tell(mut r, mut s, .Quit) } else { r.request_quit() }
         }
     }
 
@@ -43,14 +45,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         for w in move asked {
             match move w {
                 .Keep(e) => {
-                    let d = s.desk[i]
-                    let ok = try {
-                        // A recording that could not be saved when it was made is still missing its other files.
-                        if std.sys.Fs.exists("$dir/take.json")? { vial.keep(dir, e)? } else {
-                            vial.save(vial.Project { dir: dir.clone(), take: d.take.clone(), events: d.events.clone(), edit: e.clone() })?
-                        }
-                        true
-                    } catch { _ => false }
+                    let ok = record(s.desk[i], e)
                     tell(mut r, mut s, .Desk(.Kept(ok)))
                     kept.look = e.look.clone()
                     kept.pointer = e.pointer
@@ -61,9 +56,10 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     changed = true
                 }
                 .Name => {
-                    try { std.sys.Fs.write_atomic("$dir/take.json", s.desk[i].take.encode())? } catch { _ => tell(mut r, mut s, .Desk(.Kept(false))) }
                     s.desk[i].renamed = true
                     title(mut s.desk[i])
+                    let ok = record(s.desk[i], s.desk[i].edit)
+                    tell(mut r, mut s, .Desk(.Kept(ok)))
                     r.invalidate_all()
                 }
                 .Looks(l) => { kept.looks = move l; changed = true }
@@ -105,6 +101,10 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         r.invalidate_all()
     }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
+}
+
+priv fn record(d: vial.desk.Desk, e: reel.Edit) -> bool needs { std.sys.Fs } {
+    try { vial.catch_up(vial.Project { dir: d.dir.clone(), take: d.take.clone(), events: d.events.clone(), edit: e.clone() })?; true } catch { _ => false }
 }
 
 priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
