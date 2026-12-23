@@ -99,15 +99,13 @@ test "a new edit keeps the whole take" {
     assert e.duration() == 12.0
 }
 
-test "a phone opens with a wide canvas around it and no zoom, whatever was marked" {
-    let events = [event(3.0, reel.MARK, 0.5, 0.5)]
+test "a phone opens in its bezel on a wide canvas, zoomed only where it was marked" {
     let take = take_of(12.0)
-    assert reel.Edit.fresh(take, events).look == reel.Look {} && reel.Edit.fresh(take, events).zooms.len() == 1
+    assert reel.Edit.fresh(take, []).look == reel.Look {}
     take.source = .Phone
-    let e = reel.Edit.fresh(take, events)
+    let e = reel.Edit.fresh(take, [])
     assert e.look.bezel == .Device && e.look.aspect == .Wide && e.zooms.is_empty()
-    e.rezoom(take, events)
-    assert e.zooms.is_empty()
+    assert reel.Edit.fresh(take, [event(6.0, reel.MARK, 0.5, 0.5)]).zooms[0].focus == .At { x: 0.5, y: 0.5 }
 }
 
 test "no string of edits breaks the document" (seed: u64) {

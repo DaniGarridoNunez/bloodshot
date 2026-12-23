@@ -242,7 +242,7 @@ around it, which the shader draws outside of the picture and inside of the paddi
 - The camera stands beside it, their lower edges level, if the canvas has room. A phone on its side leaves none.
 - It takes the backdrop and the shadow of the last edit, and hands on only those. So does a preset, unless it
   was made from a phone.
-- No zoom is made by itself and no pause is cut, because nobody can tell when it was touched.
+- Nobody can tell when it was touched. So only a mark makes a zoom, on the middle, and no pause is cut.
 
 ## Speaker notes
 

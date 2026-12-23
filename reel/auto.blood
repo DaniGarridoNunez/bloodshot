@@ -40,10 +40,8 @@ priv struct Framing {
     mark: f64 = std.f64.INFINITY
 }
 
-/// Zooms for a whole take: sorted, disjoint, every one `auto`. None for a phone, which does not tell
-/// where it was touched.
+/// Zooms for a whole take: sorted, disjoint, every one `auto`.
 pub fn auto_zooms(take: reel.Take, events: [reel.Event]) -> Vec<reel.Zoom> {
-    if take.source == .Phone { return [] }
     let list = framings(events)
     let zooms: Vec<reel.Zoom> = []
     let rushed = false
