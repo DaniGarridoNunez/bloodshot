@@ -88,6 +88,13 @@ fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     std.text.join(out, "\n")
 }
 priv fn range(s: reel.Span) -> str { "${secs(s.a)}–${secs(s.b)}" }
+/// The first of them, and how many more there are.
+priv fn ranges(list: Vec<reel.Span>) -> str {
+    let most: u64 = 8
+    let some = std.text.join([range(list[i]) for i in 0..std.num.min<u64>(list.len(), most)], ", ")
+    if list.len() > most { "$some and ${list.len() - most} more" } else { some }
+}
+priv fn middle(s: reel.Span) -> f64 { ((s.a + s.b) / 2.0 * 100.0).round() / 100.0 }
 /// Whether the video has any of it.
 priv fn seen(e: reel.Edit, at: reel.Span) -> bool { let s = e.out_span(at); s.b - s.a > 0.05 }
 priv fn percent(x: f32) -> str { "${(x * 100.0).round().to_i32()}%" }
@@ -195,7 +202,11 @@ priv fn Server.cut(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, len
         }
         s.open(k)?
         s.wait { mut d => if d.strip.want_mic || d.strip.want_system { .Some(("Listening for pauses", 0.5)) } else { .None } }?
-        return Answer { text: s.change(k) { mut d => d.tighten(); noted(d) }? }
+        return Answer { text: s.change(k) { mut d =>
+            let was = d.edit.clone()
+            d.tighten()
+            if d.edit == was { silent(d) } else { noted(d) }
+        }? }
     }
     if g.text("words") is .Some(words) {
         return Answer { text: s.change(k) { mut d =>
@@ -207,6 +218,15 @@ priv fn Server.cut(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, len
     }
     if g.number("from") is .None && g.number("to") is .None { fail Refused { why: "Say what to cut: “from” and “to”, “words”, or “every”." } }
     Answer { text: s.change(k) { mut d => cut_seconds(mut d, a, b)? }? }
+}
+
+/// Why there is no pause to cut.
+priv fn silent(d: vial.desk.Desk) -> str {
+    let list = [q for q in reel.silences(d.take, d.strip.heard(d.edit.sound), vial.desk.RATE) if seen(d.edit, q)]
+    if list.is_empty() { return "no pauses to cut" }
+    list.truncate(3)
+    list.sort_by { p, q => p.a.cmp(q.a) }
+    "no pauses to cut. Nobody speaks at ${ranges(list)} s, but something is done on the screen there or has to be read. To cut it anyway give its seconds"
 }
 
 priv fn cut_seconds(mut d: vial.desk.Desk, a: f64, b: f64) -> str fails { Refused } {
@@ -295,9 +315,13 @@ priv fn Server.zoom(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
     let level = g.number("level") ?? 2.0
     let where = (g.number("x"), g.number("y"), g.number("seen_at"))
     if level > 1.0 && level < reel.MIN_LEVEL.to_f64() || level > reel.MAX_LEVEL.to_f64() || level < 0.0 { fail Refused { why: "“level” has to be 1.1 to 5, or 1 for no zoom." } }
+    let at = reel.Span { a, b }
     let text = s.change(k) { mut d =>
-        let at = reel.Span { a, b }
-        if level <= 1.0 { let n = d.edit.unzoom(at); return if n == 0 { "there is no zoom at ${range(at)} s" } else { "took away ${if n == 1 { "a zoom" } else { "$n zooms" }}" } }
+        let was = d.edit.zooms.clone()
+        if level <= 1.0 {
+            if d.edit.unzoom(at) == 0 { return "there is no zoom at ${range(at)} s" }
+            return "took the zoom away at ${range(at)} s${left_of(d.edit.zooms, was)}"
+        }
         if !seen(d.edit, at) { fail Refused { why: "${range(at)} s is not in the video." } }
         let focus: reel.Focus = match where {
             (.Some(x), .Some(y), .Some(when)) => {
@@ -307,12 +331,33 @@ priv fn Server.zoom(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
             (.None, .None, _) => if d.pointed() { .Follow } else { .At { x: 0.5, y: 0.5 } }
             _ => fail Refused { why: "A point needs “x”, “y” and “seen_at”." }
         }
-        let gone = d.edit.unzoom(at)
         d.edit.zoom_over(at, level.to_f32(), focus)
-        "zoomed in ${secs(level)} times for ${secs(b - a)} s${if gone > 0 { ", in place of ${if gone == 1 { "the zoom" } else { "$gone zooms" }} there" } else { "" }}"
+        let mine = [z for z in d.edit.zooms if z.at != at]
+        "zoomed in ${secs(level)} times for ${secs(b - a)} s${if mine.len() < was.len() || mine != was { ", in place of the zoom there${left_of(mine, was)}" } else { "" }}"
     }?
     if level <= 1.0 { return Answer { text } }
-    s.with_picture(text, ((a + b) / 2.0 * 100.0).round() / 100.0)?
+    let when = middle(at)
+    if where.0 is .Some(_) { if off_middle(mut s.desk[0], at, when) is .Some(o) { text = "$text $o" } }
+    s.with_picture(text, when)?
+}
+
+/// Whose rests are in `now` and which seconds they have.
+priv fn left_of(now: Vec<reel.Zoom>, was: Vec<reel.Zoom>) -> str {
+    let rests = [z.at for z in now if !was.contains(z)]
+    if rests.is_empty() { "" } else { ", which goes on at ${ranges(rests)} s" }
+}
+
+/// Where the point of the zoom at `at` is at second `when`, unless that is about the middle.
+priv fn off_middle(mut d: vial.desk.Desk, at: reel.Span, when: f64) -> Option<str> needs { lens.Host } {
+    let .Some(i) = d.edit.zooms.find_index({ z => z.at == at }) else { return .None }
+    let .At { x, y } = d.edit.zooms[i].focus else { return .None }
+    let t = try { shown_at(d, when)? } catch { Refused { .. } => return .None }
+    d.send(false)
+    d.at = t
+    let w = d.window()
+    let (px, py) = (w.x + x * w.w, w.y + y * w.h)
+    if (px - 0.5).abs() < 0.08 && (py - 0.5).abs() < 0.08 { return .None }
+    .Some("The point is at ${secs(px.to_f64())}, ${secs(py.to_f64())} of the picture and not in its middle, because it lies near the edge of the screen.")
 }
 
 priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
@@ -331,7 +376,15 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
             s.desk[0].searched = true
         }
         // The host has read all of it, so this is over at once.
-        return Answer { text: s.change(k) { mut d => d.find(what.clone()); d.found(); noted(d) }? }
+        let fresh: Vec<reel.Span> = []
+        let text = s.change(k) { mut d =>
+            let was = d.edit.covers.clone()
+            d.find(what.clone())
+            d.found()
+            fresh = [c.at for c in d.edit.covers if !was.contains(c) && seen(d.edit, c.at)]
+            if fresh.is_empty() { noted(d) } else { "${noted(d)}. That is at ${ranges(fresh)} s" }
+        }?
+        return if fresh.is_empty() { Answer { text } } else { s.with_picture(text, middle(fresh[0]))? }
     }
     let (a, b) = span(k, g)?
     let text = s.change(k) { mut d =>
@@ -353,14 +406,38 @@ priv fn Server.annotate(mut s: Server, k: Kept, g: Given) -> Answer needs { Line
             if n == 0 { "there is nothing to take away at ${range(at)} s: $what" } else { "took away $what at ${range(at)} s" }
         }? }
     }
-    let text = s.change(k) { mut d => remark(mut d, at, g)? }?
-    s.with_picture(text, ((a + b) / 2.0 * 100.0).round() / 100.0)?
+    let i: u64 = 0
+    let text = s.change(k) { mut d => let (n, did) = remark(mut d, at, g)?; i = n; did }?
+    let when = middle(at)
+    if beyond(mut s.desk[0], i) is .Some(cut) {
+        text = "$text At second ${secs(cut)} a zoom cuts it off. Move it, choose other seconds or change the zoom."
+        when = cut
+    }
+    s.with_picture(text, when)?
+}
+
+/// The first second at which a zoom leaves a part of callout `i` out of the picture.
+priv fn beyond(mut d: vial.desk.Desk, i: u64) -> Option<f64> needs { lens.Host } {
+    let at = d.edit.callouts[i].at
+    d.send(false)
+    d.set_words()
+    let e = d.extent(i)
+    for z in d.edit.zooms.clone() {
+        let both = reel.Span { a: std.f64.max(z.at.a, at.a), b: std.f64.min(z.at.b, at.b) }
+        if both.b <= both.a { continue }
+        let when = middle(both)
+        try { d.at = shown_at(d, when)? } catch { Refused { .. } => continue }
+        let w = d.window()
+        let (x, y) = (w.x + e.x * w.w, w.y + e.y * w.h)
+        if x < -0.002 || y < -0.002 || x + e.w * w.w > 1.002 || y + e.h * w.h > 1.002 { return .Some(when) }
+    }
+    .None
 }
 
 priv fn in_line(words: str) -> str { std.text.replace(words, "\n", " ") }
 
 /// Puts words or an arrow there as the editor's own tools do, which know a good size and colour.
-priv fn remark(mut d: vial.desk.Desk, at: reel.Span, g: Given) -> str needs { lens.Host } fails { Refused } {
+priv fn remark(mut d: vial.desk.Desk, at: reel.Span, g: Given) -> (u64, str) needs { lens.Host } fails { Refused } {
     if !seen(d.edit, at) { fail Refused { why: "${range(at)} s is not in the video." } }
     let (.Some(x), .Some(y), .Some(when)) = (g.number("x"), g.number("y"), g.number("seen_at")) else { fail Refused { why: "Say where with “x”, “y” and “seen_at”." } }
     let ink: Option<u32> = if g.text("colour") is .Some(c) { .Some(colour(c)?) } else { .None }
@@ -369,7 +446,7 @@ priv fn remark(mut d: vial.desk.Desk, at: reel.Span, g: Given) -> str needs { le
         (.Some(words), .None, .None) => {
             if std.text.trim(words) == "" { fail Refused { why: "“words” is empty." } }
             let i = d.put_words(x.to_f32(), y.to_f32())
-            let .Text(p) = d.edit.callouts[i].says.clone() else { return "" }
+            let .Text(p) = d.edit.callouts[i].says.clone() else { return (i, "") }
             p.words = words.clone()
             p.plate = g.flag("plate") ?? p.plate
             if g.number("size") is .Some(size) {
@@ -384,7 +461,7 @@ priv fn remark(mut d: vial.desk.Desk, at: reel.Span, g: Given) -> str needs { le
         (.None, .Some(to_x), .Some(to_y)) => {
             let (tx, ty) = upon(mut d, when, to_x, to_y)?
             let i = d.put_arrow(x.to_f32(), y.to_f32())
-            let .Arrow(p) = d.edit.callouts[i].says.clone() else { return "" }
+            let .Arrow(p) = d.edit.callouts[i].says.clone() else { return (i, "") }
             d.edit.callouts[i].says = .Arrow(reel.Arrow { to_x: tx, to_y: ty, ..p })
             (i, "put an arrow on the screen")
         }
@@ -392,8 +469,7 @@ priv fn remark(mut d: vial.desk.Desk, at: reel.Span, g: Given) -> str needs { le
     }
     let c = d.edit.callouts[i].clone()
     d.edit.remove_callout(i)
-    let _ = d.edit.add_callout(reel.Callout { at, rgb: ink ?? c.rgb, ..c })
-    "$did for ${secs(at.b - at.a)} s"
+    (d.edit.add_callout(reel.Callout { at, rgb: ink ?? c.rgb, ..c }), "$did for ${secs(at.b - at.a)} s")
 }
 
 priv fn Server.crop(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
@@ -505,6 +581,7 @@ priv fn from_home(path: str) -> str needs { std.sys.Env } {
 priv fn Server.ship(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
     s.open(k)?
     s.desk[0].ship = vial.desk.Ship {}
+    s.desk[0].bench = scratch()
     let format: vial.desk.Format = match g.text("format") ?? "mp4" { "gif" => .Gif, "prores" => .ProRes, _ => .Mp4 }
     s.desk[0].shipping(.Format(format))
     for (name, all) in [("size", s.desk[0].sizes()), ("fps", if format is .Gif { [12u32, 25u32] } else { [30u32, 60u32] })] {
@@ -516,18 +593,19 @@ priv fn Server.ship(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
     let path = if g.text("to") is .Some(to) { aim(from_home(to), ending)? } else {
         try { vial.place("${vial.stem(k.dir, k.take)}.$ending")? } catch { std.sys.IoError { .. } => fail Refused { why: "Nothing can be written to ${vial.movies()}/Exports. Say where with “to”." } }
     }
-    s.desk[0].launch(path.clone())
+    s.desk[0].shipping(.Start)
+    s.desk[0].land(path.clone())
     try {
         s.wait { mut d => if d.ship.phase is .Working { .Some(if d.waits() is .Some((what, _)) { (what, 0.0) } else { ("Exporting", d.ship.progress) }) } else { .None } }?
     } catch { Stopped {} => {
         s.desk[0].shipping(.Cancel)
         // It stops at the next picture, and takes the file away.
-        while vial.desk.job().phase == lens.WORKING { std.sys.Clock.sleep(std.time.millis(20)) }
+        while vial.desk.job().phase is lens.WORKING | lens.FINISHING { std.sys.Clock.sleep(std.time.millis(20)) }
         fail Stopped {}
     } }
     match s.desk[0].ship.phase {
         .Done { bytes, .. } => {
-            let (w, h) = s.desk[0].pixels()
+            let (w, h) = s.desk[0].pixels(s.desk[0].size())
             Answer { text: "Exported to $path: ${secs(s.desk[0].edit.duration())} s, $w × $h, ${s.desk[0].ship.fps} frames a second, ${vial.desk.weight(bytes.to_f64())}." }
         }
         .Failed(why) => fail Refused { why: why.clone() }

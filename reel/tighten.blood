@@ -89,6 +89,20 @@ pub fn hurry(mut e: reel.Edit, events: [reel.Event], loud: [f32], rate: f64) -> 
     count
 }
 
+/// Where nobody speaks for as long as a pause has to be, the longest first. The hands may be at work there.
+pub fn silences(take: reel.Take, loud: [f32], rate: f64) -> Vec<reel.Span> {
+    let out: Vec<reel.Span> = []
+    if loud.len == 0 { return out }
+    let end: f64 = 0.0
+    for p in speech(loud, rate) {
+        if p.a - end >= WORTH { out.push(reel.Span { a: end, b: p.a }) }
+        end = p.b
+    }
+    if take.duration - end >= WORTH { out.push(reel.Span { a: end, b: take.duration }) }
+    out.sort_by { p, q => (q.b - q.a).cmp(p.b - p.a) }
+    out
+}
+
 /// Splits `at` along the spans it shares at least `least` seconds with. Each piece comes with the span
 /// it lies in. A rest too short for a clip goes with the span beside it.
 priv fn carve(at: reel.Span, spans: Vec<reel.Span>, least: f64) -> Vec<(reel.Span, Option<u64>)> {

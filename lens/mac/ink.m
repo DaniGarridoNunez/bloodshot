@@ -122,7 +122,7 @@ id<MTLBuffer> lay_loupes(Plan *plan, double was, double src, double speed, Shot 
 
 // Seconds of the video that a text takes to come or go.
 static const double TEXT_FADE = 0.15;
-// Two texts closer than this change into each other, with the first one waiting for the second.
+// Between two texts closer than this nothing goes away, the first one waits for the second.
 static const double TEXT_GAP = 0.3;
 
 // The text of `kind` at frame `i`, or -1.
@@ -457,13 +457,18 @@ static Sign *keys(NSString *text, double h) {
     });
 }
 
-// Where the camera is while text `k` shows, as left, top, right and bottom in pixels.
+// Where the camera is while text `k` shows, as left, top, right and bottom in pixels. As long as it stays where the
+// bubble of the edit is, it counts as that, however small a zoom makes it.
 static simd_float4 camera_during(Plan *plan, unsigned kind, long k, long i, simd_float2 size) {
     const Frame *f = plan->frames.bytes;
+    const CaptionStyle *c = &plan->lettering;
+    simd_float2 home = simd_make_float2(c->cam_x, c->cam_y) * size, far = simd_make_float2(c->cam_w, c->cam_h) * size / 2;
+    simd_float2 slack = 0.01f * fminf(size.x, size.y);
     simd_float4 all = { INFINITY, INFINITY, -INFINITY, -INFINITY };
     for (int way = -1; way <= 1; way += 2) for (long j = i; j >= 0 && j < plan.count && text_held(plan, kind, j) == k; j += way) {
         if (f[j].cam_alpha <= 0) continue;
         simd_float2 mid = simd_make_float2(f[j].cam_x, f[j].cam_y) * size, reach = simd_make_float2(f[j].cam_w, f[j].cam_h) * size / 2;
+        if (c->cam_w > 0 && simd_all(simd_abs(mid - home) + reach <= far + slack)) mid = home, reach = far;
         all.xy = simd_min(all.xy, mid - reach);
         all.zw = simd_max(all.zw, mid + reach);
     }
@@ -604,14 +609,16 @@ static Glow glow_of(Plan *plan, long k, long i) {
     for (unsigned kind = TEXT_CAPTION; kind <= TEXT_KEYS; kind++) {
         // Pressed keys stand where a caption on a plate would, at the bottom.
         CaptionStyle c = plan->lettering;
-        if (kind == TEXT_KEYS) c = (CaptionStyle) { LETTERS_PLATE, 0xFFFFFF, 0.043f, 24, c.side, c.top, c.bottom, 1 };
+        if (kind == TEXT_KEYS) c.letters = LETTERS_PLATE, c.rgb = 0xFFFFFF, c.em = 0.043f, c.wide = 24, c.at = 1;
         // How much of the last moments each of the two latest texts was there.
         long n = MAX(1, lround(TEXT_FADE * plan->fps)), shown[2] = { -1, -1 };
         double part[2] = { 0, 0 };
         for (long j = i - n + 1; j <= i; j++) {
             long k = text_held(plan, kind, j);
             if (k < 0) continue;
-            if (k != shown[1]) shown[0] = shown[1], part[0] = part[1], shown[1] = k, part[1] = 0;
+            // Two captions over each other are not to be read, so the next one is there at once.
+            if (kind == TEXT_CAPTION) shown[1] = k;
+            else if (k != shown[1]) shown[0] = shown[1], part[0] = part[1], shown[1] = k, part[1] = 0;
             part[1] += 1.0 / n;
         }
         if (shown[1] < 0) continue;

@@ -234,3 +234,53 @@ static void together(void) {
     check(differ == 0, @"captions are as large and in the same place on a part of the picture (%d of 3 are not)", differ);
     check(hidden == 0 && under == 0, @"a note on the picture and the caption on top of it show at once (%d and %d of 6 do not)", hidden, under);
 }
+
+// Captions that follow each other. Nobody can read two at once, and a zoom that makes the camera smaller must not
+// send the next one somewhere else.
+static void steady(void) {
+    paper();
+    Cut all = { 0, 4, 1 };
+    Text two[] = { { .a = 0, .b = 2, .kind = 0 }, { .a = 2, .b = 4, .kind = 0 } };
+    NSArray *words = @[ @"We put it over here", @"and now it is there" ];
+    const int sizes[][2] = { { 1280, 720 }, { 720, 720 }, { 720, 1280 } };
+    int mixed = 0, moved = 0, stayed = 0;
+    for (int k = 0; k < 3; k++) for (uint32_t look = 0; look < 3; look++) {
+        int w = sizes[k][0], h = sizes[k][1];
+        CaptionStyle c = lettering(look, k == 2, 1);
+        lens_lettering(&c);
+        lay(&all, 1, 60, 0, NULL);
+        for (int side = 0; side < 2; side++) {
+            double t = side ? 2 : 2 - 1 / 60.0;
+            say(two, words);
+            Pixels both = still(t, w, h);
+            // The other one is not there at all.
+            say(&(Text) { .a = 0, .b = 4, .kind = 0 }, @[ words[side] ]);
+            Pixels alone = still(t, w, h);
+            mixed += psnr(both, alone) < 60;
+            free(both.at);
+            free(alone.at);
+        }
+
+        // The camera at the lower right, and from the second caption on only half as large.
+        float ch = k == 2 ? 0.16f : 0.3f, cw = ch * h / w;
+        c.cam_w = cw, c.cam_h = ch, c.cam_x = 0.97f - cw / 2, c.cam_y = 0.95f - ch / 2;
+        lens_lettering(&c);
+        for (int away = 0; away < 2; away++) {
+            lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) {
+                bool small = i >= 120;
+                f->cam_alpha = 1, f->cam_w = small ? cw / 2 : cw, f->cam_h = small ? ch / 2 : ch;
+                f->cam_x = 0.97f - f->cam_w / 2, f->cam_y = 0.95f - f->cam_h / 2;
+                // It went out of the way of the pointer, to where the captions are not.
+                if (away && small) f->cam_y = 0.05f + f->cam_h / 2;
+            });
+            Text same[] = { two[0], two[1] };
+            say(same, @[ words[0], words[0] ]);
+            CGRect before = standing(1, w, h), after = standing(3, w, h);
+            if (!away) moved += !CGRectEqualToRect(before, after);
+            else stayed += CGRectEqualToRect(before, after) && fabs(CGRectGetMidX(before) - w / 2.0) > 1;
+        }
+    }
+    check(mixed == 0, @"one caption takes over from the other within a frame (%d of 18 do not)", mixed);
+    check(moved == 0, @"captions stay in their place while a zoom makes the camera smaller (%d of 9 do not)", moved);
+    check(stayed == 0, @"and go back to the middle once the camera has left (%d of 9 do not)", stayed);
+}
