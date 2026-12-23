@@ -98,6 +98,7 @@ void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, 
         warm_up();
         o.take = [[Take alloc] initWithFolder:folder camStart:cam_start system:system mic:mic];
         if (!o.take) lens_fail([NSString stringWithFormat:@"“%@” has no video that can be read.", folder.lastPathComponent].UTF8String);
+        [Callouts warmUp];
     });
 }
 
@@ -133,6 +134,12 @@ void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes) {
     Plan *p = changed();
     p->labels = [NSData dataWithBytes:list length:n * sizeof *list];
     p->words = [NSData dataWithBytes:words length:bytes];
+}
+
+void lens_callouts(const Callout *list, size_t n, Bytes words, size_t bytes) {
+    Plan *p = changed();
+    p->callouts = [NSData dataWithBytes:list length:n * sizeof *list];
+    p->said = [NSData dataWithBytes:words length:bytes];
 }
 
 void lens_backdrop(Bytes path, size_t n) {

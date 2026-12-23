@@ -52,6 +52,8 @@
     p->image = image;
     p->veils = veils;
     p->labels = labels;
+    p->callouts = callouts;
+    p->said = said;
     p->words = words;
     return p;
 }

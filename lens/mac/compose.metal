@@ -176,6 +176,7 @@ static float2 onto(float2 p, float2 middle, float2 center, float zoom) {
 
 constant bool with_covers [[function_constant(0)]];
 constant bool with_bezel [[function_constant(1)]];
+constant bool with_callouts [[function_constant(3)]];
 
 // A point of the bicubic patch over a hidden box, `at` 0..1.
 static float3 woven(constant float4 *points, float2 at) {
@@ -408,13 +409,17 @@ fragment float4 compose(Corner in [[stage_in]], constant Shot &s [[buffer(0)]],
                         texture2d<float> back [[texture(0)]],
                         texture2d<float> screen_luma [[texture(1)]], texture2d<float> screen_chroma [[texture(2)]],
                         texture2d<float> cam_luma [[texture(3)]], texture2d<float> cam_chroma [[texture(4)]],
-                        texture2d<float> cursor [[texture(5)]]) {
+                        texture2d<float> cursor [[texture(5)]], texture2d<float> callouts [[texture(6), function_constant(with_callouts)]]) {
     float2 p = in.position.xy;
     float grain = noise(p);
     Painter paint { s, boxes, weave, s.was, s.now, p, grain };
     Film screen { screen_luma, screen_chroma };
     float4 color = paint.canvas(screen, back, cursor, with_covers && s.lit > 0);
     if (with_covers) for (uint i = 0; i < s.loupes; i++) color = paint.loupe(loupes[i], screen, back, cursor, color);
+    if (with_callouts) {
+        float4 over = callouts.read(uint2(p));
+        if (over.a > 0) color = float4(decode(encode(color.rgb) * (1 - over.a) + over.rgb), mix(color.a, 1, over.a));
+    }
     if (s.cam_alpha > 0) color.rgb = paint.bubble({ cam_luma, cam_chroma }, color.rgb);
 
     color.rgb = encode(color.rgb);

@@ -51,6 +51,9 @@ pub struct World {
     pub labels: Vec<lens.Text> = []
     /// What `labels` points into.
     pub words: Vec<u8> = []
+    pub callouts: Vec<lens.Callout> = []
+    /// What `callouts` points into.
+    pub said: Vec<u8> = []
     /// An export that is stopped keeps running until the test ends it, as a slow one does.
     pub clings: bool = false
 }
@@ -186,6 +189,32 @@ pub layer Host.Memory: Host, Fake {
     }
     fn labels(list: [lens.Text], bytes: [u8]) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.labels = std.slice.to_vec(list); w.words = std.slice.to_vec(bytes) })
+    }
+    fn callouts(list: [lens.Callout], bytes: [u8]) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.callouts = std.slice.to_vec(list); w.said = std.slice.to_vec(bytes) })
+    }
+    /// Every letter is half an em wide, and a line breaks anywhere.
+    fn letters(words: str, wide: f32, mut carets: [lens.Caret]) -> lens.Block {
+        let most = std.num.max<u32>((wide * 2.0).to_u32(), 1)
+        let all: Vec<(u32, u32, u32)> = []
+        let (at, row, col): (u64, u32, u32) = (0, 0, 0)
+        while at < words.len {
+            let line_ends = words.byte(at) == 10
+            if !line_ends && col == most { row += 1; col = 0 }
+            all.push((at.to_u32(), row, col))
+            at = std.text.next_grapheme(words, at)
+            if line_ends { row += 1; col = 0 } else { col += 1 }
+        }
+        all.push((at.to_u32(), row, col))
+        let long: Vec<u32> = [0 for _ in 0..row + 1]
+        for c in all { long[c.1.to_u64()] = std.num.max<u32>(long[c.1.to_u64()], c.2) }
+        for i in 0..std.num.min<u64>(all.len(), carets.len) {
+            let c = all[i]
+            carets[i] = lens.Caret { at: c.0, row: c.1, x: (c.2.to_f32() - long[c.1.to_u64()].to_f32() / 2.0) / 2.0 }
+        }
+        let widest: u32 = 0
+        for n in long { widest = std.num.max<u32>(widest, n) }
+        lens.Block { w: widest.to_f32() / 2.0 + 1.0, h: (row + 1).to_f32() + 0.5, step: 1.0, carets: all.len().to_u32() }
     }
     fn play(on: bool) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $on"); w.play.playing = if on { 1 } else { 0 } })
