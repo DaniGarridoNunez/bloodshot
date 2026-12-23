@@ -28,26 +28,25 @@ fn Desk.seeking_face(d: vial.desk.Desk) -> bool {
 /// costs nothing anybody would notice, and all of the video at the end.
 fn Desk.see_face(mut d: vial.desk.Desk) needs { lens.Host } {
     if !d.seeking_face() { return }
+    // Before the rows, which are all there once it is done.
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.faced(mut j)
+    d.face.share = j.progress
     let part: [reel.Face; 256] = [reel.Face { t: 0.0, x: 0.0, y: 0.0, w: 0.0, h: 0.0 }; 256]
     let n: u64 = 256
     while n == 256 {
         n = lens.Host.faces(d.face.rows.len(), mut part)
         for f in part[0..n] { d.face.rows.push(f) }
     }
-    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
-    lens.Host.faced(mut j)
-    d.face.share = j.progress
     // A hand that drags frames by what is there anyway.
     if d.changing || !d.sent_any { return }
-    // Idle although the recording is open: its camera film cannot be read.
-    let over = j.phase == lens.DONE || j.phase == lens.FAILED || j.phase == lens.IDLE && (d.live || d.ship.held is .Some(_))
-    if d.face.rows.len() > d.face.framed && (over || d.now > d.face.at + REFRAMES) {
-        if over { d.bake(d.sent) } else {
-            reel.bake_near(d.take, d.events, d.sent, FPS, d.at, mut d.frames, d.face.rows)
-            d.present()
-        }
+    d.face.over = j.phase != lens.WORKING
+    if d.face.over {
+        if !d.face.rows.is_empty() { d.bake(d.sent) }
+    } else if d.face.rows.len() > d.face.framed && d.now > d.face.at + REFRAMES {
+        reel.bake_near(d.take, d.events, d.sent, FPS, d.at, mut d.frames, d.face.rows)
+        d.present()
     }
-    d.face.over = over
 }
 
 /// Hands the frames to the host.
@@ -74,7 +73,7 @@ pub struct Grades {
     due: u64 = 0
 }
 
-/// What decides which part of the camera picture shows, and which way round.
+/// What decides which part of the camera picture shows, which way round, and when.
 @derive(Copy, Eq)
 struct Framing {
     mirror: bool
@@ -82,6 +81,8 @@ struct Framing {
     follow: bool
     /// The face was found since.
     found: bool
+    /// The output second they are from.
+    at: f64
 }
 
 /// Has the pictures made once somebody looks at the page that shows them, and again when they are framed
@@ -89,7 +90,9 @@ struct Framing {
 fn Desk.portray(mut d: vial.desk.Desk) needs { lens.Host } {
     let c = d.edit.camera
     if !(d.page is .Camera) || !c.show || !d.live || d.changing { return }
-    let now = vial.desk.Framing { mirror: c.mirror, crop: c.crop, follow: c.follow, found: d.face.over }
+    // They follow the playhead once it rests.
+    let at = if d.grades.of is .Some(f) && (d.playing || d.busy()) { f.at } else { d.at.floor() }
+    let now = vial.desk.Framing { mirror: c.mirror, crop: c.crop, follow: c.follow, found: d.face.over, at }
     if d.grades.of == .Some(now) { return }
     d.grades.of = .Some(now)
     d.grades.due = d.grades.images.len()
@@ -102,6 +105,8 @@ fn Grades.take(mut g: vial.desk.Grades) -> Vec<vial.desk.Upload> needs { lens.Ho
     while g.due > 0 {
         let rgba: Vec<u8> = [0u8 for _ in 0..GRADE_W * GRADE_H * 4]
         let i = lens.Host.portrait_take(mut rgba)
+        // One that cannot be made leaves the old one where it is.
+        if i == lens.NO_MORE { g.due = 0 }
         if i < 0 { break }
         g.due -= 1
         out.push(vial.desk.Upload { index: PORTRAIT + i.to_u32(), rgba: move rgba, w: GRADE_W, h: GRADE_H })

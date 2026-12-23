@@ -13,8 +13,10 @@ pub const RULER: f32 = 22.0
 pub const CLIP_H: f32 = 54.0
 pub const BLOCK_H: f32 = 30.0
 pub const LANE_GAP: f32 = 6.0
-/// Empty space at both ends of the lanes, so the first and last handles are easy to reach.
+/// Empty space before the lanes, for the handle of the film's start, and behind them, for that of its end and the
+/// plus.
 pub const INSET: f32 = 16.0
+pub const OUTSET: f32 = 46.0
 
 pub struct Room {
     pub stage: ui.Rect
@@ -84,7 +86,7 @@ pub fn Axis.t(a: vial.desk.Axis, x: f32) -> f64 { a.from + (x - INSET).to_f64() 
 
 /// The axis that shows `len` seconds in `w` points.
 pub fn Axis.whole(len: f64, w: f32) -> vial.desk.Axis {
-    vial.desk.Axis { from: 0.0, pps: (w - INSET * 2.0).to_f64() / std.num.max<f64>(len, 0.1) }
+    vial.desk.Axis { from: 0.0, pps: (w - INSET - OUTSET).to_f64() / std.num.max<f64>(len, 0.1) }
 }
 
 /// Closest scale: a frame is then 10 points wide.
@@ -99,7 +101,7 @@ pub fn Axis.scaled(a: vial.desk.Axis, k: f64, x: f32, len: f64, w: f32) -> vial.
 
 /// `a` moved the least so that no empty space shows beyond either end.
 pub fn Axis.held(a: vial.desk.Axis, len: f64, w: f32) -> vial.desk.Axis {
-    let most = len - (w - INSET * 2.0).to_f64() / a.pps
+    let most = len - (w - INSET - OUTSET).to_f64() / a.pps
     vial.desk.Axis { from: std.num.max<f64>(std.num.min<f64>(a.from, most), 0.0), pps: a.pps }
 }
 

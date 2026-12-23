@@ -1,0 +1,152 @@
+namespace vial.desk
+
+/// Half a minute that came in behind the minute of `desk`.
+priv fn longer(d: vial.desk.Desk) -> reel.Joined {
+    let next = reel.Take { name: "Next", w: 2880, h: 1800, duration: 30.0, mic: true }
+    reel.join(d.take, d.events, d.edit, next, [], reel.Edit.fresh(next, []))
+}
+
+/// Lets the Mac say how far the films are.
+priv fn films(phase: u32, progress: f32) needs { lens.Fake } { lens.Fake.world({ mut w => { w.joined.phase = phase; w.joined.progress = progress } }) }
+
+priv fn line(d: vial.desk.Desk) -> str { if d.spoken() is .Some(n) { n.text.clone() } else { "" } }
+
+test "the plus stands behind the film at any scale and offers what can come in" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let r = d.plus_at()
+        assert r.x > d.axis.x(60.0) + TAB && r.x + r.w <= d.line_w()
+        send(mut d, .Scale { by: 8.0, x: 700.0 })
+        send(mut d, .Pan(1e6))
+        assert (d.plus_at().x - r.x).abs() < 0.1
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Add(.Menu(true)))))
+        assert d.plus && d.wishes.len() == 1 && d.wishes[0] is .Others
+        d.wishes.clear()
+        let face: Vec<u8> = [0u8 for _ in 0..192u32 * TALL * 4u32]
+        d.shelve([vial.desk.Other { dir: "/a.vial", name: "A", length: 4.0, face: face.clone(), w: 192 }, vial.desk.Other { dir: "/b.vial", name: "B", length: 5.0 }])
+        assert [u.index for u in d.other_faces()] == [OTHER]
+        // Escape closes the menu and does no more than that.
+        send(mut d, .Take(vial.desk.Pick { lane: .Zooms, i: 0 }))
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Escape)))
+        assert !d.plus && d.pick is .Some(_)
+        send(mut d, .Add(.Menu(true)))
+        d.wishes.clear()
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Add(.Other(1)))))
+        assert !d.plus && d.wishes.len() == 1 && d.wishes[0] is .Add("/b.vial")
+    }
+}
+
+test "the editor goes on while another recording comes in, and the change waits for the hand" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Add(.Menu(true)))
+        d.wishes.clear()
+        d.expect(false)
+        assert !d.plus
+        films(lens.WORKING, 0.42)
+        d.tick(20.0)
+        assert line(d) == "Adding the recording, 42%" && d.beat() > 0
+        send(mut d, .Add(.Menu(true)))
+        assert !d.plus
+        let y = d.lane_y(.Zooms) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Move, x: d.axis.x(30.0), y })
+        films(lens.DONE, 1.0)
+        d.tick(20.1)
+        assert d.wishes.is_empty()
+        send(mut d, .Line { touch: .Up, x: d.axis.x(30.0), y })
+        d.tick(20.2)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+        d.wishes.clear()
+        d.tick(20.3)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Joined
+    }
+}
+
+test "the new part is chosen and under the playhead, and undo takes it out again" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.expect(true)
+        send(mut d, .Go(12.0))
+        let (before, all) = (d.edit.clone(), longer(d))
+        d.strip.images[3] = ui.ImageId { raw: 7 }
+        lens.Fake.world({ mut w => w.calls.clear() })
+        d.renew(all.take, all.events, all.edit, .None)
+        assert d.adding is .None && d.spent.len() == 1
+        assert d.pick == .Some(vial.desk.Pick { lane: .Clips, i: 1 }) && d.at == 60.0
+        d.tick(2.0)
+        lens.Fake.world({ mut w => { assert w.calls.any({ c => c.starts_with("open /t.vial") }); assert w.cuts.len() == 2 && w.cuts[1].a == 61.25 } })
+        rest(mut d)
+        assert d.axis == vial.desk.Axis.whole(90.0, d.line_w())
+        send(mut d, .Undo)
+        assert d.edit == before && d.take.duration == 91.25
+        send(mut d, .Redo)
+        assert d.edit == all.edit
+    }
+}
+
+test "the words of a longer recording are written down anew, and nothing else changes with them" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.learn("{\"language\":\"de-DE\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"Hallo\"}]}")
+        d.edit.correct(d.prose.text.words[0], "Hello")
+        let all = longer(d)
+        d.renew(all.take, all.events, all.edit, .None)
+        lens.Fake.world({ mut w => assert w.calls.any({ c => c.starts_with("hear /t.vial de-DE") }) })
+        assert d.prose.has()
+        let was = d.edit.clone()
+        send(mut d, .Prose(.Read("{\"language\":\"de-DE\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"Hallo\"},{\"a\":62.0,\"b\":62.4,\"text\":\"Tag\"}]}")))
+        assert d.edit == was && !d.edit.captions && d.prose.shown == ["Hello", "Tag"]
+        // Known of both, they are simply there.
+        let e = desk()
+        e.learn("{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"One\"}]}")
+        let all = longer(e)
+        lens.Fake.world({ mut w => w.calls.clear() })
+        e.renew(all.take, all.events, all.edit, .Some("{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"One\"},{\"a\":62.0,\"b\":62.4,\"text\":\"two\"}]}"))
+        lens.Fake.world({ mut w => assert !w.calls.any({ c => c.starts_with("hear ") }) })
+        assert e.prose.shown == ["One", "two"]
+    }
+}
+
+test "closing asks before it leaves out the recording that is on its way" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.expect(true)
+        films(lens.WORKING, 0.1)
+        send(mut d, .Close)
+        assert line(d) == "The other recording is not in yet." && d.wishes.is_empty() && d.adding is .Some(_)
+        send(mut d, .CloseAnyway)
+        assert d.adding is .None && d.wishes.len() == 1 && d.wishes[0] is .Close
+        lens.Fake.world({ mut w => assert w.calls.contains("join_stop") })
+    }
+}
+
+test "a recording that can't come in says why, and one made for this is not lost" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let before = d.edit.clone()
+        d.expect(true)
+        lens.Fake.world({ mut w => { w.joined.phase = lens.FAILED; w.error = "The disk is full." } })
+        d.tick(2.0)
+        assert line(d) == "The disk is full. What you recorded is kept on its own."
+        d.expect(false)
+        d.tick(3.0)
+        assert line(d) == "The disk is full." && d.adding is .None && d.edit == before && d.wishes.is_empty()
+        d.expect(true)
+        films(lens.WORKING, 0.5)
+        send(mut d, .Add(.Stop))
+        assert line(d) == "What you recorded is kept on its own." && d.adding is .None
+    }
+}
+
+test "what goes by the pointer is offered once a part of the video has one" {
+    provide { lens.Host.Memory } {
+        let phone = reel.Take { source: .Phone, w: 1206, h: 2622, scale: 3.0, ..take_of() }
+        let d = vial.desk.Desk.open("/t.vial", phone, [], reel.Edit.fresh(phone, []))
+        assert !column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
+        let all = longer(d)
+        d.renew(all.take, all.events, all.edit, .None)
+        assert column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
+    }
+}

@@ -1,11 +1,11 @@
 // Draws a recording of a screen with secrets on it: typed, scrolled past, in a field, in a window that is
 // dragged. All of them are made up. Beside it goes `truth.txt`: picture, x0, y0, x1, y1 for each part of a
-// secret that can be seen, 0..1 of the picture.
-//   screen <folder.vial> <pixels per point>
+// secret that can be seen, 0..1 of the picture. With `faces` it draws people and notes where their faces are.
+//   screen <folder.vial> <pixels per point> <secrets or faces>
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 
-enum { W = 1728, H = 1117, FPS = 60, SECONDS = 15 };
+enum { W = 1728, H = 1117, FPS = 60 };
 
 static FILE *truth;
 static int frame;
@@ -13,6 +13,11 @@ static CGRect view; // What scrolls ends here.
 
 static NSColor *grey(double w) { return [NSColor colorWithWhite:w alpha:1]; }
 static void box(double x, double y, double w, double h, NSColor *c) { [c set]; NSRectFill(NSMakeRect(x, y, w, h)); }
+
+static void note(CGRect at) {
+    CGRect seen = CGRectIntersection(at, view);
+    if (seen.size.height > 1) fprintf(truth, "%d %f %f %f %f\n", frame, seen.origin.x / W, seen.origin.y / H, CGRectGetMaxX(seen) / W, CGRectGetMaxY(seen) / H);
+}
 
 // Draws `text` and notes where `secret` lies in it, or the beginning of it while it is typed.
 static void line(NSString *text, NSString *secret, double x, double y, NSDictionary *look) {
@@ -24,8 +29,7 @@ static void line(NSString *text, NSString *secret, double x, double y, NSDiction
     // Between the top of a capital and the line that letters stand on, a pixel in from the outermost ones.
     NSFont *f = look[NSFontAttributeName];
     double base = y + f.ascender;
-    CGRect seen = CGRectIntersection(CGRectMake(x0 + 1, base - f.capHeight, x1 - x0 - 2, f.capHeight), view);
-    if (seen.size.height > 1) fprintf(truth, "%d %f %f %f %f\n", frame, seen.origin.x / W, seen.origin.y / H, CGRectGetMaxX(seen) / W, CGRectGetMaxY(seen) / H);
+    note(CGRectMake(x0 + 1, base - f.capHeight, x1 - x0 - 2, f.capHeight));
 }
 
 static double along(double t, double a, double b) { return fmin(fmax((t - a) / (b - a), 0), 1); }
@@ -55,11 +59,14 @@ static void code(double up, NSDictionary *mono, NSString *typed) {
     }
 }
 
-static void picture(double t) {
+#include "people.h"
+
+static void picture(double t, bool faces) {
     NSDictionary *mono = @{ NSFontAttributeName: [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular], NSForegroundColorAttributeName: grey(0.85) };
     NSDictionary *sans = @{ NSFontAttributeName: [NSFont systemFontOfSize:13], NSForegroundColorAttributeName: grey(0.1) };
     view = CGRectMake(0, 24, W, H - 24);
-    if (t < 8.5) {
+    if (faces) people(t, mono, sans);
+    else if (t < 8.5) {
         NSString *typed = [key substringToIndex:(NSUInteger)(key.length * along(t, 1, 3.5))];
         // Reads down the file, waits, and flicks back up.
         code(1500 * along(t, 4, 6.5) - 1500 * along(t, 7, 7.3), mono, typed);
@@ -87,6 +94,8 @@ static void picture(double t) {
 int main(int n, char **argv) { @autoreleasepool {
     NSString *folder = @(argv[1]);
     double scale = atof(argv[2]);
+    bool faces = !strcmp(argv[3], "faces");
+    int seconds = faces ? 13 : 15;
     int w = W * scale, h = (int)(H * scale) / 2 * 2;
     truth = fopen([folder stringByAppendingPathComponent:@"truth.txt"].fileSystemRepresentation, "w");
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:@"screen.mov"]] fileType:AVFileTypeQuickTimeMovie error:NULL];
@@ -99,7 +108,7 @@ int main(int n, char **argv) { @autoreleasepool {
     [writer startWriting];
     [writer startSessionAtSourceTime:kCMTimeZero];
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    for (frame = 0; frame < SECONDS * FPS; frame++) @autoreleasepool {
+    for (frame = 0; frame < seconds * FPS; frame++) @autoreleasepool {
         while (!in.readyForMoreMediaData) usleep(500);
         CVPixelBufferRef p;
         CVPixelBufferPoolCreatePixelBuffer(NULL, to.pixelBufferPool, &p);
@@ -108,7 +117,7 @@ int main(int n, char **argv) { @autoreleasepool {
         CGContextTranslateCTM(c, 0, h);
         CGContextScaleCTM(c, scale, -scale);
         NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:c flipped:YES];
-        picture(frame / (double)FPS);
+        picture(frame / (double)FPS, faces);
         CGContextRelease(c);
         CVPixelBufferUnlockBaseAddress(p, 0);
         [to appendPixelBuffer:p withPresentationTime:CMTimeMake(frame, FPS)];

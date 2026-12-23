@@ -2,6 +2,7 @@
 #pragma once
 #define Style MacStyle // MacTypes.h has a `Style` of its own
 #import <AVFoundation/AVFoundation.h>
+#import <Accelerate/Accelerate.h>
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <VideoToolbox/VideoToolbox.h>
@@ -14,6 +15,7 @@ enum { BG_COLOR, BG_MESH, BG_IMAGE };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
 enum { TRACK_SYSTEM, TRACK_MIC };
+enum { NOT_YET = -1, NO_MORE = -2 };
 enum { CAM_KEEP, CAM_BLUR, CAM_REMOVE };
 
 // film.m: moving pictures.
@@ -39,13 +41,14 @@ typedef struct {
     uint32_t size;
     uint32_t key;            // Where decoding has to begin to reach this one.
     uint32_t shown;          // Its place in presentation order.
+    uint32_t format;         // Which of the film's it has.
 } Sample;
 
 // The video track of a file: where every compressed picture lies. Never changes once loaded.
 @interface Film : NSObject {
 @public
     int fd;
-    CMVideoFormatDescriptionRef format;
+    NSArray *formats;        // `CMVideoFormatDescriptionRef`. More than one when recordings were joined.
     uint32_t count;
     Sample *samples;         // In decode order.
     uint32_t *order;         // Decode place of each picture, in presentation order.
@@ -91,6 +94,40 @@ typedef struct {
 // Waits until it is made or cannot be, or `*stop` is set.
 - (void)wait:(_Atomic bool *)stop;
 @end
+
+// A sound track as it plays: from second 0, with silence where nothing was recorded. 48 kHz, interleaved.
+@interface Tap : NSObject {
+@public
+    bool torn;                 // The recording could not be read to its end.
+}
+- (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count;
+// The next `n` samples of each channel, silent after the last.
+- (void)pour:(float *)out count:(size_t)n;
+@end
+
+// The sound tracks of a file. Blocks.
+NSArray<AVAssetTrack *> *heard(AVAsset *asset);
+// The two filters of ITU-R BS.1770 for sound at 48 kHz.
+vDSP_biquad_Setup weighting(void);
+// Loudness in LUFS of a mean square after them, and the integrated loudness of `beats` hundredths of a second.
+double lufs(double power);
+double integrated(const float *power, size_t beats);
+
+// song.m
+
+// A song to lie under the video. It is listened to once, in the background.
+@interface Song : NSObject
+@property (readonly) NSString *path;
+@property (atomic, readonly) Job job;
+- (instancetype)initWithFile:(NSString *)path;
+// Copies the song at `from` there first. Nothing is left at `path` when that fails or it has no sound.
+- (instancetype)initWithFile:(NSString *)path from:(NSString *)from;
+// Waits until it was listened to or cannot be, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
+// The one that was brought there last, or one of its own.
+Song *song_at(NSString *path);
 
 // matte.m
 
@@ -140,6 +177,24 @@ typedef struct {
 - (size_t)rows:(uint64_t)from into:(Face *)out cap:(size_t)cap;
 @end
 
+// Vision's search for faces, on the GPU.
+@class VNDetectFaceRectanglesRequest;
+VNDetectFaceRectanglesRequest *face_request(void);
+
+// search.m and crowd.m
+
+// The rows of a screen are compared in bands this high, about half a line of text on a Retina screen.
+enum { BAND = 16 };
+// Pictures narrower than this come from a display with one pixel to a point.
+enum { FINE = 2560 };
+
+// Finds every face on a screen, however small.
+@interface Crowd : NSObject
+// A `Row` for each face, or nil when that failed. It looks only at what reaches into the bands that `changed` names,
+// and remembers the rest from the look before. They changed since second `a`. `screen` is 420f and locked for reading.
+- (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed since:(double)a error:(NSError **)error;
+@end
+
 // A pointer picture.
 typedef struct {
     simd_float4 rect;        // From tip to top left, then size, in points.
@@ -168,6 +223,19 @@ typedef struct {
 @property (atomic) id<MTLTexture> texture;
 @end
 
+// Seconds.
+typedef struct { double a, b; } Spell;
+
+// How loud a track is all through the take, and where somebody speaks in it. Worked out once, in the background.
+@interface Wave : NSObject
+@property (atomic, readonly) NSData *peaks; // Of each hundredth of a second, 0..1. Nil until all here is known.
+@property (readonly) NSData *spoken;        // A `Spell` for each run of words, in source seconds.
+@property (readonly) double voice;          // LUFS of those as they play from both speakers.
++ (instancetype)of:(AVAssetTrack *)track in:(Take *)take;
+// Waits until it is known, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
 // The edit as it is now. A new one is made for every change, so an export keeps the one it began with.
 @interface Plan : NSObject <NSCopying> {
 @public
@@ -176,6 +244,8 @@ typedef struct {
     NSData *cuts;
     float volume[2];
     bool clean;
+    Song *song;              // Nil without one.
+    float level;             // Of the song.
     Style style;
     Image *image;
     NSData *veils;
@@ -204,6 +274,17 @@ AVAssetTrack *track_for(Plan *plan, Take *take, int track);
 // The take's sound cut and stretched as the plan says, and the mix that sets its loudness. Nil when
 // there is none, or with an error when it cannot be read.
 AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error);
+
+// song.m
+
+// The track that speaks over the song: the microphone, or without one the Mac's sound. Nil when neither is heard.
+AVAssetTrack *speaker(Plan *plan, Take *take);
+// How it speaks. While that is not known of the clean voice it is that of the voice as recorded.
+Wave *speaking(Plan *plan, Take *take);
+// The song's track once it can be laid under the video: it was listened to, and so was who speaks over it.
+AVAssetTrack *song_for(Plan *plan, Take *take);
+// Lays it into `out`, and its loudness from the first to the last second into `inputs`.
+bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
 
 // compose.m: the renderer.
 
@@ -282,6 +363,7 @@ uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint3
 // A take on its way in. The loading queue fills it, everyone else looks.
 @interface Opening : NSObject
 @property (atomic) Take *take;
+@property (atomic) bool over; // `take` is there, or there will be none
 @end
 
 // What is open. Main thread only.

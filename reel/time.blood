@@ -29,15 +29,20 @@ pub fn Edit.to_src(e: reel.Edit, t: f64) -> f64 {
     last
 }
 
-/// The output second at which source second `s` is shown. A moment that was cut maps to the cut.
+/// The output second at which source second `s` is shown. A moment that was cut maps to the end of what
+/// was recorded before it. For the end of a span ask `out_span`: a clip's last instant may be the first of another.
 pub fn Edit.to_out(e: reel.Edit, s: f64) -> f64 {
     let start: f64 = 0.0
+    // The nearest clip end before `s`, and the nearest clip start after it, each with its output second.
+    let (left, right) = ((-std.f64.INFINITY, 0.0f64), (std.f64.INFINITY, 0.0f64))
     for c in e.clips {
-        if s < c.at.a { return start }
-        if s < c.at.b { return start + (s - c.at.a) / c.speed }
-        start += c.length()
+        if s >= c.at.a && s < c.at.b { return start + (s - c.at.a) / c.speed }
+        let end = start + c.length()
+        if c.at.b <= s && c.at.b > left.0 { left = (c.at.b, end) }
+        if c.at.a > s && c.at.a < right.0 { right = (c.at.a, start) }
+        start = end
     }
-    start
+    if left.0 >= 0.0 { left.1 } else { right.1 }
 }
 
 /// Index of the clip showing at output second `t`, or `None` past the end.

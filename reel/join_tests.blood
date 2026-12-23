@@ -1,0 +1,157 @@
+namespace reel
+
+priv fn half(duration: f64) -> reel.Take { reel.Take { name: "a", w: 2000, h: 1000, duration } }
+
+test "the first keeps its edit, and the second comes behind it" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (a, b) = (half(20.0), half(12.0))
+    let (p, q) = (busy_events(20.0, mut r), busy_events(12.0, mut r))
+    let (e, f) = (reel.Edit.fresh(a, p), reel.Edit.fresh(b, q))
+    for _ in 0..40 { poke(mut e, a, p, mut r); poke(mut f, b, q, mut r) }
+    e.correct(reel.Word { a: 3.0, b: 3.5, text: "blood" }, "Blood")
+    f.correct(reel.Word { a: 1.0, b: 1.5, text: "vile" }, "Vial")
+    f.look.pad = 0.2
+    let all = reel.join(a, p, e, b, q, f)
+    assert near(all.take.duration, 33.25) && all.take.name == "a"
+    // Everything of the first, bit for bit.
+    let head = all.edit.clone()
+    head.clips.truncate(e.clips.len())
+    head.zooms.truncate(e.zooms.len())
+    head.scenes.truncate(e.scenes.len())
+    head.covers.truncate(e.covers.len())
+    head.callouts.truncate(e.callouts.len())
+    head.fixes.truncate(1)
+    assert head == e
+    // What the second showed at a moment it shows as much later as the first lasts.
+    assert near(all.edit.duration(), e.duration() + f.duration())
+    for i in 0..50 {
+        let t = f.duration() * i.to_f64() / 50.0
+        assert near(all.edit.to_src(e.duration() + t), f.to_src(t) + 21.25)
+    }
+    assert all.edit.fixes[1] == reel.Fix { at: 22.5, text: "Vial" }
+    assert edit_fault(all.edit, all.take.duration) == ""
+    assert reel.Edit.decode(all.edit.encode())? == all.edit
+}
+
+test "the video of both is the one video and then the other" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (a, b) = (half(20.0), half(12.0))
+    let (p, q) = (work_events(20.0, mut r), work_events(12.0, mut r))
+    let (e, f) = (reel.Edit.fresh(a, p), reel.Edit.fresh(b, q))
+    let all = reel.join(a, p, e, b, q, f)
+    let (one, two, both) = (reel.bake(a, p, e, 60), reel.bake(b, q, f, 60), reel.bake(all.take, all.events, all.edit, 60))
+    assert both.len() == one.len() + two.len()
+    for i in 0..one.len() {
+        let g = both[i]
+        // Whether it goes away at the very end depends on how soon it moves again.
+        if i + 180 > one.len() { g.cur_alpha = one[i].cur_alpha }
+        assert apart(one[i], g) < 0.002
+    }
+    for i in 0..two.len() {
+        let g = both[one.len() + i]
+        g.src -= 21.25
+        if g.shape > 0 { g.shape -= reel.shapes(p) }
+        // It goes half a seam earlier when it rests from the start.
+        g.cur_alpha = two[i].cur_alpha
+        // And its first third of a second is calmer, because now something lies before it.
+        assert apart(two[i], g) < (if i < 22 { 0.08 } else { 0.002 })
+        assert two[i].shape == g.shape
+    }
+}
+
+test "events of the second are moved, renumbered and begin where it does" {
+    let p = [event(0.0, reel.MOVE, 0.1, 0.1), reel.Event { t: 1.0, x: 0.2, y: 0.2, kind: reel.MOVE, arg: 3 }, event(9.9, reel.DOWN, 0.3, 0.3)]
+    let q = [reel.Event { t: 0.5, x: 0.5, y: 0.5, kind: reel.MOVE, arg: 2 }, event(0.6, reel.KEY, 0.5, 0.5)]
+    let all = reel.join(half(10.0), p, reel.Edit {}, half(5.0), q, reel.Edit {}).events
+    assert reel.shapes(p) == 4 && reel.shapes([]) == 1
+    // The button that was down comes up, or all of the second would be a drag.
+    assert all[3] == event(10.0, reel.UP, 0.3, 0.3)
+    assert all[4].kind == reel.MOVE && near(all[4].t, 10.625) && all[4].arg == 6 && all[4].x == 0.5
+    assert near(all[5].t, 11.75) && all[5].arg == 6
+    assert near(all[6].t, 11.85) && all[6].kind == reel.KEY && all[6].arg == 0
+    assert all.len() == 7
+    assert reel.unpack_events(reel.pack_events(all))? == all
+}
+
+test "a camera and sound that only one has are there from then on" {
+    let (plain, full) = (half(10.0), reel.Take { cam_w: 1280, cam_h: 720, cam_start: 0.4, mic: true, ..half(5.0) })
+    let one = reel.join(plain, [], reel.Edit {}, full, [], reel.Edit {}).take
+    assert one.cam_w == 1280 && one.cam_h == 720 && near(one.cam_start, 11.65) && one.mic && !one.system
+    let two = reel.join(full, [], reel.Edit {}, plain, [], reel.Edit {}).take
+    assert two.cam_w == 1280 && two.cam_start == 0.4 && two.mic
+    let none = reel.join(plain, [], reel.Edit {}, plain, [], reel.Edit {}).take
+    assert none.cam_w == 0 && none.cam_start == 0.0 && !none.mic
+}
+
+test "what points at a picture of another shape still points at the same thing" {
+    let tall = reel.Take { w: 500, h: 1000, ..half(5.0) }
+    let f = reel.Edit { clips: [clip(0.0, 5.0)], zooms: [reel.Zoom { at: span(1.0, 2.0), focus: .At { x: 1.0, y: 0.5 } }], covers: [reel.Cover { at: span(1.0, 2.0), kind: .Blur, x: 0.5, y: 0.25, w: 0.5, h: 0.5 }] }
+    let q = [event(0.0, reel.MOVE, 0.0, 0.25), event(1.0, reel.MOVE, 1.5, 0.5)]
+    let all = reel.join(half(10.0), [], reel.Edit { clips: [clip(0.0, 10.0)] }, tall, q, f)
+    // It fills the middle quarter of the width.
+    assert all.edit.zooms[0].focus == .At { x: 0.625, y: 0.5 }
+    let c = all.edit.covers[0]
+    assert c.x == 0.5 && c.y == 0.25 && c.w == 0.125 && c.h == 0.5
+    assert all.events[1].x == 0.375 && all.events[1].y == 0.25
+    // A pointer that left the picture is not on the black beside it.
+    assert all.events[2].x == 1.5
+}
+
+test "words of both are known when both were in one language" {
+    let a = reel.Transcript { language: "en-US", words: [reel.Word { a: 1.0, b: 1.5, text: "One" }] }
+    let b = reel.Transcript { language: "en-US", words: [reel.Word { a: 0.5, b: 1.0, text: "two." }] }
+    assert (reel.join_words(a, b, 10.6) ?? a).words == [reel.Word { a: 1.0, b: 1.5, text: "One" }, reel.Word { a: 11.1, b: 11.6, text: "two." }]
+    b.language = "de-DE"
+    assert reel.join_words(a, b, 10.6).is_none()
+}
+
+test "no clip shows what lies between two recordings, and what a phone shows is no pause" {
+    let mac = reel.Take { mic: true, ..take_of(20.0) }
+    let phone = reel.Take { source: .Phone, w: 1206, h: 2622, ..take_of(30.0) }
+    let events = [event(1.0, reel.DOWN, 0.5, 0.5), event(1.1, reel.UP, 0.5, 0.5)]
+    let all = reel.join(mac, events, reel.Edit.fresh(mac, events), phone, [], reel.Edit.fresh(phone, []))
+    let at = mac.next_at()
+    assert all.take.source == .Display && all.take.duration == at + 30.0
+    all.edit.trim(all.take, 0, .End, 99.0)
+    all.edit.trim(all.take, 1, .Start, 0.0)
+    assert all.edit.clips == [clip(0.0, 20.0), clip(at, at + 30.0)]
+    // The last word of the first comes back with no more than its recording has.
+    let words = [reel.Word { a: 19.5, b: 19.95, text: "Now." }, reel.Word { a: at + 1.0, b: at + 1.5, text: "Look." }]
+    assert reel.cut_words(mut all.edit, all.take, words, 0, 0) && reel.keep_words(mut all.edit, all.take, words, 0, 0)
+    assert all.edit.clips == [clip(0.0, 20.0), clip(at, at + 30.0)]
+    assert reel.tighten(mut all.edit, all.take, all.events, [], 0.0) == 1
+    assert all.edit.clips[1] == clip(at, at + 30.0) && all.edit.clips[0].at.b < 10.0
+    // A third keeps the two apart as well.
+    let more = reel.join(all.take, all.events, all.edit, mac, events, reel.Edit.fresh(mac, events))
+    assert [p.source for p in more.take.parts] == [reel.Source.Display, .Phone, .Display]
+    assert more.take.part_at(at + 5.0) == reel.Recorded { at: span(at, at + 30.0), source: .Phone } && reel.Take.decode(more.take.encode())? == more.take
+}
+
+test "the pointer shows at the beginning of each recording, also where it rested before" {
+    let take = take_of(5.0)
+    let rests = [event(0.0, reel.MOVE, 0.5, 0.5)]
+    let all = reel.join(take, rests, reel.Edit.fresh(take, rests), take, rests, reel.Edit.fresh(take, rests))
+    let frames = reel.bake(all.take, all.events, all.edit, 60)
+    let one = reel.bake(take, rests, reel.Edit.fresh(take, rests), 60)
+    assert [f.cur_alpha for f in one][0..299] == [f.cur_alpha for f in frames][300..599]
+    assert frames[300].cur_alpha == 1.0 && frames[299].cur_alpha == 0.0
+}
+
+test "a pointer shows only in what was recorded on the Mac, whichever came first" {
+    let mac = take_of(5.0)
+    let phone = reel.Take { source: .Phone, w: 1206, h: 2622, ..take_of(5.0) }
+    let rests = [event(0.0, reel.MOVE, 0.5, 0.5)]
+    let (a, b) = (reel.Edit.fresh(mac, rests), reel.Edit.fresh(phone, []))
+    let before = reel.join(mac, rests, a, phone, [], b)
+    let behind = reel.join(phone, [], b, mac, rests, a)
+    for (all, own) in [(before, 0u64), (behind, 300u64)] {
+        let frames = reel.bake(all.take, all.events, all.edit, 60)
+        assert [i for i in 0..600u64 if frames[i].cur_alpha == 1.0].all({ i => i >= own && i < own + 300 }) && frames[own].cur_alpha == 1.0
+        // A zoom on the phone stays where it is put, and one on the Mac follows.
+        let e = all.edit.clone()
+        for at in [2.0f64, 8.25] {
+            let i = e.add_zoom(all.take, at) ?? 99
+            assert (e.zooms[i].focus is .Follow) == (all.take.part_at(at).source == .Display)
+        }
+    }
+}

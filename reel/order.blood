@@ -1,0 +1,145 @@
+/// Clips in another order than they were recorded. The list of clips is the order of the video.
+///
+/// A stretch is a group of clips that follow each other in the video as they did in the take, with nothing
+/// but cuts between them. A video that nobody has reordered is one stretch. Zooms, scenes, covers and callouts are
+/// source time, so one that two stretches show would be seen in two places. `part` makes it two.
+namespace reel
+
+/// Clips `first..end` of the list.
+@derive(Copy)
+priv struct Stretch {
+    first: u64
+    end: u64
+    /// How far a block of this stretch may reach: to the clips of others, or to the ends of the take.
+    from: f64
+    to: f64
+}
+
+priv fn stretches(e: reel.Edit) -> Vec<Stretch> {
+    let n = e.clips.len()
+    let turns: Vec<u64> = Vec.from_fn(n, { i => i })
+    turns.sort_by { p, q => e.clips[p].at.a.cmp(e.clips[q].at.a) }
+    // The turn of each clip in the take.
+    let turn: Vec<u64> = Vec.filled(n, 0)
+    for k in 0..n { turn[turns[k]] = k }
+    let out: Vec<Stretch> = []
+    let first: u64 = 0
+    for i in 1..=n {
+        if i < n && turn[i] == turn[i - 1] + 1 { continue }
+        out.push(Stretch {
+            first, end: i
+            from: if turn[first] > 0 { e.clips[turns[turn[first] - 1]].at.b } else { 0.0 }
+            to: if turn[i - 1] + 1 < n { e.clips[turns[turn[i - 1] + 1]].at.a } else { std.f64.INFINITY }
+        })
+        first = i
+    }
+    out
+}
+
+/// The stretch that shows `at`. When none does, the one it was cut out of.
+priv fn stretch_of(e: reel.Edit, at: reel.Span) -> Stretch {
+    let all = stretches(e)
+    for s in all { if seen_in(e, s, at) { return s } }
+    all.sort_by { p, q => p.from.cmp(q.from) }
+    let found = all[0]
+    for s in all { if e.clips[s.first].at.a <= at.a { found = s } }
+    found
+}
+
+/// Rounding does not count as being seen.
+priv fn seen_in(e: reel.Edit, s: Stretch, at: reel.Span) -> bool {
+    for i in s.first..s.end { if std.f64.min(at.b, e.clips[i].at.b) - std.f64.max(at.a, e.clips[i].at.a) > 1e-9 { return true } }
+    false
+}
+
+/// Where the video shows `at`, in output seconds. A span that was cut out whole is as long as nothing.
+pub fn Edit.out_span(e: reel.Edit, at: reel.Span) -> reel.Span {
+    let out: Option<reel.Span> = .None
+    let start: f64 = 0.0
+    for c in e.clips {
+        let (a, b) = (std.f64.max(at.a, c.at.a), std.f64.min(at.b, c.at.b))
+        if a < b {
+            out = .Some(reel.Span { a: if out is .Some(o) { o.a } else { start + (a - c.at.a) / c.speed }, b: start + (b - c.at.a) / c.speed })
+        }
+        start += c.length()
+    }
+    let t = e.to_out(at.a)
+    out ?? reel.Span { a: t, b: t }
+}
+
+/// The source second at output second `t` for something that drags an end of `at`. It stops where the
+/// video goes on with another part of the take.
+pub fn Edit.along(e: reel.Edit, at: reel.Span, t: f64) -> f64 {
+    let s = stretch_of(e, at)
+    let start: f64 = 0.0
+    for i in 0..s.end {
+        let c = e.clips[i]
+        let end = start + c.length()
+        if i >= s.first && t < end { return std.f64.clamp(c.at.a + (t - start) * c.speed, c.at.a, c.at.b) }
+        start = end
+    }
+    e.clips[s.end - 1].at.b
+}
+
+/// Takes clip `from` out of the video and puts it back as clip `to`. What lies on it goes along.
+pub fn Edit.move_clip(mut e: reel.Edit, from: u64, to: u64) {
+    let .Some(c) = e.clips.try_remove(from) else { return }
+    let _ = try e.clips.insert_copy(to, c)
+    e.part()
+}
+
+/// Makes one block for each stretch out of a block that several show. To call after whatever shows more of
+/// the take, reorders it, or adds blocks.
+fn Edit.part(mut e: reel.Edit) {
+    let all = stretches(e)
+    if all.len() < 2 { return }
+    all.sort_by { p, q => p.from.cmp(q.from) }
+    let zooms: Vec<reel.Zoom> = []
+    for z in e.zooms { for at in parts_of(e, all, z.at) { if at.b - at.a >= reel.MIN_SPAN { zooms.push(reel.Zoom { at, ..z }) } } }
+    let scenes: Vec<reel.Scene> = []
+    for c in e.scenes { for at in parts_of(e, all, c.at) { if at.b - at.a >= reel.MIN_SPAN { scenes.push(reel.Scene { at, ..c }) } } }
+    let covers: Vec<reel.Cover> = []
+    for c in e.covers {
+        for at in parts_of(e, all, c.at) {
+            // What hides something must not go because it is short. It may lie over others, so it grows.
+            let s = stretch_of(e, at)
+            let (lo, hi) = (e.clips[s.first].at.a, e.clips[s.end - 1].at.b)
+            let a = if at.b - at.a < LEAST { std.f64.max(std.f64.min(at.a, hi - LEAST), lo) } else { at.a }
+            covers.push(reel.Cover { at: reel.Span { a, b: std.f64.max(at.b, std.f64.min(a + LEAST, hi)) }, ..c })
+        }
+    }
+    covers.sort_by { p, q => p.at.a.cmp(q.at.a) }
+    e.zooms = zooms
+    e.scenes = scenes
+    let callouts: Vec<reel.Callout> = []
+    for c in e.callouts { for at in parts_of(e, all, c.at) { if at.b - at.a >= reel.MIN_SPAN { callouts.push(reel.Callout { at, ..c.clone() }) } } }
+    callouts.sort_by { p, q => p.at.a.cmp(q.at.a) }
+    e.covers = covers
+    e.callouts = callouts
+}
+
+/// What each of the stretches, which are in the order of the take, shows of `at`. All of it when only one does.
+priv fn parts_of(e: reel.Edit, all: Vec<Stretch>, at: reel.Span) -> Vec<reel.Span> {
+    let out = [reel.Span { a: std.f64.max(at.a, e.clips[s.first].at.a), b: std.f64.min(at.b, e.clips[s.end - 1].at.b) } for s in all if seen_in(e, s, at)]
+    if out.len() < 2 { [at] } else { out }
+}
+
+/// Each stretch as an edit of its own, and the output second at which it begins.
+priv fn alone(e: reel.Edit) -> Vec<(f64, reel.Edit)> {
+    let out: Vec<(f64, reel.Edit)> = []
+    let start: f64 = 0.0
+    for s in stretches(e) {
+        let part = reel.Edit { clips: e.clips.slice(s.first, s.end), ..e.clone() }
+        let len = part.duration()
+        out.push((start, move part))
+        start += len
+    }
+    out
+}
+
+/// The clips as they were recorded.
+priv fn recorded(e: reel.Edit) -> Vec<reel.Clip> {
+    let out = e.clips.clone()
+    out.sort_by { p, q => p.at.a.cmp(q.at.a) }
+    out
+}

@@ -1,0 +1,119 @@
+/// Two recordings made one. The second goes behind the first in source time, and its clips behind those of the
+/// first. `lens` does the same with the films.
+namespace reel
+
+/// Source seconds between the two in which nothing happens, so that nothing of one shows in the other. The
+/// calmest pointer is an average of 0.6 s to each side and jumps over in the middle. A camera picture holds
+/// for half a second.
+pub const SEAM: f64 = 1.25
+
+/// What two recordings are together.
+pub struct Joined {
+    pub take: reel.Take
+    pub events: Vec<reel.Event>
+    pub edit: reel.Edit
+}
+
+/// The source second at which another recording begins behind this one.
+pub fn Take.next_at(t: reel.Take) -> f64 { t.duration + SEAM }
+
+/// Both recordings as one, `next` behind this one.
+pub fn Take.with(t: reel.Take, next: reel.Take) -> reel.Take {
+    let at = t.next_at()
+    let filmed = t.cam_w > 0
+    let own = t.clone()
+    let parts = made_of(t)
+    for p in made_of(next) { parts.push(reel.Recorded { at: later(p.at, at), source: p.source }) }
+    reel.Take {
+        duration: at + next.duration
+        cam_w: if filmed { t.cam_w } else { next.cam_w }, cam_h: if filmed { t.cam_h } else { next.cam_h }
+        cam_start: if filmed || next.cam_w == 0 { t.cam_start } else { at + next.cam_start }
+        system: t.system || next.system, mic: t.mic || next.mic, parts
+        ..own
+    }
+}
+
+/// Added to the numbers of the second's pointer pictures: one more than any event of the first has.
+pub fn shapes(events: [reel.Event]) -> u32 {
+    let n: u32 = 0
+    for e in events { if e.kind == reel.MOVE { n = std.num.max<u32>(n, e.arg) } }
+    n + 1
+}
+
+/// The first keeps its edit as it is, and its name and size. Of the second's edit its clips, zooms, scenes, covers,
+/// callouts and corrected words come along. Its look does not.
+pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.Take, next_events: [reel.Event], next_edit: reel.Edit) -> reel.Joined {
+    let at = take.next_at()
+    let f = fit_of(take, next)
+    let e = edit.clone()
+    for c in next_edit.clips { e.clips.push(reel.Clip { at: later(c.at, at), speed: c.speed }) }
+    for z in next_edit.zooms {
+        let focus: reel.Focus = match z.focus { .Follow => .Follow, .At { x, y } => .At { x: f.x + x * f.w, y: f.y + y * f.h } }
+        e.zooms.push(reel.Zoom { at: later(z.at, at), focus, ..z })
+    }
+    for c in next_edit.scenes { e.scenes.push(reel.Scene { at: later(c.at, at), shot: c.shot }) }
+    for c in next_edit.covers {
+        e.covers.push(reel.Cover { at: later(c.at, at), kind: c.kind, x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h })
+    }
+    for c in next_edit.callouts { e.callouts.push(reel.Callout { at: later(c.at, at), says: said_in(c.says, f), rgb: c.rgb }) }
+    for w in next_edit.fixes { e.fixes.push(reel.Fix { at: w.at + at, text: w.text.clone() }) }
+    reel.Joined { take: take.with(next), events: events_of(take, events, next_events, at, f), edit: e }
+}
+
+/// What was said in both, when that is in one language. None when nobody says a word.
+pub fn join_words(first: reel.Transcript, next: reel.Transcript, at: f64) -> Option<reel.Transcript> {
+    if first.words.is_empty() && next.words.is_empty() { return .None }
+    let all = if first.words.is_empty() { reel.Transcript { language: next.language.clone() } } else { first.clone() }
+    if !next.words.is_empty() && next.language != all.language { return .None }
+    for w in next.words { all.words.push(reel.Word { a: w.a + at, b: w.b + at, text: w.text.clone(), sure: w.sure }) }
+    .Some(all)
+}
+
+priv fn later(s: reel.Span, by: f64) -> reel.Span { reel.Span { a: s.a + by, b: s.b + by } }
+
+/// Where the picture of the second lies in that of the first, 0..1: whole and in the middle.
+@derive(Copy)
+priv struct Fit {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+}
+
+priv fn fit_of(into: reel.Take, next: reel.Take) -> Fit {
+    let (across, down) = (into.w.to_f32() / next.w.to_f32(), into.h.to_f32() / next.h.to_f32())
+    let k = std.f32.min(across, down)
+    let (w, h) = (k / across, k / down)
+    Fit { x: (1.0 - w) / 2.0, y: (1.0 - h) / 2.0, w, h }
+}
+
+/// A place in the second. Outside its picture stays outside, also where the first has black beside it.
+priv fn moved_in(at: f32, from: f32, size: f32) -> f32 { if at < 0.0 || at > 1.0 { at } else { from + at * size } }
+
+/// What the second says about its picture. In a smaller picture the words are smaller, but can still be read.
+priv fn said_in(says: reel.Remark, f: Fit) -> reel.Remark {
+    match says {
+        .Text(p) => .Text(reel.Phrase { x: f.x + p.x * f.w, y: f.y + p.y * f.h, size: std.f32.max(p.size * f.h, reel.MIN_TYPE), ..p.clone() })
+        .Arrow(a) => .Arrow(reel.Arrow { x: f.x + a.x * f.w, y: f.y + a.y * f.h, to_x: f.x + a.to_x * f.w, to_y: f.y + a.to_y * f.h })
+    }
+}
+
+priv fn events_of(take: reel.Take, events: [reel.Event], next: [reel.Event], at: f64, f: Fit) -> Vec<reel.Event> {
+    let out = events.to_vec()
+    // The button that stopped the first was never seen to come up.
+    let held: [Option<reel.Event>; 2] = [.None, .None]
+    for e in events {
+        if e.kind == reel.DOWN && e.arg < 2 { held[e.arg.to_u64()] = .Some(e) }
+        if e.kind == reel.UP && e.arg < 2 { held[e.arg.to_u64()] = .None }
+    }
+    for h in held { if h is .Some(e) { out.push(reel.Event { t: std.f64.max(take.duration, out[out.len() - 1].t), kind: reel.UP, ..e }) } }
+    let more = shapes(events)
+    let first = true
+    for e in next {
+        let moved = reel.Event { t: e.t + at, x: moved_in(e.x, f.x, f.w), y: moved_in(e.y, f.y, f.h), kind: e.kind, arg: if e.kind == reel.MOVE { e.arg + more } else { e.arg } }
+        if first { out.push(reel.Event { t: at - SEAM / 2.0, kind: reel.MOVE, arg: if e.kind == reel.MOVE { moved.arg } else { more }, ..moved }) }
+        first = false
+        out.push(moved)
+    }
+    out
+}

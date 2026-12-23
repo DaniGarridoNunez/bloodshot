@@ -28,7 +28,7 @@ priv fn edit_fault(e: reel.Edit, duration: f64) -> str {
         if z.level < reel.MIN_LEVEL || z.level > reel.MAX_LEVEL { return "level ${z.level}" }
         if z.focus is .At { x, y } && (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0) { return "focus $x $y" }
     }
-    let clips = fault("clips", [c.at for c in e.clips], duration)
+    let clips = fault("clips", [c.at for c in recorded(e)], duration)
     if clips != "" { return clips }
     let zooms = fault("zooms", [z.at for z in e.zooms], duration)
     if zooms != "" { return zooms }
@@ -47,6 +47,12 @@ priv fn edit_fault(e: reel.Edit, duration: f64) -> str {
         if c.x < 0.0 || c.y < 0.0 || c.w < 0.009 || c.h < 0.009 || c.x + c.w > 1.0001 || c.y + c.h > 1.0001 { return "cover box $c" }
         start = c.at.a
     }
+    let blocks = [z.at for z in e.zooms]
+    for c in e.scenes { blocks.push(c.at) }
+    for c in e.covers { blocks.push(c.at) }
+    for at in blocks {
+        if stretches(e).count({ s => seen_in(e, s, at) }) > 1 { return "one block in two places, $at in ${[c.at for c in e.clips]}" }
+    }
     fault("scenes", [c.at for c in e.scenes], duration)
 }
 
@@ -57,7 +63,8 @@ fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand
     let clip = r.below(e.clips.len())
     let shots: [reel.Shot; 3] = [.Full, .Hidden, .Side]
     let shot = shots[r.below(3)]
-    match r.below(23) {
+    match r.below(24) {
+        23 => e.move_clip(clip, r.below(e.clips.len()))
         0 | 1 => { let _ = e.split(s) }
         2 => { let _ = e.remove_clip(clip) }
         3 | 4 => e.trim(take, clip, edge, s)
@@ -296,7 +303,8 @@ test "dragging one zoom never moves another that can be seen" (seed: u64) {
         let rank = before.count { p => p.a < e.zooms[i].at.a }
         let j = e.move_zoom(take, i, r.unit() * 60.0)
         assert [z.at for z in e.zooms if shown(e, z.at) && z.at != e.zooms[j].at] == before
-        assert before.count({ p => p.a < e.zooms[j].at.a }) == rank
+        // Another part of the video has other neighbours.
+        if stretches(e).len() == 1 { assert before.count({ p => p.a < e.zooms[j].at.a }) == rank }
     }
 }
 

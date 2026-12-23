@@ -79,7 +79,7 @@ priv fn average(grid: [f64], at: f64, width: f64) -> (f64, f64) {
 }
 
 /// The path is filled in even when the pointer is not drawn, because zooms follow it.
-priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
+priv fn fill_pointer(take: reel.Take, events: [reel.Event], look: reel.Pointer, mut r: Reel) {
     let path = [ev for ev in events if ev.kind == reel.MOVE || ev.kind == reel.DOWN || ev.kind == reel.UP]
     if path.is_empty() || r.frames.is_empty() { return }
     let width = CALM * look.smooth.to_f64()
@@ -98,6 +98,9 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
             if stirs(path, seen) { moved = path[seen].t }
             seen += 1
         }
+        // Whoever starts a recording sees the pointer first, wherever it rested in the one before.
+        let part = take.part_at(s)
+        moved = std.f64.max(moved, part.at.a)
         if next_press < seen { next_press = seen }
         while next_press < path.len() && path[next_press].kind == reel.MOVE { next_press += 1 }
         if next_move < seen { next_move = seen }
@@ -120,8 +123,8 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
 
         // The smoothed path starts moving this much before the recorded one does.
         let back = time_of(path, next_move) - 3.0 * width
-        let shows: f64 = if look.show { 1.0 } else { 0.0 }
-        if look.show && look.hide_idle && back - moved > IDLE + HIDE_FOR {
+        let shows: f64 = if look.show && part.source != .Phone { 1.0 } else { 0.0 }
+        if shows > 0.0 && look.hide_idle && back - moved > IDLE + HIDE_FOR {
             shows = std.f64.max(1.0 - (s - moved - IDLE) / FADE, 1.0 - (back - s) / FADE)
         }
         let outside = std.f64.max(std.f64.max(-x, x - 1.0), std.f64.max(-y, y - 1.0))
@@ -130,19 +133,21 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
 }
 
 /// Glides the pointer back over the last frames, so the first one follows the last without a jump.
-priv fn fill_return(mut r: Reel) {
-    let n = r.frames.len()
+priv fn fill_return(mut runs: Vec<Reel>) {
+    if runs.is_empty() { return }
+    let first = runs[0].frames[0]
+    let last = runs.len() - 1
+    let n = runs[last].frames.len()
     if n < 2 { return }
-    let first = r.frames[0]
-    let glide = std.num.min((GLIDE * r.fps).to_u64(), n - 1)
+    let glide = std.num.min((GLIDE * runs[last].fps).to_u64(), n - 1)
     for i in n - glide..n {
         let k = std.f32.smoothstep(0.0, 1.0, 1.0 - (n - 1 - i).to_f32() / glide.to_f32())
-        let f = r.frames[i]
+        let f = runs[last].frames[i]
         f.cur_x = std.f32.lerp(f.cur_x, first.cur_x, k)
         f.cur_y = std.f32.lerp(f.cur_y, first.cur_y, k)
         f.cur_alpha = std.f32.lerp(f.cur_alpha, first.cur_alpha, k)
         f.shape = first.shape
-        r.frames[i] = f
+        runs[last].frames[i] = f
     }
 }
 

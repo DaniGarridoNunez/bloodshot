@@ -14,7 +14,10 @@ priv const PAST: f64 = 10.0
 pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, at: f64, mut frames: Vec<reel.Frame>, faces: Vec<reel.Face> = []) {
     let rate = fps.to_f64()
     let n = count(e, rate)
-    let first = (e.to_out(begun(e, e.to_src(at - LOOK_BACK))) * rate).to_u64()
+    let from = std.f64.max(at - LOOK_BACK, 0.0)
+    let back = e.to_src(from)
+    // Clips in another order may show the beginning of a zoom only later.
+    let first = (std.f64.min(e.out_span(reel.Span { a: begun(e, back), b: back }).a, from) * rate).to_u64()
     let end = std.num.min(((at + LOOK_ON) * rate).to_u64(), n)
     if first >= end || frames.is_empty() || (e.pointer.loop && end == n) { frames = bake(take, events, e, fps, faces); return }
 
@@ -22,7 +25,7 @@ pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, 
     part.clips = between(e, first.to_f64() / rate, end.to_f64() / rate)
     // The way back at the end of a loop is not here.
     part.pointer.loop = false
-    let new = bake(take, events_after(events, part.clips[0].at.a - PAST), part, fps, faces)
+    let new = bake(take, events_after(events, recorded(part)[0].at.a - PAST), part, fps, faces)
     frames.truncate(n)
     while frames.len() < n { frames.push(frames[frames.len() - 1]) }
     for i in 0..std.num.min(new.len(), n - first) { frames[first + i] = new[i] }

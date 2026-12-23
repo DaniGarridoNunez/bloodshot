@@ -38,10 +38,16 @@ pub struct World {
     pub portraits: i32 = 0
     /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// What `brought` and `song` answer.
+    pub song: lens.Job = lens.Job { bytes: 0, phase: DONE, progress: 1.0 }
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
     /// `IDLE` until `search`, which sets it to `WORKING`. At `DONE` it hands over `reading`.
     pub search: u32 = IDLE
     pub reading: reel.Reading = reel.Reading {}
+    /// What `joined` answers. `join` sets it to `WORKING`. At `DONE` the folder is `made`.
+    pub joined: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    pub join: Option<lens.Join> = .None
+    pub made: str = ""
     pub error: str = ""
     /// Every call that changes something, oldest first, as `name` or `name argument`.
     pub calls: Vec<str> = []
@@ -54,6 +60,8 @@ pub struct World {
     pub callouts: Vec<lens.Callout> = []
     /// What `callouts` points into.
     pub said: Vec<u8> = []
+    /// What `words` was when the last export began.
+    pub exported: Vec<u8> = []
     /// An export that is stopped keeps running until the test ends it, as a slow one does.
     pub clings: bool = false
 }
@@ -165,6 +173,18 @@ pub layer Host.Memory: Host, Fake {
     fn cleaned(mut out: lens.Job) {
         out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.cleaned })
     }
+    fn bring(from: str, to: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("bring $from $to") })
+    }
+    fn brought(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.song })
+    }
+    fn music(path: str, level: f32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("music $path $level") })
+    }
+    fn song(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.song })
+    }
     fn frames(frames: [reel.Frame], fps: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.frames = std.slice.to_vec(frames) })
     }
@@ -229,12 +249,12 @@ pub layer Host.Memory: Host, Fake {
     fn strip(n: u32, w: u32, h: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("strip $n") })
     }
-    fn strip_take(mut rgba: [u8]) -> i32 { -1 }
+    fn strip_take(mut rgba: [u8]) -> i32 { NO_MORE }
     fn portraits(at: f64, styles: [reel.Style], w: u32, h: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("portraits ${styles.len} at $at"); world.portraits = styles.len.to_i32() })
     }
     fn portrait_take(mut rgba: [u8]) -> i32 {
-        std.sync.Shared.with_mutex<World, i32>(mac, { mut w => w.portraits = std.num.max<i32>(w.portraits, 0) - 1; w.portraits })
+        std.sync.Shared.with_mutex<World, i32>(mac, { mut w => w.portraits -= 1; if w.portraits < 0 { w.portraits = 0; NO_MORE } else { w.portraits } })
     }
     fn wave(track: u32, mut out: [f32]) -> bool {
         let all = std.sync.Shared.with_mutex<World, Vec<f32>>(mac, { mut w => w.loud[track.to_u64()].clone() })
@@ -246,6 +266,7 @@ pub layer Host.Memory: Host, Fake {
         std.sync.Shared.with_mutex<World, bool>(mac, { mut w =>
             if w.job.phase == WORKING { w.error = "The last export is still being cancelled. Try again in a moment."; return false }
             w.calls.push("export ${e.w}x${e.h}@${e.fps} $path")
+            w.exported = w.words.clone()
             w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 }
             true
         })
@@ -286,6 +307,22 @@ pub layer Host.Memory: Host, Fake {
         let _ = fill(r.text, mut letters)
         let _ = fill(r.ends, mut ends)
     }
+    fn join(j: lens.Join, first: str, second: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("join $first $second"); w.join = .Some(j); w.joined.phase = WORKING })
+    }
+    fn join_stop() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("join_stop"); w.joined.phase = IDLE })
+    }
+    fn joined(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.joined })
+    }
+    fn join_dir(mut out: [u8]) -> u64 {
+        let made = std.sync.Shared.with_mutex<World, str>(mac, { mut w => w.made.clone() })
+        fill(std.bytes.of_str(made), mut out)
+    }
+    fn swap(made: str, dir: str) -> bool {
+        std.sync.Shared.with_mutex<World, bool>(mac, { mut w => w.calls.push("swap $made $dir"); w.error == "" })
+    }
     fn share(path: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("share $path") })
     }
@@ -294,4 +331,5 @@ pub layer Host.Memory: Host, Fake {
     }
     fn tray_took() -> u32 { PICK_NONE }
     fn tray_file(mut out: [u8]) -> u64 { 0 }
+    fn right_click(mut at: [f32]) -> bool { false }
 }

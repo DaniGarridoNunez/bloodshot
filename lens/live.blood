@@ -35,6 +35,10 @@ pub extern service Mac {
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) = "lens_cut"
     fn clean(on: bool) = "lens_clean"
     fn cleaned(mut out: lens.Job) = "lens_cleaned"
+    fn bring(from: [u8], to: [u8]) = "lens_bring"
+    fn brought(mut out: lens.Job) = "lens_brought"
+    fn music(path: [u8], level: f32) = "lens_music"
+    fn song(mut out: lens.Job) = "lens_song"
     fn frames(frames: [reel.Frame], fps: u32) = "lens_frames"
     fn style(s: reel.Style) = "lens_style"
     fn matte(mut out: lens.Job) = "lens_matte"
@@ -66,10 +70,16 @@ pub extern service Mac {
     fn search_stop() = "lens_search_stop"
     fn searched(mut out: lens.Found) = "lens_searched"
     fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32]) = "lens_search_take"
+    fn join(j: lens.Join, first: [u8], second: [u8]) = "lens_join"
+    fn join_stop() = "lens_join_stop"
+    fn joined(mut out: lens.Job) = "lens_joined"
+    fn join_dir(mut out: [u8]) -> u64 = "lens_join_dir"
+    fn swap(made: [u8], dir: [u8]) -> bool = "lens_swap"
     fn share(path: [u8]) = "lens_share"
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
     fn tray_file(mut out: [u8]) -> u64 = "lens_tray_file"
+    fn right_click(mut at: [f32]) -> bool = "lens_right_click"
 }
 
 pub layer Host.Live: Host needs { Mac } {
@@ -105,6 +115,10 @@ pub layer Host.Live: Host needs { Mac } {
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) { Mac.cut(cuts, system, mic) }
     fn clean(on: bool) { Mac.clean(on) }
     fn cleaned(mut out: lens.Job) { Mac.cleaned(mut out) }
+    fn bring(from: str, to: str) { Mac.bring(from, to) }
+    fn brought(mut out: lens.Job) { Mac.brought(mut out) }
+    fn music(path: str, level: f32) { Mac.music(path, level) }
+    fn song(mut out: lens.Job) { Mac.song(mut out) }
     fn frames(frames: [reel.Frame], fps: u32) { Mac.frames(frames, fps) }
     fn style(s: reel.Style) { Mac.style(s) }
     fn matte(mut out: lens.Job) { Mac.matte(mut out) }
@@ -140,8 +154,14 @@ pub layer Host.Live: Host needs { Mac } {
     fn search_stop() { Mac.search_stop() }
     fn searched(mut out: lens.Found) { Mac.searched(mut out) }
     fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32]) { Mac.search_take(mut glances, mut rows, mut letters, mut ends) }
+    fn join(j: lens.Join, first: str, second: str) { Mac.join(j, first, second) }
+    fn join_stop() { Mac.join_stop() }
+    fn joined(mut out: lens.Job) { Mac.joined(mut out) }
+    fn join_dir(mut out: [u8]) -> u64 { Mac.join_dir(mut out) }
+    fn swap(made: str, dir: str) -> bool { Mac.swap(made, dir) }
     fn share(path: str) { Mac.share(path) }
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }
     fn tray_file(mut out: [u8]) -> u64 { Mac.tray_file(mut out) }
+    fn right_click(mut at: [f32]) -> bool { Mac.right_click(mut at) }
 }

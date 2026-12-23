@@ -96,16 +96,18 @@ pub fn span(e: reel.Edit, p: vial.desk.Pick) -> reel.Span {
             for i in 0..p.i { a += e.clips[i].length() }
             reel.Span { a, b: a + e.clips[p.i].length() }
         }
-        .Zooms => out_span(e, e.zooms[p.i].at)
-        .Scenes => out_span(e, e.scenes[p.i].at)
-        .Covers => out_span(e, e.covers[p.i].at)
-        .Callouts => out_span(e, e.callouts[p.i].at)
+        .Zooms => e.out_span(e.zooms[p.i].at)
+        .Scenes => e.out_span(e.scenes[p.i].at)
+        .Covers => e.out_span(e.covers[p.i].at)
+        .Callouts => e.out_span(e.callouts[p.i].at)
     }
 }
-priv fn out_span(e: reel.Edit, at: reel.Span) -> reel.Span { reel.Span { a: e.to_out(at.a), b: e.to_out(at.b) } }
 
 /// Where output second `t` is drawn, also while clips slide. For `tail` see `Slide.of`.
 fn Desk.x(d: vial.desk.Desk, t: f64, tail: bool = false) -> f32 { d.axis.x(d.slide.of(t, tail)) }
+
+/// Where the film ends. It holds still under a clip that is carried.
+fn Desk.tail(d: vial.desk.Desk) -> f32 { if d.slide.held is .Some(_) { d.axis.x(d.edit.duration()) } else { d.x(d.edit.duration(), true) } }
 
 /// Left and right end of a block, or `None` when a cut hides it.
 fn Desk.ends(d: vial.desk.Desk, p: vial.desk.Pick) -> Option<(f32, f32)> {
@@ -123,7 +125,13 @@ fn Desk.sides(d: vial.desk.Desk, p: vial.desk.Pick) -> (f32, f32) {
 /// Covers may overlap. One that begins later or ends sooner lies higher, so that something of each can be taken.
 /// The selected one comes up for its ends to be free, but not over what lies all inside it.
 fn Desk.layers(d: vial.desk.Desk, lane: vial.desk.Lane) -> Vec<Option<vial.desk.Pick>> {
-    if !(lane is .Covers) { return [.Some(vial.desk.Pick { lane, i }) for i in 0..count(d.edit, lane)] }
+    if !(lane is .Covers) {
+        // The clip in the hand lies on the others.
+        let held: Option<u64> = if lane is .Clips { d.slide.held.map({ move h => h.0 }) } else { .None }
+        let all: Vec<Option<vial.desk.Pick>> = [.Some(vial.desk.Pick { lane, i }) for i in 0..count(d.edit, lane) if held != .Some(i)]
+        if held is .Some(i) { all.push(.Some(vial.desk.Pick { lane, i })) }
+        return all
+    }
     let folded = d.folded()
     let all = [p for p in d.laid() if !(folded && p.lane is .Covers && d.edit.covers[p.i].found)]
     all.sort_by { p, q =>
@@ -227,7 +235,8 @@ fn Desk.press(mut d: vial.desk.Desk, x: f32) needs { lens.Host } {
     if resume { d.play(false) }
     let under = d.axis.t(x)
     match d.hover.over {
-        .Block { pick, part } if !(pick.lane is .Clips && part is .Body) => {
+        // Alone, a clip has nowhere to go.
+        .Block { pick, part } if !(pick.lane is .Clips && part is .Body) || d.edit.clips.len() > 1 => {
             let s = vial.desk.span(d.edit, pick)
             let edge = if part is .End { s.b } else { s.a }
             d.begin()
@@ -253,7 +262,7 @@ fn Desk.drag(mut d: vial.desk.Desk) {
     let want = d.axis.t(x) + g.dt
     match g.held {
         .Playhead(_) => d.seek(want)
-        .Block { pick, part, edge } => if moved { d.carry(pick, part, edge, want, true) }
+        .Block { pick, part, edge } => if !moved {} else if pick.lane is .Clips && part is .Body { d.carry_clip(pick.i, want) } else { d.carry(pick, part, edge, want, true) }
         _ => {}
     }
 }
@@ -287,7 +296,7 @@ fn Desk.carry(mut d: vial.desk.Desk, pick: vial.desk.Pick, part: vial.desk.Part,
     let was = d.old.clone()
     d.edit = was.clone()
     let side: reel.Edge = if part is .End { .End } else { .Start }
-    let s = was.to_src(t)
+    let s = if part is .Body { was.to_src(t) } else { was.along(match pick.lane { .Clips => was.clips[pick.i].at, .Zooms => was.zooms[pick.i].at, .Scenes => was.scenes[pick.i].at, .Covers => was.covers[pick.i].at, .Callouts => was.callouts[pick.i].at }, t) }
     // How far a clip whose start is trimmed stands from where the video will have it.
     let gap: f64 = 0.0
     let i = match pick.lane {
@@ -373,7 +382,11 @@ fn Desk.release(mut d: vial.desk.Desk) needs { lens.Host } {
     d.snap = .None
     match g.held {
         .Playhead(over) => if !g.moved { d.click(over, g.x) }
-        .Block { pick, .. } => { d.slide.free = true; if !g.moved { d.show(pick, d.axis.t(g.x)) } }
+        .Block { pick, .. } => {
+            d.slide.free = true
+            if d.slide.held is .Some(_) { d.slide_from(d.edit.clone()) }
+            if !g.moved { d.show(pick, d.axis.t(g.x)) }
+        }
         .Camera => if !g.moved { d.page = .Camera; d.pick = .None }
         .Picture => if !g.moved { d.play(!g.resume) }
         .Box { i, .. } => if d.marking is .Some(_) && !g.moved { d.plump(i) }
@@ -456,10 +469,19 @@ priv fn put_in(mut e: reel.Edit, take: reel.Take, lane: vial.desk.Lane, t: f64) 
     }
 }
 
-/// Slides the selected block, or its end, by seconds. The keyboard's way to drag.
+/// Slides the selected block, or its end, by seconds, and a clip past its neighbour. The keyboard's way to drag.
 fn Desk.nudge(mut d: vial.desk.Desk, part: vial.desk.Part, by: f64) {
     let .Some(p) = d.pick else { return }
-    if p.lane is .Clips && part is .Body { return }
+    if p.lane is .Clips && part is .Body {
+        if if by < 0.0 { p.i == 0 } else { p.i + 1 == d.edit.clips.len() } { return }
+        let to = if by < 0.0 { p.i - 1 } else { p.i + 1 }
+        d.begin()
+        d.edit.move_clip(p.i, to)
+        d.pick = .Some(vial.desk.Pick { lane: .Clips, i: to })
+        d.slide_from(d.old.clone())
+        d.keep()
+        return
+    }
     let s = vial.desk.span(d.edit, p)
     let edge = if part is .End { s.b } else { s.a }
     d.begin()

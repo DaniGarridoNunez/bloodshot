@@ -1,7 +1,8 @@
-/// Covers for the secrets in a recording, from the text that was read in it.
+/// Covers for the secrets and the faces in a recording, from what was read and seen in it.
 ///
 /// The host reads the rows of the picture that changed, again and again while they change. Here that
-/// becomes a list of lines, each with the time it was there. The ones that hold a secret get a cover.
+/// becomes a list of lines, each with the time it was there. The ones that hold a secret get a cover. A face
+/// is a line too, without words, and all of it is a secret.
 ///
 /// Between two looks nobody knows what was on the screen, only what moved. So a cover reaches from the
 /// first change before its text was read to the look that no longer finds it, and over the way the text
@@ -22,7 +23,7 @@ pub struct Glance {
     pub n: u32
 }
 
-/// A line of text on the screen.
+/// A line of text on the screen, or a face.
 @repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
 pub struct Row {
     /// Its box inside the picture, 0..1 from the top left.
@@ -30,7 +31,8 @@ pub struct Row {
     pub y: f32
     pub w: f32
     pub h: f32
-    /// Its characters in the text of the `Reading`. Lines that read the same share them.
+    /// Its characters in the text of the `Reading`. Lines that read the same share them. A face has none: `len`
+    /// is 0, and `from` is the millisecond of the source since when the picture there is what it is.
     pub from: u32
     pub len: u32
 }
@@ -49,12 +51,13 @@ pub struct Reading {
 @derive(Copy)
 priv struct Area { x0: f32, y0: f32, x1: f32, y1: f32 }
 
-/// A box that must be covered from `a` to `b`. `high` is the height of its text.
+/// A box that must be covered from `a` to `b`. `high` is the height of its text, `face` the number of a face.
 @derive(Copy)
-priv struct Patch { a: f64, b: f64, at: Area, high: f32 }
+priv struct Patch { a: f64, b: f64, at: Area, high: f32, face: u32 }
 
 /// A line and the time it was on the screen.
 priv struct Seen {
+    /// The `from` of a face is its number.
     row: reel.Row
     /// Its secrets, by where they begin and end across the picture.
     parts: Vec<(f32, f32)>
@@ -71,17 +74,24 @@ priv struct Seen {
     stays: bool = false
 }
 
+/// A face that is not where it must be since `t`, `at` away from where it was. `path` hides it on the way if it is
+/// found again. Vision overlooks a face now and then.
+priv struct Lost { i: u64, at: (f32, f32), t: f64, path: Vec<Patch> }
+
 /// What the text of a line means. Kept for each text, because most lines are read many times.
 priv struct Meaning { read: Vec<u8>, parts: Vec<reel.Part>, label: bool, field: bool }
 
-/// The covers that hide every secret in a recording that is `duration` seconds long, in order.
+/// The covers that hide every secret and every face in a recording that is `duration` seconds long, in order.
 pub fn hide_secrets(r: reel.Reading, duration: f64) -> Vec<reel.Cover> {
     let known: std.Map<u32, Meaning> = std.Map.new()
-    for row in r.rows { if known.get_view(row.from) is .None { known.insert(row.from, meaning(r.text[row.from.to_u64()..(row.from + row.len).to_u64()])) } }
+    for row in r.rows { if row.len > 0 && known.get_view(row.from) is .None { known.insert(row.from, meaning(r.text[row.from.to_u64()..(row.from + row.len).to_u64()])) } }
 
     let all: Vec<Seen> = []
     let there: Vec<u64> = []
     let ways: Vec<Option<(f32, f32)>> = []
+    // The same when every line counts alike. Where the two differ nobody can tell, so both ways are covered.
+    let others: Vec<Option<(f32, f32)>> = []
+    let lost: Vec<Lost> = []
     let out: Vec<Patch> = []
     for n in 0..r.glances.len() {
         let look = r.glances[n]
@@ -93,8 +103,10 @@ pub fn hide_secrets(r: reel.Reading, duration: f64) -> Vec<reel.Cover> {
             all[i].left = .Some(n)
         }
         let fresh: Vec<u64> = []
+        let faces: Vec<reel.Row> = []
         for row in r.rows[look.first.to_u64()..(look.first + look.n).to_u64()] {
             if !inside(look, row) { continue }
+            if row.len == 0 { faces.push(row); continue }
             let .Some(m) = known.get_view(row.from) else { continue }
             let parts: Vec<(f32, f32)> = []
             for p in m.parts { parts.push(across(r, row, p)) }
@@ -115,18 +127,140 @@ pub fn hide_secrets(r: reel.Reading, duration: f64) -> Vec<reel.Cover> {
         }
         fields(known, mut all, stays, fresh)
         for i in fresh { settle(mut all, i, mut out) }
-        ways.push(way(all, gone, fresh))
+        ways.push(if way(all, gone, fresh, all.len()) is .Some(w) { .Some(w) } else { way_of_faces(all, gone, faces) })
+        others.push(way(all, gone, fresh, 1))
+        for i in follow(r, duration, n, ways[n], faces, gone, mut all, mut lost, mut out) { fresh.push(i) }
         there = move stays
         for i in fresh { there.push(i) }
     }
     for s in all {
         for p in s.parts {
             out.push(patch(s.row, p, s.a, s.b, (0.0, 0.0), (0.0, 0.0)))
-            if !s.stayed { arrive(r, ways, all, s, p, mut out) }
-            if !s.stays { leave(r, ways, all, s, p, duration, mut out) }
+            if !s.stayed {
+                arrive(r, ways, all, s, p, mut out)
+                if others[s.came] is .Some(w) && ways[s.came] != .Some(w) { arrive(r, others, all, s, p, mut out) }
+            }
+            if !s.stays {
+                leave(r, ways, all, s, p, duration, mut out)
+                if s.left is .Some(n) && others[n] is .Some(w) && ways[n] != .Some(w) { leave(r, others, all, s, p, duration, mut out) }
+            }
         }
     }
     covers_of(move out, duration)
+}
+
+/// Finds out which of the faces before is which one of the `faces` in look `n`, and adds these to `all`.
+priv fn follow(r: reel.Reading, duration: f64, n: u64, way: Option<(f32, f32)>, faces: [reel.Row], gone: [u64], mut all: Vec<Seen>, mut lost: Vec<Lost>, mut out: Vec<Patch>) -> Vec<u64> {
+    let look = r.glances[n]
+    let before = [g for g in gone if all[g].row.len == 0]
+    let was: Vec<Option<u64>> = [.None for _ in faces]
+    // The same picture is the same face. Then what moved with the page is where the page went, and the rest is
+    // about where it was.
+    for rule in 0..3 {
+        for f in 0..faces.len {
+            if was[f] is .Some(_) || rule == 0 && !stood(faces[f], look) { continue }
+            for g in before {
+                if was.contains(.Some(g)) { continue }
+                let from = if rule == 1 { shifted(all[g].row, way.unwrap_or((9.0, 9.0))) } else { all[g].row }
+                if !same_face(from, faces[f]) { continue }
+                was[f] = .Some(g)
+                if rule != 1 { all[g].stays = true }
+                break
+            }
+        }
+    }
+    for l in mut lost {
+        let row = all[l.i].row
+        let p = (row.x, row.x + row.w)
+        if inside(look, shifted(row, l.at)) {
+            let to = if way is .Some((dx, dy)) { (l.at.0 + dx, l.at.1 + dy) } else { l.at }
+            l.path.push(patch(row, p, l.t, look.a, l.at, l.at))
+            l.path.push(patch(row, p, look.a, look.t, l.at, to))
+            l.at = to
+            l.t = look.t
+        }
+    }
+    lost.retain { l => look.t - all[l.i].b < MISSED }
+    for g in before {
+        if was.contains(.Some(g)) { continue }
+        let (row, at) = (all[g].row, way.unwrap_or((0.0, 0.0)))
+        lost.push(Lost { i: g, at, t: look.t, path: [patch(row, (row.x, row.x + row.w), look.a, look.t, (0.0, 0.0), at)] })
+    }
+
+    let fresh: Vec<u64> = []
+    for f in 0..faces.len {
+        let row = faces[f]
+        let number: u32 = 0
+        let a = look.a
+        if was[f] is .Some(g) { number = all[g].row.from } else {
+            for k in 0..lost.len() {
+                if !same_face(shifted(all[lost[k].i].row, lost[k].at), row) { continue }
+                number = all[lost[k].i].row.from
+                for p in lost[k].path { out.push(p) }
+                lost.try_remove(k)
+                break
+            }
+        }
+        if number == 0 {
+            number = 1
+            for s in all { if s.row.len == 0 && s.row.from >= number { number = s.row.from + 1 } }
+            if way is .None || stood(row, look) { a = overlooked(r, n, row) }
+        }
+        let stayed = if was[f] is .Some(g) { all[g].stays } else { false }
+        fresh.push(all.len())
+        all.push(Seen { row: reel.Row { from: number, ..row }, parts: [(row.x, row.x + row.w)], a, b: duration, came: n, stayed })
+    }
+    fresh
+}
+
+/// Whether a face looked the same before `look`.
+priv fn stood(row: reel.Row, look: reel.Glance) -> bool { row.from.to_f64() / 1000.0 < look.a - 0.002 }
+
+/// Since when a face may have been there that look `n` is the first to find. The looks before can have overlooked it
+/// while the picture went on changing there.
+priv fn overlooked(r: reel.Reading, n: u64, row: reel.Row) -> f64 {
+    let look = r.glances[n]
+    if stood(row, look) { return row.from.to_f64() / 1000.0 }
+    let a = look.a
+    for back in 1..n + 1 {
+        let g = r.glances[n - back]
+        if look.a - g.a > LAPSE { break }
+        if inside(g, row) { a = g.a }
+    }
+    a
+}
+
+priv fn shifted(row: reel.Row, by: (f32, f32)) -> reel.Row { reel.Row { x: row.x + by.0, y: row.y + by.1, ..row } }
+
+/// Two boxes that can be around the same face.
+priv fn same_face(a: reel.Row, b: reel.Row) -> bool {
+    let (w, h) = (std.f32.min(a.w, b.w), std.f32.min(a.h, b.h))
+    w * 1.6 > std.f32.max(a.w, b.w) && (a.x + a.w / 2.0 - b.x - b.w / 2.0).abs() < w * 0.6 && (a.y + a.h / 2.0 - b.y - b.h / 2.0).abs() < h * 0.6
+}
+
+/// How far the faces went between two looks, when no text says it: the way that takes most of them to a face.
+priv fn way_of_faces(all: [Seen], gone: [u64], faces: [reel.Row]) -> Option<(f32, f32)> {
+    let before = [all[g].row for g in gone if all[g].row.len == 0]
+    let best: Option<(f32, f32)> = .None
+    let votes = agreeing(before, faces, (0.0, 0.0))
+    for g in before {
+        for f in faces {
+            let d = (f.x + f.w / 2.0 - g.x - g.w / 2.0, f.y + f.h / 2.0 - g.y - g.h / 2.0)
+            if d.0.abs() > FAR || d.1.abs() > FAR || !same_face(shifted(g, d), f) { continue }
+            let n = agreeing(before, faces, d)
+            if n > votes {
+                votes = n
+                best = .Some(d)
+            }
+        }
+    }
+    best
+}
+
+priv fn agreeing(before: [reel.Row], faces: [reel.Row], d: (f32, f32)) -> u32 {
+    let n: u32 = 0
+    for g in before { if faces.any({ f => same_face(shifted(g, d), f) }) { n += 1 } }
+    n
 }
 
 /// What moved while nobody looked is covered on its way. The look before did not find it, so there it was cut
@@ -200,7 +334,7 @@ priv fn across(r: reel.Reading, row: reel.Row, p: reel.Part) -> (f32, f32) {
 /// A password stands in the field right of "Password", or under it.
 priv fn fields(known: std.Map<u32, Meaning>, mut all: Vec<Seen>, stays: [u64], fresh: [u64]) {
     let labels: Vec<reel.Row> = []
-    for list in [stays, fresh] { for i in list { if known.get_view(all[i].row.from) is .Some(m) { if m.label { labels.push(all[i].row) } } } }
+    for list in [stays, fresh] { for i in list { if all[i].row.len > 0 && known.get_view(all[i].row.from) is .Some(m) { if m.label { labels.push(all[i].row) } } } }
     for i in fresh {
         let v = all[i].row
         let could = if known.get_view(v.from) is .Some(m) { m.field } else { false }
@@ -266,9 +400,10 @@ priv fn same_place(a: reel.Row, b: reel.Row) -> bool {
 }
 
 /// How far the lines went between two looks: the way that most lines went which read the same before and
-/// after. A line that is there only once outvotes all that are there more often. In a list whose rows look
-/// alike those would rather have gone one row than ten.
-priv fn way(all: [Seen], gone: [u64], fresh: [u64]) -> Option<(f32, f32)> {
+/// after. A line that is there only once has `loud` votes, enough to outvote all that are there more often. In a
+/// list whose rows look alike those would rather have gone one row than ten. But two headings that read alike, one
+/// that leaves and one that comes, are each there once as well.
+priv fn way(all: [Seen], gone: [u64], fresh: [u64], loud: u64) -> Option<(f32, f32)> {
     // Short lines are often there more than once.
     let before = [g for g in gone if !all[g].stays && all[g].row.len >= 4]
     let after = [i for i in fresh if !all[i].stayed && all[i].row.len >= 4]
@@ -284,13 +419,19 @@ priv fn way(all: [Seen], gone: [u64], fresh: [u64]) -> Option<(f32, f32)> {
             if from.from != to.from { continue }
             let (dx, dy) = (to.x - from.x, to.y - from.y)
             let step = ((dx * 500.0).round().to_i32(), (dy * 500.0).round().to_i32())
-            let n = ways.get_cloned(step).unwrap_or(0) + if once { all.len() } else { 1 }
+            let n = ways.get_cloned(step).unwrap_or(0) + if once { loud } else { 1 }
             ways.insert(step, n)
             if n > votes {
                 votes = n
                 best = .Some((dx, dy))
             }
         }
+    }
+    // A page scrolls to one side. Only a window goes both ways, and then all in it do. Two pages that have a word in
+    // common do not move.
+    if best is .Some((dx, dy)) && dx.abs() > 0.01 && dy.abs() > 0.01 {
+        let agree = [g for g in before if after.any({ i => all[i].row.from == all[g].row.from && same_place(shifted(all[g].row, (dx, dy)), all[i].row) })]
+        if agree.len() * 3 < before.len() { return .None }
     }
     best
 }
@@ -304,10 +445,12 @@ priv fn how_often(all: [Seen], lines: [u64]) -> std.Map<u32, u32> {
 /// The part `x0..x1` of a line on its way between two places, given by how far they are from its own, with a
 /// margin.
 priv fn patch(row: reel.Row, part: (f32, f32), a: f64, b: f64, from: (f32, f32), to: (f32, f32)) -> Patch {
-    let (side, over) = (row.h * 0.4, row.h * 0.25)
-    Patch { a, b, high: row.h, at: Area {
+    let face = row.len == 0
+    // Vision's box ends at the forehead. People are known by their hair too.
+    let (side, over, under) = if face { (row.w * 0.3, row.h * 0.5, row.h * 0.25) } else { (row.h * 0.4, row.h * 0.25, row.h * 0.25) }
+    Patch { a, b, high: row.h, face: if face { row.from } else { 0 }, at: Area {
         x0: part.0 + std.f32.min(from.0, to.0) - side, y0: row.y + std.f32.min(from.1, to.1) - over
-        x1: part.1 + std.f32.max(from.0, to.0) + side, y1: row.y + std.f32.max(from.1, to.1) + row.h + over
+        x1: part.1 + std.f32.max(from.0, to.0) + side, y1: row.y + std.f32.max(from.1, to.1) + row.h + under
     } }
 }
 
@@ -316,6 +459,10 @@ priv fn patch(row: reel.Row, part: (f32, f32), a: f64, b: f64, from: (f32, f32),
 priv const STEP: f64 = 0.35
 /// Text that is gone for less than this keeps its cover.
 priv const LAPSE: f64 = 0.5
+/// A face that nobody finds for less than this was there all the time.
+priv const MISSED: f64 = 3.0
+/// The farthest that a face goes between two looks, as a share of the picture. One further away is another face.
+priv const FAR: f32 = 0.25
 /// Two that come within this and go within this do it together.
 priv const TOGETHER: f64 = 0.15
 
@@ -355,8 +502,8 @@ priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
     let out: Vec<reel.Cover> = []
     for p in mut done {
         // A line that the edge cuts off reads as a lower one than it is.
-        if p.at.y0 < p.high { p.at.y0 = 0.0 }
-        if p.at.y1 > 1.0 - p.high { p.at.y1 = 1.0 }
+        if p.face == 0 && p.at.y0 < p.high { p.at.y0 = 0.0 }
+        if p.face == 0 && p.at.y1 > 1.0 - p.high { p.at.y1 = 1.0 }
         let (x, y) = (std.f32.clamp(p.at.x0, 0.0, 1.0 - reel.MIN_COVER), std.f32.clamp(p.at.y0, 0.0, 1.0 - reel.MIN_COVER))
         let a = std.f64.clamp(p.a - 0.01, 0.0, std.f64.max(duration - LEAST, 0.0))
         out.push(reel.Cover {
@@ -364,6 +511,7 @@ priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
             kind: .Blur, x, y
             w: std.f32.clamp(p.at.x1, x + reel.MIN_COVER, 1.0) - x
             h: std.f32.clamp(p.at.y1, y + reel.MIN_COVER, 1.0) - y
+            face: p.face
         })
     }
     out.sort_by { p, q => p.at.a.cmp(q.at.a) }
@@ -371,7 +519,7 @@ priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
 }
 
 priv fn spanning(p: Patch, q: Patch) -> Patch {
-    Patch { a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b), high: std.f32.max(p.high, q.high), at: Area {
+    Patch { a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b), high: std.f32.max(p.high, q.high), face: p.face, at: Area {
         x0: std.f32.min(p.at.x0, q.at.x0), y0: std.f32.min(p.at.y0, q.at.y0)
         x1: std.f32.max(p.at.x1, q.at.x1), y1: std.f32.max(p.at.y1, q.at.y1)
     } }
@@ -383,18 +531,23 @@ priv fn shared_width(p: Area, q: Area) -> f32 {
 }
 
 /// A cover takes a patch in when it hides it already, when it is about the same place, or when both are
-/// steps of something that moves.
+/// steps of something that moves. One of a face hides no other, so that one face can be let free.
 priv fn takes_in(c: Patch, p: Patch) -> bool {
     let u = spanning(c, p)
-    if shared_width(c.at, p.at) < 0.5 { return false }
+    if c.face != p.face || c.face == 0 && shared_width(c.at, p.at) < 0.5 { return false }
     if u.b - u.a <= STEP { return true }
     let holds = p.at.y0 >= c.at.y0 && p.at.y1 <= c.at.y1 && p.at.x0 >= c.at.x0 && p.at.x1 <= c.at.x1
     if holds && p.b <= c.b { return true }
+    // The head of somebody who talks is never still. A cover that holds still is easier on the eye.
+    if c.face > 0 {
+        let (w, h) = (std.f32.min(c.at.x1 - c.at.x0, p.at.x1 - p.at.x0), std.f32.min(c.at.y1 - c.at.y0, p.at.y1 - p.at.y0))
+        return u.at.x1 - u.at.x0 <= w * 1.35 && u.at.y1 - u.at.y0 <= h * 1.35
+    }
     let overlap = std.f32.min(c.at.y1, p.at.y1) - std.f32.max(c.at.y0, p.at.y0)
     overlap >= u.high * 0.6 && u.at.y1 - u.at.y0 <= u.high * 3.5
 }
 
 priv fn beside(p: Patch, q: Patch) -> bool {
     let between = std.f32.max(p.at.y0, q.at.y0) - std.f32.min(p.at.y1, q.at.y1)
-    (p.a - q.a).abs() < TOGETHER && (p.b - q.b).abs() < TOGETHER && shared_width(p.at, q.at) >= 0.5 && between < std.f32.min(p.high, q.high)
+    p.face == 0 && q.face == 0 && (p.a - q.a).abs() < TOGETHER && (p.b - q.b).abs() < TOGETHER && shared_width(p.at, q.at) >= 0.5 && between < std.f32.min(p.high, q.high)
 }

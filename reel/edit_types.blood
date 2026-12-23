@@ -13,7 +13,8 @@ pub struct Span {
 @derive(Copy, Eq, Show)
 pub enum Edge { Start, End }
 
-/// A kept piece of the take. Clips are sorted and never overlap.
+/// A kept piece of the take. Clips never overlap. Their order is that of the video, which need not be the
+/// one they were recorded in.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Clip {
     pub at: reel.Span
@@ -81,8 +82,10 @@ pub struct Cover {
     pub y: f32
     pub w: f32
     pub h: f32
-    /// The search for secrets made it. The editor shows all of these as one.
+    /// The search for secrets and faces made it. The editor shows all of these as one.
     pub found: bool = false
+    /// The number of the face that it hides, from 1 on. One that moves has a few covers. 0 for anything else.
+    pub face: u32 = 0
 }
 
 /// Smallest width and height of a cover, as a share of the picture. About a line of small text.
@@ -220,6 +223,18 @@ pub struct Sound {
     pub clean: bool = false
 }
 
+/// A song under the whole video. It begins again when it is shorter, gives way to whoever speaks, and fades out at
+/// the end.
+@derive(Eq, Show, std.Json)
+pub struct Music {
+    /// The copy of it in the recording's folder.
+    pub file: str
+    /// What it is called, in words.
+    pub name: str
+    /// 0..2. At 1 it is well under the voice, however loud its maker made it.
+    pub level: f32 = 1.0
+}
+
 /// Shortcuts shown on screen while they are pressed. `reel.labels` says which and when.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Keys {
@@ -241,6 +256,7 @@ pub struct Edit {
     pub camera: reel.Camera = reel.Camera {}
     pub motion: reel.Motion = reel.Motion {}
     pub sound: reel.Sound = reel.Sound {}
+    pub music: Option<reel.Music> = .None
     pub keys: reel.Keys = reel.Keys {}
     /// Show what is said. `reel.captions` says which words and when.
     pub captions: bool = false

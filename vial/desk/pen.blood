@@ -81,7 +81,7 @@ fn Msg.leaves(m: vial.desk.Msg) -> bool {
 }
 
 /// The keys go to the words that are being written.
-fn Desk.listen(d: vial.desk.Desk, mut c: ui.Cmds<vial.desk.Msg>) { if d.pen is .Some(_) { c.after(std.time.millis(1), .Caret(pen_id())) } }
+fn Desk.go_on_writing(d: vial.desk.Desk, mut c: ui.Cmds<vial.desk.Msg>) { if d.pen is .Some(_) { c.after(std.time.millis(1), .Caret(pen_id())) } }
 
 /// Ends writing. Words that are none leave nothing behind.
 fn Desk.put_down(mut d: vial.desk.Desk) needs { lens.Host } {

@@ -99,7 +99,8 @@ fn Desk.last_here(mut d: vial.desk.Desk, i: u64) -> u64 {
 }
 fn Desk.moment(d: vial.desk.Desk) -> reel.Span {
     let from = std.num.max<f64>(std.num.min<f64>(d.at, d.edit.duration() - MOMENT), 0.0)
-    reel.Span { a: d.edit.to_src(from), b: d.edit.to_src(from + MOMENT) }
+    let s = d.edit.to_src(from)
+    reel.Span { a: s, b: d.edit.along(reel.Span { a: s, b: s }, from + MOMENT) }
 }
 
 /// Whether cover `i` is there from the first second to the last.
@@ -131,12 +132,16 @@ priv fn pulled(a: f32, b: f32, side: f32, by: f32) -> (f32, f32) {
     if a < b { (a, b) } else { (b, a) }
 }
 
-/// Looks for secrets on the screen, or no longer. Stop comes up where the button was, and the second
+/// Looks for secrets or for faces on the screen, or no longer. Stop comes up where the button was, and the second
 /// half of a double click does not mean it.
-fn Desk.find(mut d: vial.desk.Desk) needs { lens.Host } {
+fn Desk.find(mut d: vial.desk.Desk, faces: bool) needs { lens.Host } {
     if d.finding is .Some(_) && d.now < d.find_at + 0.5 { return }
     d.note = .None
-    if d.finding is .None { lens.Host.search(d.dir); d.finding = .Some(0.0); d.find_at = d.now } else { lens.Host.search_stop(); d.finding = .None }
+    if d.finding is .Some(_) { lens.Host.search_stop(); d.finding = .None; return }
+    if !d.searched { lens.Host.search(d.dir) }
+    d.finding = .Some(0.0)
+    d.for_faces = faces
+    d.find_at = d.now
 }
 
 /// Hides what the search has found, as one step, and says what came of it.
@@ -145,22 +150,44 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     let f = lens.Found { phase: lens.IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
     lens.Host.searched(mut f)
     d.finding = .Some(f.progress)
-    if f.phase == lens.WORKING || d.changing { return }
+    if f.phase == lens.WORKING || d.busy() { return }
     d.finding = .None
-    if f.phase != lens.DONE { d.say("The recording can't be read. Drag over what nobody should see.", .None); return }
-    let secrets: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take.duration)]
+    d.searched = f.phase == lens.DONE
+    if !d.searched { d.say("The recording can't be read. Drag over what nobody should see.", .None); return }
+    let all: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take.duration) if (c.face > 0) == d.for_faces]
     let before = d.edit.covers.len()
     d.begin()
-    d.edit.add_covers(secrets)
+    d.edit.add_covers(all)
     // The one in the inspector may have moved up.
     if d.pick is .Some(p) && p.lane is .Covers {
         for i in 0..d.edit.covers.len() { if d.edit.covers[i] == d.old.covers[p.i] { d.pick = .Some(vial.desk.Pick { lane: .Covers, i }) } }
     }
     d.keep()
     let n = d.edit.covers.len() - before
-    if secrets.len() == 0 { d.say("No secrets found.", .None) }
-    else if n == 0 { d.say("No other secrets found.", .None) }
-    else { d.say("Hid secrets in ${if n == 1 { "1 place" } else { "$n places" }}. Watch it once to be sure.", .Undo) }
+    if d.for_faces {
+        let last: u32 = 0
+        for c in all { last = std.num.max<u32>(last, c.face) }
+        if last == 0 { d.say("No faces found. It can miss some, so watch it once.", .None) }
+        else if n == 0 { d.say("No other faces found. It can miss some, so watch it once.", .None) }
+        else { d.say("Hid ${counted(last, "face")}. It can miss some, so watch it once.", .Undo) }
+    }
+    else if all.len() == 0 { d.say("No $WANTED found. It can miss some.", .None) }
+    else if n == 0 { d.say("No other secrets found. It can miss some, so watch it once.", .None) }
+    else { d.say("Hid secrets in ${counted(n.to_u32(), "place")}. It can miss some, so watch it once.", .Undo) }
+}
+
+/// What the search for secrets knows. See reel/secrets.blood.
+const WANTED: str = "mail addresses, phones, cards, keys or passwords"
+
+priv fn counted(n: u32, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
+
+/// What the covers that the search made hide, in words.
+fn Desk.hidden(d: vial.desk.Desk) -> str {
+    let (secrets, faces): (u32, u32) = (0, 0)
+    for i in d.secrets() { if d.edit.covers[i].face > 0 { faces += 1 } else { secrets += 1 } }
+    if faces == 0 { "${counted(secrets, "secret")} hidden" }
+    else if secrets == 0 { "${counted(faces, "face")} hidden" }
+    else { "${counted(secrets, "secret")} and ${counted(faces, "face")} hidden" }
 }
 
 /// Whether what the search found stands in its lane as one bar. Whoever takes one of them sees each.
@@ -170,8 +197,23 @@ fn Desk.folded(d: vial.desk.Desk) -> bool {
     for c in d.edit.covers { if c.found { n += 1 }; if n == 2 { return true } }
     false
 }
-/// The covers that the search found, in the order of the video.
-fn Desk.secrets(d: vial.desk.Desk) -> Vec<u64> { [i for i in 0..d.edit.covers.len() if d.edit.covers[i].found] }
+/// What the search found, in the order of the video: the cover of each secret, and the first one of each face.
+fn Desk.secrets(d: vial.desk.Desk) -> Vec<u64> { firsts(d.edit.covers) }
+priv fn firsts(covers: [reel.Cover]) -> Vec<u64> {
+    let faces: std.Set<u32> = std.Set.new()
+    let out: Vec<u64> = []
+    for i in 0..covers.len {
+        if !covers[i].found || covers[i].face > 0 && !faces.insert(covers[i].face) { continue }
+        out.push(i)
+    }
+    out
+}
+/// Which of the `secrets` in `covers` cover `i` hides.
+fn step(covers: [reel.Cover], i: u64) -> u64 {
+    let all = firsts(covers)
+    for k in 0..all.len() { if all[k] == i || covers[i].face > 0 && covers[all[k]].face == covers[i].face { return k } }
+    0
+}
 
 /// From the first of them to the last, in seconds of the take.
 fn Desk.secret_span(d: vial.desk.Desk) -> reel.Span {
@@ -188,7 +230,8 @@ fn Desk.bar(d: vial.desk.Desk) -> (f32, f32) {
 fn Desk.secret_at(d: vial.desk.Desk, t: f64) -> u64 {
     let best: u64 = 0
     let off = d.take.duration + 1.0
-    for i in d.secrets() {
+    for i in 0..d.edit.covers.len() {
+        if !d.edit.covers[i].found { continue }
         let s = vial.desk.span(d.edit, vial.desk.Pick { lane: .Covers, i })
         let far = std.num.max<f64>(std.num.max<f64>(s.a - t, t - s.b), 0.0)
         if far < off { off = far; best = i }
