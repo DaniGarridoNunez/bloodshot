@@ -68,6 +68,7 @@ pub extern service Mac {
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
     fn tray_file(mut out: [u8]) -> u64 = "lens_tray_file"
+    fn right_click(mut at: [f32]) -> bool = "lens_right_click"
 }
 
 pub layer Host.Live: Host needs { Mac } {
@@ -136,4 +137,5 @@ pub layer Host.Live: Host needs { Mac } {
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }
     fn tray_file(mut out: [u8]) -> u64 { Mac.tray_file(mut out) }
+    fn right_click(mut at: [f32]) -> bool { Mac.right_click(mut at) }
 }

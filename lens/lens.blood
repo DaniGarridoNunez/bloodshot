@@ -277,6 +277,10 @@ pub const TRAY_IDLE: u32 = 0u32
 pub const TRAY_REC: u32 = 1u32
 pub const TRAY_PAUSED: u32 = 2u32
 
+/// What `strip_take` and `portrait_take` answer when none is ready, and when no more will come.
+pub const NOT_YET: i32 = -1
+pub const NO_MORE: i32 = -2
+
 /// What `tray_took` answers.
 pub const PICK_NONE: u32 = 0u32
 /// The icon was clicked.
@@ -370,8 +374,9 @@ pub service Host {
     /// how many were written. The first call starts looking all through the camera film, in the background. What
     /// it finds is kept as `faces.bin` in the take's folder.
     fn faces(from: u64, mut out: [reel.Face]) -> u64
-    /// How far that is: `IDLE` before the first call and without a camera, then `WORKING`, `DONE` or `FAILED`. An
-    /// export does not wait for it, because the frames it draws are baked before.
+    /// How far that is, and starts it too: `WORKING` also while the take opens, then `DONE` or `FAILED`, or `IDLE`
+    /// when there is no camera film to look at. All rows are there once it is not `WORKING`. An export does not
+    /// wait for it, because the frames it draws are baked before.
     fn faced(mut out: lens.Job)
     /// The picture for `reel.BG_IMAGE`. Empty for none.
     fn backdrop(path: str)
@@ -389,9 +394,10 @@ pub service Host {
     /// last call. Valid until the second call after this one.
     fn preview(w: u32, h: u32) -> u64
 
-    /// Starts making `n` pictures spread evenly over the whole take, each `w` by `h` pixels.
+    /// Starts making `n` pictures spread evenly over the whole take, each `w` by `h` pixels. Most come twice, the
+    /// first time from a moment nearby.
     fn strip(n: u32, w: u32, h: u32)
-    /// Writes the next finished one as RGBA8 and returns its index, or -1 when none is ready.
+    /// Writes the next finished one as RGBA8 and returns its index, or `NOT_YET` or `NO_MORE`.
     fn strip_take(mut rgba: [u8]) -> i32
     /// Starts making the camera picture of output second `at` once with each of `styles`, `w` by `h` pixels:
     /// framed, mirrored and toned as they say, without a shape, and with what is behind the person. None
@@ -437,6 +443,8 @@ pub service Host {
     fn tray_took() -> u32
     /// The path of the last file the Finder asked to open.
     fn tray_file(mut out: [u8]) -> u64
+    /// The next click of the right button on the editor, as points from its top left. False when there is none.
+    fn right_click(mut at: [f32]) -> bool
 }
 
 /// Zero-filled bytes as text.

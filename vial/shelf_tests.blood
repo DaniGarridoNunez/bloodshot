@@ -208,3 +208,17 @@ test "a video that is only copied goes beside the recordings, and never over ano
         assert vial.place("Demo 1.2.mp4")? == "/u/Movies/Vial/Exports/Demo 1.2 (2).mp4"
     }
 }
+
+test "each file that cannot be read gets its own name" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        std.sys.Fs.make_dir_all(p.dir)?
+        vial.save(p)?
+        for text in ["{ one", "{ two"] {
+            std.sys.Fs.write_atomic("${p.dir}/edit.json", text)?
+            let _ = vial.load(p.dir)?
+        }
+        assert std.sys.Fs.read_text("${p.dir}/edit-unreadable.json")? == "{ one"
+        assert std.sys.Fs.read_text("${p.dir}/edit-unreadable (2).json")? == "{ two"
+    }
+}

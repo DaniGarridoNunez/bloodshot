@@ -1144,6 +1144,7 @@ priv fn face_at(x: f32, to: f64, phase: u32) needs { lens.Fake } {
 test "the camera goes with the face as soon as it is found, and a drag does not wait for it" {
     provide { lens.Host.Memory } {
         let d = desk()
+        face_at(0.7, 0.0, lens.WORKING)
         send(mut d, .Choose(.Middle(true)))
         d.tick(1.1)
         assert d.frames[600].cam_dx == 0.0
@@ -1200,6 +1201,7 @@ test "an export waits for the face, says so, and shows the video as it was" {
 test "an export that waits for the face can be stopped" {
     provide { lens.Host.Memory } {
         let d = desk()
+        face_at(0.7, 0.0, lens.WORKING)
         send(mut d, .Choose(.Middle(true)))
         d.tick(1.1)
         face_at(0.7, 10.0, lens.WORKING)
@@ -1427,5 +1429,104 @@ test "a phone loses its frame, and its zooms know" {
         send(mut d, .Undo)
         d.tick(1.2)
         assert d.edit.look.bezel == .Device && d.frames[720].cy == framed
+    }
+}
+
+test "a key while the pointer is held on something changes nothing under it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.2, 0.4, 0.4)
+        send(mut d, .Escape)
+        let y = d.lane_y(.Covers) + 5.0
+        let s = vial.desk.span(d.edit, vial.desk.Pick { lane: .Covers, i: 0 })
+        let x = d.axis.x((s.a + s.b) / 2.0)
+        send(mut d, .Line { touch: .Move, x, y })
+        send(mut d, .Line { touch: .Down, x, y })
+        let was = d.edit.clone()
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Undo)))
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Delete)))
+        send(mut d, .Menu(.Some((x, y))))
+        assert d.edit == was && d.menu is .None
+        send(mut d, .Line { touch: .Up, x, y })
+        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 0 })
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Undo)))
+        assert d.edit.covers.is_empty()
+    }
+}
+
+test "closing waits for a new name to be on the disk" {
+    provide { lens.Host.Memory } {
+        for first in [false, true] {
+            let d = desk()
+            if first { send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up }) }
+            send(mut d, .TypeOver(.Name, ui.Id.none()))
+            write(mut d, "Launch")
+            send(mut d, .Close)
+            assert !d.wishes.any({ w => w is .Close })
+            let saves = d.wishes.len()
+            assert saves == if first { 2 } else { 1 }
+            d.wishes.clear()
+            for _ in 0..saves { send(mut d, .Kept(false)) }
+            assert d.wishes.is_empty() && d.note is .Some(n) && n.offer is .Leave
+            // There is room now.
+            send(mut d, .Close)
+            assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+            d.wishes.clear()
+            send(mut d, .Kept(true))
+            assert d.wishes.len() == 1 && d.wishes[0] is .Close
+        }
+    }
+}
+
+test "the last rows of the face count, however they come" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        face_at(0.7, 0.0, lens.WORKING)
+        send(mut d, .Choose(.Middle(true)))
+        d.tick(1.1)
+        // All rows, and a moment later the word that there will be no more.
+        face_at(0.7, 60.0, lens.WORKING)
+        d.tick(2.0)
+        assert d.frames[60].cam_dx != 0.0 && d.frames[3000].cam_dx == 0.0
+        face_at(0.7, 60.0, lens.DONE)
+        d.tick(2.1)
+        assert d.frames[3000].cam_dx == d.frames[60].cam_dx
+    }
+}
+
+test "the looks show the moment the playhead rests on, and a picture that cannot be made ends the wait" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.live = true
+        d.painted = d.swatches.len()
+        send(mut d, .Page(.Camera))
+        d.tick(1.1)
+        assert d.grades.due > 0
+        // The host has made some of them and will make no more.
+        lens.Fake.world({ mut w => { w.portraits = 2; w.calls.clear() } })
+        for i in 0..4 { let _ = d.uploads(); d.tick(1.2 + i.to_f64() * 0.1) }
+        assert d.grades.due == 0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(30.0), y: TOOLS + 5.0 })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(30.0), y: TOOLS + 5.0 })
+        d.tick(2.0)
+        lens.Fake.world({ mut w => assert !w.calls.any({ c => c.starts_with("portraits") }) })
+        send(mut d, .Line { touch: .Up, x: d.axis.x(30.0), y: TOOLS + 5.0 })
+        d.tick(2.1)
+        lens.Fake.world({ mut w => assert w.calls.any({ c => c.starts_with("portraits") }) })
+    }
+}
+
+test "any number of backdrop pictures keep their own place" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        for i in 0..1200 { d.pictures.push(vial.desk.Picture { path: "/p/$i.png" }) }
+        let .Some(slot) = ui.ExternalSlot.new(PREVIEW) else { return }
+        let one = ui.ImageId.external(slot)
+        let _ = d.uploaded(PICTURE + 1100 * 2, one)
+        let _ = d.uploaded(PICTURE + 1100 * 2 + 1, one)
+        assert d.pictures[1100].image == one && d.pictures[1100].soft == one
+        assert d.pictures.filter({ p => p.image == one || p.soft == one }).len() == 1
+        assert d.grades.images.all({ i => i.is_none() }) && d.strip.images.all({ i => i.is_none() })
     }
 }

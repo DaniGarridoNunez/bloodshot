@@ -98,6 +98,7 @@ void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, 
         warm_up();
         o.take = [[Take alloc] initWithFolder:folder camStart:cam_start system:system mic:mic];
         if (!o.take) lens_fail([NSString stringWithFormat:@"“%@” has no video that can be read.", folder.lastPathComponent].UTF8String);
+        o.over = true;
     });
 }
 
@@ -277,7 +278,12 @@ size_t lens_faces(uint64_t from, Face *out, size_t cap) {
     return [take->faces rows:from into:out cap:cap];
 }
 
-void lens_faced(Job *out) { *out = open_take() && take->faces ? take->faces.job : (Job) {}; }
+void lens_faced(Job *out) {
+    *out = (Job) { .phase = opening && !opening.over ? WORKING : IDLE };
+    if (!open_take() || !take->faces) return;
+    [take->faces look];
+    *out = take->faces.job;
+}
 
 static simd_float2 slipped(double clock, simd_float2 *speed) {
     const double w = 2 * M_PI / 0.9;

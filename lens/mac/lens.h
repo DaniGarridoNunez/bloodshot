@@ -82,3 +82,4 @@ void lens_share(Bytes path, size_t n);
 void lens_tray(uint32_t state, uint32_t seconds);
 uint32_t lens_tray_took(void);
 size_t lens_tray_file(uint8_t *out, size_t cap);
+bool lens_right_click(float *at, size_t n);

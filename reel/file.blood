@@ -21,7 +21,8 @@ pub fn Edit.decode(text: str) -> reel.Edit fails { Unreadable } {
     let e = try { std.json.decode<reel.Edit>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
     let ordered = in_order([c.at for c in e.clips]) && in_order([z.at for z in e.zooms]) && in_order([c.at for c in e.scenes])
         && starts_in_order([c.at for c in e.covers])
-    if !ordered || e.clips.any({ c => c.speed < 0.25 || c.speed > 16.0 }) || e.zooms.any({ z => z.level < reel.MIN_LEVEL || z.level > reel.MAX_LEVEL })
+    // Nothing can be shown of no clips.
+    if !ordered || e.clips.is_empty() || e.clips.any({ c => c.speed < 0.25 || c.speed > 16.0 }) || e.zooms.any({ z => z.level < reel.MIN_LEVEL || z.level > reel.MAX_LEVEL })
         || e.covers.any({ c => c.w <= 0.0 || c.w > 1.0 || c.h <= 0.0 || c.h > 1.0 }) {
         fail reel.Unreadable {}
     }

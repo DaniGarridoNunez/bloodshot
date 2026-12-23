@@ -6,7 +6,7 @@
 @interface Strip : NSObject {
 @public
     uint32_t n, w, h;
-    _Atomic bool stop;
+    _Atomic bool stop, over; // `over` once it has made all it could
     os_unfair_lock lock;
     NSMutableDictionary<NSNumber *, NSData *> *ready;
 }
@@ -70,12 +70,13 @@
 }
 
 - (int32_t)take:(uint8_t *)rgba cap:(size_t)cap {
+    bool ended = over;
     os_unfair_lock_lock(&lock);
     NSNumber *i = ready.keyEnumerator.nextObject;
     NSData *pixels = i ? ready[i] : nil;
     if (i) [ready removeObjectForKey:i];
     os_unfair_lock_unlock(&lock);
-    if (!i) return -1;
+    if (!i) return ended ? NO_MORE : NOT_YET;
     memcpy(rgba, pixels.bytes, MIN(cap, pixels.length));
     return i.intValue;
 }
@@ -113,11 +114,12 @@ void lens_strip(uint32_t n, uint32_t w, uint32_t h) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         dispatch_sync(loading(), ^{});
         if (o.take) [s run:o.take];
+        s->over = true;
     });
 }
 
 int32_t lens_strip_take(uint8_t *rgba, size_t cap) {
-    return strip ? [strip take:rgba cap:cap] : -1;
+    return strip ? [strip take:rgba cap:cap] : NO_MORE;
 }
 
 void lens_portraits(double at, const Style *styles, size_t n, uint32_t w, uint32_t h) {
@@ -130,10 +132,10 @@ void lens_portraits(double at, const Style *styles, size_t n, uint32_t w, uint32
     s->ready = [NSMutableDictionary dictionary];
     Frame frame = ((const Frame *)open_plan->frames.bytes)[[open_plan at:at]];
     NSData *list = [NSData dataWithBytes:styles length:n * sizeof *styles];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [s run:take frame:frame styles:list]; });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [s run:take frame:frame styles:list]; s->over = true; });
 }
 
-int32_t lens_portrait_take(uint8_t *rgba, size_t cap) { return portraits ? [portraits take:rgba cap:cap] : -1; }
+int32_t lens_portrait_take(uint8_t *rgba, size_t cap) { return portraits ? [portraits take:rgba cap:cap] : NO_MORE; }
 
 void stop_strip(void) {
     if (strip) strip->stop = true;

@@ -38,7 +38,7 @@ priv fn surface(mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
                 .Down { button: .Left, .. } if !ev.mods.ctrl => .Send(.Line { touch: .Down, x, y })
                 .Down { button: .Left | .Right, .. } => .Send(.Menu(.Some((x, y))))
                 .Move => .Send(.Line { touch: .Move, x, y })
-                .Up { .. } => .Send(.Line { touch: .Up, x, y })
+                .Up { button: .Left, .. } => .Send(.Line { touch: .Up, x, y })
                 .Leave => .Send(.Line { touch: .Leave, x, y })
                 .Cancel => .Send(.Line { touch: .Cancel, x, y })
                 .Wheel { dx, dy, .. } => if ev.mods.opt || ev.mods.cmd {

@@ -122,7 +122,7 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     let f = lens.Found { phase: lens.IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
     lens.Host.searched(mut f)
     d.finding = .Some(f.progress)
-    if f.phase == lens.WORKING || d.changing { return }
+    if f.phase == lens.WORKING || d.busy() { return }
     d.finding = .None
     if f.phase != lens.DONE { d.say("The recording can't be read. Drag over what nobody should see.", .None); return }
     let secrets: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take.duration)]

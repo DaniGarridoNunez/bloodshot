@@ -14,6 +14,7 @@ enum { BG_COLOR, BG_MESH, BG_IMAGE };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
 enum { TRACK_SYSTEM, TRACK_MIC };
+enum { NOT_YET = -1, NO_MORE = -2 };
 enum { CAM_KEEP, CAM_BLUR, CAM_REMOVE };
 
 // film.m: moving pictures.
@@ -267,6 +268,7 @@ uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint3
 // A take on its way in. The loading queue fills it, everyone else looks.
 @interface Opening : NSObject
 @property (atomic) Take *take;
+@property (atomic) bool over; // `take` is there, or there will be none
 @end
 
 // What is open. Main thread only.

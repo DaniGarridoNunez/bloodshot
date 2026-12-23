@@ -51,6 +51,8 @@ pub struct World {
     pub labels: Vec<lens.Text> = []
     /// What `labels` points into.
     pub words: Vec<u8> = []
+    /// What `words` was when the last export began.
+    pub exported: Vec<u8> = []
     /// An export that is stopped keeps running until the test ends it, as a slow one does.
     pub clings: bool = false
 }
@@ -200,12 +202,12 @@ pub layer Host.Memory: Host, Fake {
     fn strip(n: u32, w: u32, h: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("strip $n") })
     }
-    fn strip_take(mut rgba: [u8]) -> i32 { -1 }
+    fn strip_take(mut rgba: [u8]) -> i32 { NO_MORE }
     fn portraits(at: f64, styles: [reel.Style], w: u32, h: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("portraits ${styles.len} at $at"); world.portraits = styles.len.to_i32() })
     }
     fn portrait_take(mut rgba: [u8]) -> i32 {
-        std.sync.Shared.with_mutex<World, i32>(mac, { mut w => w.portraits = std.num.max<i32>(w.portraits, 0) - 1; w.portraits })
+        std.sync.Shared.with_mutex<World, i32>(mac, { mut w => w.portraits -= 1; if w.portraits < 0 { w.portraits = 0; NO_MORE } else { w.portraits } })
     }
     fn wave(track: u32, mut out: [f32]) -> bool {
         let all = std.sync.Shared.with_mutex<World, Vec<f32>>(mac, { mut w => w.loud[track.to_u64()].clone() })
@@ -217,6 +219,7 @@ pub layer Host.Memory: Host, Fake {
         std.sync.Shared.with_mutex<World, bool>(mac, { mut w =>
             if w.job.phase == WORKING { w.error = "The last export is still being cancelled. Try again in a moment."; return false }
             w.calls.push("export ${e.w}x${e.h}@${e.fps} $path")
+            w.exported = w.words.clone()
             w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 }
             true
         })
@@ -265,4 +268,5 @@ pub layer Host.Memory: Host, Fake {
     }
     fn tray_took() -> u32 { PICK_NONE }
     fn tray_file(mut out: [u8]) -> u64 { 0 }
+    fn right_click(mut at: [f32]) -> bool { false }
 }

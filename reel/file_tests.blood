@@ -31,7 +31,6 @@ test "an old or newer edit still opens" {
     assert e.zooms == [reel.Zoom { at: span(1.0, 2.0), level: 3.0 }]
     assert e.look == reel.Look { pad: 0.1 }
     assert e.camera == reel.Camera {}
-    assert reel.Edit.decode("{}")? == reel.Edit {}
 }
 
 test "a file the first version wrote opens as it was, with what is new at rest" {
@@ -47,11 +46,11 @@ test "a file the first version wrote opens as it was, with what is new at rest" 
 }
 
 test "text that is not a document is unreadable" {
-    let spans = ["", "null", "[]", "{", "{\"clips\":3}", "{\"look\":{\"aspect\":\"Round\"}}"
+    let spans = ["", "null", "[]", "{", "{}", "{\"clips\":[]}", "{\"clips\":3}", "{\"look\":{\"aspect\":\"Round\"}}"
         "{\"clips\":[{\"at\":{\"a\":5,\"b\":1}}]}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}},{\"at\":{\"a\":4,\"b\":6}}]}"
-        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5},\"speed\":0}]}", "{\"zooms\":[{\"at\":{\"a\":1,\"b\":2},\"level\":0}]}"
-        "{\"covers\":[{\"at\":{\"a\":5,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":1,\"h\":1}]}"
-        "{\"covers\":[{\"at\":{\"a\":0,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":9,\"h\":1}]}"]
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5},\"speed\":0}]}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"zooms\":[{\"at\":{\"a\":1,\"b\":2},\"level\":0}]}"
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"covers\":[{\"at\":{\"a\":5,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":1,\"h\":1}]}"
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"covers\":[{\"at\":{\"a\":0,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":9,\"h\":1}]}"]
     for text in spans { assert (try reel.Edit.decode(text)).is_err() }
     for text in ["", "{}", "{\"name\":\"x\",\"w\":0,\"h\":9,\"duration\":1}", "{\"name\":\"x\",\"w\":9,\"h\":9,\"duration\":-1}"] {
         assert (try reel.Take.decode(text)).is_err()

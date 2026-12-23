@@ -215,3 +215,43 @@ test "words that come during a drag wait for its end" {
         assert !d.edit.captions && d.edit.look.pad == 0.1
     }
 }
+
+test "an export that waits for the face keeps the words it was asked for with" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.learn(SAID)
+        send(mut d, .Prose(.Captions(true)))
+        send(mut d, .Choose(.Middle(true)))
+        lens.Fake.world({ mut w => w.faced.phase = lens.WORKING })
+        d.tick(1.1)
+        send(mut d, .Target("/out/Demo.mp4"))
+        send(mut d, .Prose(.Read(DICHO)))
+        d.tick(1.2)
+        lens.Fake.world({ mut w => { assert w.words == std.slice.to_vec(std.bytes.of_str("Esto va.")); w.words.clear(); w.faced.phase = lens.DONE } })
+        d.tick(1.3)
+        d.tick(1.4)
+        lens.Fake.world({ mut w => {
+            assert w.calls.any({ c => c.starts_with("export ") })
+            // What the export took with it, though the page shows the new ones.
+            assert std.text.from_utf8_lossy(w.exported) == "This is the um first plan.Of two."
+        } })
+        assert d.prose.shown == ["Esto", "va."] && d.prose.left.len() == 2
+        d.tick(1.5)
+        lens.Fake.world({ mut w => assert std.text.from_utf8_lossy(w.words) == "Esto va." })
+    }
+}
+
+test "corrections are not put on words of another language that are still on the disk" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        d.edit.correct(d.prose.text.words[1], "was")
+        let e = d.edit.clone()
+        for (json, kept) in [(SAID, true), (DICHO, false)] {
+            let later = vial.desk.Desk.open("/t.vial", d.take, [], e)
+            later.learn(json)
+            assert later.edit.fixes.is_empty() != kept
+        }
+        send(mut d, .Prose(.Wrote(false)))
+        assert d.note is .Some(n) && n.text.contains("can't be saved")
+    }
+}
