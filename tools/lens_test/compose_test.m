@@ -8,7 +8,7 @@
 //   compose_test crop TAKE       a part of the picture instead of all of it. SHOW as below
 //   compose_test callout TAKE    words and arrows on the picture
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
-//   compose_test caption TAKE    captions that follow the voice, their looks and places
+//   compose_test caption TAKE    captions that follow the voice, their looks and places. SHOW as below
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded

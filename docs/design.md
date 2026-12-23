@@ -426,7 +426,8 @@ word: when it is said and where its text begins. `lens.Host.labels` gets them wi
   `reel.LETTERING`, or with what the last edit had.
 - Three looks. A plate, large words with an edge that come two to four at a time, and a quiet line with a shadow.
   `Auto` is the large one in a tall video and the plate in every other, and stays `Auto` for as long as the chosen
-  look is the one it gives, so a video that becomes tall changes with it.
+  look is the one it gives, so a video that becomes tall changes with it, by its shape or by a crop. The letters are
+  a share of the video, so a crop does not make them larger.
 - The light is yellow, because it is the one colour that is seen on the plate, over white and over a dark recording.
   Beside white light the other words are dimmed. With a colour they stay white, which is easier to read.
 - `lens/mac/ink.m` sets a caption once, into two textures: the words as they look, and for each pixel how much of a
