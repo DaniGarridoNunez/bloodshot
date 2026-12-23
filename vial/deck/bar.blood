@@ -24,9 +24,10 @@ priv fn bar(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         v.rect("grip", ui.Box { w: .Fill, h: .Fill })
         grip(d, .Bar, mut v)
         wave(d, mut v)
-        // Laid out for the size it is heading for, so the bar opens and closes over it from the middle.
+        // Laid out for the size it is heading for, so the bar opens and closes over it from the middle,
+        // and the capsule to the left.
         let (w, _) = d.bar_size()
-        v.col("shape", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        v.col("shape", ui.Box { w: .Fill, h: .Fill, align: if d.rolls() { .End } else { .Center } }) { mut v =>
             v.row("content", ui.Box { w: .Fixed { pt: w }, h: .Fill }) { mut v =>
                 if d.notice() is .Some(n) { notice(n, mut v) }
                     else if d.stage is .Ready(_) { controls(d, mut v) }

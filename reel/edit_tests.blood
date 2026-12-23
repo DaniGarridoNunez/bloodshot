@@ -335,6 +335,24 @@ test "choosing zooms again keeps the ones made by hand" {
     assert e.zooms[1].auto
 }
 
+test "without zooms to clicks only marks and zooms made by hand stay, also through another crop" {
+    let take = take_of(60.0)
+    let events = clicks([(8.0, 0.3, 0.3), (25.0, 0.7, 0.7), (50.0, 0.5, 0.5)])
+    events.push(reel.Event { t: 40.0, x: 0.2, y: 0.2, kind: reel.MARK, arg: 0 })
+    events.sort_by { p, q => p.t.cmp(q.t) }
+    let e = reel.Edit.fresh(take, events)
+    assert e.zooms.len() == 4
+    e.set_zoom(0, 3.0, .Follow)
+    e.motion.clicks = false
+    e.rezoom(take, events)
+    assert e.zooms.len() == 2 && !e.zooms[0].auto && e.zooms[1].at.a < 40.0 && e.zooms[1].at.b > 40.0
+    e.recrop(take, events, reel.Crop { x: 0.0, y: 0.0, w: 0.8, h: 0.8 })
+    assert e.zooms.len() == 2
+    e.motion.clicks = true
+    e.rezoom(take, events)
+    assert e.zooms.len() == 4
+}
+
 test "scenes are dragged like zooms" {
     let take = take_of(20.0)
     let e = reel.Edit { clips: [clip(0.0, 20.0)] }

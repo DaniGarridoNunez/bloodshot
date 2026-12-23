@@ -40,7 +40,7 @@ fn Desk.tell_letters(mut d: vial.desk.Desk, e: reel.Edit, all: bool) needs { len
     // A caption that only stands somewhere else keeps its words.
     let was = reel.CaptionStyle { at: now.at, cam_x: now.cam_x, cam_y: now.cam_y, cam_w: now.cam_w, cam_h: now.cam_h, ..was }
     let l = d.sent.lettering
-    if e.captions && now != was || e.lettering.lit != l.lit || e.lettering.at.is_none() != l.at.is_none() { d.unlabelled = true }
+    if e.captions && (now != was || shape_of(d.take, e) != shape_of(d.take, d.sent)) || e.lettering.lit != l.lit || e.lettering.at.is_none() != l.at.is_none() { d.unlabelled = true }
 }
 
 /// The caption at the playhead that a hand may take, in shares of the picture. Not while the next press begins

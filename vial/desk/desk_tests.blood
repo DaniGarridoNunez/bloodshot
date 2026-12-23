@@ -302,6 +302,52 @@ test "a zoom that holds a point is aimed on the whole picture, and played with i
     }
 }
 
+/// A press on the picture at `from` that lets go at `to`.
+priv fn swipe(mut d: vial.desk.Desk, from: (f32, f32), to: (f32, f32)) needs { lens.Host } {
+    send(mut d, .Stage { touch: .Down, x: from.0, y: from.1 })
+    send(mut d, .Stage { touch: .Move, x: to.0, y: to.1 })
+    send(mut d, .Stage { touch: .Up, x: to.0, y: to.1 })
+}
+
+test "with a zoom selected a drag on the picture aims it there, in one step" {
+    provide { lens.Host.Memory } {
+        for playing in [false, true] {
+            let d = desk()
+            click(mut d, .Zooms, 12.0)
+            if playing { send(mut d, .Play) }
+            swipe(mut d, (0.3, 0.3), (0.7, 0.6))
+            assert d.aiming() && !d.playing && d.pick == .Some(Pick { lane: .Zooms, i: 0 })
+            let .At { x, y } = d.edit.zooms[0].focus else { assert false; return }
+            let (c, .Some(v)) = (d.card(), d.view()) else { assert false; return }
+            assert close((c.x + x * c.w).to_f64(), 0.7) && close((c.y + y * c.h).to_f64(), 0.6) && close(v.0.to_f64(), 0.7)
+            send(mut d, .Undo)
+            assert d.edit.zooms[0].focus is .Follow
+        }
+    }
+}
+
+test "a click on the picture plays, also with a zoom that holds a spot" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        swipe(mut d, (0.3, 0.3), (0.302, 0.302))
+        assert d.playing && d.edit.zooms[0].focus is .Follow
+        send(mut d, .Choose(.Follow(false)))
+        let was = d.edit.zooms[0].focus
+        swipe(mut d, (0.9, 0.8), (0.9, 0.8))
+        assert d.playing && d.edit.zooms[0].focus == was
+    }
+}
+
+test "without a zoom in hand a drag on the picture does nothing" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let was = d.edit.clone()
+        swipe(mut d, (0.3, 0.3), (0.7, 0.6))
+        assert !d.playing && d.edit == was && !d.past.can_undo()
+    }
+}
+
 test "an aimed zoom is played on request, and is there to be aimed again after it" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -742,10 +788,10 @@ test "J, K and L play backwards, stop and play, faster each time" {
     provide { lens.Host.Memory } {
         let d = desk()
         d.seek(30.0)
-        assert press(mut d, [1.0]) == "play 1.0" && !d.winding()
+        assert press(mut d, [1.0]) == "play 1.0" && d.pace() is .None
         assert press(mut d, [1.0]) == "play 2.0" && press(mut d, [1.0]) == "play 4.0" && press(mut d, [1.0]) == "play 8.0" && press(mut d, [1.0]) == "play 8.0"
-        assert press(mut d, [-1.0]) == "play -1.0" && press(mut d, [-1.0]) == "play -2.0" && d.playing
-        assert press(mut d, [0.0]) == "play 0.0" && !d.playing
+        assert press(mut d, [-1.0]) == "play -1.0" && press(mut d, [-1.0]) == "play -2.0" && d.pace() == .Some("−2×")
+        assert press(mut d, [0.0]) == "play 0.0" && !d.playing && d.pace() is .None
         assert press(mut d, [0.0]) == "play 1.0" && d.playing
         // Playing that came to its end starts anew, at its own speed.
         press(mut d, [1.0, 1.0])
@@ -945,10 +991,10 @@ test "the menu of the tool offers all kinds, and one of them waits for its box" 
         let d = seen()
         send(mut d, .Marks(true))
         send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Escape)))
-        assert !d.marks && d.marking is .None
+        assert d.marks is .None && d.marking is .None
         send(mut d, .Marks(true))
         send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Mark(.Loupe))))
-        assert !d.marks && d.marking == .Some(.Loupe)
+        assert d.marks is .None && d.marking == .Some(.Loupe)
         send(mut d, .Mark(.Light))
         assert d.marking == .Some(.Light)
         send(mut d, .Mark(.Light))
@@ -1010,7 +1056,7 @@ priv fn read_line(words: str) needs { lens.Fake } {
     })
 }
 
-test "Find secrets hides all it finds in one step, and leaves what is selected selected" {
+test "Hide secrets hides all it finds in one step, and leaves what is selected selected" {
     provide { lens.Host.Memory } {
         let d = seen()
         send(mut d, .Go(30.0))
@@ -1058,19 +1104,19 @@ priv fn read_chat() needs { lens.Fake } {
     })
 }
 
-test "Find faces hides faces and no secrets, and what was read once answers both" {
+test "Hide faces hides faces and no secrets, and what was read once answers both" {
     provide { lens.Host.Memory } {
         let d = desk()
         send(mut d, .Find)
         read_chat()
         d.tick(2.0)
-        assert d.edit.covers.len() == 1 && d.edit.covers[0].face == 0 && d.hidden() == "1 secret hidden"
+        assert d.edit.covers.len() == 1 && d.edit.covers[0].face == 0 && d.hidden() == "1 place hidden"
         let before = d.edit.clone()
         send(mut d, .FindFaces)
         lens.Fake.world({ mut w => let n: u32 = 0; for c in w.calls { if c.starts_with("search ") { n += 1 } }; assert n == 1 })
         d.tick(2.1)
         assert d.note is .Some(n) && n.text == "Hid 1 face. It can miss some, so watch it once." && n.offer is .Undo
-        assert d.edit.covers.len() > 2 && d.hidden() == "1 secret and 1 face hidden"
+        assert d.edit.covers.len() > 2 && d.hidden() == "1 place and 1 face hidden"
         send(mut d, .Undo)
         assert d.edit == before
     }
@@ -1084,7 +1130,7 @@ test "a word is typed in the menu and hidden wherever it stands" {
         send(mut d, .TypeOver(.Hidden, ui.Id.none()))
         write(mut d, type_word)
         send(mut d, .TypeEnd(true))
-        assert !d.marks && d.typing is .None && d.finding is .Some(_) && d.spoken() is .Some(n) && n.text == "Looking for “northwind”, 0%"
+        assert d.marks is .None && d.typing is .None && d.finding is .Some(_) && d.spoken() is .Some(n) && n.text == "Looking for “northwind”, 0%"
         read_line("Northwind GmbH")
         d.tick(2.0)
         assert d.edit.covers.len() == 1 && d.note is .Some(n) && n.text == "Hid “northwind” in 1 place. It can miss some, so watch it once." && n.offer is .Undo
@@ -1100,10 +1146,10 @@ test "a word is typed in the menu and hidden wherever it stands" {
         send(mut d, .Marks(true))
         send(mut d, .TypeOver(.Hidden, ui.Id.none()))
         send(mut d, .TypeEnd(false))
-        assert d.marks && d.typing is .None && d.finding is .None
+        assert d.marks is .Some(_) && d.typing is .None && d.finding is .None
         send(mut d, .TypeOver(.Hidden, ui.Id.none()))
         send(mut d, .Marks(false))
-        assert !d.marks && d.typing is .None && d.finding is .None
+        assert d.marks is .None && d.typing is .None && d.finding is .None
     }
 }
 
@@ -1122,13 +1168,13 @@ test "deleting a face lets it free wherever it goes, as one step" {
         while d.edit.covers[last].face == 0 { last -= 1 }
         send(mut d, .Take(vial.desk.Pick { lane: .Covers, i: last }))
         send(mut d, .Delete)
-        assert d.edit.covers.len() == 1 && d.edit.covers[0].face == 0 && d.hidden() == "1 secret hidden"
+        assert d.edit.covers.len() == 1 && d.edit.covers[0].face == 0 && d.hidden() == "1 place hidden"
         send(mut d, .Undo)
         assert d.edit == all
     }
 }
 
-test "Find secrets says when there are none and when the recording can't be read, and stops when asked" {
+test "Hide secrets says when there are none and when the recording can't be read, and stops when asked" {
     provide { lens.Host.Memory } {
         let d = desk()
         let before = d.edit.clone()
@@ -1236,9 +1282,45 @@ test "a press without a drag still hides something" {
     }
 }
 
-test "the lane for covers comes with the first one and goes with the last" {
+test "the first word, arrow or cover moves nothing under the hand" {
+    provide { lens.Host.Memory } {
+        for mark in [vial.desk.Mark.Text, .Arrow, .Blur] {
+            let d = seen()
+            let (picture, line) = (d.picture(), d.room().line)
+            send(mut d, .Mark(mark))
+            pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+            if mark is .Text { send(mut d, .Pen(.Write("Look"))); send(mut d, .Pen(.Done)) }
+            assert d.edit.covers.len() + d.edit.callouts.len() == 1
+            for i in 0..100 {
+                d.tick(2.0 + i.to_f64() * 0.01)
+                assert d.picture() == picture && d.room().line == line
+            }
+        }
+    }
+}
+
+test "a click on the empty lane asks what to put there, and it lands on that moment" {
     provide { lens.Host.Memory } {
         let d = seen()
+        let (x, y) = (d.axis.x(30.0), d.lane_y(.Covers) + 5.0)
+        send(mut d, .Line { touch: .Move, x, y })
+        let .Some(g) = d.hover.ghost else { assert false; return }
+        send(mut d, .Play)
+        send(mut d, .Line { touch: .Down, x, y })
+        send(mut d, .Line { touch: .Up, x, y })
+        assert d.marks is .Some(_) && close(d.at, 30.0) && !d.playing && d.edit.covers.is_empty()
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Mark(.Arrow))))
+        assert d.marks is .None && d.marking == .Some(.Arrow)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        let at = vial.desk.span(d.edit, vial.desk.Pick { lane: .Callouts, i: 0 })
+        assert close(at.a, g.at.a) && close(at.b, g.at.b) && close(at.a, 30.0)
+    }
+}
+
+test "in a low window the lane for covers comes with the first one and goes with the last" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Sized { w: 1000.0, h: 660.0, scale: 2.0 })
         let bare = d.room().line.h
         send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
@@ -1946,6 +2028,54 @@ test "the end of a zoom stops where the video goes on with another part" {
     }
 }
 
+test "zooms to clicks go and come back together, and one made by hand stays" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.ZoomClicks(true)))
+        let on = d.edit.clone()
+        assert on.zooms.len() == 2 && !on.zooms[0].auto && on.zooms[1].auto
+        send(mut d, .Choose(.ZoomClicks(false)))
+        assert d.edit.zooms.len() == 1 && d.edit.zooms[0] == on.zooms[0]
+        send(mut d, .Undo)
+        assert d.edit == on
+        // A look that somebody kept says it too.
+        d.looks.kept.push(reel.Preset { name: "Still", motion: reel.Motion { clicks: false } })
+        send(mut d, .Look(.Wear(1)))
+        assert d.edit.zooms.len() == 1
+        send(mut d, .Look(.Wear(0)))
+        assert d.edit.zooms == on.zooms
+    }
+}
+
+test "all zooms go from the menu of one, as one step" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 40.0)
+        let before = d.edit.clone()
+        assert before.zooms.len() == 2
+        send(mut d, .Menu(.Some((d.axis.x(12.0), d.lane_y(.Zooms) + 5.0))))
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Choose(.NoZooms))))
+        assert d.edit.zooms.is_empty() && d.pick is .None && d.menu is .None
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
+
+test "a zoom gets closer in steps of a tenth, by hand and by key" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        send(mut d, .Turn { knob: .Level, to: 3.08, hold: .Up })
+        assert close(d.edit.zooms[0].level.to_f64(), 3.1) && Knob.Level.show(d.edit.zooms[0].level) == "3.1×"
+        // One key press of the slider is a fortieth of its way.
+        let step = (reel.MAX_LEVEL - reel.MIN_LEVEL) / 40.0
+        send(mut d, .Turn { knob: .Level, to: d.edit.zooms[0].level + step, hold: .Up })
+        assert Knob.Level.show(d.edit.zooms[0].level) == "3.2×"
+        send(mut d, .Turn { knob: .Level, to: d.edit.zooms[0].level - step, hold: .Up })
+        assert Knob.Level.show(d.edit.zooms[0].level) == "3.1×"
+    }
+}
+
 test "all zooms take the level of the one in hand, as one step" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -2107,6 +2237,24 @@ test "clicks are heard once somebody wants them, and never without the pointer" 
     }
 }
 
+test "a window that goes on with another recording gets rid of every picture of the last one" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let all = [ui.ImageId.external(ui.ExternalSlot.new(k) ?? return) for k in 3u32..8u32]
+        d.uploaded(0, all[0])
+        d.uploaded(0, all[1])
+        d.uploaded(SWATCH, all[2])
+        d.uploaded(PORTRAIT, all[3])
+        d.pictures.push(vial.desk.Picture { path: "/a.png" })
+        d.uploaded(PICTURE + 1, all[4])
+        let next = desk()
+        for id in d.images() { next.spend(id) }
+        next.tick(next.now + 1.0)
+        let gone = next.rubbish()
+        assert gone.len() == 5 && all.all({ id => gone.contains(id) })
+    }
+}
+
 test "a picture of the strip that a sharper one replaces is kept while the window may still show it" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -2117,5 +2265,91 @@ test "a picture of the strip that a sharper one replaces is kept while the windo
         assert d.strip.images[0] == exact && d.rubbish().is_empty()
         d.tick(d.now + 1.0)
         assert d.rubbish() == [rough] && d.rubbish().is_empty()
+    }
+}
+
+test "moving the camera, or pulling at its corner, opens its page as a click does" {
+    provide { lens.Host.Memory } {
+        for corner in [false, true] {
+            let d = desk()
+            d.tick(1.0)
+            let .Some(b) = d.bubble() else { assert false; return }
+            let (hx, hy) = b.handle()
+            let (x, y) = if corner { (hx / d.aspect(), hy) } else { (b.x / d.aspect(), b.y) }
+            swipe(mut d, (x, y), (x - 0.1, y - 0.1))
+            assert d.page is .Camera && d.pick is .None && d.edit.camera != d.old.camera
+        }
+    }
+}
+
+test "nothing is said below an open menu, and it is said again after it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.say("Saved.", .None)
+        for open in [vial.desk.Msg.Marks(true), .Add(.Menu(true)), .Keys(true), .AboutSong(100.0, 100.0)] {
+            send(mut d, open.clone())
+            assert d.spoken() is .None
+        }
+        send(mut d, .Menu(.None))
+        assert d.spoken() is .Some(n) && n.text == "Saved."
+    }
+}
+
+/// Everything that asks for the hand or covers what is under it, and is there now.
+priv fn in_hand(d: vial.desk.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    if d.marking is .Some(m) { out.push("$m") }
+    if d.crop.open { out.push("Crop") }
+    if d.pen is .Some(_) { out.push("Pen") }
+    if d.marks is .Some(_) { out.push("Marks") }
+    if d.plus { out.push("Plus") }
+    if d.menu is .Some(_) { out.push("Menu") }
+    if d.keys { out.push("Keys") }
+    if d.ship.open { out.push("Ship") }
+    if d.typing is .Some(_) { out.push("Typing") }
+    out
+}
+
+/// Takes tool `i` as a hand does, and says how `in_hand` calls it.
+priv fn take_up(mut d: vial.desk.Desk, i: u64) -> str needs { lens.Host } {
+    let name: [str; 15] = ["Mark.Blur", "Mark.Light", "Mark.Loupe", "Mark.Text", "Mark.Arrow", "Crop", "Pen", "Marks", "Plus", "Menu", "Menu", "Keys", "Ship", "Menu", "Typing"]
+    match i {
+        0 => send(mut d, by_key(.Mark(.Blur)))
+        1 => send(mut d, by_key(.Mark(.Light)))
+        2 => send(mut d, by_key(.Mark(.Loupe)))
+        3 => send(mut d, by_key(.Mark(.Text)))
+        4 => send(mut d, by_key(.Mark(.Arrow)))
+        5 => send(mut d, by_key(.Crop(.Toggle)))
+        6 => { if d.marking != .Some(.Text) { send(mut d, by_key(.Mark(.Text))) }; swipe(mut d, (0.4, 0.4), (0.4, 0.4)) }
+        7 => send(mut d, .Marks(true))
+        8 => send(mut d, .Add(.Menu(true)))
+        9 => send(mut d, .Menu(.Some((d.axis.x(12.0), d.lane_y(.Zooms) + 5.0))))
+        10 => send(mut d, .AboutSong(100.0, 100.0))
+        11 => send(mut d, .Keys(true))
+        12 => send(mut d, .Ship(.Open(true)))
+        13 => { d.live = true; send(mut d, .AboutPicture(200.0, 100.0)) }
+        _ => send(mut d, .TypeOver(.Name, ui.Id.none()))
+    }
+    name[i].clone()
+}
+priv fn by_key(move m: vial.desk.Msg) -> vial.desk.Msg { .Stroke(std.Box.new(move m)) }
+
+test "of all the tools only the one taken last is in hand" {
+    provide { lens.Host.Memory } {
+        let both: Vec<str> = []
+        for a in 0..15u64 {
+            for b in 0..15u64 {
+                let d = desk()
+                let one = take_up(mut d, a)
+                if b == 0 && in_hand(d) != [one.clone()] { both.push("$one alone: ${in_hand(d)}") }
+                let two = take_up(mut d, b)
+                // The key of a tool also puts it away.
+                let now = in_hand(d)
+                // The list of shortcuts lies over a crop, which goes on after it.
+                if a == 5 && b == 11 { assert now == ["Crop", "Keys"]; continue }
+                if now != [two.clone()] && !(now.is_empty() && one == two) { both.push("$a,$b:${now.len()}") }
+            }
+        }
+        assert both.is_empty()
     }
 }

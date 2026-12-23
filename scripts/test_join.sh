@@ -23,14 +23,14 @@ cat > "$work/drive" <<D
 4.6 toggle
 6.6 key Desk 97
 7.2 shot Desk $work/1-menu.png
-7.4 click Desk 1200 688
+7.4 click Desk 1200 652
 8.6 shot Bar $work/2-bar.png
 8.8 key Bar 13
 9.2 key Bar 13
 14.0 toggle
 15.0 shot Desk $work/3-back.png
 17.0 shot Desk $work/4-joined.png
-17.2 drag Desk 1000 770 300 770 1.2
+17.2 drag Desk 1000 734 300 734 1.2
 17.7 shot Desk $work/5-carried.png
 19.4 shot Desk $work/6-moved.png
 19.5 key Desk 63235 2

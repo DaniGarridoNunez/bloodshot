@@ -6,6 +6,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     if s.deck.prefs != kept.deck { kept.deck = s.deck.prefs.clone(); changed = true }
 
     let unsaved = false
+    let left: Vec<ui.ImageId> = []
     let asked: Vec<vial.deck.Wish> = std.mem.take(mut s.deck.wishes)
     for w in move asked {
         match move w {
@@ -129,11 +130,12 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     let source = s.desk[i].take.source
                     // Not earlier, because the host reads the movies from the folder.
                     if s.desk[i].renamed { dir = try { vial.follow(dir, s.desk[i].take)? } catch { _ => dir } }
+                    let images = s.desk[i].images()
                     s.desk.clear()
                     match std.mem.replace(mut s.after, .Bar) {
                         .Bar => tell(mut r, mut s, .Deck(.Show))
                         .More => { tell(mut r, mut s, .Deck(.Show)); s.deck.extend(dir, source) }
-                        .Open(next) => s.open = .Some(next)
+                        .Open(next) => { s.open = .Some(next); left = images }
                         .Quit => r.request_quit()
                     }
                     break
@@ -143,7 +145,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         break
     }
     if std.mem.replace(mut s.open, .None) is .Some(dir) {
-        try { edit(mut s, vial.load(dir)?, kept) } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
+        // The window stays, and with it what the last recording showed there.
+        try { edit(mut s, vial.load(dir)?, kept); for id in left { s.desk[0].spend(id) } } catch { vial.NotARecording {} => s.deck.complain("That recording could not be opened. Part of it is missing.") }
         r.invalidate_all()
     }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }

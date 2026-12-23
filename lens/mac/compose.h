@@ -122,6 +122,8 @@ double integrated(const float *power, size_t beats);
 @interface Song : NSObject
 @property (readonly) NSString *path;
 @property (atomic, readonly) Job job;
+// Without the silence at both ends. 0 until it was listened to.
+@property (readonly) double seconds;
 - (instancetype)initWithFile:(NSString *)path;
 // Copies the song at `from` there first. Nothing is left at `path` when that fails or it has no sound.
 - (instancetype)initWithFile:(NSString *)path from:(NSString *)from;

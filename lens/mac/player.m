@@ -72,6 +72,7 @@ static Still *shown[2];
 static Renderer *whole_renderer;  // Of its own, because each keeps the backdrop it drew last.
 static NSData *whole_veils;       // What `whole` was last drawn with. Nil to draw it anew.
 static uint32_t whole_at;
+static double seen_at;            // The second of the take that the preview shows.
 
 dispatch_queue_t loading(void) {
     static dispatch_queue_t q;
@@ -308,6 +309,8 @@ void lens_music(Bytes path, size_t n, float level) {
 
 void lens_song(Job *out) { *out = open_plan->song.job; }
 
+double lens_song_seconds(void) { return open_plan->song.seconds; }
+
 void lens_clicks(const double *at, size_t n) {
     changed()->clicks = [NSData dataWithBytes:at length:n * sizeof *at];
     sound_stale = true;
@@ -476,6 +479,7 @@ uint64_t lens_preview(uint32_t w, uint32_t h) {
         Drawn d = { edition, [open_plan at:t], shown[0]->at, shown[1] ? shown[1]->at : 0, open_plan->image.texture != nil, w, h, renderer->slip };
         if (memcmp(&d, &drawn, sizeof d)) {
             drawn = d;
+            seen_at = ((const Frame *)open_plan->frames.bytes)[d.frame].src;
             CVPixelBufferRef buffer = blank(&composed, w, h);
             id<MTLCommandBuffer> work = [renderer->queue commandBuffer];
             [renderer draw:d.frame / (double)open_plan->fps every:1.0 / open_plan->fps plan:open_plan take:take screen:shown[0] camera:shown[1]
@@ -496,7 +500,7 @@ uint64_t lens_whole(uint32_t w, uint32_t h, const Veil *veils, size_t n) {
     if (!same && whole.drawings < MOST_DRAWING) {
         if (!whole_renderer) whole_renderer = [Renderer new];
         // Covers go by the second the preview shows.
-        Plan *p = bare_plan(open_plan.count ? ((const Frame *)open_plan->frames.bytes)[drawn.frame].src : 0, take->screen, (float)w / h);
+        Plan *p = bare_plan(seen_at, take->screen, (float)w / h);
         p->veils = list;
         CVPixelBufferRef buffer = blank(&whole, w, h);
         id<MTLCommandBuffer> work = [whole_renderer->queue commandBuffer];
