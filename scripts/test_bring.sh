@@ -31,7 +31,7 @@ cat > "$work/drive" <<D
 5.8 key Desk 115
 6.0 key Desk 63235 2
 6.2 key Desk 115
-6.4 click Desk 345 773
+6.4 click Desk 345 737
 6.6 key Desk 127
 7.0 key Desk 63273
 7.1 key Desk 63235 2

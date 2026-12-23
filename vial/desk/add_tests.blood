@@ -168,6 +168,10 @@ test "a movie says how far it is, and comes in once it is a recording" {
         a_movie(lens.WORKING, 0.4)
         d.tick(1.0)
         assert line(d) == "Opening “Launch.mov”, 40%"
+        // Also while a zoom waits to be aimed, as each in a movie does.
+        d.edit.zooms = [reel.Zoom { at: reel.Span { a: 1.0, b: 3.0 }, level: 2.0, focus: .At { x: 0.5, y: 0.5 } }]
+        d.pick = .Some(vial.desk.Pick { lane: .Zooms, i: 0 })
+        assert d.aiming() && line(d) == "Opening “Launch.mov”, 40%"
         a_movie(lens.DONE, 1.0)
         d.tick(2.0)
         d.tick(2.1)
