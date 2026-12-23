@@ -83,12 +83,14 @@ static bool fits(AVAssetTrack *track, Film *film) {
     // As the film has them, unless those are more than a screen shows.
     if (track.nominalFrameRate <= 61) how.sourceTrackIDForFrameTiming = track.trackID;
     bool screen = tagged(format, kCMFormatDescriptionExtension_TransferFunction, kCMFormatDescriptionTransferFunction_sRGB);
-    how.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2;
-    how.colorTransferFunction = screen ? AVVideoTransferFunction_IEC_sRGB : AVVideoTransferFunction_ITU_R_709_2;
-    how.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2;
+    // The system's own way from HDR to a screen makes white a grey, so `Pictures` does that part.
+    bool hdr = bright(format);
+    how.colorPrimaries = hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2;
+    how.colorTransferFunction = hdr ? AVVideoTransferFunction_ITU_R_2100_HLG : screen ? AVVideoTransferFunction_IEC_sRGB : AVVideoTransferFunction_ITU_R_709_2;
+    how.colorYCbCrMatrix = hdr ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2;
 
     AVAssetReaderVideoCompositionOutput *output = [AVAssetReaderVideoCompositionOutput assetReaderVideoCompositionOutputWithVideoTracks:@[ track ] videoSettings:@{
-        (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange), (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }];
+        (id)kCVPixelBufferPixelFormatTypeKey: @(hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange), (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }];
     output.videoComposition = how;
     CMVideoFormatDescriptionRef like;
     CMVideoFormatDescriptionCreate(NULL, kCMVideoCodecType_HEVC, w, h, (__bridge CFDictionaryRef)@{
@@ -97,6 +99,7 @@ static bool fits(AVAssetTrack *track, Film *film) {
         (id)kCMFormatDescriptionExtension_YCbCrMatrix: (id)kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2 }, &like);
     Pictures *p = [[Pictures alloc] initWithReader:[AVAssetReader assetReaderWithAsset:track.asset error:NULL] output:output like:like quality:0.85];
     CFRelease(like);
+    if (hdr) p->screen = [CIContext contextWithOptions:@{ kCIContextCacheIntermediates: @NO }];
     made.w = w, made.h = h;
     return p;
 }

@@ -116,6 +116,17 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
     return moved;
 }
 
+// White stays white, and what is brighter is pressed together below it.
+- (bool)press:(CVPixelBufferRef)film into:(CVPixelBufferRef)canvas {
+    CVBufferSetAttachments(canvas, (__bridge CFDictionaryRef)@{
+        (id)kCVImageBufferColorPrimariesKey: (id)kCVImageBufferColorPrimaries_ITU_R_709_2,
+        (id)kCVImageBufferTransferFunctionKey: (id)kCVImageBufferTransferFunction_ITU_R_709_2,
+        (id)kCVImageBufferYCbCrMatrixKey: (id)kCVImageBufferYCbCrMatrix_ITU_R_709_2 }, kCVAttachmentMode_ShouldPropagate);
+    CIImage *pressed = [[CIImage imageWithCVPixelBuffer:film] imageByApplyingFilter:@"CIToneMapHeadroom" withInputParameters:@{ @"inputTargetHeadroom": @1 }];
+    CIRenderDestination *to = [[CIRenderDestination alloc] initWithPixelBuffer:canvas];
+    return [[screen startTaskToRender:pressed toDestination:to error:NULL] waitUntilCompletedAndReturnError:NULL] != nil;
+}
+
 - (CMSampleBufferRef)nextEncoded {
     while (!broken) @autoreleasepool {
         @synchronized (encoded) {
@@ -136,7 +147,7 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
         if (from_film) {
             NSMutableArray *into = encoded;
             CVPixelBufferPoolCreatePixelBuffer(NULL, VTCompressionSessionGetPixelBufferPool(encoder), &canvas);
-            bool refused = !canvas || VTPixelTransferSessionTransferImage(fit, from_film, canvas) != noErr ||
+            bool refused = !canvas || (screen ? ![self press:from_film into:canvas] : VTPixelTransferSessionTransferImage(fit, from_film, canvas) != noErr) ||
                 VTCompressionSessionEncodeFrameWithOutputHandler(encoder, canvas, [self place:CMSampleBufferGetPresentationTimeStamp(s)], kCMTimeInvalid, NULL, NULL, ^(OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef out) {
                     if (status != noErr || !out || !CMSampleBufferDataIsReady(out)) self->broken = true;
                     else @synchronized (into) { [into addObject:(__bridge id)out]; }

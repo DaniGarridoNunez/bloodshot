@@ -2,6 +2,7 @@
 // way, `adopt.m` a recording of a movie.
 #pragma once
 #import "compose.h"
+#import <CoreImage/CoreImage.h>
 
 enum { RATE = 48000, SCALE = 60000 };
 
@@ -13,6 +14,7 @@ int channels_of(AVAssetTrack *sound);
 @interface Pictures : NSObject {
 @public
     double weight;             // What a second of it costs, next to a second that is copied.
+    CIContext *screen;         // Set for a film in HDR, to press it into what a screen shows.
 }
 // They get `shift` seconds later. The first one is on screen from `from` on if it begins soon after.
 // `like` is the film that they have to fit into.
