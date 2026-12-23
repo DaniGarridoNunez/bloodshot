@@ -554,7 +554,8 @@ pub service Host {
     fn stilled(mut out: lens.Job)
     /// Starts writing the same picture as `QuickLook/Preview.jpg`, and a small one as `Thumbnail.jpg`, into the
     /// take's folder `dir`, where the Finder looks for them. It goes on after `close`, finds the folder when it
-    /// gets another name meanwhile, and holds up the end of the app until it is through.
+    /// gets another name meanwhile, and holds up the end of the app until it is through. When `edit.json` there is
+    /// another file by then, or a `waiting-` file lies beside it, the pictures go again.
     fn poster(at: f64, w: u32, h: u32, dir: str)
 
     /// Writes down the words in the take in `dir`: what the microphone heard, or without one what the

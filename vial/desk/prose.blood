@@ -111,6 +111,8 @@ priv const LONG: u64 = 40
 priv const BATCH: u64 = 400
 
 fn Prose.has(p: vial.desk.Prose) -> bool { !p.text.words.is_empty() }
+/// Nothing is being written down.
+fn Prose.rests(p: vial.desk.Prose) -> bool { p.writing is .Idle | .Failed(_) }
 
 /// Takes over which words `e` still has.
 fn Prose.recount(mut p: vial.desk.Prose, e: reel.Edit) {
@@ -345,11 +347,21 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
 /// Takes over the words that this recording has, from `words.json`.
 pub fn Desk.learn(mut d: vial.desk.Desk, json: str) {
     let text = try { reel.Transcript.decode(json)? } catch { reel.Unreadable {} => return }
+    d.prose.told.retain { t => t.text.language != text.language }
     d.prose.told.push(vial.desk.Told { text: text.clone(), json: json.clone() })
     // The disk may have refused the ones that the corrections are about.
     if d.edit.language != "" && tongue(d.edit.language) != tongue(text.language) { d.edit.fixes = [] }
     d.edit.language = text.language.clone()
     d.read(move text)
+}
+
+/// Takes over words that somebody else wrote down once more, in the language of the edit.
+fn Desk.relearn(mut d: vial.desk.Desk, json: str) needs { lens.Host } {
+    d.learn(json)
+    d.set_words()
+    // A finished export has the old ones in its captions.
+    d.ship.made = .None
+    d.say("What is said was written down once more.", .None)
 }
 
 /// `en` of `en-GB`, which spells some words in another way and says the same ones.

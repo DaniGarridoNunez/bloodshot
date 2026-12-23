@@ -34,6 +34,28 @@ static void posters(void) {
     NSDate *changed = [fm attributesOfItemAtPath:new_name error:NULL][NSFileModificationDate];
     check(changed.timeIntervalSinceNow > -30 && ![fm fileExistsAtPath:[new_name stringByAppendingPathComponent:@".picture"]], @"the Finder can tell from the recording's own date that they are new, and nothing is left over");
     free(a.at), free(b.at), free(c.at);
+
+    // An agent or the editor hides something while the picture of what was before is made.
+    lens_close();
+    take_folder = new_name;
+    open_take();
+    wait_ready();
+    lay(&(Cut) { 0, 4, 1 }, 1, 60, 1, NULL);
+    NSString *edit = [new_name stringByAppendingPathComponent:@"edit.json"];
+    for (NSString *name in @[ @"edit.json", @"waiting-7.json", @"left.json" ]) {
+        [@"{}" writeToFile:edit atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        for (NSString *old in @[ large, small ]) [fm removeItemAtPath:old error:NULL];
+        lens_poster(2, 1200, 750, bytes(new_name), strlen(new_name.UTF8String));
+        [@"{}" writeToFile:[new_name stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        // One after the other, so this one is there after that.
+        NSString *other = in_folder(@"Other.vial"), *last = [other stringByAppendingPathComponent:@"QuickLook/Thumbnail.jpg"];
+        [fm createDirectoryAtPath:other withIntermediateDirectories:YES attributes:nil error:NULL];
+        lens_poster(2, 1200, 750, bytes(other), strlen(other.UTF8String));
+        bool over = spin(10, ^bool { return [fm fileExistsAtPath:last]; }), keeps = [name isEqual:@"left.json"];
+        check(over && [fm fileExistsAtPath:large] == keeps && [fm fileExistsAtPath:small] == keeps, keeps ? @"another file of the recording is no reason to go without" : @"a picture of an edit that is not the last any more is not left there (%@)", name);
+        [fm removeItemAtPath:other error:NULL];
+        [fm removeItemAtPath:[new_name stringByAppendingPathComponent:@"waiting-7.json"] error:NULL];
+    }
     take_folder = before;
     open_take();
     wait_ready();

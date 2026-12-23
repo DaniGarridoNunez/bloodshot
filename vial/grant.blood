@@ -123,7 +123,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Joined => { settle(mut s); r.invalidate_all() }
                 .More => { s.after = .More; tell(mut r, mut s, .Desk(.Close)) }
                 .Close => {
-                    s.desk[i].sit()
+                    pose(mut s)
                     lens.Host.close()
                     try { vial.leave(dir, s.desk[i].at, s.desk[i].edit.duration())? } catch { _ => {} }
                     vial.sweep(dir)

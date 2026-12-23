@@ -2,6 +2,7 @@
 #import "compose.h"
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -74,6 +75,21 @@ static void put(NSData *data, int beside, int into, const char *name) {
     if (!ok || renameat(beside, draft, into, name)) unlinkat(beside, draft, 0);
 }
 
+// Which edit a recording has. Writing one puts a new file in its place.
+typedef struct { ino_t file; struct timespec at; bool waits; } Edited;
+
+static Edited edited(int take) {
+    struct stat st = {};
+    fstatat(take, "edit.json", &st, 0);
+    Edited e = { st.st_ino, st.st_mtimespec, false };
+    // What the person did last waits beside it for as long as an agent is at work. See vial/agents.blood.
+    int again = openat(take, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    DIR *all = again < 0 ? NULL : fdopendir(again);
+    for (struct dirent *f; all && (f = readdir(all));) e.waits |= !strncmp(f->d_name, "waiting-", 8);
+    if (all) closedir(all);
+    return e;
+}
+
 void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n) {
     static dispatch_group_t making;
     static dispatch_queue_t queue;
@@ -89,6 +105,7 @@ void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n) {
     if (take < 0) return;
     Plan *plan = open_plan;
     Opening *o = opening;
+    Edited of = edited(take);
     dispatch_group_async(making, queue, ^{
         dispatch_sync(loading(), ^{});
         CGImageRef image = picture(plan, o.take, at, w, h);
@@ -99,6 +116,10 @@ void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n) {
             // changes with every file that comes or goes right in it.
             put(encoded(image, UTTypeJPEG, fine), take, look, "Preview.jpg");
             put(encoded(image, UTTypeJPEG, small), take, look, "Thumbnail.jpg");
+            // Somebody may have hidden something meanwhile. Whoever writes an edit takes the pictures away after it, so
+            // none of an older one stays, whichever of the two comes last.
+            Edited now = edited(take);
+            if (now.waits || now.file != of.file || now.at.tv_sec != of.at.tv_sec || now.at.tv_nsec != of.at.tv_nsec) unlinkat(look, "Preview.jpg", 0), unlinkat(look, "Thumbnail.jpg", 0);
             close(look);
         }
         CGImageRelease(image);

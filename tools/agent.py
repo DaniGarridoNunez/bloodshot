@@ -2,7 +2,7 @@
 
     agent.py alone|along PROGRAM HOME
 """
-import base64, glob, json, os, queue, subprocess, sys, threading, time
+import base64, fcntl, glob, json, os, queue, subprocess, sys, threading, time
 
 part, app, home = sys.argv[1:]
 dir = f"{home}/Movies/Vial/Clock.vial"
@@ -83,8 +83,13 @@ def alone():
     check(clock(a.picture, (0, 0, 1, 1))[0][1] is None, "what is hidden in the crop cannot be read")
     a.call("crop", all=True, seen_at=5)
     check(clock(a.picture)[0][1] is None and edit()["crop"] == first["crop"], "nor once all of the screen shows again")
+    finder = f"{dir}/QuickLook/Preview.jpg"
+    until(lambda: os.path.exists(finder))
+    check(clock(finder)[0][1] is None, "nor in the picture that the Finder has")
     for _ in range(3): a.call("undo")
     check(edit() == first, "undo takes all three back")
+    until(lambda: os.path.exists(finder))
+    check(clock(finder)[0][1] is not None, "also in the Finder")
     a.call("annotate", words="Look\nhere", colour="#FF0000", x=0.5, y=0.5, size=10, seen_at=1, **{"from": 0, "to": 2})
     check(red(a.picture, 0.5, 0.41) and not red(a.picture, 0.5, 0.3), "words stand on their plate where they were wanted")
     a.call("annotate", colour="#FF0000", x=0.8, y=0.8, to_x=0.3, to_y=0.3, seen_at=1, **{"from": 0, "to": 2})
@@ -94,6 +99,10 @@ def alone():
     start = time.time()
     told = a.call("hide", word="budget")
     check(told.startswith("Hid “budget” in ") and len(edit()["covers"]) > 0, f"{told} It took {time.time() - start:.1f} s")
+    a.call("undo")
+    a.call("hide", x=0, y=0, w=1, h=1, seen_at=1)
+    said = [a.call("hide", word=w) for w in ("budget", "zeppelin")]
+    check(said[0].replace("budget", "zeppelin") == said[1] and len(edit()["covers"]) == 1, f"under a cover it is as if it were not there: {said[0]}")
     a.call("undo")
 
     check("This um is Vial." in a.call("transcribe"), "what is said is written down")
@@ -139,6 +148,13 @@ def alone():
     right = [c for t, c in outside if c is not None and abs(t - c) < 0.035]
     check(len(right) == len(outside) > 100, f"{len(right)} of the {len(outside)} others show the time that the edit gives them")
 
+    b = Agent()
+    both = [(x, x.begin("tools/call", name="export", arguments={"size": 720, "fps": 30})) for x in (a, b)]
+    told = [x.answer(id)["result"]["content"][0]["text"] for x, id in both]
+    files = sorted(glob.glob(f"{home}/Movies/Vial/Exports/*"))
+    check(b.end() == 0 and [os.path.basename(f) for f in files] == ["Clock (2).mp4", "Clock.mp4"] and all(any(t.startswith(f"Exported to {f}: ") for t in told) for f in files), f"two exports at the same time: {told}")
+    check(len(clock(files[0])) == len(clock(files[1])) == len(read), "are two whole files")
+
     # Nobody waits for it any more, and then the agent's program ends in the middle of another one.
     long = a.begin("tools/call", name="export", arguments={"size": 2160, "to": f"{home}/never.mp4"}, _meta={"progressToken": 2})
     until(lambda: a.heard.qsize() > 1)
@@ -154,7 +170,7 @@ def along():
     a.call("style", padding=0)
     whole, padded = edit()["clips"], edit()["look"]["pad"]
     # The hand is on Padding in the inspector from 5 to 6 seconds.
-    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 407 1300 407 1\n8.0 quit\n")
+    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 407 1300 407 1\n8.0 drag Desk 1300 407 1200 407 0.5\n10.5 quit\n")
     start = time.time()
     with open(f"{home}/err.txt", "w") as err:
         vial = subprocess.Popen([app], stderr=err, env={**os.environ, "HOME": home, "VIAL_FAKE": "1", "VIAL_DRIVE": f"{home}/drive"})
@@ -180,6 +196,21 @@ def along():
         e = edit()
         check(said() and len(e["clips"]) == 2 and e["look"]["pad"] not in (padded, 0.025), f"what the agent cut and what the hand set are both kept, padding {e['look']['pad']:.3f}")
         check(a.call("look").startswith("The person has changed this recording since your last call."), "and the agent hears that the person did something")
+
+        # An agent that was stopped in the middle of a change keeps the lock.
+        stuck = open(f"{home}/Library/Application Support/Vial/recordings.lock", "r+")
+        fcntl.flock(stuck, fcntl.LOCK_EX)
+        old = open(f"{dir}/edit.json").read()
+        at(9)
+        waits = glob.glob(f"{dir}/waiting-*.json")
+        check(len(waits) == 1 and open(f"{dir}/edit.json").read() == old and not glob.glob(f"{dir}/QuickLook/*.jpg"), "while an agent is stuck, what the hand does is on the disk beside the edit")
+        now = json.loads(json.load(open(waits[0]))["now"])["look"]["pad"]
+        check(now != e["look"]["pad"] and f"padding {round(now * 400)}%" in a.call("look"), "and every agent sees it")
+        # It goes on and writes what it had.
+        open(f"{dir}/edit.json", "w").write(old)
+        fcntl.flock(stuck, fcntl.LOCK_UN)
+        until(lambda: not glob.glob(f"{dir}/waiting-*"))
+        check(not glob.glob(f"{dir}/waiting-*") and edit()["look"]["pad"] == now, f"it is still there after the agent wrote its older edit, padding {now:.3f}")
         check(vial.wait(6) == 0 and open(f"{home}/err.txt").read() == "", "the app ends as always")
     finally: vial.kill()
     a.end()

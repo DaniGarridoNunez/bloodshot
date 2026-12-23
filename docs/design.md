@@ -46,7 +46,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `music-<n>.*` | `lens` | A copy of the song under the video, as it came. `Edit.music` says which. The others are deleted when the editor closes |
 | `mask.mov` | `lens` | Where the person is in each picture of `camera.mov`, light on dark, once the background was blurred or removed |
 | `faces.bin` | `lens` | Where the face is in `camera.mov`, five `reel.Face` a second |
-| `QuickLook/Thumbnail.jpg`, `QuickLook/Preview.jpg` | `lens` | A moment of the finished video, for the Finder and its space bar. Made each time the editor closes |
+| `QuickLook/Thumbnail.jpg`, `QuickLook/Preview.jpg` | `lens` | A moment of the finished video, for the Finder and its space bar. Gone with each change of the edit, and made anew when the editor closes or an agent has changed something |
 
 A recording is whole once it has a `take.json`, and `events.part` and `draft.json` are gone then. If Vial dies
 before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
@@ -599,6 +599,11 @@ dies.
 - While the editor is open, the app looks after each turn whether `edit.json` is the file it wrote last, by time
   and inode, and takes in another one as one step with a line that says who did what and Undo beside it. As long as
   a hand or the keyboard is on the document, or a crop is being chosen, it waits.
+- `words.json` is watched the same way, because words that are written down once more in the same language leave the
+  edit as it is. A finished export of the old words is not offered any more.
+- `vial.keep` takes the Finder's picture away, before it writes the edit and after. `lens` takes it away as well when
+  the edit became another one while it was made. So it never shows what was hidden since, and may be missing for a
+  while. The agent's server has a new one made after each change, because nobody closes an editor for it.
 - When both changed it, `reel.merge` puts both together: field by field against what they last agreed on. Where
   both changed the same, the person's stays, and both are told. No cover is ever lost that way, and words and
   arrows of both are there unless both changed the same one.

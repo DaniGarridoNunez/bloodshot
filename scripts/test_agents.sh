@@ -1,9 +1,10 @@
 #!/bin/sh
 # Plays two sessions as an agent's program would, with the real server over a pipe, and reads the results back.
 #   alone   every tool on a recording of a clock. Pictures and the finished file have to show the right times and
-#           nothing of what is hidden, and an export that nobody waits for any more leaves no file
+#           nothing of what is hidden, nor may the picture in the Finder. Two exports at the same time are two
+#           files, and one that nobody waits for any more leaves none
 #   along   the same recording is open in the real app: a change arrives, Undo takes it back, and what both do at
-#           the same time is all kept
+#           the same time is all kept, also while an agent is stuck
 # Works on a locked Mac.
 #   scripts/test_agents.sh [<program>]
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
@@ -21,6 +22,7 @@ one=$work/alone/Movies/Vial/Clock.vial
 # A voice that says nothing from second 2.5 to 4.8.
 ffmpeg -v error -i build/clock.mov -f lavfi -i "aevalsrc='0.4*sin(1500*t)*not(between(t,2.5,4.8))':d=8:s=48000" -c:v copy -c:a aac "$one/screen.mov"
 echo '{"name":"Clock","w":3456,"h":2234,"scale":2,"duration":8.0,"mic":true,"created_ms":1766448000000}' > "$one/take.json"
+echo '{"clips":[{"at":{"a":0,"b":8}}]}' > "$one/edit.json"
 cp "$one/"* "$work/along/Movies/Vial/Clock.vial/"
 
 for w in alone along; do python3 tools/agent.py $w "$app" "$work/$w" > "$work/$w.txt" 2>&1 & pids="$pids $!"; done

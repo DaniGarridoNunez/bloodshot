@@ -90,6 +90,7 @@ fn Server.change(mut s: Server, k: Kept, change: |mut vial.desk.Desk| -> str fai
     let t = Trail.load(k.dir)
     t.add(s.who, Step { did: did.clone(), before: move before, after: move after, words: move words })
     s.leave(k.dir, move t)
+    s.desk[0].sit()
     "${sentence(did)} “${k.name}” is now ${secs(s.desk[0].edit.duration())} s of video."
 }
 
@@ -129,6 +130,7 @@ fn Server.take_back(mut s: Server, k: Kept) -> str needs { lens.Host, std.sys.Fs
         t.tell(s.who, did, s.seen)
         s.seen = back.encode()
         s.desk[0].edit = move back
+        s.desk[0].sit()
     }
     s.leave(k.dir, move t)
     sentence(did)

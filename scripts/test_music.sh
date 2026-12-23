@@ -19,6 +19,7 @@ take="$work/Movies/Vial/Talk.vial"
 mkdir -p "$take" "$work/Library/Application Support/Vial"
 ffmpeg -v error -f lavfi -i testsrc2=s=1600x900:r=30:d=12 -i build/speech.wav -c:v hevc_videotoolbox -b:v 4M -tag:v hvc1 -c:a aac -ac 2 -af apad -t 12 "$take/screen.mov"
 echo '{"name":"Talk","w":1600,"h":900,"scale":2,"duration":12,"mic":true}' > "$take/take.json"
+echo '{"clips":[{"at":{"a":0,"b":12}}]}' > "$take/edit.json"
 # A tone that no voice has, and one to be replaced.
 ffmpeg -v error -f lavfi -i "sine=5000:d=5" -ac 2 -b:a 192k "$work/Morning_Light.mp3"
 ffmpeg -v error -f lavfi -i "sine=9000:d=5" -ac 2 "$work/other.wav"

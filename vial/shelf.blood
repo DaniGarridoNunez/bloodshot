@@ -195,8 +195,17 @@ pub fn rescue(s: vial.Settings) -> Option<str> needs { std.sys.Fs, std.sys.Env, 
     last
 }
 
+/// Writes how the recording in `dir` is edited.
 pub fn keep(dir: str, e: reel.Edit) needs { std.sys.Fs } fails { std.sys.IoError } {
+    unpicture(dir)
     std.sys.Fs.write_atomic("$dir/edit.json", e.encode())?
+    // One of the last edit may just have been made.
+    unpicture(dir)
+}
+
+/// Takes away what the Finder shows of the recording. What is hidden now may be in it.
+fn unpicture(dir: str) needs { std.sys.Fs } {
+    for name in ["Preview", "Thumbnail"] { try { std.sys.Fs.remove("$dir/QuickLook/$name.jpg")? } catch { std.sys.IoError { .. } => {} } }
 }
 
 /// How the recording in `dir` is edited. The one way to know it, for the app and for agents.
