@@ -15,11 +15,11 @@ pub fn Take.decode(text: str) -> reel.Take fails { Unreadable } {
 }
 
 pub fn Edit.encode(e: reel.Edit) -> str { std.json.encode(e) }
-/// Missing fields take their defaults, so older projects keep opening. Fails when clips, zooms,
-/// scenes or covers are not in order, because everything else relies on it.
+/// Missing fields take their defaults, so older projects keep opening. Fails when zooms, scenes or covers
+/// are not in order, or clips overlap, because everything else relies on it.
 pub fn Edit.decode(text: str) -> reel.Edit fails { Unreadable } {
     let e = try { std.json.decode<reel.Edit>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
-    let ordered = in_order([c.at for c in e.clips]) && in_order([z.at for z in e.zooms]) && in_order([c.at for c in e.scenes])
+    let ordered = in_order([c.at for c in recorded(e)]) && in_order([z.at for z in e.zooms]) && in_order([c.at for c in e.scenes])
         && starts_in_order([c.at for c in e.covers])
     if !ordered || e.clips.any({ c => c.speed < 0.25 || c.speed > 16.0 }) || e.zooms.any({ z => z.level < reel.MIN_LEVEL || z.level > reel.MAX_LEVEL })
         || e.covers.any({ c => c.w <= 0.0 || c.w > 1.0 || c.h <= 0.0 || c.h > 1.0 }) {

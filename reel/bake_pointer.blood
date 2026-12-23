@@ -130,19 +130,21 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
 }
 
 /// Glides the pointer back over the last frames, so the first one follows the last without a jump.
-priv fn fill_return(mut r: Reel) {
-    let n = r.frames.len()
+priv fn fill_return(mut runs: Vec<Reel>) {
+    if runs.is_empty() { return }
+    let first = runs[0].frames[0]
+    let last = runs.len() - 1
+    let n = runs[last].frames.len()
     if n < 2 { return }
-    let first = r.frames[0]
-    let glide = std.num.min((GLIDE * r.fps).to_u64(), n - 1)
+    let glide = std.num.min((GLIDE * runs[last].fps).to_u64(), n - 1)
     for i in n - glide..n {
         let k = std.f32.smoothstep(0.0, 1.0, 1.0 - (n - 1 - i).to_f32() / glide.to_f32())
-        let f = r.frames[i]
+        let f = runs[last].frames[i]
         f.cur_x = std.f32.lerp(f.cur_x, first.cur_x, k)
         f.cur_y = std.f32.lerp(f.cur_y, first.cur_y, k)
         f.cur_alpha = std.f32.lerp(f.cur_alpha, first.cur_alpha, k)
         f.shape = first.shape
-        r.frames[i] = f
+        runs[last].frames[i] = f
     }
 }
 

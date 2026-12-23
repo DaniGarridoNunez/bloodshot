@@ -13,7 +13,8 @@ pub struct Span {
 @derive(Copy, Eq, Show)
 pub enum Edge { Start, End }
 
-/// A kept piece of the take. Clips are sorted and never overlap.
+/// A kept piece of the take. Clips never overlap. Their order is that of the video, which need not be the
+/// one they were recorded in.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Clip {
     pub at: reel.Span

@@ -92,12 +92,11 @@ pub fn span(e: reel.Edit, p: vial.desk.Pick) -> reel.Span {
             for i in 0..p.i { a += e.clips[i].length() }
             reel.Span { a, b: a + e.clips[p.i].length() }
         }
-        .Zooms => out_span(e, e.zooms[p.i].at)
-        .Scenes => out_span(e, e.scenes[p.i].at)
-        .Covers => out_span(e, e.covers[p.i].at)
+        .Zooms => e.out_span(e.zooms[p.i].at)
+        .Scenes => e.out_span(e.scenes[p.i].at)
+        .Covers => e.out_span(e.covers[p.i].at)
     }
 }
-priv fn out_span(e: reel.Edit, at: reel.Span) -> reel.Span { reel.Span { a: e.to_out(at.a), b: e.to_out(at.b) } }
 
 /// Where output second `t` is drawn, also while clips slide. For `tail` see `Slide.of`.
 fn Desk.x(d: vial.desk.Desk, t: f64, tail: bool = false) -> f32 { d.axis.x(d.slide.of(t, tail)) }
