@@ -17,7 +17,7 @@ second.
 
 - **It builds fast.** From nothing, `check` takes 1.8 s, a development build 6 s and a release build
   9 s. After a change to one file a development build takes 2 s.
-- **It ships small.** The release program is 2.8 MB, with its user interface library inside.
+- **It ships small.** The release program is 5.0 MB, with its user interface library and all of Vial inside.
 - **C fits in without a tool.** A flat record goes over as a struct pointer and `[T]` as a pointer
   and a length. `blood` compiles the Objective-C files itself. `scripts/abi.sh` writes the header.
 - **Effects are part of a function's type.** `needs { std.sys.Fs }` says that a function touches
@@ -33,6 +33,11 @@ second.
 Compiler and language:
 
 - A test the compiler refuses is not a failed test. The last line has to be read for `refused=` too.
+- `blood test` on code that does not compile can hang for minutes. `blood check` first, always.
+- Two builds or tests in one checkout end each other. A second checkout gets around it.
+- A test cannot print. What it wants to say has to go into an `assert` that fails.
+- `if x == Point { a: 1 }` is refused, and so is a `const` inside a function.
+- `[a, b]` of two borrowed values counts as moving both.
 - `let x = [a]` is an array of fixed size with no `push`. The error only shows up later.
 - Character literals are ASCII only. `'⏎'` fails with `construct: malformed`.
 - A comprehension given to a `[T]` parameter reports a type error that points the wrong way.
