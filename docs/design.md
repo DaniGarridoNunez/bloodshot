@@ -332,6 +332,11 @@ Dark, quiet, almost no chrome. White ink at three strengths, one crimson accent,
 its menus are real Liquid Glass (`NSGlassEffectView` through `Window.set_glass`). Controls answer on
 press, not release. Nothing explains itself in a sentence where a symbol and a tooltip will do.
 
+The editor is lit by the video. The chosen backdrop shines dimly into the window and through the
+panels, which are panes of glass (`vial.kit.pane`). What opens above them is frosted
+(`vial.kit.floating`). A bright backdrop shines less, so that the ink on a panel has the same
+contrast over white as over the darkest one. A picture shines without its shapes.
+
 ## Test switches
 
 The host reads these once in `lens_boot`. None of them does anything when unset.

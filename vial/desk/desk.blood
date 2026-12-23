@@ -754,7 +754,13 @@ pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens
         d.pictures.push(vial.desk.Picture { path: path.clone() })
         let rgba: Vec<u8> = [0u8 for _ in 0..SWATCH_W * SWATCH_H * 4]
         if lens.Host.picture(path, SWATCH_W, SWATCH_H, mut rgba) {
-            return [vial.desk.Upload { index: PICTURE + (d.pictures.len() - 1).to_u32(), rgba: move rgba, w: SWATCH_W, h: SWATCH_H }]
+            let i = d.pictures.len() - 1
+            let soft = soften(rgba)
+            d.pictures[i].light = light_in(soft)
+            return [
+                vial.desk.Upload { index: SOFT + i.to_u32(), rgba: soft, w: SWATCH_W / 4, h: SWATCH_H / 4 }
+                vial.desk.Upload { index: PICTURE + i.to_u32(), rgba: move rgba, w: SWATCH_W, h: SWATCH_H }
+            ]
         }
     }
     let portraits = d.grades.take()
@@ -764,6 +770,7 @@ pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens
 pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) -> ui.ImageId {
     let old = ui.ImageId.none()
     if index >= PORTRAIT { let i = (index - PORTRAIT).to_u64(); old = d.grades.images[i]; d.grades.images[i] = image }
+    else if index >= SOFT { d.pictures[(index - SOFT).to_u64()].soft = image }
     else if index >= PICTURE { d.pictures[(index - PICTURE).to_u64()].image = image }
     else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image }
     else { d.strip.images[index.to_u64()] = image }
@@ -773,6 +780,8 @@ pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) -> ui
 priv const SWATCH: u32 = 1000u32
 /// `Upload.index` of the first of `pictures`.
 priv const PICTURE: u32 = 2000u32
+/// `Upload.index` of the first of `pictures` without its shapes.
+priv const SOFT: u32 = 2500u32
 /// `Upload.index` of the first of `grades`.
 const PORTRAIT: u32 = 3000u32
 

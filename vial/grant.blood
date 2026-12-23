@@ -24,7 +24,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             .Browse => vial.browse(mut r, mut s)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
             .Recent => { s.deck.shelve(vial.recent()); r.invalidate_all() }
-            .Reveal(dir) => try { ui.desktop.reveal_file(dir)? } catch { _ => {} }
+            .Reveal(dir) => if !shown(dir) { s.deck.complain("That recording is not there any more."); r.invalidate_all() }
             .Trash(dir) => if !lens.Host.trash(dir) { s.deck.complain("That recording could not be moved to the Trash."); r.invalidate_all() }
             .Copy(text) => { let _ = r.with_window(vial.Win.Deck(.Bar)) { mut w => let _ = w.clipboard_write(text) } }
             .Paste => {
@@ -79,12 +79,12 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     .Some(path) => tell(mut r, mut s, .Desk(.Image(path)))
                     .None => {}
                 }
-                .Reveal(path) => try { ui.desktop.reveal_file(path)? } catch { _ => {} }
-                .Copy(path) => {
+                .Reveal(path) => if !shown(path) { tell(mut r, mut s, .Desk(.Ship(.Gone))) }
+                .Copy(path) => if !there(path) { tell(mut r, mut s, .Desk(.Ship(.Gone))) } else {
                     let ok = try { ui.desktop.clipboard_write_files([path])?; true } catch { _ => false }
                     tell(mut r, mut s, .Desk(.Ship(.Copied(ok))))
                 }
-                .Share(path) => lens.Host.share(path)
+                .Share(path) => if there(path) { lens.Host.share(path) } else { tell(mut r, mut s, .Desk(.Ship(.Gone))) }
                 .Close => {
                     lens.Host.close()
                     // Not earlier, because the host reads the movies from the folder.
@@ -107,6 +107,10 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
     }
     if changed { try { vial.save_settings(kept)? } catch { _ => {} } }
 }
+
+/// A file can be moved or thrown away in the Finder at any time.
+priv fn there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
+priv fn shown(path: str) -> bool needs { std.sys.Fs, ui.desktop.Host } { there(path) && try { ui.desktop.reveal_file(path)?; true } catch { _ => false } }
 
 priv fn record(d: vial.desk.Desk, e: reel.Edit) -> bool needs { std.sys.Fs } {
     try { vial.catch_up(vial.Project { dir: d.dir.clone(), take: d.take.clone(), events: d.events.clone(), edit: e.clone() })?; true } catch { _ => false }
