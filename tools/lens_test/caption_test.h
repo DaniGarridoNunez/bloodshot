@@ -190,3 +190,47 @@ static void placed(void) {
     check(over == 0 && out == 0, @"none lies over the camera, wherever that is, or leaves its room (%d and %d of %d)", over, out, tried);
     check(keys == 0, @"pressed keys keep their place beside them (%d of 27 do not)", keys);
 }
+
+// Over words and arrows on the picture, and as large on a part of the picture as on all of it.
+static void together(void) {
+    const int W = 1280, H = 800;
+    Cut all = { 0, 2, 1 };
+    lay(&all, 1, 60, 0, NULL);
+    Text one = { .a = 0, .b = 2, .kind = 0 };
+    NSArray *said = @[ @"We put it over here" ];
+    // Wide enough to reach out of the caption on both sides.
+    Callout note = { .a = 0, .b = 2, .x = 0.5f, .size = 0.09f, .wide = 40, .rgb = 0xFF453A, .kind = CALL_PLATE };
+    int differ = 0, hidden = 0, under = 0;
+    for (uint32_t look = 0; look < 3; look++) {
+        CaptionStyle c = lettering(look, false, 1);
+        lens_lettering(&c);
+        CGRect whole = CGRectZero, light = CGRectZero;
+        for (int cut = 0; cut < 2; cut++) {
+            Style s = bare();
+            s.card = (blood_f32x4) { 0.1f, 0.1f, 0.8f, 0.8f };
+            s.bg0 = rgb(0xF0F0F0);
+            if (cut) s.crop = (blood_f32x4) { 0.25f, 0.25f, 0.5f, 0.5f };
+            lens_style(&s);
+            speak(&one, said, 0.1);
+            CGRect box = standing(1.9, W, H);
+            int most;
+            CGRect lit = lit_at(1.9, W, H, &most);
+            if (cut) differ += !CGRectEqualToRect(box, whole) || !CGRectEqualToRect(lit, light); else whole = box, light = lit;
+
+            note.y = (CGRectGetMidY(box) / H - 0.1f) / 0.8f;
+            point_out(&note, 1, @[ @"This is a note as wide as it gets" ]);
+            Pixels p = still(1.9, W, H);
+            // Its plate goes on beside the caption, and the word in the light is as bright on it.
+            if (getenv("SHOW")) pixels_save(p, [NSString stringWithFormat:@"%s/together-%d-%d.png", getenv("SHOW"), look, cut]);
+            int red = 0;
+            for (int x = 20; x < 120; x++) red += apart(px(p, box.origin.x - x, CGRectGetMidY(box)), (RGB) { 255, 69, 58 }) < 40;
+            hidden += red < 30;
+            free(p.at);
+            CGRect on = lit_at(1.9, W, H, &most);
+            under += most < 200 || !CGRectContainsRect(CGRectInset(on, -2, -2), lit);
+            lens_callouts(NULL, 0, NULL, 0);
+        }
+    }
+    check(differ == 0, @"captions are as large and in the same place on a part of the picture (%d of 3 are not)", differ);
+    check(hidden == 0 && under == 0, @"a note on the picture and the caption on top of it show at once (%d and %d of 6 do not)", hidden, under);
+}

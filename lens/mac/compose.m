@@ -8,6 +8,8 @@ static const char shader[] = {
 #embed "compose.metal"
     ,
 #embed "ink.metal"
+    ,
+#embed "callout.metal"
     , 0
 };
 
@@ -30,11 +32,13 @@ static id<MTLFunction> shader_function(NSString *name) {
         }
     });
     // `compose` is made once for each mix of these, so that a take without them does not pay for them.
-    bool covers = [name containsString:@" covers"], bezel = [name containsString:@" bezel"];
+    bool covers = [name containsString:@" covers"], bezel = [name containsString:@" bezel"], crop = [name containsString:@" crop"], callouts = [name containsString:@" callouts"];
     MTLFunctionConstantValues *with = [MTLFunctionConstantValues new];
     [with setConstantValue:&covers type:MTLDataTypeBool atIndex:0];
     [with setConstantValue:&bezel type:MTLDataTypeBool atIndex:1];
-    return [library newFunctionWithName:covers || bezel ? @"compose" : name constantValues:with error:NULL];
+    [with setConstantValue:&crop type:MTLDataTypeBool atIndex:2];
+    [with setConstantValue:&callouts type:MTLDataTypeBool atIndex:3];
+    return [library newFunctionWithName:covers || bezel || crop || callouts ? @"compose" : name constantValues:with error:NULL];
 }
 
 // Pipelines are made once each, on first use, by whichever queue needs one first.
@@ -49,16 +53,19 @@ static id made_once(NSString *key, id (^make)(void)) {
     }
 }
 
-static id<MTLRenderPipelineState> drawing(NSString *name, MTLPixelFormat format) {
+id<MTLRenderPipelineState> draw_state(NSString *name, MTLPixelFormat format) {
     return made_once([NSString stringWithFormat:@"%@ %lu", name, format], ^id {
         MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
         d.vertexFunction = shader_function(@"cover");
         d.fragmentFunction = shader_function(name);
         MTLRenderPipelineColorAttachmentDescriptor *a = d.colorAttachments[0];
         a.pixelFormat = format;
-        if ([name isEqual:@"ink"]) {
+        bool over = [name isEqual:@"letters"] || [name isEqual:@"arrow"];
+        if (over || [name isEqual:@"ink"]) {
             a.blendingEnabled = true;
-            a.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+            a.destinationRGBBlendFactor = a.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        }
+        if ([name isEqual:@"ink"]) {
             // The share of backdrop goes down with it, but an opaque picture stays opaque.
             a.sourceAlphaBlendFactor = MTLBlendFactorZero;
             a.destinationAlphaBlendFactor = format == MTLPixelFormatRGBA16Float ? MTLBlendFactorOneMinusSourceAlpha : MTLBlendFactorOne;
@@ -72,12 +79,13 @@ id<MTLComputePipelineState> kernel_state(NSString *name) {
 }
 
 void warm_up(void) {
-    drawing(@"compose", MTLPixelFormatBGRA8Unorm);
-    drawing(@"compose", MTLPixelFormatRGBA8Unorm);
-    drawing(@"mesh", MTLPixelFormatRGBA16Float);
-    drawing(@"compose covers", MTLPixelFormatBGRA8Unorm);
+    draw_state(@"compose", MTLPixelFormatBGRA8Unorm);
+    draw_state(@"compose", MTLPixelFormatRGBA8Unorm);
+    draw_state(@"mesh", MTLPixelFormatRGBA16Float);
+    draw_state(@"compose covers", MTLPixelFormatBGRA8Unorm);
+    draw_state(@"compose crop", MTLPixelFormatBGRA8Unorm);
     kernel_state(@"weave");
-    drawing(@"ink", MTLPixelFormatBGRA8Unorm);
+    draw_state(@"ink", MTLPixelFormatBGRA8Unorm);
     [Ink warmUp];
 }
 
@@ -90,7 +98,7 @@ id<MTLTexture> plane_texture(CVPixelBufferRef buffer, size_t plane, MTLPixelForm
     return [gpu() newTextureWithDescriptor:d iosurface:CVPixelBufferGetIOSurface(buffer) plane:plane];
 }
 
-static id<MTLTexture> private_texture(MTLPixelFormat format, NSUInteger w, NSUInteger h, bool mips) {
+id<MTLTexture> private_texture(MTLPixelFormat format, NSUInteger w, NSUInteger h, bool mips) {
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:h mipmapped:mips];
     d.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
     d.storageMode = MTLStorageModePrivate;
@@ -349,6 +357,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 off, simd_float2 texels, flo
     Cutter *cutter;
     id<MTLTexture> nothing;
     Ink *ink;
+    Callouts *callouts;
 }
 
 - (instancetype)init {
@@ -358,6 +367,7 @@ static simd_float4 crop(simd_float4 uv, simd_float2 off, simd_float2 texels, flo
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:1 height:1 mipmapped:NO];
     nothing = [gpu() newTextureWithDescriptor:d];
     ink = [Ink new];
+    callouts = [Callouts new];
     return self;
 }
 
@@ -367,7 +377,7 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [work renderCommandEncoderWithDescriptor:d];
-    [e setRenderPipelineState:drawing(name, into.pixelFormat)];
+    [e setRenderPipelineState:draw_state(name, into.pixelFormat)];
     [e setFragmentBytes:bytes length:size atIndex:0];
     [e setFragmentTexture:from atIndex:0];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -443,6 +453,9 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         .cur_alpha = f->cur_alpha,
         .levels = out.pixelFormat == MTLPixelFormatRGBA16Float ? 0 : 255,
     };
+    simd_float2 texels = screen->source.size;
+    shot.screen.part.xy = rint(s->crop.xy * texels);
+    shot.screen.part.zw = rint((s->crop.xy + s->crop.zw) * texels);
     shot.was = [plan runsOn:t - dt to:t] ? between(shot.now, pose(last, s, size), s->motion_blur) : shot.now;
 
     const Cursor *shapes = take->cursor_shapes.bytes;
@@ -481,14 +494,16 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
 
     double speed = [plan speedAt:t], opened = [plan runsOn:t - dt to:t] ? last->src : f->src;
     id<MTLBuffer> weave, boxes = lay_covers(plan, take->screen, f->src, speed, &shot, screen, work, &weave), loupes = lay_loupes(plan, opened, f->src, speed, &shot);
+    id<MTLTexture> notes = [callouts draw:plan at:f->src speed:speed over:&shot on:work];
 
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = out;
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [work renderCommandEncoderWithDescriptor:d];
-    NSString *painter = [NSString stringWithFormat:@"compose%@%@", boxes || loupes ? @" covers" : @"", s->bezel > 0 ? @" bezel" : @""];
-    [e setRenderPipelineState:drawing(painter, out.pixelFormat)];
+    NSString *painter = [NSString stringWithFormat:@"compose%@%@%@%@", boxes || loupes ? @" covers" : @"", s->bezel > 0 ? @" bezel" : @"",
+        s->crop.z < 1 || s->crop.w < 1 ? @" crop" : @"", notes ? @" callouts" : @""];
+    [e setRenderPipelineState:draw_state(painter, out.pixelFormat)];
     [e setFragmentBytes:&shot length:sizeof shot atIndex:0];
     [e setFragmentBuffer:boxes offset:0 atIndex:1];
     [e setFragmentBuffer:weave offset:0 atIndex:2];
@@ -499,9 +514,10 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     [e setFragmentTexture:shot.cam_alpha > 0 ? camera->plane[0] : nothing atIndex:3];
     [e setFragmentTexture:shot.cam_alpha > 0 ? camera->plane[1] : nothing atIndex:4];
     [e setFragmentTexture:take->cursors[shape] atIndex:5];
+    [e setFragmentTexture:notes atIndex:6];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     if (plan->labels.length) {
-        [e setRenderPipelineState:drawing(@"ink", out.pixelFormat)];
+        [e setRenderPipelineState:draw_state(@"ink", out.pixelFormat)];
         [ink draw:plan frame:[plan at:t] size:size on:e];
     }
     [e endEncoding];

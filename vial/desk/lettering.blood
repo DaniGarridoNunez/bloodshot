@@ -12,7 +12,7 @@ const LETTERING_H: f32 = LOOK_H + LIGHT_H + GAP * 2.0
 /// Points around the corner of a caption that take hold of it.
 priv const CORNER: f32 = 14.0
 /// Points within which a caption settles at the top, in the middle and at the bottom.
-priv const MEET: f32 = 9.0
+priv const HALT: f32 = 9.0
 /// How close to its usual size it takes it.
 priv const USUAL: f32 = 0.05
 
@@ -43,9 +43,10 @@ fn Desk.tell_letters(mut d: vial.desk.Desk, e: reel.Edit, all: bool) needs { len
     if e.captions && now != was || e.lettering.lit != l.lit || e.lettering.at.is_none() != l.at.is_none() { d.unlabelled = true }
 }
 
-/// The caption at the playhead, in shares of the picture.
+/// The caption at the playhead that a hand may take, in shares of the picture. Not while the next press begins
+/// something else.
 fn Desk.caption_now(d: vial.desk.Desk) -> Option<ui.Rect> needs { lens.Host } {
-    if d.playing || !d.edit.captions || d.aiming() { return .None }
+    if d.playing || !d.edit.captions || d.aiming() || d.marking is .Some(_) { return .None }
     let box: [f32; 4] = [0.0; 4]
     if lens.Host.caption(d.at, d.aspect(), mut box) { .Some(ui.Rect.new(box[0], box[1], box[2], box[3])) } else { .None }
 }
@@ -69,7 +70,7 @@ fn Desk.shift_caption(mut d: vial.desk.Desk, g: vial.desk.Grip, was: ui.Rect, x:
         let s = reel.caption_style(d.take, d.edit)
         let room = std.num.max<f32>(s.bottom - s.top - was.h, 0.01)
         let at = ui.clamp01((was.y + y - g.y - s.top) / room)
-        for to in [0.0f32, 0.5, 1.0] { if (at - to).abs() * room * r.h < MEET { at = to } }
+        for to in [0.0f32, 0.5, 1.0] { if (at - to).abs() * room * r.h < HALT { at = to } }
         d.edit.lettering.at = .Some(at)
         return
     }

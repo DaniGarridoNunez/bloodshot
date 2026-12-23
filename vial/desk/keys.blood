@@ -18,8 +18,10 @@ priv fn column(d: vial.desk.Desk, right: bool) -> Vec<(str, Vec<(str, str)>)> {
     cut.push(("Remove before, after", "X  ⇧X"))
     cut.push(("Add zoom", "Z"))
     if d.take.cam_w > 0 { cut.push(("Add camera scene", "C")) }
+    cut.push(("Text, arrow", "W  P"))
     cut.push(("Hide, light up, magnify", "H  L  M"))
     cut.push(("Find secrets", "⌘F"))
+    cut.push(("Crop the picture", "R"))
     cut.push(("Add a recording", "A"))
     let block: Vec<(str, str)> = [("Move", "⌥←  ⌥→"), ("Longer, shorter", "⌥⇧→  ⌥⇧←"), ("Delete", "⌫"), ("Deselect", "esc")]
     [("Edit", cut), ("Selected block", block)]

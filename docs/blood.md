@@ -38,6 +38,8 @@ Compiler and language:
 - A comprehension given to a `[T]` parameter reports a type error that points the wrong way.
 - `priv const` names have to be unique in the whole package, test files included.
 - An extern service cannot be replaced in a test. It took a second service in front of it.
+- Closures cannot be kept in a variable, so a helper inside a test becomes a function of the file.
+- A function that takes `mut v` cannot also be given something that `v` answers. That goes into a `let` first.
 - The C files of a package share one namespace, so two `static`-less helpers collide at link time.
 
 User interface library:
@@ -46,6 +48,10 @@ User interface library:
 - `Window.screenshot` is refused between a texture swap and the next frame.
 - A picture that is uploaded before its window exists is lost.
 - Colours are blended in linear light, so a white of 10 % is far brighter than in other Mac apps.
+- A Mac window never hears the right button or a pinch. The toolkit knows the button, its Mac half does not send
+  it. Vial takes both from its own event monitor and hands them in.
+- What lies over everything else (`overlay`) hears all keys. Nothing under it does.
+- Only the first `on_input` of a node is called.
 - `on_input` goes to the node that was just closed, while `on_click` and `on_drag` go to the last one
   that was declared.
 - `Window.set_logical_size` does not call `on_change`.

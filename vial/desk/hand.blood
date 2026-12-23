@@ -29,7 +29,9 @@ priv const SETTLE: f32 = 9.0
 /// Between a settled camera and the edge of the picture.
 priv const MARGIN: f32 = 0.045
 
-fn Desk.aspect(d: vial.desk.Desk) -> f32 { reel.aspect(d.take, d.edit.look) }
+/// Of the canvas, width divided by height.
+fn Desk.aspect(d: vial.desk.Desk) -> f32 { shape_of(d.take, d.edit) }
+fn shape_of(take: reel.Take, e: reel.Edit) -> f32 { reel.aspect(take.through(e.crop), e.look) }
 
 /// The frame shown now.
 fn Desk.frame(d: vial.desk.Desk) -> Option<reel.Frame> {
@@ -124,14 +126,16 @@ priv fn keep_side(at: f32, size: f32, room: f32, now: f32, now_room: f32) -> f32
 /// After the camera or the picture changed shape or size.
 fn Desk.hug(mut d: vial.desk.Desk) {
     let (was, c) = (d.old.camera, d.edit.camera)
-    if was.size == c.size && was.shape == c.shape && d.old.look.aspect == d.edit.look.aspect { return }
-    d.edit.camera = keep_place(was, reel.aspect(d.take, d.old.look), c, d.aspect())
+    if was.size == c.size && was.shape == c.shape && d.old.look.aspect == d.edit.look.aspect && d.old.crop == d.edit.crop { return }
+    d.edit.camera = keep_place(was, reel.aspect(d.take.through(d.old.crop), d.old.look), c, d.aspect())
 }
 
-/// The recorded picture inside the canvas: x, y, w, h, each 0..1.
+/// The recorded picture on the canvas: x, y, w, h, where 0..1 is on it. All of it, also what a crop cuts away,
+/// because the document counts in shares of all of it.
 fn Desk.card(d: vial.desk.Desk) -> ui.Rect {
-    let c = reel.style(d.take, d.edit).card
-    ui.Rect.new(std.simd.f32x4.lane(c, 0), std.simd.f32x4.lane(c, 1), std.simd.f32x4.lane(c, 2), std.simd.f32x4.lane(c, 3))
+    let (c, crop) = (reel.style(d.take, d.edit).card.to_array(), d.edit.crop)
+    let (w, h) = (c[2] / crop.w, c[3] / crop.h)
+    ui.Rect.new(c[0] - crop.x * w, c[1] - crop.y * h, w, h)
 }
 
 /// What the selected zoom will show: the middle and half the size of its view, 0..1 of the canvas.
@@ -148,8 +152,9 @@ fn Desk.view(d: vial.desk.Desk) -> Option<(f32, f32, f32)> {
 /// What a press at `x, y` of the picture would take hold of.
 fn Desk.reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Held {
     if d.aiming() { return .Aim }
-    let box = d.box_at(x, y)
-    // The handles of the cover in hand lie on top of the camera.
+    let (box, said) = (d.box_at(x, y), d.callout_at(x, y))
+    if said is .Some(.Callout { by: .Corner { .. } | .Tail | .Tip, .. }) { return said ?? .Picture }
+    // The handles of what is in hand lie on top of the camera.
     if box is .Some(.Box { x: sx, y: sy, .. }) && (sx != 0.0 || sy != 0.0) { return box ?? .Picture }
     if d.caption_at(x, y) is .Some(held) { return held }
     if d.bubble() is .Some(b) {
@@ -159,7 +164,7 @@ fn Desk.reach(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Held {
         if (cx - hx).abs() * px < HANDLE && (cy - hy).abs() * px < HANDLE { return .Corner { out_x: b.out_x, out_y: b.out_y } }
         if (cx - b.x).abs() < b.w / 2.0 && (cy - b.y).abs() < b.h / 2.0 { return .Camera }
     }
-    box ?? .Picture
+    said ?? box ?? .Picture
 }
 
 fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) needs { lens.Host } {
@@ -167,10 +172,13 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
     match touch {
         .Down => {
             let held = d.reach(x, y)
-            if d.marking is .Some(kind) {
+            if d.marking is .Some(mark) {
+                if mark is .Text { d.write_at(held, x, y); return }
                 d.begin()
-                let .Some(i) = d.mark(kind, x, y) else { d.keep(); return }
-                held = .Box { i, x: 1.0, y: 1.0 }
+                if mark.cover() is .Some(kind) {
+                    let .Some(i) = d.mark(kind, x, y) else { d.keep(); return }
+                    held = .Box { i, x: 1.0, y: 1.0 }
+                } else { held = .Callout { i: d.put_arrow(x, y), by: .Tip } }
             }
             let resume = d.playing
             if resume && !(held is .Picture) { d.play(false) }
@@ -197,7 +205,12 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
                 box = .Some(if d.marking is .Some(_) { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
                 d.pick = .Some(vial.desk.Pick { lane: .Covers, i })
             }
-            d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box, said: d.said })
+            let was: Option<vial.desk.Seat> = .None
+            if held is .Callout { i, .. } {
+                was = .Some(seat(d.edit.callouts[i]))
+                d.pick = .Some(vial.desk.Pick { lane: .Callouts, i })
+            }
+            d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box, said: d.said, seat: was })
             if held is .Aim { d.steer(x, y) }
         }
         .Move => if d.grip is .Some(_) { d.steer(x, y) } else { d.near = .Some(d.reach(x, y)) }
@@ -208,7 +221,7 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
 }
 
 /// The pointer moved over the picture with something in hand.
-priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) {
+priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) needs { lens.Host } {
     let .Some(g) = d.grip else { return }
     let box = d.picture()
     let moved = g.moved || (x - g.x).abs() * box.w > 3.0 || (y - g.y).abs() * box.h > 3.0
@@ -244,6 +257,7 @@ priv fn Desk.steer(mut d: vial.desk.Desk, x: f32, y: f32) {
         }
         .Caption | .CaptionCorner => if moved { if g.said is .Some(was) { d.shift_caption(g, was, x, y) } }
         .Box { i, x: sx, y: sy } => if moved { if g.box is .Some(b) { d.pull(i, b, sx, sy, x - g.x, y - g.y) } }
+        .Callout { i, by } => if moved { if g.seat is .Some(s) { d.pose(i, s, by, x - g.x, y - g.y) } }
         _ => {}
     }
 }
@@ -265,10 +279,11 @@ fn Desk.fence(mut d: vial.desk.Desk) {
 fn Desk.gaze(d: vial.desk.Desk, z: reel.Zoom) -> reel.Focus {
     let now = d.edit.to_src(d.at)
     let t = if now >= z.at.a && now < z.at.b { now } else { z.at.a + 1.0 }
-    let (x, y): (f32, f32) = (0.5, 0.5)
+    let c = d.edit.crop
+    let (x, y) = (c.x + c.w / 2.0, c.y + c.h / 2.0)
     for ev in d.events {
         if ev.t > t { break }
-        if ev.x >= 0.0 && ev.x <= 1.0 && ev.y >= 0.0 && ev.y <= 1.0 { x = ev.x; y = ev.y }
+        if ev.x >= c.x && ev.x <= c.x + c.w && ev.y >= c.y && ev.y <= c.y + c.h { x = ev.x; y = ev.y }
     }
     .At { x, y }
 }

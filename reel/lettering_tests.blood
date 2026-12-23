@@ -113,6 +113,17 @@ test "captions keep clear of what a phone draws over a tall video" {
     assert reel.caption_style(wide_take, wide).bottom > 0.93
 }
 
+test "the part of the picture that shows says which look a video has, and leaves the letters as large" {
+    let (take, e) = shaped(false)
+    let whole = reel.caption_style(take, e)
+    e.look.aspect = .Auto
+    // A quarter of the width of a display is taller than wide.
+    e.crop = reel.Crop { x: 0.5, w: 0.25 }
+    assert reel.letters(take, e) == .Bold && reel.caption_style(take, e).side >= 0.11
+    e.look.aspect = .Wide
+    assert reel.caption_style(take, e) == whole
+}
+
 test "an edit from before there was a choice looks as it did" {
     let e = try { reel.Edit.decode("{\"clips\":[{\"at\":{\"a\":0,\"b\":60}}],\"look\":{\"aspect\":\"Tall\"},\"captions\":true}")? } catch { reel.Unreadable {} => reel.Edit {} }
     assert e.captions

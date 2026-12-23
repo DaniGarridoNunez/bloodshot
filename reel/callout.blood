@@ -1,0 +1,78 @@
+/// Words and arrows that somebody put on the recorded picture. Like covers they belong to the picture, last for a
+/// while of the take and may overlap. All places are 0..1 of the picture from its top left.
+namespace reel
+
+/// Words, set around their middle.
+@derive(Eq, Show, std.Json)
+pub struct Phrase {
+    pub x: f32
+    pub y: f32
+    /// Size of the type as a share of the picture's height.
+    pub size: f32
+    /// Lines are divided by `\n`. One that is wider than the picture breaks by itself.
+    pub words: str
+    /// Stands on a plate in its colour.
+    pub plate: bool = true
+}
+
+/// From where it starts to what it points at.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Arrow {
+    pub x: f32
+    pub y: f32
+    pub to_x: f32
+    pub to_y: f32
+}
+
+@derive(Eq, Show, std.Json)
+pub enum Remark {
+    Text(reel.Phrase)
+    Arrow(reel.Arrow)
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Callout {
+    pub at: reel.Span
+    pub says: reel.Remark
+    pub rgb: u32
+}
+
+/// `Phrase.size` stays between these.
+pub const MIN_TYPE: f32 = 0.015
+pub const MAX_TYPE: f32 = 0.5
+
+/// Adds a callout and returns its index.
+pub fn Edit.add_callout(mut e: reel.Edit, move c: reel.Callout) -> u64 { insert(mut e.callouts, move c) { c => c.at } }
+
+/// As `move_cover` and `resize_cover`.
+pub fn Edit.move_callout(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) -> u64 {
+    let .Some(at) = moved(e, take, [e.callouts[i].at], 0, s) else { return i }
+    e.place_callout(i, at)
+}
+
+pub fn Edit.resize_callout(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) -> u64 {
+    let .Some(at) = resized(e, take, [e.callouts[i].at], 0, edge, s) else { return i }
+    e.place_callout(i, at)
+}
+
+priv fn Edit.place_callout(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
+    let .Some(c) = e.callouts.try_remove(i) else { return i }
+    c.at = at
+    e.add_callout(move c)
+}
+
+pub fn Edit.remove_callout(mut e: reel.Edit, i: u64) { let _ = e.callouts.try_remove(i) }
+
+/// The place it is about: the middle of words, or what an arrow points at.
+pub fn Callout.about(c: reel.Callout) -> (f32, f32) {
+    match c.says { .Text(p) => (p.x, p.y), .Arrow(a) => (a.to_x, a.to_y) }
+}
+
+/// Whether it can be drawn: on the picture, and with a size that makes sense.
+fn Callout.sound(c: reel.Callout) -> bool {
+    match c.says {
+        .Text(p) => on_picture(p.x, p.y) && p.size >= MIN_TYPE && p.size <= MAX_TYPE
+        .Arrow(a) => on_picture(a.x, a.y) && on_picture(a.to_x, a.to_y)
+    }
+}
+priv fn on_picture(x: f32, y: f32) -> bool { x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0 }

@@ -7,6 +7,8 @@ fn header() -> str {
         abi.C.c_decl(Option<lens.Target>.None), abi.C.c_decl(Option<lens.Screen>.None), abi.C.c_decl(Option<lens.Device>.None), abi.C.c_decl(Option<lens.Capture>.None)
         abi.C.c_decl(Option<lens.Rec>.None), abi.C.c_decl(Option<lens.Bubble>.None), abi.C.c_decl(Option<lens.Cut>.None)
         abi.C.c_decl(Option<lens.Veil>.None), abi.C.c_decl(Option<lens.Text>.None), abi.C.c_decl(Option<lens.Beat>.None), abi.C.c_decl(Option<reel.CaptionStyle>.None)
+        abi.C.c_decl(Option<lens.Edge>.None)
+        abi.C.c_decl(Option<lens.Callout>.None), abi.C.c_decl(Option<lens.Block>.None), abi.C.c_decl(Option<lens.Caret>.None)
         abi.C.c_decl(Option<lens.Play>.None), abi.C.c_decl(Option<lens.Export>.None), abi.C.c_decl(Option<lens.Job>.None)
         abi.C.c_decl(Option<lens.Join>.None), abi.C.c_decl(Option<lens.Heard>.None), abi.C.c_decl(Option<lens.Found>.None)
         abi.C.c_decl(Option<reel.Glance>.None), abi.C.c_decl(Option<reel.Row>.None)

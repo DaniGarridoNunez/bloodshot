@@ -70,9 +70,15 @@ test "a damaged edit still opens the recording" {
         let p = sample()
         std.sys.Fs.make_dir_all(p.dir)?
         vial.save(p)?
+        assert !vial.load(p.dir)?.lost
         std.sys.Fs.write_atomic("${p.dir}/edit.json", "{ not json")?
-        assert vial.load(p.dir)?.edit.clips.len() == 1
+        let q = vial.load(p.dir)?
+        assert q.edit.clips.len() == 1 && q.lost
         assert std.sys.Fs.read_text("${p.dir}/edit-unreadable.json")? == "{ not json"
+        // Until there is another edit.
+        assert vial.load(p.dir)?.lost
+        vial.keep(p.dir, q.edit)?
+        assert !vial.load(p.dir)?.lost
     }
 }
 

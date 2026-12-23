@@ -42,10 +42,10 @@ priv const VOICE: f32 = 0.12
 /// Further than this, in lines, a hand is looking for another place and not correcting the pace.
 priv const JUMP: f64 = 4.0
 
-priv fn weight(l: vial.deck.Line) -> f64 { std.num.max<u32>(l.letters, BREATH).to_f64() }
+priv fn weight(l: vial.kit.Line) -> f64 { std.num.max<u32>(l.letters, BREATH).to_f64() }
 
 /// The letters gone by at `row`.
-priv fn letters(lines: [vial.deck.Line], row: f64) -> f64 {
+priv fn letters(lines: [vial.kit.Line], row: f64) -> f64 {
     let n: f64 = 0.0
     for i in 0..lines.len {
         let part = std.num.clamp<f64>(row - i.to_f64(), 0.0, 1.0)
@@ -60,7 +60,7 @@ pub fn Read.words_a_minute(r: vial.deck.Read) -> u64 { std.f64.round(r.pace * 60
 
 /// Moves the words by `dt` seconds. `level` is how loud the microphone hears it, none without one.
 /// `live` while the recording runs.
-pub fn Read.tick(mut r: vial.deck.Read, lines: [vial.deck.Line], level: Option<f32>, live: bool, now: f64, dt: f64) {
+pub fn Read.tick(mut r: vial.deck.Read, lines: [vial.kit.Line], level: Option<f32>, live: bool, now: f64, dt: f64) {
     let speaks = match level { .Some(l) => hears(mut r, l, now, dt), .None => true }
     if live && speaks { r.begun = true }
     if r.hand is .Some(until) {
@@ -78,7 +78,7 @@ pub fn Read.tick(mut r: vial.deck.Read, lines: [vial.deck.Line], level: Option<f
 }
 
 /// A hand moves the words by `rows`. They wait until it has let go.
-pub fn Read.scroll(mut r: vial.deck.Read, lines: [vial.deck.Line], rows: f64, now: f64) {
+pub fn Read.scroll(mut r: vial.deck.Read, lines: [vial.kit.Line], rows: f64, now: f64) {
     if r.hand is .None { r.found = r.row }
     r.hand = .Some(now + 0.5)
     r.begun = true
@@ -96,7 +96,7 @@ priv fn hears(mut r: vial.deck.Read, level: f32, now: f64, dt: f64) -> bool {
 
 /// The letters somebody really said since the last correction, over the time it took them, is how
 /// fast they speak. It counts for half, because the hand is not exact.
-priv fn learn(mut r: vial.deck.Read, lines: [vial.deck.Line], now: f64) {
+priv fn learn(mut r: vial.deck.Read, lines: [vial.kit.Line], now: f64) {
     let here = letters(lines, r.row)
     if r.moved > 3.0 && std.f64.abs(r.row - r.found) < JUMP {
         let said = std.num.clamp<f64>((here - r.mark) / r.moved, r.pace * 0.5, r.pace * 2.0)

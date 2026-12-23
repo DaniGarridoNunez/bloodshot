@@ -7,6 +7,8 @@ pub struct Project {
     pub take: reel.Take
     pub events: Vec<reel.Event>
     pub edit: reel.Edit
+    /// It had an edit that this Vial cannot read. What that one hid shows again.
+    pub lost: bool = false
 }
 
 /// What is known of a recording that is still running, in `draft.json`.
@@ -189,8 +191,11 @@ pub fn load(dir: str) -> vial.Project needs { std.sys.Fs } fails { NotARecording
     try {
         let take = reel.Take.decode(std.sys.Fs.read_text("$dir/take.json")?)?
         let events = try { reel.unpack_events(std.sys.Fs.read("$dir/events.bin")?)? } catch { _ => [] }
-        let edit = try { reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)? } catch { _ => { put_by("$dir/edit"); reel.Edit.fresh(take, events) } }
-        vial.Project { dir: dir.clone(), take, events, edit }
+        let known: Option<reel.Edit> = try { .Some(reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)?) } catch { _ => .None }
+        if known is .None { put_by("$dir/edit") }
+        let lost = known is .None && std.sys.Fs.exists("$dir/edit$UNREADABLE")?
+        let edit = known ?? reel.Edit.fresh(take, events)
+        vial.Project { dir: dir.clone(), take, events, edit, lost }
     } catch { _ => fail vial.NotARecording {} }
 }
 

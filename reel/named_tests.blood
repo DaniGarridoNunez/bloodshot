@@ -1,0 +1,28 @@
+namespace reel
+
+/// The parts of a line that would be covered, with a bar between them.
+priv fn saying(line: str, word: str) -> str {
+    let bytes = std.bytes.of_str(line)
+    std.text.join([std.text.from_utf8_lossy(bytes[p.a..p.b]) for p in reel.word_parts(bytes, word)], "|")
+}
+
+test "a word is found however it is written" {
+    assert saying("Invoice for ACME, due Friday", "Acme") == "ACME"
+    assert saying("acme.com and Acme's plan by Acme", "acme") == "acme|Acme|Acme"
+    assert saying("Call Jane Doe or Jane  Doe today", "jane doe") == "Jane Doe|Jane  Doe"
+    // What the reader mixes up or tears apart.
+    assert saying("the Nor thwlnd deal", "Northwind") == "Nor thwlnd"
+    assert saying("Munoz and Mu?oz", "Muñoz") == "Munoz|Mu?oz"
+}
+
+test "other words stay" {
+    assert saying("Pharmacme and Academy", "Acme") == ""
+    assert saying("Annex, An, Ann", "Ann") == "Ann"
+    assert saying("a north wall", "Northwind") == ""
+    assert saying("", "Acme") == ""
+}
+
+test "a word needs two letters that can be read" {
+    assert reel.can_find("Li") && reel.can_find("Ö3 x")
+    assert !reel.can_find(" ") && !reel.can_find("李") && !reel.can_find("x")
+}

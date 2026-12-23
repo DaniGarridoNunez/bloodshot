@@ -13,8 +13,8 @@ cc -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Ilens/mac \
     -framework AppKit -framework AVFoundation -framework Accelerate -framework Carbon -framework CoreMedia -framework CoreMediaIO -framework CoreVideo \
     -framework Metal -framework QuartzCore -framework ScreenCaptureKit -framework VideoToolbox
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
-[ -f build/clock.mov ] || build/stage build/clock.mov 8
-[ -f build/phone-wide.mov ] || build/stage phone build/phone 10
+[ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
+[ build/phone-wide.mov -nt tools/stage/main.swift ] || build/stage phone build/phone 10
 work=$(mktemp -d)
 disk=
 trap '[ -z "$disk" ] || hdiutil detach -quiet -force "$disk"; rm -rf "$work"' EXIT

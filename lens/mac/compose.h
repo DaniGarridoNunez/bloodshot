@@ -246,6 +246,7 @@ typedef struct { double a, b; } Spell;
     bool clean;
     Song *song;              // Nil without one.
     float level;             // Of the song.
+    NSData *clicks;          // Source seconds, rising, of the clicks that are heard.
     Style style;
     Image *image;
     NSData *veils;
@@ -253,6 +254,8 @@ typedef struct { double a, b; } Spell;
     NSData *beats;           // Of `Beat`, the same.
     NSData *words;
     CaptionStyle lettering;
+    NSData *callouts;        // Of `Callout`, pointing into `said`.
+    NSData *said;
 }
 - (uint32_t)count;
 - (double)duration;
@@ -286,12 +289,19 @@ AVAssetTrack *song_for(Plan *plan, Take *take);
 // Lays it into `out`, and its loudness from the first to the last second into `inputs`.
 bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
 
+// click.m
+
+// Lays the sound of a mouse button where a click is seen.
+bool lay_clicks(Plan *plan, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
+
 // compose.m: the renderer.
 
 id<MTLDevice> gpu(void);
 // Compiles the shaders everything needs. Blocks.
 void warm_up(void);
 id<MTLComputePipelineState> kernel_state(NSString *name);
+id<MTLRenderPipelineState> draw_state(NSString *name, MTLPixelFormat format);
+id<MTLTexture> private_texture(MTLPixelFormat format, NSUInteger w, NSUInteger h, bool mips);
 // Reads plane `plane` of an IOSurface-backed buffer without a copy.
 id<MTLTexture> plane_texture(CVPixelBufferRef buffer, size_t plane, MTLPixelFormat format);
 // A picture file at up to 4096 pixels a side, or nil.
@@ -310,6 +320,12 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
 - (void)draw:(double)t every:(double)dt plan:(Plan *)plan take:(Take *)take screen:(Still *)screen
       camera:(Still *)camera into:(id<MTLTexture>)out on:(id<MTLCommandBuffer>)work;
 @end
+
+// player.m: the picture of the screen that the preview shows, or nil before the first.
+Still *shown_screen(void);
+
+// edges.m
+void stop_edges(void);
 
 // ink.m: what is drawn over the picture.
 
@@ -330,6 +346,17 @@ id<MTLBuffer> lay_loupes(Plan *plan, double was, double src, double speed, Shot 
 
 // Where the caption of frame `i` stands in a video of `size`, as left, top, width and height. False without one.
 bool caption_in(Plan *plan, long i, simd_float2 size, simd_float4 *box);
+
+// callout.m
+
+// Words and arrows on the picture, and what is laid out of them.
+@interface Callouts : NSObject
+// Finds the fonts and compiles the shaders, which the first word would otherwise wait for.
++ (void)warmUp;
+// Those that show at source second `src`, premultiplied and as large as the canvas, or nil when none do. The
+// camera moved over them as `shot` says. As long as nothing about them changes it is the same picture.
+- (id<MTLTexture>)draw:(Plan *)plan at:(double)src speed:(double)speed over:(const Shot *)shot on:(id<MTLCommandBuffer>)work;
+@end
 
 // Both pictures of any output second, decoded ahead in the order they will be asked for.
 @interface Feed : NSObject {
@@ -368,6 +395,8 @@ NSString *text(Bytes bytes, size_t n);
 // strip.m
 
 void stop_strip(void);
+// The picture of `film` at `src` and nothing else, filling a canvas of this shape. Its only frame is at 0.
+Plan *bare_plan(double src, Film *film, float aspect);
 
 // gif.m
 

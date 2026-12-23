@@ -27,17 +27,19 @@ pub fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
 
 /// What the picture waits for comes before what has happened, and that before what still goes on.
 fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
-    if d.marking is .Some(kind) && d.grip is .None {
-        let (text, offer): (str, vial.desk.Offer) = match kind {
+    if d.marking is .Some(mark) && d.grip is .None {
+        let (text, offer): (str, vial.desk.Offer) = match mark {
             .Blur => ("Drag over what nobody should see.", if d.finding is .None { .Find } else { .None })
             .Light => ("Drag over what to light up.", .None)
             .Loupe => ("Drag over what to magnify.", .None)
+            .Text => ("Click where the words should stand.", .None)
+            .Arrow => ("Drag to what it should point at.", .None)
         }
         return .Some(vial.desk.Note { text: text.clone(), offer, until: 0.0 })
     }
     if d.note is .Some(_) { return d.note.clone() }
-    if d.aiming() && d.grip is .None { return .Some(vial.desk.Note { text: "Drag the frame over what to show.", offer: .See, until: 0.0 }) }
-    if d.finding is .Some(p) { return .Some(vial.desk.Note { text: "Looking for ${if d.for_faces { "faces" } else { vial.desk.WANTED }}, ${(p * 100.0).to_u32()}%", offer: .Stop, until: 0.0 }) }
+    if d.aiming() && d.grip is .None && !d.crop.on { return .Some(vial.desk.Note { text: "Drag the frame over what to show.", offer: .See, until: 0.0 }) }
+    if d.finding is .Some(p) { return .Some(vial.desk.Note { text: "Looking for ${match d.seeks { .Faces => "faces", .Secrets => vial.desk.WANTED.clone(), .Word(w) => "“$w”" }}, ${(p * 100.0).to_u32()}%", offer: .Stop, until: 0.0 }) }
     if d.adding is .Some(p) { return .Some(vial.desk.Note { text: "Adding the recording, ${(p * 100.0).to_u32()}%", offer: .Alone, until: 0.0 }) }
     .None
 }
@@ -45,7 +47,9 @@ fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
 fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.room().stage
     let .Some(n) = d.spoken() else { return }
-    vial.kit.at(mut v, "note", 0, ui.Rect.new(r.x, r.y + r.h - 48.0, r.w, 36.0)) { mut v =>
+    // Above the bar that belongs to the crop.
+    let up: f32 = if d.crop.open { 96.0 } else { 48.0 }
+    vial.kit.at(mut v, "note", 0, ui.Rect.new(r.x, r.y + r.h - up, r.w, 36.0)) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
             v.row("pill", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, style: v.style(floats(16.0, if n.offer is .None { 16.0 } else { 4.0 })) }) { mut v =>
                 v.text("t", n.text, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))

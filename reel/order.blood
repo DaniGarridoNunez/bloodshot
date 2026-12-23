@@ -1,7 +1,7 @@
 /// Clips in another order than they were recorded. The list of clips is the order of the video.
 ///
 /// A stretch is a group of clips that follow each other in the video as they did in the take, with nothing
-/// but cuts between them. A video that nobody has reordered is one stretch. Zooms, scenes and covers are
+/// but cuts between them. A video that nobody has reordered is one stretch. Zooms, scenes, covers and callouts are
 /// source time, so one that two stretches show would be seen in two places. `part` makes it two.
 namespace reel
 
@@ -113,7 +113,11 @@ fn Edit.part(mut e: reel.Edit) {
     covers.sort_by { p, q => p.at.a.cmp(q.at.a) }
     e.zooms = zooms
     e.scenes = scenes
+    let callouts: Vec<reel.Callout> = []
+    for c in e.callouts { for at in parts_of(e, all, c.at) { if at.b - at.a >= reel.MIN_SPAN { callouts.push(reel.Callout { at, ..c.clone() }) } } }
+    callouts.sort_by { p, q => p.at.a.cmp(q.at.a) }
     e.covers = covers
+    e.callouts = callouts
 }
 
 /// What each of the stretches, which are in the order of the take, shows of `at`. All of it when only one does.

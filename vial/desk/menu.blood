@@ -51,21 +51,31 @@ priv fn sheet() -> ui.Style { ui.Style { radius: 11.0, pad: ui.Insets.all(MENU_P
 fn draw_marks(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if !d.marks { return }
     v.stack("marks", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
-        keys(d, mut v)
+        let typing = d.typing is .Some(_)
+        if !typing { keys(d, mut v) }
         v.stack("out", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
         v.on_input { move ev => if ev.kind is .Down { .. } { .Send(.Marks(false)) } else { .Pass } }
-        let (r, h) = (d.room().line, ITEM_H * 5.0 + MENU_PAD * 2.0)
+        let (r, h) = (d.room().line, ITEM_H * 8.0 + MENU_PAD * 2.0)
         vial.kit.at(mut v, "box", 0, ui.Rect.new(r.x + mark_x(d), r.y - h + 2.0, MENU_W, h)) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Fill, style: v.style(sheet()) }) { mut v =>
-                let keys = ["H", "L", "M"]
-                for (i, kind) in [(0u64, reel.CoverKind.Blur), (1, .Light), (2, .Loupe)] {
-                    let (symbol, name) = cover_look(kind)
-                    item(mut v, name, symbol, name, keys[i], false, .Mark(kind))
+                let keys = ["W", "P", "H", "L", "M"]
+                for (i, mark) in [(0u64, vial.desk.Mark.Text), (1, .Arrow), (2, .Blur), (3, .Light), (4, .Loupe)] {
+                    let (symbol, name) = mark_look(mark)
+                    item(mut v, name, symbol, name, keys[i], false, .Mark(mark))
                 }
                 item(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking" }, "⌘F", false, .Find)
                 item(mut v, "faces", "person.crop.circle", "Find faces", "", d.finding is .Some(_), .FindFaces)
+                word_row(d, mut v, typing)
             }
         }
+    }
+}
+
+/// Looks for a word. A click makes the row the field for it.
+priv fn word_row(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, typing: bool) {
+    v.stack("word", ui.Box { w: .Fill, h: .Fixed { pt: ITEM_H } }) { mut v =>
+        if !typing { item(mut v, "row", "character.cursor.ibeam", "Find a word…", "", d.finding is .Some(_), .TypeOver(.Hidden, field_id(v))); return }
+        type_field(d, mut v, "A name or a word to hide", MENU_W - MENU_PAD * 2.0, ITEM_H, vial.kit.body())
     }
 }
 
@@ -74,7 +84,8 @@ priv fn item(mut v: ui.View<vial.desk.Msg>, key: str, symbol: str, label: str, k
         radius: 6.0, squircle: true, pad: ui.Insets.xy(9.0, 0.0), opacity: if off { 0.35 } else { 1.0 }
         bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(if off { vial.kit.white(0.0) } else { vial.kit.blood(0.9) }), pressed_bg: .Some(if off { vial.kit.white(0.0) } else { vial.kit.blood(0.7) }), focus_for: v.scope_id().child(key)
     }) }) { mut v =>
-        if !off { v.on_click(.Stroke(std.Box.new(move msg))) }
+        // The row that becomes a field keeps the menu.
+        if !off { v.on_click(if msg is .TypeOver(_, _) { move msg } else { .Stroke(std.Box.new(move msg)) }) }
         v.describe(0u8, label)
         v.system_symbol("s", symbol, 24.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(vial.kit.FULL) })
         v.text("l", label, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))

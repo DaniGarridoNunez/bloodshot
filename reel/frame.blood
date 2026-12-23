@@ -73,6 +73,9 @@ pub struct Style {
     pub ring_rgba: simd<f32, 4>
     /// `Tone.light`, `warmth`, `tint` and `punch`.
     pub cam_tone: simd<f32, 4>
+    /// The part of the recorded picture the card shows: x, y, w, h, 0..1 from its top left. `Frame`
+    /// and the veils are in shares of that part.
+    pub crop: simd<f32, 4>
     pub bg_kind: u32
     pub bg_seed: f32
     /// Backdrop image blur, 0..1.

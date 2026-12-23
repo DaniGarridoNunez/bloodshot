@@ -10,8 +10,8 @@ set -eu
 cd "$(dirname "$0")/.."
 app=${1:-build/Vial.app/Contents/MacOS/Vial}
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
-[ -f build/demo.txt ] || python3 tools/stage/demo.py > build/demo.txt
-[ -f build/demo.mov ] || build/stage build/demo.mov 18 build/demo.txt
+[ build/demo.txt -nt tools/stage/demo.py ] || python3 tools/stage/demo.py > build/demo.txt
+[ build/demo.mov -nt tools/stage/main.swift ] || build/stage build/demo.mov 18 build/demo.txt
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; rm -rf "$work"' EXIT

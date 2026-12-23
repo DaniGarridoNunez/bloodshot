@@ -60,11 +60,12 @@ pub fn letters(take: reel.Take, e: reel.Edit) -> reel.Letters {
     match e.lettering.letters { .Auto => if tall(take, e) { .Bold } else { .Plate }, l => l }
 }
 
-priv fn tall(take: reel.Take, e: reel.Edit) -> bool { reel.aspect(take, e.look) < 0.8 }
+priv fn shape(take: reel.Take, e: reel.Edit) -> f32 { reel.aspect(take.through(e.crop), e.look) }
+priv fn tall(take: reel.Take, e: reel.Edit) -> bool { shape(take, e) < 0.8 }
 
 pub fn caption_style(take: reel.Take, e: reel.Edit) -> reel.CaptionStyle {
     let l = e.lettering
-    let short = std.f32.min(reel.aspect(take, e.look), 1.0)
+    let short = std.f32.min(shape(take, e), 1.0)
     // In a tall video apps put names and buttons over a seventh at the top, a fifth at the bottom and an eighth at
     // the side.
     let clear = tall(take, e) && l.at is .Some(_)
@@ -98,7 +99,7 @@ priv fn measure(take: reel.Take, e: reel.Edit) -> Measure {
     let bold = s.letters == LETTERS_BOLD
     let most: u64 = if bold { 16 } else { PLAIN.line }
     if e.lettering.at is .Some(_) {
-        let wide = reel.aspect(take, e.look)
+        let wide = shape(take, e)
         let room = (1.0 - 2.0 * s.side) * wide / std.f32.min(wide, 1.0)
         most = std.num.clamp<u64>((room / s.em / (if bold { 0.6 } else { 0.52 })).to_u64(), 8, most)
     }

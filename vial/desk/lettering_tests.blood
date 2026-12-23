@@ -93,6 +93,22 @@ test "the pointer says that a caption can be moved, and a click opens its page" 
     }
 }
 
+test "what somebody is about to draw goes over a caption, not into its hand" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        let (x, y) = middle(mut d)
+        let was = d.edit.lettering
+        send(mut d, .Mark(.Arrow))
+        send(mut d, .Stage { touch: .Move, x, y })
+        assert !(d.cursor() == .Pointer)
+        pull(mut d, x, y, x + 0.1, 0.4)
+        assert d.edit.lettering == was && d.edit.callouts.len() == 1
+        // Beside the end of the arrow it is the caption's again.
+        pull(mut d, x - 0.08, y, x - 0.08, 0.3)
+        assert d.edit.lettering.at != was.at && d.edit.callouts.len() == 1
+    }
+}
+
 test "Escape puts a caption back where it was" {
     provide { lens.Host.Memory } {
         let d = captioned()

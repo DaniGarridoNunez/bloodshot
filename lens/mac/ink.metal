@@ -23,7 +23,7 @@ kernel void weave(uint2 at [[thread_position_in_grid]], constant Loom &l [[buffe
         if (secret) continue;
         // Each side counts by its length, so that long lines of samples are not outvoted by short ones.
         float w = (side < 2 ? b.at.z : b.at.w) / (distance_squared(q, here) + soft * soft);
-        sum += w * encode(quick_at({ luma, chroma }, l.screen, (on + l.card) / (2 * l.card) * l.screen.size));
+        sum += w * encode(quick_at({ luma, chroma }, l.screen, mix(l.screen.part.xy, l.screen.part.zw, (on + l.card) / (2 * l.card))));
         total += w;
     }
     float3 c = total > 0 ? sum / total : 0.2;
