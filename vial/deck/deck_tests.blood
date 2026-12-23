@@ -233,6 +233,22 @@ test "quitting while recording saves it first, whatever the bar shows" {
     }
 }
 
+test "quitting waits until a discarded recording is gone" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        did(mut d, [.Ask(.Discard), .Go])
+        phase(lens.FINISHING, "")
+        d.wishes.clear()
+        did(mut d, [.Quit])
+        d.tick(10.1)
+        assert !d.wishes.any({ w => w is .Quit }) && d.beat() > 0
+        phase(lens.IDLE, "")
+        d.tick(10.2)
+        assert d.wishes.any({ w => w is .Quit })
+    }
+}
+
 test "quitting gives up on a recording that cannot be saved" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs {})

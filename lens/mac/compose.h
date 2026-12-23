@@ -51,6 +51,8 @@ typedef struct {
 - (instancetype)initWithAsset:(AVURLAsset *)asset;
 // The picture on screen at `seconds`, held at both ends.
 - (uint32_t)at:(double)seconds;
+// Whether that picture was taken about then. A camera that was unplugged leaves a hole.
+- (bool)covers:(double)seconds;
 @end
 
 // Decodes one film ahead of whoever watches it.

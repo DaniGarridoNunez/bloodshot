@@ -90,14 +90,14 @@ static void done(void) {
 
     helper(@"for i in 1 2 3 4 5 6; do sleep .4; echo listen 0.$i; done; echo 'words {}'");
     hear(take);
-    check([watch(5) hasSuffix:@"5"], [NSString stringWithFormat:@"a slow one is waited for as long as it says something, %d s between two signs", PATIENCE]);
+    check([watch(5) hasSuffix:@"5"], [NSString stringWithFormat:@"a slow one is waited for as long as it says something, %d s between two signs", GIVE_UP]);
 }
 
 static void fail(void) {
     fails(@"it says why it fails", @"echo model 0; echo 'fail This recording has no sound.'", @"This recording has no sound.", 0, 1);
-    fails(@"it hangs", @"echo listen 0.2; exec sleep 60", stuck, PATIENCE, PATIENCE + 3);
-    fails(@"it hangs and will not be told to end", @"trap '' TERM INT HUP; while :; do sleep 1; done", stuck, PATIENCE, PATIENCE + 3);
-    fails(@"the download hangs", @"echo model 0.2; exec sleep 60", @"The language could not be downloaded. Check the internet connection.", PATIENCE, PATIENCE + 3);
+    fails(@"it hangs", @"echo listen 0.2; exec sleep 60", stuck, GIVE_UP, GIVE_UP + 3);
+    fails(@"it hangs and will not be told to end", @"trap '' TERM INT HUP; while :; do sleep 1; done", stuck, GIVE_UP, GIVE_UP + 3);
+    fails(@"the download hangs", @"echo model 0.2; exec sleep 60", @"The language could not be downloaded. Check the internet connection.", GIVE_UP, GIVE_UP + 3);
     fails(@"it dies", @"echo listen 0.5; kill -SEGV $$", @"The speech engine stopped before it was done. Try it again.", 0, 1);
     fails(@"it dies within the words", @"printf 'words {\"language\"'", @"The speech engine stopped before it was done. Try it again.", 0, 1);
     fails(@"it is not there", nil, @"A part of Vial is missing. Install Vial again.", 0, 1);
