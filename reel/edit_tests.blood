@@ -48,7 +48,8 @@ priv fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std
     let s = r.unit() * (take.duration + 10.0) - 5.0
     let edge: reel.Edge = if r.below(2) == 0 { .Start } else { .End }
     let clip = r.below(e.clips.len())
-    let shot: reel.Shot = if r.below(2) == 0 { .Full } else { .Hidden }
+    let shots: [reel.Shot; 3] = [.Full, .Hidden, .Side]
+    let shot = shots[r.below(3)]
     match r.below(20) {
         0 | 1 => { let _ = e.split(s) }
         2 => { let _ = e.remove_clip(clip) }

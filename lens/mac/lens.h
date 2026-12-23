@@ -45,6 +45,8 @@ void lens_cut(const Cut *cuts, size_t n, float system, float mic);
 void lens_frames(const Frame *frames, size_t n, uint32_t fps);
 void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
+void lens_veils(const Veil *list, size_t n);
+void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes);
 
 void lens_play(bool on);
 void lens_seek(double at);

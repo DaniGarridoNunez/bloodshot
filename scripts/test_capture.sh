@@ -10,8 +10,10 @@ mkdir -p build
 cc -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Ilens/mac \
     lens/mac/host.m lens/mac/camera.m lens/mac/mic.m lens/mac/movie.m lens/mac/pointer.m lens/mac/record.m lens/mac/stand_in.m lens/mac/tray.m \
     tools/lens_test/capture_test.m -o build/capture_test \
-    -framework AppKit -framework AVFoundation -framework Accelerate -framework CoreMedia -framework CoreVideo \
+    -framework AppKit -framework AVFoundation -framework Accelerate -framework Carbon -framework CoreMedia -framework CoreVideo \
     -framework Metal -framework QuartzCore -framework ScreenCaptureKit -framework VideoToolbox
+[ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
+[ -f build/clock.mov ] || build/stage build/clock.mov 8
 work=$(mktemp -d)
 disk=
 trap '[ -z "$disk" ] || hdiutil detach -quiet -force "$disk"; rm -rf "$work"' EXIT
@@ -31,7 +33,7 @@ fi
 failed=0
 # These measure time, so nothing runs beside them.
 ONLY=killed,everything,move,area build/capture_test test "$work/out" || failed=1
-ONLY=pointer,tray,lists,states,bubble,sound build/capture_test test "$work/beside" > "$work/beside.txt" 2>&1 &
+ONLY=pointer,keys,tray,lists,states,bubble,sound build/capture_test test "$work/beside" > "$work/beside.txt" 2>&1 &
 beside=$!
 ONLY=still,cancel,ends,disk build/capture_test test "$work/out" "$disk" || failed=1
 wait $beside || failed=1
