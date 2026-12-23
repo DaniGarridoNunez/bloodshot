@@ -15,8 +15,8 @@ second.
 
 ## What worked well
 
-- **It builds fast.** From nothing, `check` takes 1.8 s, a development build 6 s and a release build
-  9 s. After a change to one file a development build takes 2 s.
+- **It builds fast.** From nothing, `check` takes 2.3 s, a development build 12 s and a release build 17 s, for
+  22,000 lines and with a third of the Mac busy with other work. After a change to one file a build takes 2 s.
 - **It ships small.** The release program is 5.0 MB, with its user interface library and all of Vial inside.
 - **C fits in without a tool.** A flat record goes over as a struct pointer and `[T]` as a pointer
   and a length. `blood` compiles the Objective-C files itself. `scripts/abi.sh` writes the header.
