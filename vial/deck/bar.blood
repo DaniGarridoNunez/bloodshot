@@ -78,10 +78,10 @@ priv fn controls(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         let items = [vial.kit.Seg { symbol: "display", label: "Display" }, vial.kit.Seg { symbol: "macwindow", label: "Window" }, vial.kit.Seg { symbol: "rectangle.dashed", label: "Area" }]
         vial.kit.segments(mut v, "source", items, at, SEG_W, 36.0, { i => .Source(match i { 0 => .Display, 1 => .Window, _ => .Area }) })
         gap(mut v, "a", FAR)
-        let camera = d.on(lens.CAMERA)
+        let camera = d.works(lens.CAMERA)
         tool(d, mut v, .Camera, "camera", if camera { "Camera on" } else { "Camera off" }, if camera { "video.fill" } else { "video.slash" }, camera, .Open(.Camera))
         gap(mut v, "b", NEAR)
-        if d.on(lens.MIC) { vial.kit.vessel(mut v, "mic", "Microphone on", "mic.fill", BUTTON, 15.0, d.level, .Open(.Mic)) { mut v => hint(d, .Mic, mut v) } }
+        if d.works(lens.MIC) { vial.kit.vessel(mut v, "mic", "Microphone on", "mic.fill", BUTTON, 15.0, d.level, .Open(.Mic)) { mut v => hint(d, .Mic, mut v) } }
             else { tool(d, mut v, .Mic, "mic", "Microphone off", "mic.slash", false, .Open(.Mic)) }
         gap(mut v, "c", NEAR)
         tool(d, mut v, .Sound, "sound", if d.prefs.system { "System sound on" } else { "System sound off" }, if d.prefs.system { "speaker.wave.2.fill" } else { "speaker.slash" }, d.prefs.system, .Sound)
@@ -123,7 +123,9 @@ priv fn reel_time(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         let word = d.word()
         if live && word != "" {
             gap(mut v, "w", 8.0)
-            v.text("word", word, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.HALF)), fade_enter: true }))
+            let lost = d.plaint(true)
+            if lost is .Some(l) { v.system_symbol("lost", if l.0 == lens.MIC { "mic.slash.fill" } else { "video.slash.fill" }, 18.0, 13.0, ui.FACE_MEDIUM, .Color { color: vial.kit.amber() }); gap(mut v, "l", 4.0) }
+            v.text("word", word, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(if lost is .Some(_) { vial.kit.FULL } else { vial.kit.HALF })), fade_enter: true }))
         }
         v.space()
         if live {
@@ -171,7 +173,10 @@ fn grip(d: vial.deck.Deck, win: vial.deck.Win, mut v: ui.View<vial.deck.Msg>) {
 
 /// A symbol button that names itself.
 priv fn tool(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>, part: vial.deck.Part, key: str, label: str, symbol: str, on: bool, move msg: vial.deck.Msg) {
-    vial.kit.icon_with(mut v, key, label, symbol, BUTTON, 15.0, on, move msg) { mut v => hint(d, part, mut v) }
+    vial.kit.icon_with(mut v, key, label, symbol, BUTTON, 15.0, on, move msg) { mut v =>
+        hint(d, part, mut v)
+        if part == .Camera { badge(d, lens.CAMERA, mut v) } else if part == .Mic { badge(d, lens.MIC, mut v) }
+    }
 }
 
 /// Names the control just drawn when the pointer rests on it. Only a taken move is followed by a `Leave`.
@@ -189,6 +194,10 @@ priv fn hint(d: vial.deck.Deck, part: vial.deck.Part, mut v: ui.View<vial.deck.M
 
 /// What a control is and the key for it.
 fn Deck.hint_text(d: vial.deck.Deck, part: vial.deck.Part) -> (str, str) {
+    if part == .Camera || part == .Mic {
+        let what = if part == .Mic { lens.MIC } else { lens.CAMERA }
+        if d.plight(what) is .Some(_) { return (d.sorry(what), "") }
+    }
     match part {
         .Camera => (if d.on(lens.CAMERA) && d.device(lens.CAMERA) is .Some(i) { lens.text(d.cameras[i].name) } else { "Camera off" }, "C")
         .Mic => (if d.on(lens.MIC) && d.device(lens.MIC) is .Some(i) { lens.text(d.mics[i].name) } else { "Microphone off" }, "M")
@@ -204,8 +213,8 @@ fn Deck.hint_text(d: vial.deck.Deck, part: vial.deck.Part) -> (str, str) {
 }
 
 priv fn tip(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
-    if d.hint is .Some(h) {
-        let (say, keys) = d.hint_text(h.part)
+    if d.tipped() is .Some(t) {
+        let (_, say, keys) = t
         v.row("tip", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center, style: v.style(ui.Style {
             radius: 9.0, squircle: true, bg: .Some(ui.Color.srgb(28, 28, 31, 0.96)), border_w: 0.5, border: .Some(vial.kit.white(0.2))
         }) }) { mut v =>

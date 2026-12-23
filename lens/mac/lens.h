@@ -28,6 +28,7 @@ uint64_t lens_cam_frame(const Bubble *b);
 void lens_mic_open(Bytes id, size_t n);
 void lens_mic_close(void);
 float lens_mic_level(void);
+uint32_t lens_state(uint32_t what);
 
 void lens_rec_start(const Capture *c, Bytes dir, size_t n);
 void lens_rec_pause(bool on);

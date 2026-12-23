@@ -145,6 +145,9 @@ fn Marquee.release(a: vial.deck.Marquee) -> vial.deck.Marquee {
 /// Chosen, allowed and plugged in.
 fn Deck.on(d: vial.deck.Deck, what: u32) -> bool { d.may[what.to_u64()] == lens.GRANTED && d.device(what) is .Some(_) }
 
+/// And gives something, as far as is known.
+fn Deck.works(d: vial.deck.Deck, what: u32) -> bool { d.on(what) && d.plight(what) is .None }
+
 /// Which of the devices is the chosen one.
 fn Deck.device(d: vial.deck.Deck, what: u32) -> Option<u64> {
     if what == lens.CAMERA { find(d.cameras, d.prefs.camera) } else { find(d.mics, d.prefs.mic) }
@@ -173,7 +176,11 @@ fn high(rows: Vec<vial.deck.Row>) -> f32 {
 
 /// What choosing a line does. The numbers count in `Deck.cameras` or `mics`, and in `recent`.
 @derive(Copy, Eq, Show)
-pub enum Does { Without, Use(u64), Notes, Browse, Recent(u64), Quiet, Hide, Quit }
+pub enum Does {
+    Without, Use(u64)
+    /// Goes on waiting for a device that is not connected.
+    Wait
+    Notes, Browse, Recent(u64), Quiet, Hide, Quit }
 
 fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let what = match of {
@@ -192,8 +199,10 @@ fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let all = if of == .Camera { d.cameras } else { d.mics }
     let none = if of == .Camera { if all.len() == 0 { "No camera found" } else { "No Camera" } } else if all.len() == 0 { "No microphone found" } else { "No Microphone" }
     let out: Vec<vial.deck.Row> = []
-    out.push(a_choice(none, !d.on(what), .Without))
-    for i in 0..all.len() { out.push(a_choice(lens.text(all[i].name), d.on(what) && d.device(what) == .Some(i), .Use(i))) }
+    out.push(a_choice(none, d.picked(what) == "", .Without))
+    for i in 0..all.len() { out.push(a_choice(lens.text(all[i].name), d.device(what) == .Some(i), .Use(i))) }
+    if d.picked(what) != "" && d.device(what) is .None && d.gen != 0 { out.push(a_choice(if d.called_so(what) == "" { if what == lens.CAMERA { "Camera" } else { "Microphone" } } else { d.called_so(what) }, true, .Wait)) }
+    for r in mut out { if r.on && d.plight(what) is .Some(p) { r.keys = match p { .Barred => "Not allowed", .Mute => "Muted", .Lost => if r.does == .Wait { "Not connected" } else { "Not working" } } } }
     out
 }
 priv fn a_choice(label: str, on: bool, does: vial.deck.Does) -> vial.deck.Row { vial.deck.Row { symbol: if on { "checkmark" } else { "" }, label: label.clone(), on, does } }
@@ -206,11 +215,10 @@ pub fn title(dir: str) -> str {
 
 /// The line a menu opens with: the one in use.
 fn Deck.chosen(d: vial.deck.Deck, of: vial.deck.Menu) -> Option<u64> {
-    match of {
-        .Camera => .Some(if d.on(lens.CAMERA) { d.device(lens.CAMERA) ?? 0 } else { 0 })
-        .Mic => .Some(if d.on(lens.MIC) { d.device(lens.MIC) ?? 0 } else { 0 })
-        .More => .None
-    }
+    if of == .More { return .None }
+    let rows = d.rows(of)
+    for i in 0..rows.len() { if rows[i].on { return .Some(i) } }
+    .None
 }
 
 // What the bar says
@@ -235,6 +243,7 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
                     else { vial.deck.Notice { text: "Allow the $name in the window that opened.", back: "Not Now" } }
             }
         })
+        .Ready(.Lacks) => .Some(d.doubt())
         .Ready(.Found) => .Some(vial.deck.Notice { text: "Vial closed while recording. The recording is safe.", go: "Open", back: "Later" })
         .Screens(_) => .Some(vial.deck.Notice { text: "Choose a display", back: "Cancel" })
         .Windows(_) => .Some(vial.deck.Notice { text: if d.targets.any({ t => t.kind == lens.WINDOW }) { "Choose a window" } else { "No window is open" }, back: "Cancel" })
@@ -248,8 +257,10 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
     }
 }
 
-/// One calm word while recording, when something is not right.
+/// One calm word or sentence while recording, when something is not right.
 fn Deck.word(d: vial.deck.Deck) -> str {
+    if !(d.stage is .Tape { .. }) { return "" }
+    if !d.waived && d.plaint(true) is .Some(p) { return p.1.clone() }
     if d.now < d.slow { "Dropping frames" } else if d.space < LITTLE { "Disk almost full" } else { "" }
 }
 
@@ -298,7 +309,7 @@ fn Deck.bar_size(d: vial.deck.Deck) -> (f32, f32) {
         _ => {
             let word = d.word()
             let hour = if d.rec.elapsed >= 3600.0 { 18.0 } else { 0.0 }
-            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + 14.0 }, 48.0)
+            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + if !d.waived && d.plaint(true) is .Some(_) { 38.0 } else { 14.0 } }, 48.0)
         }
     }
 }
@@ -321,13 +332,17 @@ priv fn Deck.off_bar(d: vial.deck.Deck, x: f32, w: f32, h: f32) -> vial.deck.Rec
     vial.deck.Rect { x: bar.x + x - w / 2.0, y: if above < home.y { bar.y + bar.h + GAP } else { above }, w, h }.fit(home)
 }
 
-fn Deck.menu_rect(d: vial.deck.Deck, of: vial.deck.Menu) -> vial.deck.Rect {
-    let x = match of {
+/// The middle of a button of the idle bar.
+fn button_x(of: vial.deck.Menu) -> f32 {
+    match of {
         .Camera => DEVICES + BUTTON / 2.0
         .Mic => DEVICES + BUTTON * 1.5 + NEAR
         .More => FULL_W - PAD - BUTTON / 2.0
     }
-    let all = d.off_bar(x, MENU_W, high(d.rows(of)))
+}
+
+fn Deck.menu_rect(d: vial.deck.Deck, of: vial.deck.Menu) -> vial.deck.Rect {
+    let all = d.off_bar(button_x(of), MENU_W, high(d.rows(of)))
     // It grows from the side the bar is on.
     let h = 24.0 + (all.h - 24.0) * d.grow.at(d.now)
     vial.deck.Rect { y: if all.y < d.bar.at(d.now).y { all.y + all.h - h } else { all.y }, h, ..all }
@@ -340,7 +355,7 @@ fn larger(size: f32) -> f32 { if size < 0.2 { 0.22 } else if size < 0.28 { 0.3 }
 
 /// The bubble is out while there is a camera and nothing is being chosen.
 fn Deck.shows_bubble(d: vial.deck.Deck) -> bool {
-    d.camera != "" && !d.tucked && match d.stage { .Ready(_) | .Count { .. } | .Folder(_) | .Tape { .. } => true, _ => false }
+    d.camera != "" && d.health[1] != lens.DEAD && !d.tucked && match d.stage { .Ready(_) | .Count { .. } | .Folder(_) | .Tape { .. } => true, _ => false }
 }
 
 /// The screen the bubble lives on: the recorded one, or the bar's.
@@ -514,9 +529,9 @@ pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
     if d.stage is .Count { shot, .. } {
         out.push(d.glass(.Count, vial.deck.Rect.around(shot.at.clip(shot.home).middle(), DISC, DISC), DISC / 2.0, .NoKey, true))
     }
-    if d.hinted() && d.hint is .Some(h) {
-        let (say, keys) = d.hint_text(h.part)
-        out.push(d.overlay(.Tip, d.off_bar(h.x, wide(say) * 0.93 + wide(keys) + if keys == "" { 24.0 } else { 40.0 }, 26.0), .PopUp, true))
+    if d.tipped() is .Some(t) {
+        let (x, say, keys) = t
+        out.push(d.overlay(.Tip, d.off_bar(x, wide(say) * 0.93 + wide(keys) + if keys == "" { 24.0 } else { 40.0 }, 26.0), .PopUp, true))
     }
     out
 }

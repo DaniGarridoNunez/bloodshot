@@ -56,6 +56,8 @@ typedef struct { simd_float2 size, span; float radius; uint32_t squircle, mirror
 @public
     NSString *name;
     _Atomic bool dead; // failed to open, or unplugged
+    _Atomic double last; // when a picture came, by the host clock. It starts as the time of opening
+    _Atomic bool live;
 @private
     dispatch_queue_t queue; // owns everything down to `lock`
     AVCaptureSession *session;
@@ -75,6 +77,7 @@ typedef struct { simd_float2 size, span; float radius; uint32_t squircle, mirror
 - (instancetype)initWithName:(NSString *)id {
     self = [super init];
     name = id;
+    last = host_now();
     lock = OS_UNFAIR_LOCK_INIT;
     queue = dispatch_queue_create("lens.camera", dispatch_queue_attr_make_with_qos_class(
         DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL, QOS_CLASS_USER_INTERACTIVE, 0));
@@ -122,20 +125,19 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
     return best;
 }
 
-- (void)fail:(NSString *)why {
-    dead = true;
-    lens_fail(why.UTF8String);
+- (void)broke:(NSNotification *)n { dead = true; }
+
+- (uint32_t)state {
+    if (dead || host_now() - last > (live ? STALLED : PATIENCE)) return DEAD;
+    return live ? LIVE : OPENING;
 }
 
 - (void)openReal {
-    AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:name];
     // Opening an input without permission would bring up the prompt. Only `lens_ask` does that.
-    if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] != AVAuthorizationStatusAuthorized)
-        return [self fail:@"Vial may not use the camera. Allow it in System Settings, Privacy & Security, Camera."];
-    NSError *error;
-    AVCaptureDeviceInput *input = device ? [AVCaptureDeviceInput deviceInputWithDevice:device error:&error] : nil;
-    if (!input) return [self fail:error ? [@"The camera could not be opened. " stringByAppendingString:error.localizedDescription]
-                                        : @"That camera is no longer connected."];
+    bool may = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] == AVAuthorizationStatusAuthorized;
+    AVCaptureDevice *device = may ? [AVCaptureDevice deviceWithUniqueID:name] : nil;
+    AVCaptureDeviceInput *input = device ? [AVCaptureDeviceInput deviceInputWithDevice:device error:nil] : nil;
+    if (!input) return [self broke:nil];
     AVCaptureVideoDataOutput *output = AVCaptureVideoDataOutput.new;
     output.videoSettings = @{(NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
                              (NSString *)kCVPixelBufferMetalCompatibilityKey: @YES};
@@ -159,8 +161,6 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
     if (locked) [device unlockForConfiguration];
 }
 
-- (void)broke:(NSNotification *)n { [self fail:@"The camera stopped. Check that it is connected."]; }
-
 - (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)b fromConnection:(AVCaptureConnection *)c {
     CMTime at = CMSyncConvertTime(CMSampleBufferGetPresentationTimeStamp(b), session.synchronizationClock, CMClockGetHostTimeClock());
     [self picture:CMSampleBufferGetImageBuffer(b) at:CMTimeGetSeconds(at)];
@@ -168,6 +168,7 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
 
 // Moving colour bars, and a white disc that crosses the picture once in each second of the host clock.
 - (void)openFake {
+    if (fake(@"fail")) return [self broke:nil];
     enum { W = 1920, H = 1080, FPS = 30, R = 90 };
     CVPixelBufferPoolRef frames;
     CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)@{
@@ -189,6 +190,7 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
     dispatch_source_set_timer(timer, dispatch_time(0, (int64_t)(((double)frame / FPS - host_now()) * 1e9)), NSEC_PER_SEC / FPS, 0);
     dispatch_source_set_cancel_handler(timer, ^{ CVPixelBufferPoolRelease(frames); });
     dispatch_source_set_event_handler(timer, ^{
+        if (fake_unplugged()) return;
         while ((double)(frame + 1) / FPS <= host_now()) frame++;
         CVPixelBufferRef p;
         CVPixelBufferPoolCreatePixelBuffer(NULL, frames, &p);
@@ -217,6 +219,7 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
 }
 
 - (void)picture:(CVPixelBufferRef)p at:(double)at {
+    last = host_now(), live = true;
     rec_camera(p, at);
     CVPixelBufferRetain(p);
     CVPixelBufferRelease(newest);
@@ -315,7 +318,7 @@ static Camera *camera;
 
 void lens_cam_open(Bytes id, size_t n) {
     NSString *name = text(id, n);
-    if (camera && !camera->dead && [camera->name isEqual:name]) return;
+    if (camera && camera_state() != DEAD && [camera->name isEqual:name]) return;
     [camera close];
     camera = [[Camera alloc] initWithName:name];
 }
@@ -324,5 +327,7 @@ void lens_cam_close(void) {
     [camera close];
     camera = nil;
 }
+
+uint32_t camera_state(void) { return camera ? camera.state : CLOSED; }
 
 uint64_t lens_cam_frame(const Bubble *b) { return (uintptr_t)[camera frame:b]; }

@@ -118,6 +118,18 @@ so doing one twice changes nothing. Each is one step of undo.
   counts as a pause unless its sound is in `loud`, so pass the louder of the microphone and the
   system sound when that sound matters.
 
+## Devices that fail
+
+`lens.Host.state` says whether the open camera or microphone gives anything. What somebody picked and does
+not work is told when it happens, never only at the end:
+
+- The idle bar marks the control and says in one sentence what is wrong and what to do.
+- A recording that would lack a picked device asks first, also when it is lost during the countdown.
+- While recording the capsule says so until the device is back. Vial opens it again every two seconds, and
+  it goes on in the same recording. One the recording started without is not said again.
+- A microphone that has given perfect silence since it was opened is probably muted by its own switch. That
+  is said and keeps nobody from recording.
+
 ## Speaker notes
 
 A glass panel under the camera holds the words somebody wants to say. It is out while the bar is
@@ -169,7 +181,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=1` | Adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
+| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `key` or `scroll`. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |

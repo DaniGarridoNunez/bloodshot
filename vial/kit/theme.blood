@@ -24,6 +24,8 @@ priv fn linear(s: f32) -> f32 {
 
 /// The one accent: arterial red, bright enough for dark glass.
 pub fn blood(alpha: f32) -> ui.Color { ui.Color.srgb(255, 48, 79, alpha) }
+/// Something wants a look, and nothing is lost yet.
+pub fn amber() -> ui.Color { ui.Color.srgb(255, 176, 32, 1.0) }
 /// The editor window behind everything.
 pub fn room() -> ui.Color { ui.Color.srgb(14, 14, 16, 1.0) }
 /// A panel standing on `room`.

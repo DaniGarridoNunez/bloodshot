@@ -3,6 +3,8 @@
 #import <os/lock.h>
 
 bool fake_devices;
+static NSArray<NSString *> *fakes;
+static double unplugged, plugged; // host seconds
 NSString *pointer_script, *screen_movie;
 
 static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
@@ -56,11 +58,25 @@ static NSEvent *pinch(NSEvent *e) {
     return nil;
 }
 
+void set_fakes(NSString *words) {
+    fakes = [words componentsSeparatedByString:@" "];
+    fake_devices = words.length > 0;
+    unplugged = plugged = 0;
+    double from, to, now = host_now();
+    for (NSString *w in fakes) if (sscanf(w.UTF8String, "unplug=%lf-%lf", &from, &to) == 2) {
+        unplugged = now + from, plugged = now + to;
+        for (int i = 0; i < 2; i++)
+            dispatch_after(dispatch_time(0, (int64_t)((i ? to : from) * NSEC_PER_SEC) + 1000000), dispatch_get_main_queue(), ^{ lens_scan(); });
+    }
+}
+bool fake(NSString *word) { return [fakes containsObject:word]; }
+bool fake_unplugged(void) { double now = host_now(); return now >= unplugged && now < plugged; }
+
 void lens_boot(void) {
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify handler:^NSEvent *(NSEvent *e) { return pinch(e); }];
     listen_for_files();
     NSDictionary *env = NSProcessInfo.processInfo.environment;
-    fake_devices = [env[@"VIAL_FAKE"] isEqual:@"1"];
+    set_fakes(env[@"VIAL_FAKE"]);
     pointer_script = env[@"VIAL_POINTER"];
     screen_movie = env[@"VIAL_SCREEN"];
     screen_allowed = CGPreflightScreenCaptureAccess();
@@ -70,8 +86,10 @@ void lens_boot(void) {
 
 static AVMediaType media(uint32_t what) { return what == CAMERA ? AVMediaTypeVideo : AVMediaTypeAudio; }
 static NSString *const asked = @"vial.asked.screen";
+static uint32_t fake_answer[3]; // to `lens_ask`
 
 uint32_t lens_allowed(uint32_t what) {
+    if (fake(@"ask") || fake(@"refuse")) return fake_answer[what];
     if (what == SCREEN && screen_movie) return GRANTED;
     if (what == SCREEN) {
         // Asking the system takes 7 ms, so the answer is a second old at most and never waited for.
@@ -99,6 +117,10 @@ uint32_t lens_allowed(uint32_t what) {
 void lens_ask(uint32_t what) {
     uint32_t now = lens_allowed(what);
     if (now == GRANTED) return;
+    if (fake(@"ask") || fake(@"refuse")) {
+        dispatch_after(dispatch_time(0, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ fake_answer[what] = fake(@"ask") ? GRANTED : DENIED; });
+        return;
+    }
     if (now == DENIED) {
         NSString *pane = @[@"ScreenCapture", @"Camera", @"Microphone"][what];
         [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:
@@ -189,7 +211,7 @@ static NSArray<NSData *> *list_devices(uint32_t what) {
         [d.uniqueID isEqual:first] ? [out insertObject:row atIndex:0] : [out addObject:row];
     }
     // Ahead of the real ones, so a test that takes the first never opens a real one.
-    if (fake_devices) [out insertObject:what == CAMERA ? device(@"fake:camera", @"Test Camera") : device(@"fake:mic", @"Test Microphone") atIndex:0];
+    if (fake_devices && !fake_unplugged()) [out insertObject:what == CAMERA ? device(@"fake:camera", @"Test Camera") : device(@"fake:mic", @"Test Microphone") atIndex:0];
     return out;
 }
 
@@ -213,6 +235,8 @@ void lens_scan(void) {
         os_unfair_lock_unlock(&lock);
     });
 }
+
+uint32_t lens_state(uint32_t what) { return what == CAMERA ? camera_state() : mic_state(); }
 
 uint64_t lens_scan_gen(void) {
     os_unfair_lock_lock(&lock);

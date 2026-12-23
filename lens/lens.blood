@@ -15,6 +15,17 @@ pub const UNKNOWN: u32 = 0u32
 pub const DENIED: u32 = 1u32
 pub const GRANTED: u32 = 2u32
 
+/// What `state` answers.
+pub const CLOSED: u32 = 0u32
+/// It may still fail. That takes 8 seconds at most.
+pub const OPENING: u32 = 1u32
+pub const LIVE: u32 = 2u32
+/// A microphone that runs and has given nothing but perfect silence for 3 seconds since it was opened,
+/// as one with its own switch does.
+pub const MUTE: u32 = 3u32
+/// It could not be opened, was unplugged, or stopped giving anything. Open it again to try again.
+pub const DEAD: u32 = 4u32
+
 /// `Target.kind` and `Capture.kind`.
 pub const DISPLAY: u32 = 0u32
 pub const WINDOW: u32 = 1u32
@@ -257,6 +268,8 @@ pub service Host {
     fn mic_close()
     /// 0..1.
     fn mic_level() -> f32
+    /// How the open `CAMERA` or `MIC` is doing.
+    fn state(what: u32) -> u32
 
     /// Records into the folder `dir`, which exists and is empty: `screen.mov`, `camera.mov`,
     /// `cursor-<n>.png`, `cursors.txt` and `events.part`, the rows of `rec_events` so far. What is

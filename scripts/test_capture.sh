@@ -31,7 +31,7 @@ fi
 failed=0
 # These measure time, so nothing runs beside them.
 ONLY=killed,everything,move,area build/capture_test test "$work/out" || failed=1
-ONLY=pointer,tray,lists,bubble,sound build/capture_test test "$work/beside" > "$work/beside.txt" 2>&1 &
+ONLY=pointer,tray,lists,states,bubble,sound build/capture_test test "$work/beside" > "$work/beside.txt" 2>&1 &
 beside=$!
 ONLY=still,cancel,ends,disk build/capture_test test "$work/out" "$disk" || failed=1
 wait $beside || failed=1
