@@ -10,7 +10,11 @@ enum {
     STEP = 3,
 };
 
-typedef struct { int x, y, side; float light; } Clipping; // Pixels of the screen, and how bright its middle is, of 255.
+typedef struct {
+    int x, y, side; // Pixels of the screen.
+    float light;    // How bright its middle is, of 255.
+    bool profile;   // All of a small photo, not a part of one.
+} Clipping;
 
 @implementation Crowd {
     VNDetectFaceRectanglesRequest *find;
@@ -72,7 +76,7 @@ static int bare(const uint8_t *c, int n, ptrdiff_t along, ptrdiff_t next, int mo
     size_t row = CVPixelBufferGetBytesPerRowOfPlane(screen, 0);
     for (int i = 0; i <= n; i++) {
         int along = n ? way * i / n : way / 2, over = (MIN(w, h) - side) / 2;
-        Clipping c = { (x + (w > h ? along : over)) & ~1, (y + (w > h ? over : along)) & ~1, side, 0 };
+        Clipping c = { (x + (w > h ? along : over)) & ~1, (y + (w > h ? over : along)) & ~1, side, 0, false };
         enum { N = 24 };
         double sum = 0, squares = 0;
         for (int j = 0; j < N * N; j++) {
@@ -84,6 +88,7 @@ static int bare(const uint8_t *c, int n, ptrdiff_t along, ptrdiff_t next, int mo
         if (squares / N / N < c.light * c.light * 1.01) continue;
         int kind = side <= 12 * size ? 0 : side <= 75 * size ? 1 : 2;
         if (kind == 0 && [self knows:CGRectMake(c.x, c.y, side, side)]) continue;
+        c.profile = kind == 0 && n == 0;
         [clippings[kind] appendBytes:&c length:sizeof c];
     }
 }
@@ -226,8 +231,7 @@ static void add(NSMutableData *faces, CGRect f) {
                 Clipping c = all[from + i];
                 double k = c.side / at.size.width;
                 CGRect face = CGRectMake(c.x + (b.origin.x - at.origin.x) * k, c.y + (b.origin.y - at.origin.y) * k, b.size.width * k, b.size.height * k);
-                if (LOOKS[look].kind == 0) face = CGRectUnion(face, middle(c));
-                add(faces, face);
+                add(faces, c.profile ? middle(c) : face);
             }
             for (int i = 0; i < count; i++) if (!seen[i]) [without appendBytes:&all[from + i] length:sizeof *all];
         }
