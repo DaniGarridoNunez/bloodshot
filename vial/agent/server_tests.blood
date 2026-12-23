@@ -201,6 +201,20 @@ test "words and arrows stand where they were wanted, are told, and go again" {
     }
 }
 
+test "a zoom says what it left of others, that it cannot centre a corner, and which words it cuts off" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let first = asks("zoom", "{\"from\":2,\"to\":8,\"x\":0.5,\"y\":0.5,\"seen_at\":1}")
+        assert first.starts_with("Zoomed in 2 times for 6 s.") && !std.text.contains(first, "middle")
+        let corner = asks("zoom", "{\"from\":4,\"to\":6,\"level\":3,\"x\":0.14,\"y\":0.14,\"seen_at\":1}")
+        assert corner.starts_with("Zoomed in 3 times for 2 s, in place of the zoom there, which goes on at 2–4, 6–8 s.") && std.text.contains(corner, "not in its middle")
+        assert std.text.contains(asks("annotate", "{\"from\":0,\"to\":5,\"words\":\"Far away\",\"x\":0.8,\"y\":0.8,\"seen_at\":1}"), "At second 3 a zoom cuts it off.")
+        assert !std.text.contains(asks("annotate", "{\"from\":8,\"to\":10,\"words\":\"Far away\",\"x\":0.8,\"y\":0.8,\"seen_at\":1}"), "cuts it off")
+        assert asks("zoom", "{\"from\":3.5,\"to\":7,\"level\":1}").starts_with("Took the zoom away at 3.5–7 s, which goes on at 2–3.5, 7–8 s.")
+        assert asks("zoom", "{\"from\":4,\"to\":5,\"level\":1}") == "Nothing changed. There is no zoom at 4–5 s."
+    }
+}
+
 test "a word of one's own is hidden wherever it was read" {
     provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
         put("Demo", 1)?
@@ -218,7 +232,7 @@ test "a word of one's own is hidden wherever it was read" {
         let s = Server { who: "Claude", start: 0 }
         s.open(find(.None)?)?
         s.desk[0].searched = true
-        assert s.call("hide", std.json.Cursor.new(std.bytes.of_str("{\"word\":\"acme\"}")))?.text.starts_with("Hid “acme” in 1 place. It can miss some, so watch it once.")
+        assert s.call("hide", std.json.Cursor.new(std.bytes.of_str("{\"word\":\"acme\"}")))?.text.starts_with("Hid “acme” in 1 place. It can miss some, so watch it once. That is at ")
         assert edited()?.covers.len() == 1 && edited()?.covers[0].x > 0.2
         assert s.call("hide", std.json.Cursor.new(std.bytes.of_str("{\"word\":\"Globex\"}")))?.text == "Nothing changed. “Globex” was not found. It can miss some, so watch it once."
     }

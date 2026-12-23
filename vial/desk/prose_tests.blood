@@ -241,7 +241,7 @@ test "an export that waits for the face keeps the words it was asked for with" {
         send(mut d, .Choose(.Middle(true)))
         lens.Fake.world({ mut w => w.faced.phase = lens.WORKING })
         d.tick(1.1)
-        send(mut d, .Target("/out/Demo.mp4"))
+        ship(mut d, "/out/Demo.mp4")
         send(mut d, .Prose(.Read(DICHO)))
         d.tick(1.2)
         lens.Fake.world({ mut w => { assert w.words == std.slice.to_vec(std.bytes.of_str("Esto va.")); w.words.clear(); w.faced.phase = lens.DONE } })

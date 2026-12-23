@@ -68,11 +68,12 @@ pub fn Callout.about(c: reel.Callout) -> (f32, f32) {
     match c.says { .Text(p) => (p.x, p.y), .Arrow(a) => (a.to_x, a.to_y) }
 }
 
-/// Whether it can be drawn: on the picture, and with a size that makes sense.
-fn Callout.sound(c: reel.Callout) -> bool {
-    match c.says {
-        .Text(p) => on_picture(p.x, p.y) && p.size >= MIN_TYPE && p.size <= MAX_TYPE
-        .Arrow(a) => on_picture(a.x, a.y) && on_picture(a.to_x, a.to_y)
+/// The nearest to it that can be drawn: on the picture, and with a size that makes sense.
+fn Callout.mended(c: reel.Callout) -> reel.Callout {
+    let says: reel.Remark = match c.says {
+        .Text(p) => .Text(reel.Phrase { x: on_picture(p.x), y: on_picture(p.y), size: std.f32.clamp(p.size, MIN_TYPE, MAX_TYPE), ..p.clone() })
+        .Arrow(a) => .Arrow(reel.Arrow { x: on_picture(a.x), y: on_picture(a.y), to_x: on_picture(a.to_x), to_y: on_picture(a.to_y) })
     }
+    reel.Callout { says, ..c.clone() }
 }
-priv fn on_picture(x: f32, y: f32) -> bool { x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0 }
+priv fn on_picture(at: f32) -> f32 { std.f32.clamp(at, 0.0, 1.0) }

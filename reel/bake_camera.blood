@@ -84,6 +84,14 @@ priv fn shrunk(b: Bubble, size: f64) -> Rect {
     }
 }
 
+/// The bubble at its full size, in shares of the canvas. Nothing without a camera.
+priv fn bubble_at_rest(take: reel.Take, e: reel.Edit) -> Rect {
+    if !e.camera.show || take.cam_w == 0 { return Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    let b = bubble_of(take, e)
+    let r = shrunk(b, 1.0)
+    Rect { x: r.x / b.wide, w: r.w / b.wide, ..r }
+}
+
 priv fn fill_camera(take: reel.Take, events: [reel.Event], e: reel.Edit, mut r: Reel) {
     let b = bubble_of(take, e)
     let sizes = bubble_sizes(e, r)

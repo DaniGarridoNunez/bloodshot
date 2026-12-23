@@ -140,6 +140,23 @@ test "a look and a colour are one press each, and reach the video" {
     }
 }
 
+test "a copied picture and an export have the light that was chosen right before" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        send(mut d, .Prose(.Lit(.None)))
+        d.tick(d.now + 0.1)
+        send(mut d, .Prose(.Lit(.Some(0xFF453A))))
+        send(mut d, .CopyPicture)
+        lens.Fake.world({ mut w => {
+            assert w.calls[w.calls.len() - 1].starts_with("still ")
+            assert w.lettering is .Some(s) && s.rgb == 0xFF453A && !w.beats.is_empty()
+        } })
+        send(mut d, .Prose(.Lit(.Some(0x32D74B))))
+        send(mut d, .Ship(.Start))
+        lens.Fake.world({ mut w => assert w.calls.any({ c => c.starts_with("export ") }) && (w.lettering is .Some(s) && s.rgb == 0x32D74B) })
+    }
+}
+
 test "a tall video has large captions until somebody chooses others" {
     provide { lens.Host.Memory } {
         let d = captioned()
@@ -150,6 +167,27 @@ test "a tall video has large captions until somebody chooses others" {
         assert d.edit.lettering.letters == .Plate
         send(mut d, .Prose(.Letters(.Bold)))
         assert d.edit.lettering.letters == .Auto
+    }
+}
+
+/// Every caption, one after the other.
+priv fn shown_words() -> str needs { lens.Fake } {
+    let all = ""
+    lens.Fake.world({ mut w => all = std.text.from_utf8_lossy(w.words) })
+    all
+}
+
+test "a crop that makes the video narrower breaks the captions anew" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        d.edit.lettering.letters = .Plate
+        d.edit.lettering.size = reel.MAX_LETTERS
+        d.tick(4.0)
+        let wide = shown_words()
+        // Still wider than high, so the letters are as large as before.
+        d.edit.crop = reel.Crop { x: 0.1, w: 0.65 }
+        d.tick(5.0)
+        assert shown_words() != wide && d.edit.lettering.letters == .Plate
     }
 }
 

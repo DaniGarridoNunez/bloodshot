@@ -29,6 +29,8 @@ pub struct World {
     /// host is still listening.
     pub loud: [Vec<f32>; 2] = [[], []]
     pub job: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
+    /// What `stilled` answers. `still` sets it to `WORKING`.
+    pub stilled: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `matte` answers.
     pub matte: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `faces` hands out, and what `faced` answers.
@@ -73,6 +75,8 @@ pub struct World {
     pub exported: Vec<u8> = []
     /// An export that is stopped keeps running until the test ends it, as a slow one does.
     pub clings: bool = false
+    /// A picture is made until the test says in `stilled` that it is there.
+    pub slow: bool = false
 }
 
 pub service Fake {
@@ -268,8 +272,8 @@ pub layer Host.Memory: Host, Fake {
         for n in long { widest = std.num.max<u32>(widest, n) }
         lens.Block { w: widest.to_f32() / 2.0 + 1.0, h: (row + 1).to_f32() + 0.5, step: 1.0, carets: all.len().to_u32() }
     }
-    fn play(on: bool) {
-        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $on"); w.play.playing = if on { 1 } else { 0 } })
+    fn play(rate: f32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $rate"); w.play.playing = if rate != 0.0 { 1 } else { 0 } })
     }
     fn seek(at: f64) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("seek $at"); w.play.at = at })
@@ -301,14 +305,15 @@ pub layer Host.Memory: Host, Fake {
         !all.is_empty()
     }
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { false }
-    fn export(e: lens.Export, path: str) -> bool {
-        std.sync.Shared.with_mutex<World, bool>(mac, { mut w =>
-            if w.job.phase == WORKING { w.error = "The last export is still being cancelled. Try again in a moment."; return false }
-            w.calls.push("export ${e.w}x${e.h}@${e.fps} $path")
+    fn export(e: lens.Export, bench: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w =>
+            w.calls.push("export ${e.w}x${e.h}@${e.fps} $bench")
             w.exported = w.words.clone()
             w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 }
-            true
         })
+    }
+    fn export_to(path: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_to $path") })
     }
     fn export_cancel() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_cancel"); if !w.clings { w.job.phase = IDLE } })
@@ -316,7 +321,15 @@ pub layer Host.Memory: Host, Fake {
     fn job(mut out: lens.Job) {
         out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.job })
     }
-    fn still(at: f64, w: u32, h: u32, path: str) -> bool { false }
+    fn still(at: f64, w: u32, h: u32, path: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("still ${w}x$h at $at $path"); world.stilled.phase = if world.slow { WORKING } else { DONE } })
+    }
+    fn stilled(mut out: lens.Job) {
+        out = std.sync.Shared.with_mutex<World, lens.Job>(mac, { mut w => w.stilled })
+    }
+    fn poster(at: f64, w: u32, h: u32, dir: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("poster ${w}x$h at $at $dir") })
+    }
     fn hear(dir: str, language: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("hear $dir $language"); w.heard = lens.Heard { phase: LISTENING, progress: 0.0 } })
     }

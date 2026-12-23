@@ -31,6 +31,7 @@ fn draw_stage(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             match ev.kind {
                 .Down { button: .Left, clicks: 2 } => .Send(.Rewrite(.Some((x, y))))
                 .Down { button: .Left, .. } => .Send(.Stage { touch: .Down, x, y })
+                .Down { button: .Right, .. } => .Send(.AboutPicture(ev.rect.x + ev.x, ev.rect.y + ev.y))
                 .Move => .Send(.Stage { touch: .Move, x, y })
                 .Up { .. } => .Send(.Stage { touch: .Up, x, y })
                 .Leave => .Send(.Stage { touch: .Leave, x, y })

@@ -17,6 +17,13 @@ fn send(mut d: vial.desk.Desk, move m: vial.desk.Msg) needs { lens.Host } {
     d.update(move m, mut c)
 }
 
+/// Presses Export and answers the panel.
+fn ship(mut d: vial.desk.Desk, path: str) needs { lens.Host } {
+    send(mut d, .Ship(.Start))
+    d.wishes.retain({ w => !(w is .SaveAs(_)) })
+    send(mut d, .Target(path.clone()))
+}
+
 /// Presses at one output second of a lane, moves to another in steps and lets go.
 priv fn drag(mut d: vial.desk.Desk, lane: vial.desk.Lane, from: f64, to: f64) needs { lens.Host } {
     let y = d.lane_y(lane) + 5.0
@@ -435,10 +442,62 @@ test "an export runs while editing goes on, and ends with the file" {
     }
 }
 
+test "the export runs while the panel asks where it goes" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.file = "Demo"
+        d.bench = "/bench"
+        send(mut d, .Ship(.Open(true)))
+        send(mut d, .Ship(.Start))
+        assert d.wishes.len() == 1 && d.wishes[0] is .SaveAs(name) && name == "Demo.mp4"
+        lens.Fake.world({ mut w => { assert w.calls.contains("export 1728x1080@60 /bench") && !w.calls.any({ c => c.starts_with("export_to") }); w.job = lens.Job { bytes: 0, phase: lens.FINISHING, progress: 1.0 } } })
+        d.tick(2.0)
+        assert d.ship.phase is .Working && d.waits() is .None
+        send(mut d, .Target("/out/Mine.mp4"))
+        // Somebody chose another disk.
+        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "export_to /out/Mine.mp4"; w.job.progress = 0.4 } })
+        d.tick(2.1)
+        assert d.waits() is .Some(w) && w.0 == "Copying it over" && w.1 == 0.4
+        lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 7 } })
+        d.tick(2.2)
+        assert d.ship.phase == .Done { path: "/out/Mine.mp4", bytes: 7, copied: false } && d.waits() is .None
+    }
+}
+
+test "Cancel in the panel stops the export and goes back to the choices" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Ship(.Open(true)))
+        send(mut d, .Ship(.Start))
+        send(mut d, .Target(""))
+        assert d.ship.phase is .Ready && d.ship.open
+        lens.Fake.world({ mut w => { assert w.job.phase == lens.IDLE && !w.calls.any({ c => c.starts_with("export_to") }) } })
+        // Cancel in the panel for the captions has nothing to stop.
+        ship(mut d, "/out/Demo.mp4")
+        send(mut d, .Prose(.Srt))
+        send(mut d, .Target(""))
+        assert d.ship.phase is .Working && d.ship.path == "/out/Demo.mp4"
+    }
+}
+
+test "an export that fails while the panel is open says why, whatever the panel answers" {
+    provide { lens.Host.Memory } {
+        for answer in ["", "/out/Demo.mp4"] {
+            let d = desk()
+            send(mut d, .Ship(.Start))
+            lens.Fake.world({ mut w => { w.job.phase = lens.FAILED; w.error = "The disk is full." } })
+            d.tick(2.0)
+            send(mut d, .Target(answer.clone()))
+            assert d.ship.phase == .Failed("The disk is full.") && d.ship.open
+            lens.Fake.world({ mut w => w.job.phase = lens.IDLE })
+        }
+    }
+}
+
 test "a failed export says why" {
     provide { lens.Host.Memory } {
         let d = desk()
-        send(mut d, .Target("/out/Demo.mp4"))
+        ship(mut d, "/out/Demo.mp4")
         lens.Fake.world({ mut w => { w.job.phase = lens.FAILED; w.error = "The disk is full." } })
         d.tick(2.0)
         assert d.ship.phase == .Failed("The disk is full.")
@@ -448,7 +507,7 @@ test "a failed export says why" {
 test "closing asks once while an export runs" {
     provide { lens.Host.Memory } {
         let d = desk()
-        send(mut d, .Target("/out/Demo.mp4"))
+        ship(mut d, "/out/Demo.mp4")
         send(mut d, .Close)
         assert d.wishes.len() == 0
         // Escape takes the question back, so the next time it is asked again.
@@ -467,7 +526,7 @@ test "the recording is let go only when the export that was stopped has let go o
         for stopped_before in [false, true] {
             let d = desk()
             lens.Fake.world({ mut w => { w.clings = true; w.job.phase = lens.IDLE } })
-            send(mut d, .Target("/out/Demo.mp4"))
+            ship(mut d, "/out/Demo.mp4")
             if stopped_before { send(mut d, .Ship(.Cancel)) } else { send(mut d, .Close) }
             send(mut d, .Close)
             d.tick(2.0)
@@ -480,14 +539,17 @@ test "the recording is let go only when the export that was stopped has let go o
     }
 }
 
-test "an export that is refused is not taken for the one that runs" {
+test "an export right after a cancelled one begins, however long that one takes to end" {
     provide { lens.Host.Memory } {
         let d = desk()
-        lens.Fake.world({ mut w => w.job.phase = lens.WORKING })
-        send(mut d, .Target("/out/Mine.mp4"))
-        lens.Fake.world({ mut w => w.job.phase = lens.DONE })
+        ship(mut d, "/out/Mine.mp4")
+        lens.Fake.world({ mut w => w.clings = true })
+        send(mut d, .Ship(.Cancel))
+        ship(mut d, "/out/Mine.mp4")
+        assert d.ship.phase is .Working
+        lens.Fake.world({ mut w => { assert w.calls.count({ c => c.starts_with("export ") }) == 2; w.job.phase = lens.DONE } })
         d.tick(2.0)
-        assert d.ship.phase == .Failed("The last export is still being cancelled. Try again in a moment.")
+        assert d.ship.phase is .Done { .. }
     }
 }
 
@@ -668,11 +730,115 @@ test "a video that plays its own sound is not a pause, unless it is muted" {
     }
 }
 
+/// What the last of these keys left the player doing.
+priv fn press(mut d: vial.desk.Desk, list: [f32]) -> str needs { lens.Host, lens.Fake } {
+    for way in list { send(mut d, .Stroke(std.Box.new(if way == 0.0 { vial.desk.Msg.Play } else { vial.desk.Msg.Wind(way) }))) }
+    let last = ""
+    lens.Fake.world({ mut w => for c in w.calls { if c.starts_with("play ") { last = c.clone() } } })
+    last
+}
+
+test "J, K and L play backwards, stop and play, faster each time" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.seek(30.0)
+        assert press(mut d, [1.0]) == "play 1.0" && !d.winding()
+        assert press(mut d, [1.0]) == "play 2.0" && press(mut d, [1.0]) == "play 4.0" && press(mut d, [1.0]) == "play 8.0" && press(mut d, [1.0]) == "play 8.0"
+        assert press(mut d, [-1.0]) == "play -1.0" && press(mut d, [-1.0]) == "play -2.0" && d.playing
+        assert press(mut d, [0.0]) == "play 0.0" && !d.playing
+        assert press(mut d, [0.0]) == "play 1.0" && d.playing
+        // Playing that came to its end starts anew, at its own speed.
+        press(mut d, [1.0, 1.0])
+        lens.Fake.world({ mut w => w.play = lens.Play { at: 60.0, playing: 0, ready: 1 } })
+        d.tick(2.0)
+        assert !d.playing && press(mut d, [1.0]) == "play 1.0" && d.at == 0.0
+    }
+}
+
+test "anything else that is done ends winding, and plain playing goes on" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.seek(30.0)
+        press(mut d, [1.0, 1.0])
+        send(mut d, .Pan(10.0))
+        assert d.winding()
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.AddZoom)))
+        assert !d.playing && d.edit.zooms.len() == 2
+        press(mut d, [-1.0])
+        send(mut d, .Line { touch: .Move, x: 200.0, y: 40.0 })
+        assert d.winding()
+        send(mut d, .Line { touch: .Down, x: 200.0, y: 40.0 })
+        assert !d.playing
+        send(mut d, .Line { touch: .Up, x: 200.0, y: 40.0 })
+        assert !d.playing
+        press(mut d, [-1.0])
+        for touch in [vial.desk.Touch.Down, .Up] { send(mut d, .Stage { touch, x: 0.3, y: 0.3 }) }
+        assert !d.playing
+        press(mut d, [0.0])
+        send(mut d, .AddZoom)
+        assert d.playing
+    }
+}
+
+test "the picture at the playhead goes to the clipboard, as large as the recording" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => w.slow = true })
+        d.bench = "/bench"
+        d.live = true
+        d.seek(3.0)
+        send(mut d, .AboutPicture(200.0, 100.0))
+        assert d.menu is .Some(_) && d.on_picture
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.CopyPicture)))
+        assert d.menu is .None
+        lens.Fake.world({ mut w => assert w.calls[w.calls.len() - 1] == "still 2880x1800 at 3.0 /bench.png" })
+        d.tick(2.0)
+        assert d.wishes.len() == 0 && d.note is .None
+        // Once more in between does nothing.
+        send(mut d, .CopyPicture)
+        lens.Fake.world({ mut w => { assert w.calls.count({ c => c.starts_with("still ") }) == 1; w.stilled.phase = lens.DONE } })
+        d.tick(2.1)
+        assert d.wishes.len() == 1 && (d.wishes[0] is .CopyPicture(p) && p == "/bench.png")
+        send(mut d, .PictureCopied(true))
+        assert d.note is .Some(n) && n.text == "The picture is on the clipboard."
+    }
+}
+
+test "a picture is saved where the panel says, and nowhere after Cancel" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .SavePicture)
+        assert d.wishes.len() == 1 && (d.wishes[0] is .SaveAs(p) && p.ends_with(".png"))
+        send(mut d, .Target(""))
+        lens.Fake.world({ mut w => assert !w.calls.any({ c => c.starts_with("still ") || c.starts_with("export") }) })
+        send(mut d, .SavePicture)
+        send(mut d, .Target("/out/Mine.png"))
+        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "still 2880x1800 at 0.0 /out/Mine.png"; w.stilled.phase = lens.FAILED; w.error = "“Mine.png” could not be saved in “out”." } })
+        d.tick(2.0)
+        assert d.note is .Some(n) && n.text == "“Mine.png” could not be saved in “out”."
+    }
+}
+
+test "the Finder gets a picture from the middle, where nothing is magnified" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.sit()
+        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "poster 1920x1200 at 30.0 /t.vial"; w.calls.clear() } })
+        send(mut d, .Choose(.Aspect(.Wide)))
+        d.edit.zooms = [reel.Zoom { at: reel.Span { a: 10.0, b: 40.0 } }]
+        d.sit()
+        lens.Fake.world({ mut w => {
+            let at = std.num.parse_f64(std.text.split_whitespace(w.calls[w.calls.len() - 1])[3]) ?? 0.0
+            assert at > 40.0 && at < 43.0
+        } })
+    }
+}
+
 test "a tall video is measured on its narrow side" {
     provide { lens.Host.Memory } {
         let d = desk()
         send(mut d, .Choose(.Aspect(.Tall)))
-        assert d.pixels() == (1080, 1920)
+        assert d.pixels(1080) == (1080, 1920)
     }
 }
 
@@ -1028,7 +1194,7 @@ test "the last cover or label that goes away is gone for the host too" {
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
         send(mut d, .Choose(.ShowKeys(true)))
         // An export takes along what no tick has shown yet.
-        send(mut d, .Target("/out/A.mp4"))
+        ship(mut d, "/out/A.mp4")
         lens.Fake.world({ mut w => { assert w.veils.len() == 1 && w.labels.len() == 1; w.job.phase = lens.IDLE } })
         send(mut d, .Delete)
         send(mut d, .Choose(.ShowKeys(false)))
@@ -1250,7 +1416,7 @@ test "a drag changes the picture under the playhead at once, and all of the vide
 test "a finished file is offered for the video it shows, and for no other" {
     provide { lens.Host.Memory } {
         let d = seen()
-        send(mut d, .Target("/out/Before.mp4"))
+        ship(mut d, "/out/Before.mp4")
         lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
         d.tick(2.0)
         assert d.ship.open && d.next() is .Reveal
@@ -1262,20 +1428,22 @@ test "a finished file is offered for the video it shows, and for no other" {
         d.wishes.clear()
         send(mut d, .Ship(.Share))
         assert d.wishes.is_empty()
-        // It would copy a new one.
-        send(mut d, .Ship(.Copy))
-        assert d.wishes.len() == 1 && d.wishes[0] is .Place(_)
         send(mut d, .Undo)
         assert d.next() is .Reveal
         send(mut d, .Ship(.Share))
         assert d.wishes[d.wishes.len() - 1] is .Share(p) && p == "/out/Before.mp4"
+        // Copy makes a new one.
+        send(mut d, .Redo)
+        d.wishes.clear()
+        send(mut d, .Ship(.Copy))
+        assert d.wishes.len() == 1 && d.wishes[0] is .Place(_)
     }
 }
 
 test "an export that a change overtook says so, and is not handed out" {
     provide { lens.Host.Memory } {
         let d = desk()
-        send(mut d, .Target("/out/Demo.mp4"))
+        ship(mut d, "/out/Demo.mp4")
         send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
         lens.Fake.world({ mut w => w.job.phase = lens.DONE })
         d.tick(2.0)
@@ -1451,7 +1619,7 @@ test "an export waits for the face, says so, and shows the video as it was" {
             d.tick(1.1)
             d.tick(2.0)
             lens.Fake.world({ mut w => w.calls.clear() })
-            send(mut d, .Target("/out/Demo.mp4"))
+            ship(mut d, "/out/Demo.mp4")
             d.tick(2.1)
             assert d.ship.phase is .Working
             assert d.waits() is .Some(w) && w.0 == "Finding your face" && w.1 > 0.1 && w.1 < 0.2
@@ -1478,7 +1646,7 @@ test "an export that waits for the face can be stopped" {
         d.tick(1.1)
         face_at(0.7, 10.0, lens.WORKING)
         d.tick(2.0)
-        send(mut d, .Target("/out/Demo.mp4"))
+        ship(mut d, "/out/Demo.mp4")
         send(mut d, .Ship(.Cancel))
         face_at(0.7, 60.0, lens.DONE)
         d.tick(3.0)
@@ -1936,6 +2104,24 @@ test "clicks are heard once somebody wants them, and never without the pointer" 
         assert heard(mut d).is_empty()
         send(mut d, .Undo)
         assert heard(mut d) == [20.0]
+    }
+}
+
+test "a window that goes on with another recording gets rid of every picture of the last one" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let all = [ui.ImageId.external(ui.ExternalSlot.new(k) ?? return) for k in 3u32..8u32]
+        d.uploaded(0, all[0])
+        d.uploaded(0, all[1])
+        d.uploaded(SWATCH, all[2])
+        d.uploaded(PORTRAIT, all[3])
+        d.pictures.push(vial.desk.Picture { path: "/a.png" })
+        d.uploaded(PICTURE + 1, all[4])
+        let next = desk()
+        for id in d.images() { next.spend(id) }
+        next.tick(next.now + 1.0)
+        let gone = next.rubbish()
+        assert gone.len() == 5 && all.all({ id => gone.contains(id) })
     }
 }
 

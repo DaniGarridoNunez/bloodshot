@@ -295,6 +295,20 @@ test "a click with P points there from where there is more room" {
     }
 }
 
+test "in a narrow recording an arrow of a click still starts on the picture" {
+    provide { lens.Host.Memory } {
+        let take = reel.Take { w: 300, h: 1000, ..take_of() }
+        let d = vial.desk.Desk.open("/t.vial", take, [], reel.Edit.fresh(take, []))
+        d.tick(1.0)
+        d.tick(1.1)
+        send(mut d, .Mark(.Arrow))
+        tap(mut d, 0.5, 0.5)
+        let a = arrow(d, 0)
+        assert near(a[2], 0.5) && a[0] >= 0.0 && a[0] < 0.1 && a[1] > 0.2 && a[1] < 0.4
+        assert reel.Edit.decode(d.edit.encode())? == d.edit
+    }
+}
+
 test "in a zoom they stay on what they point at, and a new one is as large to the eye" {
     provide { lens.Host.Memory } {
         let d = seen()

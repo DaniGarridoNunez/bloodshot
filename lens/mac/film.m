@@ -158,7 +158,7 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
 
 @end
 
-enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
+enum { MOST_IN_FLIGHT = 8 };
 
 static void end(VTDecompressionSessionRef vt) {
     VTDecompressionSessionWaitForAsynchronousFrames(vt);
@@ -232,10 +232,15 @@ static void end(VTDecompressionSessionRef vt) {
     return p;
 }
 
-- (Still *)nearest:(uint32_t)at {
+- (Still *)nearest:(uint32_t)at side:(int)side {
     pthread_mutex_lock(&lock);
-    Still *best = last;
-    for (int i = 0; i < MOST_WANTED; i++) if (held[i] && llabs((int64_t)held[i]->at - at) < llabs((int64_t)best->at - at)) best = held[i];
+    Still *best = nil;
+    int64_t least = INT64_MAX;
+    for (int i = -1; i < MOST_WANTED; i++) {
+        Still *p = i < 0 ? last : held[i];
+        int64_t off = p ? (int64_t)p->at - at : 0;
+        if (p && off * side >= 0 && llabs(off) < least) best = p, least = llabs(off);
+    }
     pthread_mutex_unlock(&lock);
     return best;
 }

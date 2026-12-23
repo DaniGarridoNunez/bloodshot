@@ -353,9 +353,16 @@ static uint32_t lay(const Cut *cuts, size_t n, uint32_t fps, float volume, void 
 
 static const uint8_t *bytes(NSString *s) { return (const uint8_t *)s.UTF8String; }
 
+static bool write_still(double t, uint32_t w, uint32_t h, NSString *file) {
+    lens_still(t, w, h, bytes(file), strlen(file.UTF8String));
+    __block Job j;
+    spin(20, ^bool { lens_stilled(&j); return j.phase != WORKING; });
+    return j.phase == DONE;
+}
+
 static Pixels still(double t, uint32_t w, uint32_t h) {
     NSString *file = in_folder(@"still.png");
-    if (!lens_still(t, w, h, bytes(file), strlen(file.UTF8String))) { printf("no still at %.3f: %s\n", t, last_error().UTF8String); exit(2); }
+    if (!write_still(t, w, h, file)) { printf("no still at %.3f: %s\n", t, last_error().UTF8String); exit(2); }
     return pixels_load(file, 0);
 }
 
@@ -388,8 +395,16 @@ static void open_take(void) {
     lens_open(bytes(take_folder), strlen(take_folder.UTF8String), 2, CAM_START, true, true);
 }
 
+static NSString *bench_dir(void) { return [folder stringByAppendingString:@"-bench/.export"]; }
+static bool on_bench(void) { return [NSFileManager.defaultManager fileExistsAtPath:bench_dir()]; }
+
+static void begin_export(const Export *e, NSString *path) {
+    lens_export(e, bytes(bench_dir()), strlen(bench_dir().UTF8String));
+    if (path) lens_export_to(bytes(path), strlen(path.UTF8String));
+}
+
 static void export_to(NSString *path, Export e, Job *last) {
-    lens_export(&e, bytes(path), strlen(path.UTF8String));
+    begin_export(&e, path);
     __block float before = 0;
     __block bool forward = true;
     __block Job j;
@@ -1210,6 +1225,55 @@ static void playing(void) {
     check(slowest < 0.008, @"no preview call holds the main thread for more than %.1f ms", slowest * 1000);
 }
 
+// Faster, and backwards. Each picture tells which one it is.
+static void winding(void) {
+    Style s = bare();
+    lens_style(&s);
+    lay(&(Cut) { 0, 11, 1 }, 1, 60, 1, NULL);
+    const float rates[] = { 2, 4, 8, -1, -2, -4, -8 };
+    for (int i = 0; i < 7; i++) {
+        double rate = rates[i], from = rate > 0 ? 0.5 : 10.5;
+        lens_seek(from);
+        free(keep_newest(1280, 800).at);
+        lens_play(1);
+        spin(0.3, NULL);
+        lens_play(rate);
+        Play p;
+        lens_player(&p);
+        double start = clock_now(), at0 = p.at, worst = 0;
+        int shown = 0, wrong = 0, last = -1;
+        while (lens_player(&p), p.playing && clock_now() - start < 1) {
+            uint64_t b = lens_preview(1280, 800);
+            if (b) {
+                Pixels q = pixels_copy((CVPixelBufferRef)b);
+                int n = number_in(q);
+                free(q.at);
+                wrong += last >= 0 && (n - last) * rate < 0;
+                worst = fmax(worst, fabs(n / (double)FPS - p.at) / fabs(rate));
+                last = n;
+                shown++;
+            }
+            spin(0.004, NULL);
+        }
+        double wall = clock_now() - start;
+        check(fabs((p.at - at0) / wall - rate) < 0.05 * fabs(rate) && shown > 0.9 * 60 * wall && wrong == 0 && worst < 0.2,
+              @"at %gx it runs %.2f s a second, shows %.0f pictures, %d in the wrong order, and is %.0f ms behind at most", rate, (p.at - at0) / wall, shown / wall, wrong, worst * 1000);
+        if (i == 0) check(caught.rate == 0, @"without a sound");
+        lens_play(0);
+    }
+    lens_seek(0.5);
+    lens_play(-4);
+    Play p;
+    bool ends = spin(1, ^bool { Play q; lens_player(&q); return !q.playing; });
+    lens_player(&p);
+    check(ends && p.at == 0, @"backwards ends at the start (%.3f)", p.at);
+    lens_seek(10.5);
+    lens_play(8);
+    ends = spin(1, ^bool { Play q; lens_player(&q); return !q.playing; });
+    lens_player(&p);
+    check(ends && p.at == 11, @"forwards ends at the end (%.3f)", p.at);
+}
+
 static double nearest(NSArray<NSNumber *> *list, double t) {
     double best = INFINITY;
     for (NSNumber *n in list) best = fmin(best, fabs(n.doubleValue - t));
@@ -1336,7 +1400,7 @@ static void trouble(void) {
     for (uint32_t codec = HEVC; codec <= GIF; codec += 3) {
         NSString *path = in_folder(@"cancelled.mp4");
         Export e = { 3840, 2160, 60, codec, 1 };
-        lens_export(&e, bytes(path), strlen(path.UTF8String));
+        begin_export(&e, path);
         spin(20, ^bool { Job j; lens_job(&j); return j.progress > 0.02; });
         // Vial may be killed at any moment, and nobody would find what it left.
         check([listing() isEqual:before], @"while it is being made nothing lies beside it");
@@ -1346,15 +1410,19 @@ static void trouble(void) {
         double took = clock_now() - t0;
         NSMutableArray *left = [listing() mutableCopy];
         [left removeObjectsInArray:before];
-        check(took < 0.5 && left.count == 0, @"a cancelled %s is gone in %.0f ms and leaves nothing%@", codec == GIF ? "GIF" : "film", took * 1000, [left componentsJoinedByString:@", "]);
+        check(took < 0.5 && left.count == 0 && !on_bench(), @"a cancelled %s is gone in %.0f ms and leaves nothing%@", codec == GIF ? "GIF" : "film", took * 1000, [left componentsJoinedByString:@", "]);
     }
     Job j;
     // The film is still being taken apart when the next one is asked for.
-    lens_export(&(Export) { 3840, 2160, 60, HEVC, 1 }, bytes(in_folder(@"cancelled.mp4")), strlen(in_folder(@"cancelled.mp4").UTF8String));
+    begin_export(&(Export) { 3840, 2160, 60, HEVC, 1 }, in_folder(@"cancelled.mp4"));
     spin(20, ^bool { Job k; lens_job(&k); return k.progress > 0.02; });
     lens_export_cancel();
-    export_to(in_folder(@"again.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
-    check(j.phase == DONE, @"an export right after a cancelled one is made %@", last_error());
+    double asked = clock_now();
+    begin_export(&(Export) { 640, 400, 60, HEVC, 0.5f }, in_folder(@"again.mp4"));
+    asked = clock_now() - asked;
+    spin(60, ^bool { Job k; lens_job(&k); return k.phase == DONE || k.phase == FAILED; });
+    lens_job(&j);
+    check(j.phase == DONE && asked < 0.02, @"an export right after a cancelled one is made, and asking for it takes %.1f ms %@", asked * 1000, last_error());
     Cut blink = { 1, 1.01, 1 };
     lay(&blink, 1, 60, 1, NULL);
     for (uint32_t codec = HEVC; codec <= GIF; codec += 3) {
@@ -1459,7 +1527,7 @@ static void edges(void) {
     // An export goes on when its take is closed and another one opened.
     [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
     lay(edited, 3, 60, 1, NULL);
-    lens_export(&small, bytes(path), strlen(path.UTF8String));
+    begin_export(&small, path);
     spin(10, ^bool { Job k; lens_job(&k); return k.progress > 0.1; });
     lens_close();
     open_take();
@@ -1473,7 +1541,7 @@ static void edges(void) {
 
     // The last moment to change one's mind is while the file is being closed.
     [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
-    lens_export(&(Export) { 1280, 800, 60, H264, 1 }, bytes(path), strlen(path.UTF8String));
+    begin_export(&(Export) { 1280, 800, 60, H264, 1 }, path);
     while (lens_job(&j), j.phase == WORKING) usleep(200);
     bool caught = j.phase == FINISHING;
     lens_export_cancel();
@@ -1640,6 +1708,8 @@ static void unplugged(void) {
 #include "join_test.h"
 #include "adopt_test.h"
 #include "song_test.h"
+#include "late_test.h"
+#include "still_test.h"
 #include "click_test.h"
 
 #include "callout_test.h"
@@ -1656,11 +1726,13 @@ static const Group groups[] = {
     { @"loupe", { loupe } },
     { @"crop", { cropped, uncropped, straight } },
     { @"text", { texts } },
-    { @"caption", { followed, scripts, placed, together } },
+    { @"caption", { followed, scripts, placed, steady, together } },
     { @"callout", { words_stand, words_set, words_read, callouts_come, arrows_point } },
-    { @"play", { preview, playing, strip_and_wave, search_beside } },
+    { @"play", { preview, playing, winding, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
+    { @"late", { late, other_disk } },
+    { @"still", { posters, one_moment } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
     { @"song", { under_a_voice, over_and_over, no_song, clicks_heard } },
@@ -1704,6 +1776,7 @@ int main(int argc, char **argv) {
             printf("%s: %s, %d of %d checks passed\n", failures ? "FAIL" : "PASS", argv[1], checks - failures, checks);
         }
         [NSFileManager.defaultManager removeItemAtPath:folder error:NULL];
+        [NSFileManager.defaultManager removeItemAtPath:bench_dir().stringByDeletingLastPathComponent error:NULL];
         return failures ? 1 : 0;
     }
 }

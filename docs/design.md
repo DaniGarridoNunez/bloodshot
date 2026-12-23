@@ -45,14 +45,23 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `music-<n>.*` | `lens` | A copy of the song under the video, as it came. `Edit.music` says which. The others are deleted when the editor closes |
 | `mask.mov` | `lens` | Where the person is in each picture of `camera.mov`, light on dark, once the background was blurred or removed |
 | `faces.bin` | `lens` | Where the face is in `camera.mov`, five `reel.Face` a second |
+| `QuickLook/Thumbnail.jpg`, `QuickLook/Preview.jpg` | `lens` | A moment of the finished video, for the Finder and its space bar. Made each time the editor closes |
 
 A recording is whole once it has a `take.json`, and `events.part` and `draft.json` are gone then. If Vial dies
 before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
 picture, which is on disk to the last whole second.
 
-The last three are made from the recording and may be deleted: they are made again when they are needed.
+`voice.m4a`, `mask.mov`, `faces.bin` and `QuickLook/` are made from the recording and may be deleted: they are made
+again when they are needed.
+
+The Finder needs both pictures, the small one for its lists and the large one for the space bar, and nothing in the
+bundle of the app. They come from the middle of the video, or from the nearest moment at which nothing is magnified, so
+that the backdrop shows. What is covered in the video is covered in them. They are written after the editor is gone,
+and Vial waits up to 3 s for them when it quits.
 
 `~/Movies/Vial/Exports/` holds the videos made for "Copy video", which asks nobody where to put them.
+`~/Movies/Vial/.export/` is where every export is made, and `.export.png` a picture for the clipboard. What a
+crash left there goes at the next launch.
 
 A take is never changed after recording stops, except that another one can come behind it (see "Several
 recordings in one"). All editing lives in `edit.json`. A field that is added later has a default, so an
@@ -486,7 +495,7 @@ bottom, and make way for a caption that is there too.
 - A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
 - A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The dashed
-  rectangle opens a menu with Hide, Light up, Magnify, "Find secrets" and "Find faces". H, L, M and ⌘F do the
+  rectangle opens a menu with Hide, Light up, Magnify, "Find secrets" and "Find faces". H, U, M and ⌘F do the
   first four. Doing anything else ends the wait for the drag.
 - "Find secrets" and "Find faces" also stand beside the hint that H shows, and in the inspector of a cover. They are
   two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
@@ -543,6 +552,12 @@ bottom, and make way for a caption that is there too.
 - A right click on the timeline goes there, selects and offers a menu. Every row is a shortcut, so
   the menu teaches them and offers nothing of its own. The song on the page for sound has one too, to
   put another in its place at the same level.
+- A right click on the picture offers to copy or to save it: the moment at the playhead as the finished video shows
+  it, a PNG as large as the recording.
+- J, K and L play backwards, pause and play. J and L double the speed with each press, up to 8 times. Beyond the
+  normal speed there is no sound, and any other key or a click stops. Scrolling the timeline does not.
+- The export begins when Export is pressed, behind the save panel, whose answer only says where the file goes.
+  Cancel leaves nothing. An older file of that name stays until the new one is whole.
 - Nothing behind an overlay hears a key. A panel or menu that wants the shortcuts declares them itself.
 - A click on a zoom or a camera scene goes to the pointer, but no earlier than its first second, in
   which it is still on its way in.
@@ -552,6 +567,10 @@ What a key or a click changes is there at once. Pages do not fade, because the e
 them reads as a blink. Only what was moved glides: clips and blocks that close up, the pill under a tab, and
 Export, which grows into its panel, shrinks into its ring and opens again with the file.
 
+- At another speed the pictures shown are always the same ones, every second at 2x. A film can only be decoded
+  forwards from a key frame, so on the way back they are asked for in stretches of 16, the latest first, and one run
+  of the decoder makes a stretch. At -8x only the first half after each key frame is shown. In 4K an M4 Pro
+  that also had other work showed 57 to 60 pictures a second from 1x to 8x and at -2x, 53 at -4x and 33 at -8x.
 - A jump shows the key frame before that moment first, with the zoom and the pointer of the moment itself. The
   exact picture can lean on a second of pictures and follows when they are decoded.
 - The shaders are read while the files of a recording are closed, so that the editor has its picture 0.33 s
@@ -643,7 +662,7 @@ they take the path a real click takes and never move the real pointer.
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them. One a turn, so a row of them shows what a person saw |
 | `open <folder.vial>` | Opens a recording in the editor, or a movie as one |
 | `size <window> <w> <h>` | Resizes the window |
-| `target <file>` | Starts the export into that file, as the save panel's answer does |
+| `target <file>` | What the save panel answers, without a file for Cancel. Presses Export first when no panel is open |
 | `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
 | `add <folder.vial>` | Adds that recording or movie behind the open one, as the open panel's answer does |
 | `music <file>` | Puts that song under the video, as the open panel's answer does |
