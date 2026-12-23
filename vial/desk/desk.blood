@@ -475,6 +475,10 @@ priv fn Desk.wind(mut d: vial.desk.Desk, way: f32) needs { lens.Host } {
     d.run(if d.playing && d.rate * way > 0.0 { std.num.clamp<f32>(d.rate * 2.0, -8.0, 8.0) } else { way })
 }
 fn Desk.winding(d: vial.desk.Desk) -> bool { d.playing && d.rate != 1.0 }
+/// How fast it winds, and which way.
+fn Desk.pace(d: vial.desk.Desk) -> Option<str> {
+    if d.winding() { .Some("${if d.rate < 0.0 { "−" } else { "" }}${d.rate.abs().to_i32()}×") } else { .None }
+}
 
 /// Plays from output second `a` to `b`, and leaves the playhead at `then`.
 priv fn Desk.try_out(mut d: vial.desk.Desk, a: f64, b: f64, then: f64) needs { lens.Host } {

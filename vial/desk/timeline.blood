@@ -418,7 +418,8 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
         v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
             v.text_box("at", clock(d.at, true), .Fixed { pt: 64.0 }, .Hug, v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(vial.kit.FULL)), text_align: .Some(.Right) }))
             vial.kit.tool(mut v, "play", vial.kit.Tool { symbol: if d.playing { "pause.fill" } else { "play.fill" }, label: if d.playing { "Pause" } else { "Play" }, keys: "Space", side: 36.0, pt: 17.0, on: true }, .Play)
-            v.text_box("len", clock(len, true), .Fixed { pt: 64.0 }, .Hug, v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(vial.kit.HALF)) }))
+            // While it winds, how fast is worth more than how long it is.
+            v.text_box("len", d.pace() ?? clock(len, true), .Fixed { pt: 64.0 }, .Hug, v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(if d.winding() { vial.kit.FULL } else { vial.kit.HALF })) }))
         }
         v.row("right", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .End }) { mut v =>
             let whole = vial.desk.Axis.whole(len, w).pps
