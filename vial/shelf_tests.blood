@@ -179,3 +179,11 @@ test "a new recording starts with the chosen look, and otherwise like the last v
     // The camera stays on the side where the bubble was.
     assert e.camera.x < 0.5
 }
+
+test "a video that is only copied goes beside the recordings, and never over another" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?) } {
+        assert vial.place("Demo 1.2.mp4")? == "/u/Movies/Vial/Exports/Demo 1.2.mp4"
+        std.sys.Fs.write_atomic("/u/Movies/Vial/Exports/Demo 1.2.mp4", "film")?
+        assert vial.place("Demo 1.2.mp4")? == "/u/Movies/Vial/Exports/Demo 1.2 (2).mp4"
+    }
+}

@@ -48,6 +48,8 @@ picture, which is on disk to the last whole second.
 
 The last three are made from the recording and may be deleted: they are made again when they are needed.
 
+`~/Movies/Vial/Exports/` holds the videos made for "Copy video", which asks nobody where to put them.
+
 A take is never changed after recording stops. All editing lives in `edit.json`. A field that is
 added later has a default, so an old file keeps opening and looks as it did.
 
@@ -77,8 +79,9 @@ worked out from the colour.
 A loupe is a cover too. It shows its box twice as large, or as large as the canvas has room for, from the
 pixels of the recording, so small text gets sharper as well as bigger. It grows out of the box in the 0.45 s
 before its span and goes back after it, always lies over the box it came from, and moves with the zoom.
-In the editor it is taken hold of where it is seen, not where it looks. What is hidden is hidden in it as well. A light does not dim it. The pointer is enlarged with the rest and
-passes under the rim. The camera and the captions lie on top.
+In the editor it is taken hold of where it is seen, not where it looks. What is hidden is hidden in it as
+well. A light does not dim it. The pointer is enlarged with the rest and passes under the rim. The camera
+and the captions lie on top.
 
 ## Motion
 

@@ -982,8 +982,10 @@ test "a finished file is offered for the video it shows, and for no other" {
         assert d.shipped() is .Ready && d.next() is .Start
         d.wishes.clear()
         send(mut d, .Ship(.Share))
-        send(mut d, .Ship(.Copy))
         assert d.wishes.is_empty()
+        // It would copy a new one.
+        send(mut d, .Ship(.Copy))
+        assert d.wishes.len() == 1 && d.wishes[0] is .Place(_)
         send(mut d, .Undo)
         assert d.next() is .Reveal
         send(mut d, .Ship(.Share))
@@ -1218,5 +1220,46 @@ test "a look colours the camera and moves nothing" {
         send(mut d, .Undo)
         send(mut d, .Undo)
         assert d.edit.camera.tone == reel.Tone {}
+    }
+}
+
+test "Copy makes the video without asking where, and says when it can be pasted" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.file = "Demo"
+        send(mut d, .Ship(.Open(true)))
+        send(mut d, .Ship(.Copy))
+        assert d.wishes.len() == 1 && d.wishes[0] is .Place(name) && name == "Demo.mp4"
+        d.wishes.clear()
+        send(mut d, .Target("/out/Demo.mp4"))
+        // Pressed again while it is made.
+        send(mut d, .Ship(.Copy))
+        d.tick(2.0)
+        assert d.wishes.is_empty() && d.ship.phase is .Working
+        lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
+        d.tick(2.1)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Copy(path) && path == "/out/Demo.mp4"
+        assert d.ship.open && d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
+        // Another size is another file, and Export does not touch the clipboard.
+        d.wishes.clear()
+        send(mut d, .Ship(.Again))
+        send(mut d, .Ship(.Size(720)))
+        send(mut d, .Ship(.Start))
+        send(mut d, .Target("/out/Small.mp4"))
+        lens.Fake.world({ mut w => w.job.phase = lens.DONE })
+        d.tick(2.2)
+        assert !d.wishes.any({ w => w is .Copy(_) })
+    }
+}
+
+test "a video that a change overtook is not put on the clipboard" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Ship(.Copy))
+        send(mut d, .Target("/out/Demo.mp4"))
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        lens.Fake.world({ mut w => w.job.phase = lens.DONE })
+        d.tick(2.0)
+        assert !d.wishes.any({ w => w is .Copy(_) }) && d.note is .Some(_)
     }
 }

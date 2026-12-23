@@ -125,7 +125,10 @@ priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         v.space()
         v.text("mb", "Up to ${weight(guess(o, d.edit.duration()))}", v.style(quiet))
     }
-    wide(mut v, "go", "Export", true, .Ship(.Start))
+    v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        wide(mut v, "copy", "Copy video", false, .Ship(.Copy))
+        wide(mut v, "go", "Export", true, .Ship(.Start))
+    }
 }
 
 priv fn leaving(mut v: ui.View<vial.desk.Msg>, quit: bool) {
@@ -139,14 +142,15 @@ priv fn leaving(mut v: ui.View<vial.desk.Msg>, quit: bool) {
 }
 
 priv fn done(mut v: ui.View<vial.desk.Msg>, path: str, bytes: u64, copied: bool, pop: f32) {
-    title(mut v, "Exported")
+    title(mut v, if copied { "Copied" } else { "Exported" }, true)
     v.col("file", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
         v.system_symbol("s", "checkmark.circle.fill", 40.0, 34.0 * (0.6 + 0.4 * pop), ui.FACE_REGULAR, .Color { color: vial.kit.white(vial.kit.FULL) })
-        v.text("n", file_name(path), v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
-        v.text("b", weight(bytes.to_f64()), v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)) }))
+        let (first, second) = if copied { ("Paste it anywhere.", "${file_name(path)}, ${weight(bytes.to_f64())}") } else { (file_name(path), weight(bytes.to_f64())) }
+        v.text("n", first, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+        v.text("b", second, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)) }))
     }
     v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        wide(mut v, "copy", if copied { "Copied" } else { "Copy" }, false, .Ship(.Copy))
+        wide(mut v, "copy", if copied { "Copy again" } else { "Copy" }, false, .Ship(.Copy))
         wide(mut v, "share", "Share", false, .Ship(.Share))
     }
     wide(mut v, "show", "Show in Finder", true, .Ship(.Reveal))
@@ -165,8 +169,9 @@ pub fn file_name(path: str) -> str {
     parts[parts.len() - 1].clone()
 }
 
-priv fn title(mut v: ui.View<vial.desk.Msg>, text: str) {
+priv fn title(mut v: ui.View<vial.desk.Msg>, text: str, back: bool = false) {
     v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
+        if back { vial.kit.tool(mut v, "back", vial.kit.Tool { symbol: "chevron.left", label: "Export again", side: 28.0, pt: 12.0, names: .Below }, .Ship(.Again)) }
         v.text("t", text, v.style(ui.Style { font: vial.kit.strong(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
         v.space()
         vial.kit.tool(mut v, "x", vial.kit.Tool { symbol: "xmark", label: "Close", side: 28.0, pt: 11.0, names: .Below }, .Ship(.Open(false)))

@@ -35,6 +35,7 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     stroke(mut v, .Char { ch: 'z' }, cmd, .Undo)
     stroke(mut v, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
     stroke(mut v, .Char { ch: 'e' }, cmd, .Ship(if d.ship.open { d.next() } else { .Open(true) }))
+    stroke(mut v, .Char { ch: 'c' }, ui.Mods { cmd: true, shift: true }, .Ship(.Copy))
     if d.ship.open {
         stroke(mut v, .Enter, none, .Ship(d.next()))
         stroke(mut v, .Char { ch: 'c' }, cmd, .Ship(.Copy))

@@ -73,6 +73,8 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
                     .None => {}
                 }
+                // Where nothing can be put, the export says why.
+                .Place(name) => { let path = try { vial.place(name)? } catch { _ => "${vial.movies()}/$name" }; tell(mut r, mut s, .Desk(.Target(path))) }
                 .Image => match pick("Choose", "${vial.movies()}/../../Pictures", ["png", "jpg", "jpeg", "heic", "webp"]) {
                     .Some(path) => tell(mut r, mut s, .Desk(.Image(path)))
                     .None => {}

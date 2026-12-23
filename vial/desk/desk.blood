@@ -115,6 +115,8 @@ pub enum Wish {
     Write { path: str, text: str }
     /// Choose where the export goes. The argument is the suggested file name. Answered with `Msg.Target`.
     SaveAs(str)
+    /// A place for a new file of this name, without asking anybody. Answered with `Msg.Target`.
+    Place(str)
     /// Choose a backdrop picture. Answered with `Msg.Image`.
     Image
     /// Show the file in Finder.
