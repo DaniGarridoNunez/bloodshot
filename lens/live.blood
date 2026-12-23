@@ -40,6 +40,11 @@ pub extern service Mac {
     fn brought(mut out: lens.Job) = "lens_brought"
     fn music(path: [u8], level: f32) = "lens_music"
     fn song(mut out: lens.Job) = "lens_song"
+    fn overs(list: [lens.Over]) = "lens_overs"
+    fn speak(n: u32, at: f64, end: f64) = "lens_speak"
+    fn hush() = "lens_hush"
+    fn spoken(mut out: lens.Spoken) = "lens_spoken"
+    fn over_wave(n: u32, mut out: [f32]) -> u64 = "lens_over_wave"
     fn frames(frames: [reel.Frame], fps: u32) = "lens_frames"
     fn style(s: reel.Style) = "lens_style"
     fn matte(mut out: lens.Job) = "lens_matte"
@@ -125,6 +130,11 @@ pub layer Host.Live: Host needs { Mac } {
     fn brought(mut out: lens.Job) { Mac.brought(mut out) }
     fn music(path: str, level: f32) { Mac.music(path, level) }
     fn song(mut out: lens.Job) { Mac.song(mut out) }
+    fn overs(list: [lens.Over]) { Mac.overs(list) }
+    fn speak(n: u32, at: f64, end: f64) { Mac.speak(n, at, end) }
+    fn hush() { Mac.hush() }
+    fn spoken(mut out: lens.Spoken) { Mac.spoken(mut out) }
+    fn over_wave(n: u32, mut out: [f32]) -> u64 { Mac.over_wave(n, mut out) }
     fn frames(frames: [reel.Frame], fps: u32) { Mac.frames(frames, fps) }
     fn style(s: reel.Style) { Mac.style(s) }
     fn matte(mut out: lens.Job) { Mac.matte(mut out) }

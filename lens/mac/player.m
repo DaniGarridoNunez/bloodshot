@@ -40,6 +40,7 @@ static Masks *masks;       // Of the camera.
 // Output second while still. While playing it is the host clock less `began`.
 static double rest;
 static double began;
+static double until;       // Where it stops while somebody speaks over it, which nobody hears it for. Otherwise 0.
 static enum { STILL, STARTING, PLAYING } motion;
 static AVPlayer *player;
 static Start *start;
@@ -48,6 +49,7 @@ static bool sound_stale, mix_stale;
 // What the player was given: the track of the microphone, the song, and whom it gives way to.
 static AVAssetTrack *playing_mic, *playing_song;
 static Wave *heeded;
+static NSArray *playing_overs;
 static double cut_at;      // When the cuts last changed, on the host clock.
 
 // When new frames show another part of the camera picture than the old ones did, as they do once more is known
@@ -102,7 +104,7 @@ void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, 
     lens_close();
     open_plan = [Plan new];
     Opening *o = opening = [Opening new];
-    NSString *folder = text(dir, n);
+    NSString *folder = o.folder = text(dir, n);
     dispatch_async(loading(), ^{
         warm_up();
         o.take = [[Take alloc] initWithFolder:folder camStart:cam_start system:system mic:mic];
@@ -114,6 +116,7 @@ void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, 
 
 void lens_close(void) {
     stop_strip();
+    forget_overs();
     [lanes[0] stop];
     [lanes[1] stop];
     [masks stop];
@@ -131,7 +134,7 @@ void lens_close(void) {
     playing_mic = playing_song = nil;
     heeded = nil;
     motion = STILL;
-    rest = 0;
+    rest = until = 0;
     edition++;
 }
 
@@ -189,6 +192,7 @@ static void prepare_sound(void) {
     playing_mic = track_for(open_plan, take, TRACK_MIC);
     playing_song = song_for(open_plan, take);
     heeded = playing_song ? speaking(open_plan, take) : nil;
+    playing_overs = laid_overs(open_plan);
     AVMutableAudioMix *mix;
     AVMutableComposition *sound = cut_sound(open_plan, take, &mix, NULL);
     if (!sound) { player = nil; return; }
@@ -209,6 +213,7 @@ static void prepare_sound(void) {
 static void begin(void) {
     prepare_sound();
     motion = STARTING;
+    until = 0;
     asked = CACurrentMediaTime();
     [player pause];
     Start *s = start = [Start new];
@@ -220,6 +225,7 @@ static void halt(double at) {
     [player pause];
     motion = STILL;
     rest = at;
+    until = 0;
 }
 
 // The output second now. Moves a start along and stops at the end.
@@ -246,7 +252,7 @@ static double now(void) {
         motion = PLAYING;
     }
     if (motion == PLAYING) {
-        double at = fmax(clock - began, rest), end = open_plan.duration;
+        double at = fmax(clock - began, rest), end = until ?: open_plan.duration;
         if (at < end) return at;
         halt(end);
     }
@@ -258,6 +264,14 @@ void lens_play(bool on) {
     if (on) begin(); else halt(now());
 }
 
+double play_unheard(double at, double end) {
+    [player pause];
+    rest = at, until = end, motion = PLAYING;
+    double clock = CACurrentMediaTime();
+    began = clock - at;
+    return clock;
+}
+
 void lens_seek(double at) {
     slip.off = slip.speed = 0;
     rest = fmin(fmax(at, 0), open_plan.duration);
@@ -267,8 +281,8 @@ void lens_seek(double at) {
 // Goes over to other sound once there is some, as when the voice is clean or the song was listened to, and back
 // when it is not wanted any more. What only gets louder or softer does so while it plays.
 static void follow_sound(void) {
-    if (sound_stale) return;
-    if (track_for(open_plan, take, TRACK_MIC) != playing_mic || song_for(open_plan, take) != playing_song) {
+    if (sound_stale || until) return;
+    if (track_for(open_plan, take, TRACK_MIC) != playing_mic || song_for(open_plan, take) != playing_song || ![laid_overs(open_plan) isEqual:playing_overs]) {
         sound_stale = true;
         if (motion != STILL) rest = now(), begin();
     } else if (mix_stale || (playing_song && speaking(open_plan, take) != heeded)) {
@@ -302,6 +316,15 @@ void lens_music(Bytes path, size_t n, float level) {
     p->level = level;
     if (!n) p->song = nil;
     else if (![p->song.path isEqual:file]) p->song = song_at(file);
+    mix_stale = true;
+}
+
+void lens_overs(const Over *list, size_t n) {
+    NSMutableArray *spokes = [NSMutableArray array];
+    for (size_t i = 0; i < n; i++) [spokes addObject:[Spoke number:list[i].n]];
+    Plan *p = changed();
+    p->overs = [NSData dataWithBytes:list length:n * sizeof *list];
+    p->spokes = spokes;
     mix_stale = true;
 }
 

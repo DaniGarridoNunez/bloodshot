@@ -3,13 +3,11 @@
 #import <VideoToolbox/VideoToolbox.h>
 
 @implementation Sound {
-@public
-    AVAssetWriterInput *input;
-@private
     CMAudioFormatDescriptionRef format;
     int channels;
     int64_t next; // samples written so far
 }
+@synthesize input;
 
 - (instancetype)initWithChannels:(int)n {
     self = [super init];
@@ -111,7 +109,7 @@ static CMTime at(double t) { return CMTimeMakeWithSeconds(t, 60000); }
     refused = error;
     writer.movieFragmentInterval = CMTimeMake(1, 1); // what is on disk plays even if Vial dies
     [writer addInput:video];
-    for (Sound *s in sound) [writer addInput:s->input];
+    for (Sound *s in sound) [writer addInput:s.input];
     if (writer && ![writer startWriting]) refused = writer.error;
     [writer startSessionAtSourceTime:kCMTimeZero];
     return self;

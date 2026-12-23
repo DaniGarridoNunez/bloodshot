@@ -40,6 +40,13 @@ pub struct World {
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `brought` and `song` answer.
     pub song: lens.Job = lens.Job { bytes: 0, phase: DONE, progress: 1.0 }
+    /// What `overs` was last given.
+    pub overs: Vec<lens.Over> = []
+    /// What `spoken` answers. `speak` sets it to `ROLLING` and `hush` to `DONE`, with the seconds that played.
+    pub spoken: lens.Spoken = lens.Spoken { seconds: 0.0, phase: IDLE }
+    pub speaks_from: f64 = 0.0
+    /// The loudness of every voice-over.
+    pub murmur: Vec<f32> = []
     pub clicks: Vec<f64> = []
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
     /// `IDLE` until `search`, which sets it to `WORKING`. At `DONE` it hands over `reading`.
@@ -292,6 +299,35 @@ pub layer Host.Memory: Host, Fake {
     }
     fn portrait_take(mut rgba: [u8]) -> i32 {
         std.sync.Shared.with_mutex<World, i32>(mac, { mut w => w.portraits -= 1; if w.portraits < 0 { w.portraits = 0; NO_MORE } else { w.portraits } })
+    }
+    fn overs(list: [lens.Over]) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.overs = std.slice.to_vec(list) })
+    }
+    fn speak(n: u32, at: f64, end: f64) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w =>
+            w.calls.push("speak $n $at $end")
+            w.play.at = at
+            w.play.playing = 1
+            w.speaks_from = at
+            w.spoken = lens.Spoken { seconds: 0.0, phase: ROLLING }
+        })
+    }
+    fn hush() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w =>
+            if w.spoken.phase != ROLLING { return }
+            w.calls.push("hush")
+            w.play.playing = 0
+            w.spoken = lens.Spoken { seconds: w.play.at - w.speaks_from, phase: DONE }
+        })
+    }
+    fn spoken(mut out: lens.Spoken) {
+        out = std.sync.Shared.with_mutex<World, lens.Spoken>(mac, { mut w => w.spoken })
+    }
+    fn over_wave(n: u32, mut out: [f32]) -> u64 {
+        let all = std.sync.Shared.with_mutex<World, Vec<f32>>(mac, { mut w => w.murmur.clone() })
+        let k = std.num.min<u64>(all.len(), out.len)
+        for i in 0..k { out[i] = all[i] }
+        k
     }
     fn wave(track: u32, mut out: [f32]) -> bool {
         let all = std.sync.Shared.with_mutex<World, Vec<f32>>(mac, { mut w => w.loud[track.to_u64()].clone() })

@@ -300,6 +300,10 @@ static NSString *made_ready(Work *j, Take *take) {
         AVAssetTrack *over = speaker(j->plan, take);
         if (over) [[Wave of:over in:take] wait:&j->stop];
     }
+    if (j->e.codec != GIF) for (Spoke *s in j->plan->spokes) {
+        [s wait:&j->stop];
+        if (s.lost) return @"What was said over the video cannot be read. Say it again, or delete it.";
+    }
     if (!take->matte || ![j->plan cuts_out]) return nil;
     [take->matte make];
     [take->matte wait:&j->stop];

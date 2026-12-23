@@ -34,6 +34,8 @@ void put_text(uint8_t *out, size_t cap, NSString *s);
 // Any queue. The recording takes what it can use.
 void rec_camera(CVPixelBufferRef picture, double at);
 void rec_mic(const float *samples, size_t n, double at);
+// The same for somebody who speaks over a video.
+void speak_mic(const float *samples, size_t n, double at);
 uint32_t camera_state(void);
 uint32_t mic_state(void);
 // A device that has been open for so long without a sign of life has failed. An iPhone takes seconds.
@@ -90,3 +92,12 @@ uint32_t kept_of_key(NSEvent *e);
 - (void)stop:(void (^)(void))done;
 @property(readonly) NSArray<NSURL *> *files;
 @end
+
+// What speaking over a video needs of the half that plays it. Main thread.
+
+// The folder of the open take, or nil.
+NSString *over_folder(void);
+// The file of voice-over `n` will be another one.
+void forget_over(uint32_t n);
+// Plays output seconds `at` to `end` without a sound. Returns the host second at which `at` is seen.
+double play_unheard(double at, double end);

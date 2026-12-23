@@ -430,6 +430,32 @@ _Static_assert(offsetof(Caret, at) == 0, "Caret.at: offset");
 _Static_assert(offsetof(Caret, row) == 4, "Caret.row: offset");
 _Static_assert(offsetof(Caret, x) == 8, "Caret.x: offset");
 
+typedef struct Over {
+    double at;
+    double from;
+    double length;
+    float level;
+    uint32_t n;
+} Over;
+_Static_assert(sizeof(Over) == 32, "Over: size");
+_Static_assert(_Alignof(Over) == 8, "Over: align");
+_Static_assert(offsetof(Over, at) == 0, "Over.at: offset");
+_Static_assert(offsetof(Over, from) == 8, "Over.from: offset");
+_Static_assert(offsetof(Over, length) == 16, "Over.length: offset");
+_Static_assert(offsetof(Over, level) == 24, "Over.level: offset");
+_Static_assert(offsetof(Over, n) == 28, "Over.n: offset");
+
+typedef struct Spoken {
+    double seconds;
+    uint32_t phase;
+    uint32_t zero;
+} Spoken;
+_Static_assert(sizeof(Spoken) == 16, "Spoken: size");
+_Static_assert(_Alignof(Spoken) == 8, "Spoken: align");
+_Static_assert(offsetof(Spoken, seconds) == 0, "Spoken.seconds: offset");
+_Static_assert(offsetof(Spoken, phase) == 8, "Spoken.phase: offset");
+_Static_assert(offsetof(Spoken, zero) == 12, "Spoken.zero: offset");
+
 typedef struct Play {
     double at;
     uint32_t playing;

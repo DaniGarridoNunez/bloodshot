@@ -174,7 +174,7 @@ enum { PEAKS = 100, RATE = 16000 };
 }
 
 - (void)listenTo:(AVAssetTrack *)track in:(Take *)take {
-    size_t n = (size_t)ceil(take->screen->duration * PEAKS) + 1;
+    size_t n = (size_t)ceil((take ? take->screen->duration : CMTimeGetSeconds(CMTimeRangeGetEnd(track.timeRange))) * PEAKS) + 1;
     NSMutableData *out = [NSMutableData dataWithLength:n * sizeof(float)], *squares = [NSMutableData dataWithLength:n * sizeof(float)];
     float *peak = out.mutableBytes, *square = squares.mutableBytes;
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:track.asset error:NULL];

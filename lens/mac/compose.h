@@ -231,8 +231,21 @@ typedef struct { double a, b; } Spell;
 @property (atomic, readonly) NSData *peaks; // Of each hundredth of a second, 0..1. Nil until all here is known.
 @property (readonly) NSData *spoken;        // A `Spell` for each run of words, in source seconds.
 @property (readonly) double voice;          // LUFS of those as they play from both speakers.
+// `take` is nil for a track that is not of one.
 + (instancetype)of:(AVAssetTrack *)track in:(Take *)take;
 // Waits until it is known, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
+// over.m
+
+// The sound of a voice-over of the open take. It is listened to once, in the background.
+@interface Spoke : NSObject
+@property (atomic, readonly) AVAssetTrack *track; // Nil until it was listened to,
+@property (atomic, readonly) bool lost;           // and for good when it cannot be read.
+@property (readonly) Wave *wave;                  // Known once there is a track.
+// Main thread only.
++ (instancetype)number:(uint32_t)n;
 - (void)wait:(_Atomic bool *)stop;
 @end
 
@@ -247,6 +260,8 @@ typedef struct { double a, b; } Spell;
     Song *song;              // Nil without one.
     float level;             // Of the song.
     NSData *clicks;          // Source seconds, rising, of the clicks that are heard.
+    NSData *overs;           // Of `Over`, in order and apart,
+    NSArray<Spoke *> *spokes; // with the sound of each.
     Style style;
     Image *image;
     NSData *veils;
@@ -288,6 +303,30 @@ Wave *speaking(Plan *plan, Take *take);
 AVAssetTrack *song_for(Plan *plan, Take *take);
 // Lays it into `out`, and its loudness from the first to the last second into `inputs`.
 bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
+// Of `Spell`: `words` that are in order, without the pauses that are too short to come back in.
+NSData *talk(NSData *words);
+// How far what lies under such words has gone down for them at output second `t`, 0 to 1, and where that bends.
+double way(NSData *talk, double t);
+void way_bends(NSData *talk, void (^bend)(double));
+
+// over.m
+
+// Whether what is laid is still the same, but for how loud it is.
+NSArray *laid_overs(Plan *plan);
+// Of `Spell`: when voice-overs say something, in output seconds.
+NSData *over_words(Plan *plan);
+// Sets the loudness of a track of the take so that it leaves room for them, and dips at the output seconds `dips`.
+void make_room(Plan *plan, int track, float volume, NSData *dips, AVMutableAudioMixInputParameters *input);
+bool lay_overs(Plan *plan, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
+NSString *over_folder(void);
+void forget_over(uint32_t n);
+void forget_overs(void);
+
+// speak.m
+
+// What `lens_over_wave` says of the voice-over that is being spoken, or was last. 0 for any other.
+size_t speech_wave(uint32_t n, float *out, size_t cap);
+void forget_speech(void);
 
 // click.m
 
@@ -381,6 +420,7 @@ uint32_t coming(Plan *plan, Film *film, double shift, double t, double dt, uint3
 @interface Opening : NSObject
 @property (atomic) Take *take;
 @property (atomic) bool over; // `take` is there, or there will be none
+@property NSString *folder;
 @end
 
 // What is open. Main thread only.
@@ -388,6 +428,8 @@ extern Opening *opening;
 extern Plan *open_plan;
 // The open take once it is loaded.
 Take *open_take(void);
+// Plays output seconds `at` to `end` without a sound. Returns the host second at which `at` is seen.
+double play_unheard(double at, double end);
 // Where files are opened, in the order they were asked for.
 dispatch_queue_t loading(void);
 NSString *text(Bytes bytes, size_t n);

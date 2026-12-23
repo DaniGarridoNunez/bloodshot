@@ -1638,6 +1638,7 @@ static void unplugged(void) {
 #include "join_test.h"
 #include "song_test.h"
 #include "click_test.h"
+#include "over_test.h"
 
 #include "callout_test.h"
 #include "caption_test.h"
@@ -1661,6 +1662,7 @@ static const Group groups[] = {
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
     { @"song", { under_a_voice, over_and_over, no_song, clicks_heard } },
+    { @"spoken", { spoken_over, words_over, over_killed } },
     { @"person", { cut_out, nobody } },
     { @"face", { faces } },
     { @"tone", { looks } },
@@ -1676,8 +1678,8 @@ int main(int argc, char **argv) {
         [NSApplication sharedApplication];
         folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
-        // For the drawn person, whom only this makes a person.
-        if (argc > 1 && !strcmp(argv[1], "person")) setenv("VIAL_FAKE", "1", 1);
+        // For the drawn person, whom only this makes a person, and the microphone that beeps.
+        if (argc > 1 && (!strcmp(argv[1], "person") || !strcmp(argv[1], "spoken") || !strcmp(argv[1], "speaking"))) setenv("VIAL_FAKE", "1", 1);
         if (argc > 1 && !strcmp(argv[1], "play")) setenv("VIAL_DRIVE", "1", 1);
         lens_boot();
         set_rate = (void *)method_setImplementation(class_getInstanceMethod(AVPlayer.class, @selector(setRate:time:atHostTime:)), (IMP)catch_rate);
@@ -1686,6 +1688,7 @@ int main(int argc, char **argv) {
         if ([mode isEqual:@"make"]) write_take(12);
         if ([mode isEqual:@"bench"]) bench(where);
         if ([mode isEqual:@"joining"]) join_until_killed(where);
+        if ([mode isEqual:@"speaking"]) speak_until_killed();
         if ([mode isEqual:@"stills"]) stills(where);
         if ([mode isEqual:@"over"]) over(where);
         if ([mode isEqual:@"captions"]) lettered(where);

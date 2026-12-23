@@ -19,7 +19,7 @@ test $# -eq 0 || exec build/compose_test "$@"
 take=$(mktemp -d "${TMPDIR:-/tmp}/vial-take.XXXXXX")
 trap 'rm -rf "$take"' EXIT
 build/compose_test make "$take"
-# These judge pixels, so they may share the machine. `play` judges time and gets it to itself.
+# These judge pixels, so they may share the machine. `play` and `spoken` judge time and get it to themselves.
 bad=0
 running=""
 for group in look ink loupe crop text caption callout movie rest odd voice song person face tone share join unjoined; do
@@ -29,4 +29,5 @@ done
 for pid in $running; do wait "$pid" || bad=1; done
 for group in look ink loupe crop text caption callout movie rest odd voice song person face tone share join unjoined; do cat "$take/$group.log"; done
 build/compose_test play "$take" || bad=1
+build/compose_test spoken "$take" || bad=1
 exit $bad

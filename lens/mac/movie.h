@@ -8,6 +8,9 @@
 @interface Sound : NSObject
 - (instancetype)initWithChannels:(int)n;
 - (void)put:(const float *const *)planes count:(size_t)n at:(double)t;
+// Fills what is missing up to sample `end` with silence.
+- (void)silenceTo:(int64_t)end;
+@property(readonly) AVAssetWriterInput *input;
 @end
 
 @interface Movie : NSObject
