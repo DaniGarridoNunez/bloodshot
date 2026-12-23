@@ -153,6 +153,7 @@ static NSString *write_movie(Work *j, Take *take) {
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:attrs];
     [writer addInput:video];
 
+    if (j->plan->clean) [take->voice wait:&j->stop];
     AVMutableAudioMix *mix;
     AVMutableComposition *sound = cut_sound(j->plan, take, &mix);
     AVAssetReader *reader = sound ? [AVAssetReader assetReaderWithAsset:sound error:&error] : nil;

@@ -43,6 +43,7 @@ static AVPlayer *player;
 static Start *start;
 static double asked;       // When playing was asked for.
 static bool sound_stale;
+static AVAssetTrack *playing_mic; // The track the player was given for it.
 static double cut_at;      // When the cuts last changed, on the host clock.
 
 enum { MOST_DRAWING = 3 };
@@ -72,6 +73,7 @@ Take *open_take(void) {
         lanes[0] = [[Lane alloc] initWithFilm:take->screen];
         lanes[1] = take->camera ? [[Lane alloc] initWithFilm:take->camera] : nil;
         sound_stale = true;
+        if (open_plan->clean) [take->voice make];
     }
     return take;
 }
@@ -134,6 +136,7 @@ void lens_backdrop(Bytes path, size_t n) {
 static void prepare_sound(void) {
     if (!sound_stale) return;
     sound_stale = false;
+    playing_mic = heard(open_plan, take, TRACK_MIC);
     AVMutableAudioMix *mix;
     AVMutableComposition *sound = cut_sound(open_plan, take, &mix);
     if (!sound) { player = nil; return; }
@@ -224,8 +227,25 @@ void lens_cut(const Cut *cuts, size_t n, float system, float mic) {
     }
 }
 
+void lens_clean(bool on) {
+    if (on == open_plan->clean) return;
+    changed()->clean = on;
+    if (on && open_take()) [take->voice make];
+}
+
+void lens_cleaned(Job *out) {
+    *out = open_take() && open_plan->clean ? take->voice.job : (Job) {};
+}
+
+// Goes over to the clean voice once it is made, and back when it is not wanted any more.
+static void follow_voice(void) {
+    if (sound_stale || heard(open_plan, take, TRACK_MIC) == playing_mic) return;
+    sound_stale = true;
+    if (motion != STILL) rest = now(), begin();
+}
+
 void lens_player(Play *out) {
-    open_take();
+    if (open_take()) follow_voice();
     out->at = now();
     out->playing = motion != STILL;
     out->ready = take != nil;

@@ -7,6 +7,7 @@
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
+//   compose_test voice TAKE      the microphone cleaned up. Speech is read from build/speech.wav
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 #define Style MacStyle
@@ -172,6 +173,9 @@ static Pixels test_screen(void) {
     return p;
 }
 
+// One channel at 48 kHz that goes on the second track in place of its beeps, while it is set.
+static const float *spoken;
+
 static CMSampleBufferRef beeps(double from, double seconds, double hz, double offset) {
     enum { RATE = 48000 };
     size_t n = (size_t)(seconds * RATE), size = n * 2 * sizeof(float);
@@ -181,7 +185,7 @@ static CMSampleBufferRef beeps(double from, double seconds, double hz, double of
     CMBlockBufferGetDataPointer(bytes, 0, NULL, NULL, (char **)&v);
     for (size_t i = 0; i < n; i++) {
         double t = from + (double)i / RATE, into = fmod(t - offset + 1, 1);
-        v[2 * i] = v[2 * i + 1] = t >= offset && into < 0.06 ? 0.4 * sin(2 * M_PI * hz * into) : 0;
+        v[2 * i] = v[2 * i + 1] = spoken && offset ? spoken[(size_t)(from * RATE) + i] : t >= offset && into < 0.06 ? 0.4 * sin(2 * M_PI * hz * into) : 0;
     }
     AudioStreamBasicDescription d = { RATE, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 8, 1, 8, 2, 32, 0 };
     CMAudioFormatDescriptionRef format;
@@ -223,19 +227,23 @@ static void write_film(NSString *name, Pixels base, int frames, int fps, bool so
     if (as_recorded) w.movieFragmentInterval = CMTimeMake(1, 1);
     [w startWriting];
     [w startSessionAtSourceTime:kCMTimeZero];
-    Pixels p = pixels_new(base.w, base.h);
-    int second = 0;
-    for (int i = 0; i < frames; i++) @autoreleasepool {
-        if (sound && i == second * fps) {
-            for (int t = 0; t < 2; t++) {
-                while (!tracks[t].readyForMoreMediaData) usleep(500);
-                CMSampleBufferRef s = beeps(second, fmin(1, (double)(frames - i) / fps), t ? 440 : 1000, t ? 0.5 : 0);
-                [tracks[t] appendSampleBuffer:s];
+    // Each track goes in by itself. The writer holds the pictures back until it has the sound that goes with
+    // them, and the other way round, so whoever hands over all three in turn can wait for ever.
+    if (sound) for (int t = 0; t < 2; t++) {
+        AVAssetWriterInput *track = tracks[t];
+        __block int second = 0;
+        [track requestMediaDataWhenReadyOnQueue:dispatch_queue_create("beeps", NULL) usingBlock:^{
+            while (track.readyForMoreMediaData) {
+                if (second * fps >= frames) return [track markAsFinished];
+                CMSampleBufferRef s = beeps(second, fmin(1, (double)(frames - second * fps) / fps), t ? 440 : 1000, t ? 0.5 : 0);
+                [track appendSampleBuffer:s];
                 CFRelease(s);
+                second++;
             }
-            second++;
-            if (i + fps >= frames) for (int t = 0; t < 2; t++) [tracks[t] markAsFinished];
-        }
+        }];
+    }
+    Pixels p = pixels_new(base.w, base.h);
+    for (int i = 0; i < frames; i++) @autoreleasepool {
         if (as_recorded && !kept(i)) continue;
         while (!v.readyForMoreMediaData) usleep(500);
         memcpy(p.at, base.at, (size_t)p.w * p.h * 4);
@@ -1121,6 +1129,8 @@ static void recorded(void) {
     take_folder = before;
 }
 
+#include "made_test.h"
+
 typedef struct {
     NSString *name;
     void (*checks[8])(void);
@@ -1132,6 +1142,7 @@ static const Group groups[] = {
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
     { @"odd", { edges, scrubbed, damaged, recorded } },
+    { @"voice", { clean_voice } },
 };
 
 #include "compose_show.h"

@@ -175,7 +175,7 @@ pub struct Export {
 /// `Job.phase`. `IDLE`, `FINISHING`, `DONE` and `FAILED` mean the same as for a recording.
 pub const WORKING: u32 = 7u32
 
-/// The state of the export.
+/// The state of an export, or of something else that is made in the background.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Job {
     pub bytes: u64
@@ -262,6 +262,12 @@ pub service Host {
     fn close()
     /// Which spans play, in order, and the loudness of each track, 1 as recorded.
     fn cut(cuts: [lens.Cut], system: f32, mic: f32)
+    /// Whether the microphone plays as `reel.Sound.clean` says: without the room behind the voice, and as loud
+    /// everywhere. The first time makes `voice.m4a` in the take's folder, in the background. Until it is there
+    /// the recorded sound plays. An export waits for it, and `wave` follows it.
+    fn clean(on: bool)
+    /// How far that is: `IDLE` when it is off or there is no microphone, then `WORKING`, `DONE` or `FAILED`.
+    fn cleaned(mut out: lens.Job)
     /// The baked frames. Frame `i` is shown at output second `i / fps`.
     fn frames(frames: [reel.Frame], fps: u32)
     fn style(s: reel.Style)
