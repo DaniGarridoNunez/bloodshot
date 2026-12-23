@@ -27,9 +27,10 @@ ditto build/Bloodshot.app "$new"
 codesign --verify --deep --strict "$new"
 rm -rf "$app"
 mv "$new" "$app"
-# Only the installed one opens recordings from the Finder.
+# With the one in build/ still there, Spotlight would list the app twice.
 ls=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 "$ls" -u "$PWD/build/Bloodshot.app" >/dev/null 2>&1 || true
+rm -rf build/Bloodshot.app
 "$ls" -f "$app"
 mdimport "$app" 2>/dev/null || true
 echo "$app"
