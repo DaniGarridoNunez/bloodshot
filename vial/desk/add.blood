@@ -35,7 +35,7 @@ pub fn Desk.shelve(mut d: vial.desk.Desk, move all: Vec<vial.desk.Other>) {
         if old.image.is_none() { continue }
         match all.find_index({ o => o.dir == old.dir }) {
             .Some(i) => { all[i].image = old.image; all[i].face.clear() }
-            .None => d.spent.push(old.image)
+            .None => d.spend(old.image)
         }
     }
     d.others = move all
@@ -114,7 +114,7 @@ pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], 
     d.moments = [ev.t for ev in events if ev.kind == reel.DOWN || ev.kind == reel.MARK]
     d.shortcuts = reel.labels(events)
     lens.Host.open(d.dir, take.scale, take.cam_start, take.system, take.mic)
-    for image in d.strip.images { if !image.is_none() { d.spent.push(image) } }
+    for image in d.strip.images.clone() { d.spend(image) }
     d.strip = vial.desk.Strip.start(take)
     d.sent_any = false
     d.awake = d.now + OPENS
