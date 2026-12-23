@@ -164,6 +164,25 @@ test "a terminal moves by whole rows, up to one at each picture" {
     }
 }
 
+test "a flick over rows that read alike is followed by the few that do not" {
+    // Five kinds of rows, again and again, and one of its own in every eleven.
+    let rows: Vec<str> = []
+    for i in 0..90 { rows.push(if i == 40 { "OPENAI_API_KEY=$TOKEN" } else if i % 11 == 7 { "chapter $i" } else { "row of kind ${i % 5}" }) }
+    for k in 0..8 {
+        let speed = 3.0 + 0.4 * k.to_f64()
+        let f = film(3.0, { t =>
+            let up = 0.03 * 20.0 - 1.2 * moved_by(t, 1.0, 1.0 + 1.2 / speed)
+            let out: Vec<Shown> = []
+            for i in 0..rows.len() {
+                let y = 0.03 * i.to_f32() - up
+                if y > -HIGH && y < 1.0 { out.push(written(rows[i], 0.1, y)) }
+            }
+            out
+        })
+        assert leak(covers_for(f), TOKEN, f) == -1.0
+    }
+}
+
 test "a page scrolls beside a list that stands still" {
     let f = film(4.0, { t =>
         let out = page(0.5 * moved_by(t, 1.0, 1.7) - 0.05)

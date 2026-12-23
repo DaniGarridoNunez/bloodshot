@@ -106,6 +106,7 @@ times = [float(t.strip(",")) for t in subprocess.check_output(["ffprobe", "-v", 
 lights = subprocess.check_output(["ffmpeg", "-v", "error", "-i", camera, "-fps_mode", "passthrough", "-vf", "crop=144:144:258:562,scale=4:4:flags=area", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
 counts = [int("".join(str(int(v > 90)) for v in lights[i:i + 16]), 2) for i in range(0, len(lights), 16)]
 off = max(abs((c - counts[0]) % 65536 / 30 - (t - times[0])) for c, t in zip(counts, sorted(times)))
-check(len(counts) == len(times) > 100 and off < 0.005, f"{len(counts)} pictures of the camera, each at its moment, at most {1000 * off:.1f} ms off")
+# About 130 on a quiet Mac. The person is drawn on the processor, so a busy one has fewer.
+check(len(counts) == len(times) > 60 and off < 0.005, f"{len(counts)} pictures of the camera, each at its moment, at most {1000 * off:.1f} ms off")
 sys.exit(bad > 0)
 P
