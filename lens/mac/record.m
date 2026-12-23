@@ -50,7 +50,7 @@ typedef struct { double a, b; } Gap;
 
 - (instancetype)initWith:(Capture)c folder:(NSURL *)dir {
     self = [super init];
-    what = c, folder = dir, with_mic = mic_is_open();
+    what = c, folder = dir, with_mic = mic_state() != CLOSED && mic_state() != DEAD;
     lock = OS_UNFAIR_LOCK_INIT;
     queue = dispatch_queue_create("lens.record", dispatch_queue_attr_make_with_qos_class(
         DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL, QOS_CLASS_USER_INTERACTIVE, 0));

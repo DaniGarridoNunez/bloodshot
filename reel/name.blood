@@ -1,0 +1,15 @@
+/// What a recording is called.
+namespace reel
+
+/// The name a person gave it, or when it was made, in words: "Today at 00:18", "Yesterday at 17:40",
+/// "3 March at 09:05", and with the year once that is another one. `made` and `now` are the time on
+/// this Mac's clock.
+pub fn called(take: reel.Take, made: std.time.DateTime, now: std.time.DateTime) -> str {
+    if take.name != "" { return take.name.clone() }
+    let days = std.time.days_from_civil(now.date) - std.time.days_from_civil(made.date)
+    let day = if days == 0 { "Today" }
+        else if days == 1 { "Yesterday" }
+        else if made.date.year == now.date.year { std.text.trim(std.time.format_civil(made, "%e %B")) }
+        else { std.text.trim(std.time.format_civil(made, "%e %B %Y")) }
+    "$day at ${std.time.format_civil(made, "%H:%M")}"
+}

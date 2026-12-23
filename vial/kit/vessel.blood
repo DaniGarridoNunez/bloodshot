@@ -3,9 +3,10 @@ namespace vial.kit
 /// A round button that fills from below with `level`, 0..1: lit, and visibly hearing something.
 /// `more` is as in `icon_with`.
 pub fn vessel<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, side: f32, pt: f32, level: f32, move msg: Msg, more: |mut ui.View<Msg>| -> ()) {
-    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: v.style(ui.Style { corners: .Circle, clip_children: true }) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
         vial.kit.icon_with(mut v, "button", label, "", side, pt, true, move msg, more)
-        v.col("tide", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+        // Cut to the circle by itself: the keyboard ring lies outside.
+        v.col("tide", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { corners: .Circle, clip_children: true }) }) { mut v =>
             v.decorative()
             v.rect("fill", ui.Box { w: .Fill, h: .Fixed { pt: side * ui.clamp01(level) }, style: v.style(ui.Style { bg: .Some(vial.kit.white(0.34)) }) })
         }

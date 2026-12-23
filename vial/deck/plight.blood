@@ -1,0 +1,102 @@
+/// Devices somebody picked that give nothing, and what to say about them. It is said when it happens:
+/// over the idle bar, before a recording starts without them, and in the capsule while it runs.
+namespace vial.deck
+
+/// Why a picked device gives nothing.
+@derive(Copy, Eq, Show)
+pub enum Plight {
+    /// Vial may not use it.
+    Barred
+    /// It is not connected, or does not work.
+    Lost
+    /// It has its own switch.
+    Mute
+}
+
+/// For how many seconds the idle bar says so by itself. After that its control does.
+priv const SAID: f64 = 10.0
+/// Seconds between two tries to open a device that failed.
+priv const AGAIN: f64 = 2.0
+
+fn Deck.picked(d: vial.deck.Deck, what: u32) -> str { if what == lens.CAMERA { d.prefs.camera.clone() } else { d.prefs.mic.clone() } }
+
+fn Deck.plight(d: vial.deck.Deck, what: u32) -> Option<vial.deck.Plight> {
+    let i = what.to_u64()
+    // Before the first list of devices nothing is known.
+    if d.picked(what) == "" || d.gen == 0 { .None }
+        else if d.may[i] != lens.GRANTED { .Some(.Barred) }
+        else if d.device(what) is .None || d.health[i] == lens.DEAD { .Some(.Lost) }
+        else if d.health[i] == lens.MUTE { .Some(.Mute) }
+        else { .None }
+}
+
+/// A recording would go without something that was picked for it.
+fn Deck.lacks(d: vial.deck.Deck) -> bool { d.plight(lens.MIC) == .Some(.Lost) || d.plight(lens.CAMERA) == .Some(.Lost) }
+
+/// Asks the host how the devices are doing, and opens those again that failed.
+fn Deck.feel(mut d: vial.deck.Deck) needs { lens.Host } {
+    for what in [lens.CAMERA, lens.MIC] {
+        let i = what.to_u64()
+        let on = if what == lens.CAMERA { d.camera != "" } else { d.mic != "" }
+        let now = if on { lens.Host.state(what) } else { lens.CLOSED }
+        // One that is tried again is not well before it gives something.
+        if now != lens.OPENING || d.health[i] != lens.DEAD { d.health[i] = now }
+        if now == lens.DEAD && d.now >= d.retry[i] {
+            d.retry[i] = d.now + AGAIN
+            if what == lens.CAMERA { lens.Host.cam_open(d.camera) } else { lens.Host.mic_open(d.mic) }
+        }
+        if d.plight(what) is .None { d.ill[i] = .None } else if d.ill[i] is .None { d.ill[i] = .Some(d.now) }
+    }
+}
+
+/// What the picked device was called when it was last seen. Empty when it never was.
+fn Deck.called_so(d: vial.deck.Deck, what: u32) -> str { if what == lens.CAMERA { d.prefs.camera_name.clone() } else { d.prefs.mic_name.clone() } }
+
+/// What is wrong with a device, in one sentence.
+fn Deck.sorry(d: vial.deck.Deck, what: u32) -> str {
+    let camera = what == lens.CAMERA
+    if d.plight(what) == .Some(.Barred) { return if camera { "Vial may not use the camera." } else { "Vial may not use the microphone." } }
+    let name = if d.called_so(what) != "" { short(d.called_so(what), 180.0) } else if camera { "the camera" } else { "the microphone" }
+    if camera { "No picture from $name." } else { "No sound from $name." }
+}
+
+/// What to do about it.
+priv fn remedy(p: vial.deck.Plight, live: bool) -> str {
+    match p {
+        .Mute => "Is it muted?"
+        .Lost => if live { "Check its connection." } else { "Connect it, or choose another." }
+        .Barred => if live { "Allow it in System Settings." } else { "Click to allow it." }
+    }
+}
+
+/// Both, for the device a recording needs most.
+fn Deck.plaint(d: vial.deck.Deck, live: bool) -> Option<(u32, str)> {
+    for what in [lens.MIC, lens.CAMERA] {
+        if d.plight(what) is .Some(p) { return .Some((what, "${d.sorry(what)} ${remedy(p, live)}")) }
+    }
+    .None
+}
+
+/// The question before a recording that would lack a device.
+fn Deck.doubt(d: vial.deck.Deck) -> vial.deck.Notice {
+    let (mic, camera) = (d.plight(lens.MIC) == .Some(.Lost), d.plight(lens.CAMERA) == .Some(.Lost))
+    let what = if mic && camera { "No sound and no picture of you." } else if camera { d.sorry(lens.CAMERA) } else { d.sorry(lens.MIC) }
+    vial.deck.Notice { text: "$what Record all the same?", go: "Record", back: "Cancel" }
+}
+
+/// What the tip over the bar says, at how many points into the bar, and the key for it.
+fn Deck.tipped(d: vial.deck.Deck) -> Option<(f32, str, str)> {
+    if d.hinted() && d.hint is .Some(h) {
+        let (say, keys) = d.hint_text(h.part)
+        return .Some((h.x, say, keys))
+    }
+    if d.stage is .Ready(.Bare) && d.plaint(false) is .Some(p) && d.ill[p.0.to_u64()] is .Some(since) && d.now < since + SAID {
+        return .Some((button_x(if p.0 == lens.CAMERA { .Camera } else { .Mic }), p.1.clone(), ""))
+    }
+    .None
+}
+
+/// A mark on the control of a device that gives nothing.
+fn badge(d: vial.deck.Deck, what: u32, mut v: ui.View<vial.deck.Msg>) {
+    if d.plight(what) is .Some(_) { vial.kit.mark(mut v, "badge", 0, ui.Rect { x: 21.0, y: 4.0, w: 7.0, h: 7.0 }, vial.kit.amber(), 3.5) }
+}

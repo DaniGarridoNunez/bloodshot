@@ -1,7 +1,7 @@
 namespace vial.deck
 
 /// What a person and the Mac do to a deck, in order.
-priv fn did(mut d: Deck, move all: Vec<Msg>) needs { lens.Host } {
+fn did(mut d: Deck, move all: Vec<Msg>) needs { lens.Host } {
     let c = ui.Cmds.new<Msg>()
     for m in move all { d.update(move m, mut c) }
 }
@@ -37,13 +37,13 @@ priv fn desk(mut w: lens.World) {
     w.mics = [a_device("mic")]
 }
 
-priv fn calls() -> Vec<str> needs { lens.Fake } {
+fn calls() -> Vec<str> needs { lens.Fake } {
     let out: Vec<Vec<str>> = []
     lens.Fake.world({ mut w => out.push(w.calls.clone()) })
     out[0].clone()
 }
 
-priv fn wins(d: Deck) -> Vec<Win> {
+fn wins(d: Deck) -> Vec<Win> {
     let out: Vec<Win> = []
     for p in d.panes() { out.push(p.win) }
     out
@@ -65,7 +65,7 @@ test "a control says its name after the pointer rested on it" {
 }
 
 /// A deck on the Mac of `desk`, after its first tick at one second.
-priv fn a_deck(prefs: Prefs) -> Deck needs { lens.Host, lens.Fake } {
+fn a_deck(prefs: Prefs) -> Deck needs { lens.Host, lens.Fake } {
     lens.Fake.world({ mut w => desk(mut w) })
     let d = Deck.new(prefs)
     d.tick(1.0)
@@ -74,14 +74,14 @@ priv fn a_deck(prefs: Prefs) -> Deck needs { lens.Host, lens.Fake } {
 }
 
 /// Presses Return until it records. It is second 10 then.
-priv fn rolls(mut d: Deck) needs { lens.Host, lens.Fake } {
+fn rolls(mut d: Deck) needs { lens.Host, lens.Fake } {
     while !(d.stage is .Folder(_)) { did(mut d, [.Go]) }
     did(mut d, [.Folder(.Some("/m/One.vial"))])
     lens.Fake.world({ mut w => w.rec = lens.Rec { phase: lens.ROLLING, elapsed: 2.0, w: 2880, h: 1800, scale: 2.0, system: 1, ..lens.blank() } })
     d.tick(10.0)
 }
 
-priv fn phase(p: u32, why: str) needs { lens.Fake } {
+fn phase(p: u32, why: str) needs { lens.Fake } {
     lens.Fake.world({ mut w => w.rec.phase = p; w.error = why.clone() })
 }
 
@@ -381,6 +381,16 @@ test "not now turns the microphone off again" {
     }
 }
 
+test "a letter does what it stands for, also with a menu open" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Open(.Camera), .Key(std.Box.new(.Source(.Window)))])
+        assert d.stage == .Ready(.Bare) && d.prefs.source == .Window
+        did(mut d, [.Key(std.Box.new(.Open(.Mic)))])
+        assert d.stage is .Ready(.Menu { of: .Mic, .. })
+    }
+}
+
 test "a menu works from the keyboard and closes when the person goes elsewhere" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs {})
@@ -433,11 +443,46 @@ test "notifications stay out of the picture until they are asked for" {
 test "the latest recordings are one click away" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs {})
-        d.recent = ["/m/Two.vial", "/m/One.vial"]
+        d.shelve([a_past("Two"), a_past("One")])
         more(mut d, "One")
-        assert d.wishes[0] is .Open(dir) && dir == "/m/One.vial"
+        assert d.wishes.pop()? is .Open(dir) && dir == "/m/One.vial"
         more(mut d, "Quit Vial")
-        assert d.wishes[1] is .Quit
+        assert d.wishes.pop()? is .Quit
+    }
+}
+
+priv fn a_past(name: str) -> Past { Past { dir: "/m/$name.vial", name: name.clone(), length: 42.0, face: [9u8, 9, 9, 255], w: 1, h: 1 } }
+
+test "a recording goes to the Trash once, stays in sight until the menu closes, and opens no more" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        d.shelve([a_past("Two"), a_past("One")])
+        did(mut d, [.Open(.More), .Row(.Some(0)), .Handle(.Trash, 0), .Handle(.Trash, 0)])
+        assert d.wishes.pop()? is .Trash(dir) && dir == "/m/Two.vial"
+        assert d.wishes.pop()? is .Recent && d.wishes.len() == 0
+        did(mut d, [.Choose(0), .Go])
+        assert d.stage is .Ready(.Menu { .. }) && d.wishes.len() == 0
+        did(mut d, [.Handle(.Reveal, 1)])
+        assert d.stage is .Ready(.Bare)
+        assert d.wishes.pop()? is .Reveal(dir) && dir == "/m/One.vial"
+    }
+}
+
+test "the pictures of the recordings go to each menu that opens, once" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Open(.More)])
+        d.shelve([a_past("One")])
+        let up = d.uploads()
+        assert up.len() == 1 && up[0].index == 0
+        if ui.ExternalSlot.new(3) is .Some(slot) { d.uploaded(0, ui.ImageId.external(slot)) }
+        d.shelve([a_past("New"), a_past("One")])
+        assert [u.index for u in d.uploads()] == [0]
+        assert !d.recent[1].image.is_none()
+        did(mut d, [.Back, .Open(.More)])
+        assert d.recent[1].image.is_none()
+        d.shelve([a_past("One")])
+        assert d.uploads().len() == 1
     }
 }
 
@@ -494,6 +539,14 @@ test "the deck only ticks fast while something moves" {
         d.tick(3.0)
         d.tick(5.0)
         assert d.beat() == 33
+    }
+}
+
+test "notes that nobody touches cost no more than the bar alone" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { notes: Notes { open: true, text: "Some words to say." } })
+        for i in 0..20 { d.tick(1.0 + i.to_f64() * 0.1) }
+        assert d.beat() == 500
     }
 }
 

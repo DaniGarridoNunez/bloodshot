@@ -1,5 +1,6 @@
 /// Text and byte forms of a project's files. A project folder holds `take.json`, `edit.json` and
 /// `events.bin` (written by `vial`), and `screen.mov`, `camera.mov` and `cursor-<n>.png` (by `lens`).
+/// `face.rgba` is a small picture of it for lists, and can be missing.
 namespace reel
 
 /// The text is not a document this version can read.

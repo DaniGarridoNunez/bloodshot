@@ -677,6 +677,49 @@ static void test_bubble(void) {
     check(lens_cam_frame(&b) == 0 && lens_mic_level() == 0, @"nothing after closing");
 }
 
+// Waits until both devices say so. False after `limit` seconds.
+static bool become(uint32_t cam, uint32_t mic, double limit) {
+    for (double end = host_now() + limit; host_now() < end; spin(0.004))
+        if (lens_state(CAMERA) == cam && lens_state(MIC) == mic) return true;
+    return false;
+}
+static bool listed(void) {
+    Device d[32];
+    return lens_devices(CAMERA, d, 32) && !strcmp((char *)d[0].id, "fake:camera") && lens_devices(MIC, d, 32) && !strcmp((char *)d[0].id, "fake:mic");
+}
+
+static void test_states(void) {
+    printf("devices that fail\n");
+    check(become(CLOSED, CLOSED, 0.1), @"closed at first");
+    open_fakes();
+    check(become(LIVE, LIVE, 2), @"then live");
+    close_fakes();
+    set_fakes(@"fail");
+    open_fakes();
+    check(become(DEAD, DEAD, 1), @"dead when they cannot be opened");
+    set_fakes(@"1");
+    open_fakes();
+    check(become(LIVE, LIVE, 2), @"live when they are opened once more");
+    close_fakes();
+    set_fakes(@"mute");
+    open_fakes();
+    check(become(LIVE, MUTE, 4), @"a microphone without a sound is mute");
+    close_fakes();
+    set_fakes(@"unplug=1-4.5");
+    lens_scan();
+    open_fakes();
+    spin(0.8);
+    check(become(LIVE, LIVE, 0.1) && listed(), @"live and listed");
+    spin(0.6);
+    check(!listed(), @"gone from the lists when they are unplugged");
+    check(become(DEAD, DEAD, 3), @"and dead");
+    check(become(LIVE, LIVE, 3), @"live when they are back");
+    spin(0.3);
+    check(listed(), @"and listed");
+    close_fakes();
+    set_fakes(@"1");
+}
+
 static void test_lists(void) {
     printf("targets and devices\n");
     uint64_t id, gen = lens_scan_gen();
@@ -898,7 +941,7 @@ int main(int argc, char **argv) {
         static const struct { const char *name; void (*run)(void); } tests[] = {
             {"killed", test_killed}, {"everything", test_everything}, {"move", test_move}, {"area", test_area}, {"still", test_still},
             {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"tray", test_tray},
-            {"lists", test_lists}, {"bubble", test_bubble}, {"sound", test_sound}};
+            {"lists", test_lists}, {"states", test_states}, {"bubble", test_bubble}, {"sound", test_sound}};
         const char *only = getenv("ONLY");
         for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
             if (!only || strstr(only, tests[i].name)) tests[i].run();
