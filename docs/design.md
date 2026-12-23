@@ -394,4 +394,5 @@ they take the path a real click takes and never move the real pointer.
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
 With a script, Export, Copy, Share, Show in Finder and the panels that open a file do nothing outside of
-Vial. `target` and `image` stand for the answer of a panel. Only the clipboard of a text field is real.
+Vial, and the preview plays without a sound. `target`, `image` and `music` stand for the answer of a
+panel. Only the clipboard of a text field is real.

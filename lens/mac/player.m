@@ -170,6 +170,8 @@ static void prepare_sound(void) {
         // One clock for sound and picture. The player keeps up with it.
         player.sourceClock = CMClockGetHostTimeClock();
         player.automaticallyWaitsToMinimizeStalling = NO;
+        // A script may press play while somebody sleeps beside the Mac.
+        player.muted = getenv("VIAL_DRIVE") != NULL;
     }
 }
 
