@@ -2107,6 +2107,24 @@ test "clicks are heard once somebody wants them, and never without the pointer" 
     }
 }
 
+test "a window that goes on with another recording gets rid of every picture of the last one" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let all = [ui.ImageId.external(ui.ExternalSlot.new(k) ?? return) for k in 3u32..8u32]
+        d.uploaded(0, all[0])
+        d.uploaded(0, all[1])
+        d.uploaded(SWATCH, all[2])
+        d.uploaded(PORTRAIT, all[3])
+        d.pictures.push(vial.desk.Picture { path: "/a.png" })
+        d.uploaded(PICTURE + 1, all[4])
+        let next = desk()
+        for id in d.images() { next.spend(id) }
+        next.tick(next.now + 1.0)
+        let gone = next.rubbish()
+        assert gone.len() == 5 && all.all({ id => gone.contains(id) })
+    }
+}
+
 test "a picture of the strip that a sharper one replaces is kept while the window may still show it" {
     provide { lens.Host.Memory } {
         let d = desk()

@@ -1027,7 +1027,15 @@ pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {
 
 /// Seconds for which a picture is kept that another one has replaced. The window may draw its last frame again.
 priv const LINGER: f64 = 0.5
-fn Desk.spend(mut d: vial.desk.Desk, image: ui.ImageId) { if !image.is_none() { d.spent.push((d.now + LINGER, image)) } }
+pub fn Desk.spend(mut d: vial.desk.Desk, image: ui.ImageId) { if !image.is_none() { d.spent.push((d.now + LINGER, image)) } }
+
+/// All pictures that the window keeps for this desk.
+pub fn Desk.images(d: vial.desk.Desk) -> Vec<ui.ImageId> {
+    let out = [image for (_, image) in d.spent]
+    for list in [d.strip.images.clone(), d.swatches.clone(), d.grades.images.clone(), [o.image for o in d.others], [p.image for p in d.pictures], [p.soft for p in d.pictures]] { out.append_copy(list) }
+    out.retain { x => !x.is_none() }
+    out
+}
 
 /// The pictures that no window shows any more.
 pub fn Desk.rubbish(mut d: vial.desk.Desk) -> Vec<ui.ImageId> {

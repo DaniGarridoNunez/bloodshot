@@ -170,6 +170,26 @@ test "a tall video has large captions until somebody chooses others" {
     }
 }
 
+/// Every caption, one after the other.
+priv fn shown_words() -> str needs { lens.Fake } {
+    let all = ""
+    lens.Fake.world({ mut w => all = std.text.from_utf8_lossy(w.words) })
+    all
+}
+
+test "a crop that makes the video narrower breaks the captions anew" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        d.edit.lettering.letters = .Plate
+        d.edit.lettering.size = reel.MAX_LETTERS
+        d.tick(4.0)
+        let wide = shown_words()
+        d.edit.crop = reel.Crop { x: 0.25, w: 0.5 }
+        d.tick(5.0)
+        assert shown_words() != wide && d.edit.lettering.letters == .Plate
+    }
+}
+
 test "captions of an old edit look as they did, and new ones follow the voice" {
     provide { lens.Host.Memory } {
         // Nobody wrote anything down in it so far.
