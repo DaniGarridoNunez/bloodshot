@@ -5,7 +5,7 @@ namespace vial.desk
 pub enum Knob {
     Pad, Corners, Shadow, Blur
     PointerSize, Smooth
-    CamSize, Crop, Round, Border, CamShadow, Shrink
+    CamSize, Crop, Round, Border, CamShadow, Shrink, Light, Warmth, Contrast
     MotionBlur, System, Mic
     Level, Speed
 }
@@ -30,6 +30,9 @@ pub fn Knob.spec(k: vial.desk.Knob) -> vial.desk.KnobSpec {
         .Border => vial.desk.KnobSpec { label: "Border", lo: 0.0, hi: 12.0 }
         .CamShadow => vial.desk.KnobSpec { label: "Shadow", lo: 0.0, hi: 1.0 }
         .Shrink => vial.desk.KnobSpec { label: "Size while zoomed", lo: 0.4, hi: 1.0 }
+        .Light => vial.desk.KnobSpec { label: "Light", lo: -1.0, hi: 1.0 }
+        .Warmth => vial.desk.KnobSpec { label: "Warmth", lo: -1.0, hi: 1.0 }
+        .Contrast => vial.desk.KnobSpec { label: "Contrast", lo: -1.0, hi: 1.0 }
         .MotionBlur => vial.desk.KnobSpec { label: "Motion blur", lo: 0.0, hi: 1.0 }
         .System => vial.desk.KnobSpec { label: "System sound", lo: 0.0, hi: 2.0 }
         .Mic => vial.desk.KnobSpec { label: "Microphone", lo: 0.0, hi: 2.0 }
@@ -71,6 +74,9 @@ pub fn Knob.get(k: vial.desk.Knob, e: reel.Edit, pick: Option<vial.desk.Pick>) -
         .Border => e.camera.border
         .CamShadow => e.camera.shadow
         .Shrink => e.camera.shrink
+        .Light => e.camera.tone.light
+        .Warmth => e.camera.tone.warmth
+        .Contrast => e.camera.tone.punch
         .MotionBlur => e.motion.blur
         .System => e.sound.system
         .Mic => e.sound.mic
@@ -93,6 +99,9 @@ pub fn Knob.set(k: vial.desk.Knob, mut e: reel.Edit, pick: Option<vial.desk.Pick
         .Border => e.camera.border = x
         .CamShadow => e.camera.shadow = x
         .Shrink => e.camera.shrink = x
+        .Light => e.camera.tone.light = catch_none(x)
+        .Warmth => e.camera.tone.warmth = catch_none(x)
+        .Contrast => e.camera.tone.punch = catch_none(x)
         .MotionBlur => e.motion.blur = x
         .System => e.sound.system = catch_one(x)
         .Mic => e.sound.mic = catch_one(x)
@@ -106,6 +115,8 @@ pub fn Knob.set(k: vial.desk.Knob, mut e: reel.Edit, pick: Option<vial.desk.Pick
 
 /// Volume sticks a little at "as recorded".
 priv fn catch_one(x: f32) -> f32 { if (x - 1.0).abs() < 0.05 { 1.0 } else { x } }
+/// A tone sticks a little at "as filmed".
+priv fn catch_none(x: f32) -> f32 { if x.abs() < 0.05 { 0.0 } else { x } }
 /// Speed sticks a little at each doubling.
 priv fn round_speed(x: f32) -> f32 { if (x - x.round()).abs() < 0.08 { x.round() } else { x } }
 
@@ -128,6 +139,10 @@ pub enum Choice {
     /// Make way for the pointer.
     Dodge(bool)
     BorderColor(u32)
+    /// Keep the face in the middle.
+    Middle(bool)
+    /// One of `reel.grades()`.
+    Grade(u64)
     /// What is behind the person in front of the camera.
     Back(reel.CamBack)
     /// The voice without the noise around it.
@@ -163,6 +178,8 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
             // Something has to be seen of it.
             if on && !d.playing { d.look_at(d.shortcuts) }
         }
+        .Middle(on) => d.edit.camera.follow = on
+        .Grade(i) => d.edit.camera.tone = reel.grades()[i].tone
         .Back(b) => d.edit.camera.back = b
         .Clean(on) => { d.edit.sound.clean = on; d.unclean = false }
         .ShowCamera(on) => d.edit.camera.show = on

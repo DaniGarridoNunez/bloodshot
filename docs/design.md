@@ -77,7 +77,7 @@ worked out from the colour.
 A loupe is a cover too. It shows its box twice as large, or as large as the canvas has room for, from the
 pixels of the recording, so small text gets sharper as well as bigger. It grows out of the box in the 0.45 s
 before its span and goes back after it, always lies over the box it came from, and moves with the zoom.
-What is hidden is hidden in it as well. A light does not dim it. The pointer is enlarged with the rest and
+In the editor it is taken hold of where it is seen, not where it looks. What is hidden is hidden in it as well. A light does not dim it. The pointer is enlarged with the rest and
 passes under the rim. The camera and the captions lie on top.
 
 ## Motion
@@ -127,13 +127,16 @@ as fast as the film plays. `reel.bake` turns that into `Frame.cam_dx` and `cam_d
   to the sides and none above or below. A camera that fills the canvas shows all of its picture.
 - While nobody is found it stays where it was. A cut lands in place.
 - Bake again as more rows come in. The preview glides from what it showed to what it shows now, so a face that is
-  found late is no jump. An export draws the frames it was given, so hold it until `faced` says `DONE`.
+  found late is no jump. The editor does so around the playhead twice a second and for all of the video at the end,
+  never during a drag. An export draws the frames it was given, so it waits until `faced` says `DONE` or `FAILED`,
+  and then draws the edit as it was when Export was pressed.
 
 ## Looks of the camera
 
 `Camera.tone` is five numbers, -1..1, and 0 is as recorded: `light`, `warmth`, `tint` (green to pink), `punch`
 and `color`. `reel.grades` names good sets of them. The look on screen is the one whose numbers are the camera's. A
-preset carries them. "Webcam" is for a camera that is dark, flat and greenish. When the camera is far off, only the
+preset carries them. The editor shows every look on the camera's own picture at the playhead, which
+`lens.Host.portraits` makes in 0.2 s. "Webcam" is for a camera that is dark, flat and greenish. When the camera is far off, only the
 numbers bring it back.
 
 The host works in linear light, after the person is cut out and before the border. White balance keeps grey as light
@@ -237,6 +240,8 @@ leaves it. Only Swift reaches that engine, and it can hang for good, so it runs 
 `Contents/Helpers/vial-words`. The host kills it after 45 s without a sign of life, or at once when
 somebody stops it, and it ends by itself when Vial does. `words.json` is saved whole or not at all.
 
+- `Edit.language` says which words the corrections are about. Words in another language take the corrections with
+  them, and undo brings both back.
 - The words never change. A word that is cut out is one the clips do not have, so undo, trimming and
   `reel.said` always agree. A corrected word is a `reel.Fix` in the edit.
 - A cut never touches the words beside it. It takes half of the silence on each side along, up to 0.25 s,

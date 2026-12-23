@@ -197,11 +197,14 @@ priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         choose(mut v, "shape", [shape("circle", "Circle"), shape("app", "Square"), shape("rectangle", "Wide"), shape("rectangle.portrait", "Tall")], match c.shape { .Circle => 0, .Squircle => 1, .Wide => 2, .Portrait => 3 }, [.Shape(.Circle), .Shape(.Squircle), .Shape(.Wide), .Shape(.Portrait)])
     }
     knob(d, mut v, .CamSize)
-    knob(d, mut v, .Shrink)
+    vial.kit.switch(mut v, "middle", "Keep my face in the middle", FULL_W, c.follow, .Choose(.Middle(!c.follow)))
+    grades(d, mut v)
     vial.kit.heading(mut v, "back", if d.masking is .Some(p) { "Background, ${(p * 100.0).to_u32()}%" } else { "Background" })
     choose(mut v, "behind", [seg("", "Keep"), seg("", "Blur"), seg("", "Remove")], match c.back { .Keep => 0, .Blur => 1, .Remove => 2 }, [.Back(.Keep), .Back(.Blur), .Back(.Remove)])
     more(d, mut v)
     if !d.more { return }
+    for k in [vial.desk.Knob.Light, .Warmth, .Contrast] { knob(d, mut v, k) }
+    knob(d, mut v, .Shrink)
     if d.edit.pointer.show { vial.kit.switch(mut v, "dodge", "Avoid the pointer", FULL_W, c.dodge, .Choose(.Dodge(!c.dodge))) }
     vial.kit.switch(mut v, "mirror", "Mirror", FULL_W, c.mirror, .Choose(.Mirror(!c.mirror)))
     knob(d, mut v, .Crop)
@@ -218,6 +221,23 @@ priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             for i in 0..7 {
                 well(mut v, i, dot, dot, c.border_rgb == inks[i], "Border colour ${i + 1}", .Choose(.BorderColor(inks[i]))) { mut v =>
                     v.rect("c", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.rgb(inks[i])) }) })
+                }
+            }
+        }
+    }
+}
+
+/// How the camera picture can look, each shown on the camera itself.
+priv fn grades(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    vial.kit.heading(mut v, "grades", "Look")
+    let all = reel.grades()
+    for row in 0..2 {
+        v.row_at("grade", row, ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
+            for i in row * 4..row * 4 + 4 {
+                let on = d.edit.camera.tone == all[i].tone
+                v.col_ix(i, ui.Box { w: .Fixed { pt: GRADE.w }, h: .Hug, gap: 3.0, align: .Center }) { mut v =>
+                    well(mut v, 0, GRADE.w, GRADE.h, on, all[i].name, .Choose(.Grade(i))) { mut v => if !d.grades.images[i].is_none() { v.image("p", GRADE, d.grades.images[i]) } }
+                    v.text("n", all[i].name, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(if on { vial.kit.FULL } else { vial.kit.HALF })) }))
                 }
             }
         }

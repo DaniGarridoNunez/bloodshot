@@ -387,6 +387,12 @@ pub service Host {
     fn strip(n: u32, w: u32, h: u32)
     /// Writes the next finished one as RGBA8 and returns its index, or -1 when none is ready.
     fn strip_take(mut rgba: [u8]) -> i32
+    /// Starts making the camera picture of output second `at` once with each of `styles`, `w` by `h` pixels:
+    /// framed, mirrored and toned as they say, without a shape, and with what is behind the person. None
+    /// before `player` says it is ready.
+    fn portraits(at: f64, styles: [reel.Style], w: u32, h: u32)
+    /// As `strip_take`, for `portraits`.
+    fn portrait_take(mut rgba: [u8]) -> i32
     /// Fills `out` with loudness 0..1 spread evenly over the whole take. False until it is known.
     fn wave(track: u32, mut out: [f32]) -> bool
     /// The picture file at `path`, filling `w` by `h` pixels, as RGBA8. False when it cannot be read.

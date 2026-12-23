@@ -84,7 +84,7 @@ pub fn follow(dir: str, take: reel.Take) needs { std.sys.Fs, std.sys.Clock } fai
 pub fn begin(dir: str, take: reel.Take, events: Vec<reel.Event>, camera: reel.Camera, s: vial.Settings) -> vial.Project {
     let e = reel.Edit.fresh(take, events)
     e.look = s.look.clone()
-    e.camera = camera
+    e.camera = reel.Camera { follow: true, ..camera }
     e.pointer = s.pointer
     e.motion = s.motion
     if s.looks.start is .Some(i) && i < s.looks.count() { e.apply(s.looks.get(i)) }

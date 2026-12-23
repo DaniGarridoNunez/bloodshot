@@ -112,6 +112,8 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [vial.kit.Seg], at: u
 /// `shown` is the value as text.
 pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, vial.kit.Hold| -> Msg) {
     let share = ui.clamp01((value - lo) / (hi - lo))
+    // One that goes both ways fills from its zero.
+    let zero = std.num.max<f32>(0.0 - lo, 0.0) / (hi - lo)
     v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 34.0 }, style: v.style(ui.Style {
         radius: 10.0, squircle: true, clip_children: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.09)), focus_for: v.scope_id().child(key)
     }) }) { mut v =>
@@ -128,9 +130,9 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32
         v.on_key(.Left, ui.Mods {}, send(std.num.max<f32>(value - step, lo), .Up))
         v.on_key(.Right, ui.Mods {}, send(std.num.min<f32>(value + step, hi), .Up))
         v.describe(0u8, shown)
-        v.row("under", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: w * std.num.min<f32>(zero, share), top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
             v.decorative()
-            v.rect("fill", ui.Box { w: .Fixed { pt: w * share }, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.white(0.12)) }) })
+            v.rect("fill", ui.Box { w: .Fixed { pt: w * (share - zero).abs() }, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.white(0.12)) }) })
         }
         v.row("over", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
             v.decorative()

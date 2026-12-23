@@ -222,6 +222,8 @@ pub struct Desk {
     masking: Option<f32> = .None
     /// They are there, or there will be none.
     masked: bool = false
+    face: vial.desk.Face = vial.desk.Face {}
+    grades: vial.desk.Grades
     /// The built-in backdrops in small, `none` until uploaded.
     swatches: Vec<ui.ImageId>
     painted: u64 = 0
@@ -253,6 +255,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
         shortcuts: reel.labels(events)
         strip: vial.desk.Strip.start(take)
         swatches: [ui.ImageId.none() for _ in reel.meshes()]
+        grades: vial.desk.Grades { images: [ui.ImageId.none() for _ in reel.grades()] }
     }
 }
 
@@ -551,7 +554,7 @@ priv fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
 
 /// All of `e` that `reel.bake` looks at.
 priv fn moves(e: reel.Edit) -> reel.Edit {
-    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: e.camera, motion: e.motion, look: reel.Look {
+    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: reel.Camera { tone: reel.Tone {}, ..e.camera }, motion: e.motion, look: reel.Look {
         aspect: e.look.aspect, pad: e.look.pad
         // Side by side the camera has the corners of the screen.
         radius: if e.scenes.any({ s => s.shot == .Side }) { e.look.radius } else { 0.0 }
@@ -577,15 +580,15 @@ priv fn Desk.lines(d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
 /// Seconds a hand has to hold still before all of the video follows it.
 priv const RESTS: f64 = 0.25
 
-priv fn Desk.bake(mut d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
-    d.frames = reel.bake(d.take, d.events, e, FPS)
+fn Desk.bake(mut d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    d.frames = reel.bake(d.take, d.events, e, FPS, d.face.rows)
     d.partly = .None
-    lens.Host.frames(d.frames, FPS)
+    d.present()
 }
 priv fn Desk.bake_near(mut d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
-    reel.bake_near(d.take, d.events, e, FPS, d.at, mut d.frames)
+    reel.bake_near(d.take, d.events, e, FPS, d.at, mut d.frames, d.face.rows)
     d.partly = .Some(d.now)
-    lens.Host.frames(d.frames, FPS)
+    d.present()
 }
 
 /// Hands the host whatever changed since the last time.
@@ -634,7 +637,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -660,6 +663,8 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     d.strip.listen(now)
     d.wash()
     d.cut_out()
+    d.see_face()
+    d.portray()
     d.found()
     if d.eager && !d.strip.want_mic && !d.strip.want_system && !d.changing { d.tighten() }
     d.watch()
@@ -723,15 +728,24 @@ pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens
             return [vial.desk.Upload { index: PICTURE + (d.pictures.len() - 1).to_u32(), rgba: move rgba, w: SWATCH_W, h: SWATCH_H }]
         }
     }
-    d.strip.take()
+    let portraits = d.grades.take()
+    if portraits.is_empty() { d.strip.take() } else { portraits }
 }
-pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {
-    if index >= PICTURE { d.pictures[(index - PICTURE).to_u64()].image = image } else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image } else { d.strip.images[index.to_u64()] = image }
+/// Answers with the picture that this one replaces, which nobody needs any more.
+pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) -> ui.ImageId {
+    let old = ui.ImageId.none()
+    if index >= PORTRAIT { let i = (index - PORTRAIT).to_u64(); old = d.grades.images[i]; d.grades.images[i] = image }
+    else if index >= PICTURE { d.pictures[(index - PICTURE).to_u64()].image = image }
+    else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image }
+    else { d.strip.images[index.to_u64()] = image }
+    old
 }
 /// `Upload.index` of the first backdrop. The filmstrip counts from 0.
 priv const SWATCH: u32 = 1000u32
 /// `Upload.index` of the first of `pictures`.
 priv const PICTURE: u32 = 2000u32
+/// `Upload.index` of the first of `grades`.
+const PORTRAIT: u32 = 3000u32
 
 /// Whether this one can stand for the whole recording: it is from its middle.
 pub fn Desk.is_face(d: vial.desk.Desk, up: vial.desk.Upload) -> bool { up.index.to_u64() == d.strip.images.len() / 2 }

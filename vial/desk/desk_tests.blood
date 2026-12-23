@@ -1112,3 +1112,98 @@ test "a loupe is taken hold of where it is held, and its edge stays under the ha
         assert near(d.edit.covers[0].x, words.x) && d.edit.covers[0].w > words.w
     }
 }
+
+/// A minute with the face at `x` of the camera picture, looked for up to `to` seconds.
+priv fn face_at(x: f32, to: f64, phase: u32) needs { lens.Fake } {
+    let rows = [reel.Face { t: i.to_f64() * 0.2, x: x - 0.1, y: 0.3, w: 0.2, h: 0.3 } for i in 0..(to * 5.0).to_u64()]
+    lens.Fake.world({ mut w => { w.faces = rows.clone(); w.faced = lens.Job { bytes: 0, phase, progress: (to / 60.0).to_f32() }; w.frames.clear() } })
+}
+
+test "the camera goes with the face as soon as it is found, and a drag does not wait for it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Middle(true)))
+        d.tick(1.1)
+        assert d.frames[600].cam_dx == 0.0
+        face_at(0.7, 20.0, lens.WORKING)
+        d.tick(2.0)
+        let near = d.frames[60].cam_dx
+        assert near != 0.0
+        lens.Fake.world({ mut w => assert w.frames[60].cam_dx == near })
+        send(mut d, .Turn { knob: .CamSize, to: 0.3, hold: .Down })
+        face_at(0.7, 60.0, lens.DONE)
+        d.tick(2.6)
+        assert !d.face.over
+        send(mut d, .Turn { knob: .CamSize, to: 0.3, hold: .Up })
+        d.tick(2.7)
+        d.tick(2.8)
+        assert d.face.over && d.frames[3000].cam_dx == d.frames[60].cam_dx
+        lens.Fake.world({ mut w => { assert w.frames[3000].cam_dx != 0.0; w.frames.clear() } })
+        d.tick(4.0)
+        lens.Fake.world({ mut w => assert w.frames.is_empty() })
+        send(mut d, .Choose(.Middle(false)))
+        d.tick(4.1)
+        assert d.frames[600].cam_dx == 0.0
+    }
+}
+
+test "an export waits for the face, says so, and shows the video as it was" {
+    provide { lens.Host.Memory } {
+        for (phase, moved) in [(lens.DONE, true), (lens.FAILED, false), (lens.IDLE, false)] {
+            face_at(0.7, 10.0, lens.WORKING)
+            let d = desk()
+            send(mut d, .Choose(.Middle(true)))
+            d.tick(1.1)
+            d.tick(2.0)
+            lens.Fake.world({ mut w => w.calls.clear() })
+            send(mut d, .Target("/out/Demo.mp4"))
+            d.tick(2.1)
+            assert d.ship.phase is .Working
+            assert d.waits() is .Some(w) && w.0 == "Finding your face" && w.1 > 0.1 && w.1 < 0.2
+            send(mut d, .Turn { knob: .CamSize, to: 0.4, hold: .Up })
+            d.tick(2.2)
+            lens.Fake.world({ mut w => assert !w.calls.any({ c => c.starts_with("export ") }) })
+            if moved { face_at(0.7, 60.0, phase) } else { lens.Fake.world({ mut w => w.faced.phase = phase }) }
+            d.tick(3.0)
+            assert d.waits() is .None
+            lens.Fake.world({ mut w => { assert w.calls.any({ c => c.starts_with("export ") }); w.job.phase = lens.DONE } })
+            assert d.edit.camera.size == 0.4
+            d.tick(3.1)
+            // It was made before the change, and says so.
+            assert !d.ship.open && d.note is .Some(n) && n.offer is .Reveal
+        }
+    }
+}
+
+test "an export that waits for the face can be stopped" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Middle(true)))
+        d.tick(1.1)
+        face_at(0.7, 10.0, lens.WORKING)
+        d.tick(2.0)
+        send(mut d, .Target("/out/Demo.mp4"))
+        send(mut d, .Ship(.Cancel))
+        face_at(0.7, 60.0, lens.DONE)
+        d.tick(3.0)
+        assert d.ship.phase is .Ready && d.waits() is .None
+        lens.Fake.world({ mut w => assert !w.calls.any({ c => c.starts_with("export ") }) })
+    }
+}
+
+test "a look colours the camera and moves nothing" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.tick(1.1)
+        lens.Fake.world({ mut w => { w.calls.clear(); w.frames.clear() } })
+        send(mut d, .Choose(.Grade(3)))
+        d.tick(1.2)
+        assert d.edit.camera.tone == reel.grades()[3].tone
+        lens.Fake.world({ mut w => assert w.calls == ["style"] && w.frames.is_empty() })
+        send(mut d, .Turn { knob: .Warmth, to: 0.03, hold: .Up })
+        assert d.edit.camera.tone.warmth == 0.0
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        assert d.edit.camera.tone == reel.Tone {}
+    }
+}

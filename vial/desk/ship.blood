@@ -29,6 +29,8 @@ pub struct Ship {
     path: str = ""
     /// The edit that the file shows.
     made: Option<reel.Edit> = .None
+    /// The edit to export as soon as the face in it is found.
+    held: Option<reel.Edit> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -132,7 +134,7 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
             d.asked = .Video
             d.wishes.push(.SaveAs("${d.file}.$kind"))
         }
-        .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready }
+        .Cancel => { d.ship.held = .None; lens.Host.export_cancel(); d.ship.phase = .Ready }
         .Reveal => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Reveal(path.clone())) }
         .Copy => if d.shipped() is .Done { path, bytes, .. } {
             d.wishes.push(.Copy(path.clone()))
@@ -145,15 +147,28 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
 
 /// The export panel's answer came back: go.
 fn Desk.launch(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
-    // What is exported is the edit, not what may be on screen to aim a zoom or to place the camera.
-    d.placed = false
-    d.send(false)
-    if !lens.Host.export(d.order(), path) { d.ship.failed(); return }
     d.ship.path = move path
     d.ship.made = .Some(d.edit.clone())
     d.ship.phase = .Working
     d.ship.progress = 0.0
     d.ship.open = false
+    if d.seeking_face() { d.ship.held = .Some(d.edit.clone()) } else { d.depart() }
+}
+
+priv fn Desk.depart(mut d: vial.desk.Desk) needs { lens.Host } {
+    // What is exported is the edit, not what may be on screen to aim a zoom or to place the camera.
+    d.placed = false
+    d.send(false)
+    if !lens.Host.export(d.order(), d.ship.path) { d.ship.failed() }
+}
+
+/// What an export waits for before it can make its first picture, and how far that is, 0 to 1.
+fn Desk.waits(d: vial.desk.Desk) -> Option<(str, f32)> {
+    if d.ship.held is .Some(_) { return .Some(("Finding your face", d.face.share)) }
+    if !(d.ship.phase is .Working) || d.ship.progress > 0.0 { return .None }
+    if d.masking is .Some(p) { return .Some(("Cutting you out", p)) }
+    if d.cleaning is .Some(p) && !(d.ship.format is .Gif) { return .Some(("Cleaning the voice", p)) }
+    .None
 }
 
 priv fn Ship.failed(mut s: vial.desk.Ship) needs { lens.Host } {
@@ -177,6 +192,15 @@ fn job() -> lens.Job needs { lens.Host } {
 fn Desk.watch(mut d: vial.desk.Desk) needs { lens.Host } {
     if d.closing { d.part(); return }
     if !(d.ship.phase is .Working) { return }
+    if d.ship.held is .Some(_) {
+        if d.seeking_face() || d.changing { return }
+        let .Some(then) = std.mem.replace(mut d.ship.held, .None) else { return }
+        // It is the video as it was when Export was pressed, whatever happened to it since.
+        let now = std.mem.replace(mut d.edit, move then)
+        d.depart()
+        d.edit = move now
+        return
+    }
     let j = job()
     d.ship.progress = j.progress
     if j.phase == lens.DONE {
