@@ -63,8 +63,9 @@ An edit never changes the recording.
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. It starts while you are still choosing the name. Then
 copy it, share it or show it in the Finder. ⌘C copies the picture you are looking at.
 
-Recordings live in `~/Movies/Vial`. They are saved every second, so a crash or an empty battery costs
-one second at most.
+Recordings live in `~/Movies/Vial`. While one runs it is saved every second, so a crash or an empty battery
+costs one second at most. That leaves nothing to clean up: it is the recording itself, not a second copy, and the
+notes that Vial kept for a crash are deleted when you press Stop. The recording stays until you move it to the Trash.
 
 ## Let an agent edit
 
@@ -115,3 +116,10 @@ you want.
     scripts/test_secrets.sh       # finds what nobody should read, wherever it scrolls
     scripts/test_agents.sh        # what an agent does over the pipe, alone and while you edit
     scripts/test_capture.sh       # ScreenCaptureKit. Needs an unlocked Mac
+
+## Credits
+
+The person in the pictures is [Rain](https://studio.blender.org/characters/rain/v4/), (c) Blender Foundation,
+[studio.blender.org](https://studio.blender.org), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Vial's
+pictures put Rain into a kitchen and have them talk. The kitchen, the recipe page and the pancakes were made for Vial and
+are in `tools/demo`.

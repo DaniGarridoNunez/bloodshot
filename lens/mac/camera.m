@@ -62,6 +62,7 @@ typedef struct { simd_float2 size, span; float radius; uint32_t squircle, mirror
     dispatch_queue_t queue; // owns everything down to `lock`
     AVCaptureSession *session;
     dispatch_source_t timer;
+    StandIn *stand_in;
     CVPixelBufferRef newest;
     id<MTLCommandQueue> gpu;
     id<MTLRenderPipelineState> pipeline;
@@ -83,7 +84,7 @@ typedef struct { simd_float2 size, span; float radius; uint32_t squircle, mirror
         DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL, QOS_CLASS_USER_INTERACTIVE, 0));
     dispatch_async(queue, ^{
         [self prepareGPU];
-        if (fake_devices && [id isEqual:@"fake:camera"]) [self openFake];
+        if (fake_devices && [id isEqual:@"fake:camera"]) camera_movie ? [self openMovie] : [self openFake];
         else [self openReal];
     });
     return self;
@@ -102,6 +103,7 @@ typedef struct { simd_float2 size, span; float radius; uint32_t squircle, mirror
     dispatch_async(queue, ^{
         [self->session stopRunning];
         if (self->timer) dispatch_source_cancel(self->timer);
+        [self->stand_in stop];
     });
 }
 
@@ -164,6 +166,13 @@ static AVCaptureDeviceFormat *best_format(AVCaptureDevice *d, CMTime *frame) {
 - (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)b fromConnection:(AVCaptureConnection *)c {
     CMTime at = CMSyncConvertTime(CMSampleBufferGetPresentationTimeStamp(b), session.synchronizationClock, CMClockGetHostTimeClock());
     [self picture:CMSampleBufferGetImageBuffer(b) at:CMTimeGetSeconds(at)];
+}
+
+- (void)openMovie {
+    __weak Camera *me = self;
+    stand_in = [[StandIn alloc] initWithMovie:camera_movie part:CGRectNull show:^(CVPixelBufferRef p, double at) { [me picture:p at:at]; }];
+    stand_in.format = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    [stand_in startOn:queue];
 }
 
 - (void)openFake {

@@ -1,4 +1,4 @@
-// A movie that plays in place of the main display or a phone, so a whole recording can be tested
+// A movie that plays in place of the main display, a camera or a phone, so a whole recording can be tested
 // without filming anybody's screen, and on a Mac that is locked.
 #import "capture.h"
 
@@ -46,14 +46,16 @@ static AVAssetTrack *track_of(NSString *path) {
     self = [super init];
     track = track_of(path);
     part = CGRectIsNull(pixels) ? (CGRect){CGPointZero, track.naturalSize} : pixels, show = block;
+    _format = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
     return self;
 }
 
 - (void)rewind {
     reader = [AVAssetReader assetReaderWithAsset:track.asset error:nil];
     [reader addOutput:[AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
-        (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+        (id)kCVPixelBufferPixelFormatTypeKey: @(_format),
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
+        (id)kCVPixelBufferMetalCompatibilityKey: @YES,
     }]];
     [reader startReading];
 }
@@ -101,7 +103,7 @@ static AVAssetTrack *track_of(NSString *path) {
     size_t w = (size_t)part.size.width, h = (size_t)part.size.height;
     if (w == CVPixelBufferGetWidth(whole) && h == CVPixelBufferGetHeight(whole)) return CVPixelBufferRetain(whole);
     if (!pool) CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)@{
-        (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+        (id)kCVPixelBufferPixelFormatTypeKey: @(_format),
         (id)kCVPixelBufferWidthKey: @(w), (id)kCVPixelBufferHeightKey: @(h),
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
     }, &pool);

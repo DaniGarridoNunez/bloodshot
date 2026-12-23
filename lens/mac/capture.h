@@ -17,12 +17,12 @@ enum { MOVE, DOWN, UP, SCROLL, KEY, MARK };
 
 #define RATE 48000
 
-// VIAL_FAKE, VIAL_POINTER, VIAL_SCREEN and VIAL_PHONE.
+// VIAL_FAKE, VIAL_POINTER, VIAL_SCREEN, VIAL_CAMERA and VIAL_PHONE.
 void set_fakes(NSString *words);
 bool fake(NSString *word);
 // True from A to B seconds after the words were set, with `word=A-B` among them.
 bool fake_during(NSString *word);
-extern NSString *pointer_script, *screen_movie, *phone_movie;
+extern NSString *pointer_script, *screen_movie, *camera_movie, *phone_movie;
 
 double host_now(void);
 void listen_for_files(void);
@@ -49,6 +49,7 @@ uint32_t mic_state(void);
 + (CGRect)window; // a part of it that is listed as a window
 // `pixels` is the part to show, CGRectNull for all of it.
 - (instancetype)initWithMovie:(NSString *)path part:(CGRect)pixels show:(void (^)(CVPixelBufferRef, double))show;
+@property OSType format; // of its pictures, 420f unless it is set before the start
 - (void)startOn:(dispatch_queue_t)queue;
 - (void)stop;
 @end

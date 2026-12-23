@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes the pictures of the README with the real app, from a drawn screen and a drawn camera.
+# Makes the pictures of the README with the real app, from the page and the person in tools/demo.
 # Works on a locked Mac. Needs ffmpeg and ImageMagick.
 #   scripts/pictures.sh [<program>]
 #   KEEP=<folder>  puts the recording there as well, to look at
@@ -9,9 +9,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 app=${1:-build/Vial.app/Contents/MacOS/Vial}
-[ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
-[ build/demo.txt -nt tools/stage/demo.py ] || python3 tools/stage/demo.py > build/demo.txt
-[ build/demo.mov -nt tools/stage/main.swift ] || build/stage build/demo.mov 18 build/demo.txt
+if [ ! build/demo.mov -nt tools/demo/main.swift ] || [ ! build/demo.mov -nt tools/demo/pancakes.jpg ]; then
+    swiftc -O tools/demo/main.swift -o build/demo
+    build/demo tools/demo/pancakes.jpg build/demo.mov build/demo.txt
+fi
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -28,7 +29,7 @@ cat > "$work/drive" <<D
 23.0 shot Desk $work/editor.png
 23.2 target $work/out.mp4
 D
-HOME=$work VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/demo.mov VIAL_POINTER=$PWD/build/demo.txt VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/demo.mov VIAL_CAMERA=$PWD/tools/demo/person.mp4 VIAL_POINTER=$PWD/build/demo.txt VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
 sleep 25
 for i in $(seq 60); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done

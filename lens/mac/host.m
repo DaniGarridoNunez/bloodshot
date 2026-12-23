@@ -5,7 +5,7 @@
 bool fake_devices;
 static NSArray<NSString *> *fakes;
 static double faked_at; // host seconds
-NSString *pointer_script, *screen_movie, *phone_movie;
+NSString *pointer_script, *screen_movie, *camera_movie, *phone_movie;
 
 static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
 static NSString *why;
@@ -115,6 +115,7 @@ void lens_boot(void) {
     set_fakes(env[@"VIAL_FAKE"]);
     pointer_script = env[@"VIAL_POINTER"];
     screen_movie = env[@"VIAL_SCREEN"];
+    camera_movie = env[@"VIAL_CAMERA"];
     phone_movie = env[@"VIAL_PHONE"];
     screen_allowed = CGPreflightScreenCaptureAccess();
 }
