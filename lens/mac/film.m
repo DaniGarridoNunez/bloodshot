@@ -322,7 +322,8 @@ enum { MOST_WANTED = 32, MOST_IN_FLIGHT = 8 };
         Sample s = film->samples[now];
         // Shown before the key frame this began at, so it leans on pictures from before that.
         if (s.key < began) continue;
-        bool asked = (now == target || [self is_wanted:s.shown]) && ![self find:s.shown] && !pending[s.shown];
+        // The key frame is there long before the last of up to a second of pictures, and stands in for it.
+        bool asked = (now == target || now == key || [self is_wanted:s.shown]) && ![self find:s.shown] && !pending[s.shown];
         if (now == target) target = -1;
         if (asked) pending[s.shown] = 1;
         in_flight++;
