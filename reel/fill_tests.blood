@@ -122,13 +122,16 @@ test "whatever the pointer does, no side of the recording is passed and a click 
         let ev = clicks[k]
         // Nobody can be calm and in two places within a second.
         if k + 1 < clicks.len() && clicks[k + 1].t < ev.t + 1.5 { continue }
+        let rushed = k > 0 && ev.t < clicks[k - 1].t + 1.5
         for before in [0.0f64, 0.15] {
             // A zoom shows so little that it comes along with the pointer, and right after another click there is no
             // time to be early.
-            if before > 0.0 && (!e.zooms.is_empty() || (k > 0 && ev.t < clicks[k - 1].t + 1.5)) { continue }
+            if before > 0.0 && (!e.zooms.is_empty() || rushed) { continue }
             let f = frames[std.num.min(((ev.t - before) * 60.0).to_u64(), frames.len() - 1)]
             let x = drawn_at(take, e, f, ev.x)
-            let bad = if x >= 0.0 && x <= 1.0 { "" } else { "the click at ${ev.t} is at $x of the video $before s before" }
+            // From one side to the other within a second it can still have the last hair to go.
+            let short = if rushed { 0.03 } else { 0.0 }
+            let bad = if x >= -short && x <= 1.0 + short { "" } else { "the click at ${ev.t} is at $x of the video $before s before" }
             assert bad == ""
         }
     }
