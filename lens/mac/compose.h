@@ -230,6 +230,9 @@ NSArray<id<MTLTexture>> *load_cursors(NSString *folder, NSMutableData *shapes);
 // nil without any. `weave` gets the colours of the hidden ones.
 id<MTLBuffer> lay_covers(Plan *plan, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave);
 
+// The same for the loupes. The shutter opened at source second `was` and closed at `src`.
+id<MTLBuffer> lay_loupes(Plan *plan, double was, double src, double speed, Shot *shot);
+
 // Draws captions and pressed keys, and keeps the ones it laid out.
 @interface Ink : NSObject
 // Finds the fonts, which the first text would otherwise wait for.

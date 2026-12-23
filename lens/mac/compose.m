@@ -456,17 +456,19 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         if (last->cam_alpha <= 0) shot.was.cam = shot.now.cam;
     }
 
-    id<MTLBuffer> weave, boxes = lay_covers(plan, f->src, [plan speedAt:t], &shot, screen, work, &weave);
+    double speed = [plan speedAt:t], opened = [plan runsOn:t - dt to:t] ? last->src : f->src;
+    id<MTLBuffer> weave, boxes = lay_covers(plan, f->src, speed, &shot, screen, work, &weave), loupes = lay_loupes(plan, opened, f->src, speed, &shot);
 
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = out;
     d.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [work renderCommandEncoderWithDescriptor:d];
-    [e setRenderPipelineState:drawing(boxes ? @"compose covers" : @"compose", out.pixelFormat)];
+    [e setRenderPipelineState:drawing(boxes || loupes ? @"compose covers" : @"compose", out.pixelFormat)];
     [e setFragmentBytes:&shot length:sizeof shot atIndex:0];
     [e setFragmentBuffer:boxes offset:0 atIndex:1];
     [e setFragmentBuffer:weave offset:0 atIndex:2];
+    [e setFragmentBuffer:loupes offset:0 atIndex:3];
     [e setFragmentTexture:back atIndex:0];
     [e setFragmentTexture:screen->plane[0] atIndex:1];
     [e setFragmentTexture:screen->plane[1] atIndex:2];

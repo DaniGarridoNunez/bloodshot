@@ -760,6 +760,106 @@ static void covers(void) {
 }
 
 // Hands over texts that each have their own words.
+static void loupe(void) {
+    const int W = 1920, H = 1200;
+    Cut all = { 0, 6, 1 };
+    lens_style(&(Style[]) { bare() }[0]);
+    lens_veils(NULL, 0);
+
+    // Everything in it is what a view at twice the zoom shows, pixel for pixel.
+    const struct { const char *how; float x, y, w, h, zoom, cx, cy; } cases[] = {
+        { "at rest", 0.3f, 0.42f, 0.3f, 0.1f, 1, 0.5f, 0.5f },
+        { "in a corner", 0, 0, 0.2f, 0.24f, 1, 0.5f, 0.5f },
+        { "zoomed in", 0.4f, 0.45f, 0.2f, 0.12f, 1.5f, 0.48f, 0.42f },
+        { "side by side", 0.5f, 0.42f, 0.5f, 0.2f, 0.6f, 0.7f, 0.5f },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        typeof(cases[0]) c = cases[i];
+        void (^view)(float, float, float) = ^(float zoom, float cx, float cy) {
+            lay(&all, 1, 60, 1, ^(Frame *f, uint32_t k) { f->zoom = zoom, f->cx = cx, f->cy = cy, f->cur_alpha = 1, f->cur_x = c.x + 0.6f * c.w, f->cur_y = c.y + 0.4f * c.h; });
+        };
+        // It keeps a little away from the edge of the canvas, unless it would no longer lie over its box.
+        double (^put)(double, double, double) = ^(double at, double reach, double off) { return fmin(fmax(fmin(fmax(at, reach + off), 1 - reach - off), at - reach / 2), at + reach / 2); };
+        double mx = c.x + c.w / 2, my = c.y + c.h / 2, reach_x = c.w * c.zoom, reach_y = c.h * c.zoom;
+        double x = put((mx - c.cx) * c.zoom + 0.5, reach_x, 24.0 / W), y = put((my - c.cy) * c.zoom + 0.5, reach_y, 24.0 / H);
+        view(c.zoom, c.cx, c.cy);
+        Pixels before = still(1, W, H);
+        lens_veils(&(Veil) { 2, 4, c.x, c.y, c.w, c.h, 2 }, 1);
+        Pixels in = still(3, W, H);
+        lens_veils(NULL, 0);
+        view(2 * c.zoom, mx - (x - 0.5) / (2 * c.zoom), my - (y - 0.5) / (2 * c.zoom));
+        Pixels near = still(3, W, H);
+        int worst = 0, far = 0, grew = 0;
+        double left = (x - reach_x) * W, right = (x + reach_x) * W, top = (y - reach_y) * H, bottom = (y + reach_y) * H;
+        for (int v = 0; v < H; v++) for (int u = 0; u < W; u++) {
+            double inside = fmin(fmin(u - left, right - u), fmin(v - top, bottom - v));
+            if (inside > 10) worst = MAX(worst, apart(px(in, u, v), px(near, u, v))), grew += apart(px(in, u, v), px(before, u, v)) > 20;
+            // The number of the picture is another one a second later.
+            if (inside < -160 && v < H * 0.6) far = MAX(far, apart(px(in, u, v), px(before, u, v)));
+        }
+        check(worst <= 1 && far <= 2 && grew > 5000, @"%s a loupe shows its box twice as large, all of it on the canvas, and changes nothing far from it (off by %d and %d)", c.how, worst, far);
+        free(before.at), free(in.at), free(near.at);
+    }
+
+    // The green patch grows out of itself before the span and is itself again after it.
+    const Patch green = patches[2];
+    Veil over = { 2, 4, green.x / 2560.0f, PATCH_Y / 1600.0f, PATCH / 2560.0f, PATCH / 1600.0f, 2 };
+    lens_veils(&over, 1);
+    for (int fast = 0; fast < 2; fast++) {
+        Cut c = { 0, 6, fast ? 2 : 1 };
+        lay(&c, 1, 60, 1, NULL);
+        const double at[] = { -0.5, -0.4, -0.3, -0.2, -0.1, 0 };
+        int wide[2][6], falls = 0;
+        for (int back = 0; back < 2; back++) for (int i = 0; i < 6; i++) {
+            Pixels p = still(back ? 4 / c.speed - at[i] : 2 / c.speed + at[i], W, H);
+            wide[back][i] = 0;
+            for (int x = 0; x < W; x++) wide[back][i] += apart(px(p, x, (PATCH_Y + PATCH / 2) * H / 1600.0), (RGB) { 0x20, 0xA0, 0x60 }) < 12;
+            if (i) falls += wide[back][i] < wide[back][i - 1];
+            free(p.at);
+        }
+        check(!falls && abs(wide[0][0] - 150) <= 2 && abs(wide[0][5] - 296) <= 4 && wide[0][5] == wide[1][5] && wide[0][2] > 160 && wide[0][4] > 280 && abs(wide[1][0] - 150) <= 2 && wide[1][4] < 290 && wide[1][4] > 160,
+            @"at speed %.0f it grows out of its box and goes back into it (%d, %d, %d, %d pixels wide, then %d, %d, %d)", c.speed, wide[0][0], wide[0][2], wide[0][4], wide[0][5], wide[1][4], wide[1][3], wide[1][0]);
+    }
+
+    // As large as there is room, and nothing at all once the box fills the view.
+    lay(&all, 1, 60, 1, NULL);
+    lens_veils(&(Veil) { 2, 4, 0, 0, 1, 1, 2 }, 1);
+    Pixels full = still(3, W, H);
+    lens_veils(NULL, 0);
+    Pixels none = still(3, W, H);
+    check(psnr(full, none) == 99, @"over the whole picture it changes nothing (%.0f dB)", psnr(full, none));
+    free(full.at), free(none.at);
+
+    // What is hidden stays hidden in it.
+    Cut early = { 0, 2, 1 }, late = { 7.3, 9.3, 1 };
+    Veil secret = { 0, 12, (NUMBER_X - 10) / 2560.0f, (NUMBER_Y - 10) / 1600.0f, (SIDE * BITS + 20) / 2560.0f, (SIDE + 20) / 1600.0f, 0 };
+    lens_veils((Veil[]) { secret, { 0, 12, secret.x, secret.y, 0.2f, secret.h, 2 } }, 2);
+    lay(&early, 1, 60, 1, NULL);
+    Pixels a = still(0.4, W, H);
+    lay(&late, 1, 60, 1, NULL);
+    Pixels b = still(0.4, W, H);
+    int most = 0;
+    // The text higher up is stored a little differently in every picture of the film.
+    for (int y = 0.77 * H; y < H; y++) for (int x = 0; x < W; x++) most = MAX(most, apart(px(a, x, y), px(b, x, y)));
+    check(most <= 2, @"what is hidden is hidden in the loupe as well (differs by %d)", most);
+    free(a.at), free(b.at);
+
+    // Small text in a small video: how much darker than the paper its strokes come out.
+    lay(&all, 1, 60, 1, NULL);
+    double ink[2];
+    for (int with = 0; with < 2; with++) {
+        lens_veils(&(Veil) { 2, 4, 190 / 2560.0f, 680 / 1600.0f, 960 / 2560.0f, 48 / 1600.0f, 2 }, with);
+        Pixels p = still(3, 960, 600);
+        int middle = (680 + 24) * 0.375, tall = with ? 14 : 7, count[256] = {}, n = 0, seen = 0, level = 0;
+        for (int y = middle - tall; y < middle + tall; y++) for (int x = 90; x < 400; x++) count[px(p, x, y).g]++, n++;
+        while ((seen += count[level]) < n / 20) level++;
+        ink[with] = level;
+        free(p.at);
+    }
+    check(ink[1] < 0.6 * ink[0], @"small text reads better: its strokes are at %.0f of 255 instead of %.0f, on paper at 244", ink[1], ink[0]);
+    lens_veils(NULL, 0);
+}
+
 static void say(const Text *list, NSArray<NSString *> *words) {
     NSMutableData *bytes = [NSMutableData data], *all = [NSMutableData data];
     for (NSUInteger i = 0; i < words.count; i++) {
@@ -1416,6 +1516,7 @@ typedef struct {
 static const Group groups[] = {
     { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
+    { @"loupe", { loupe } },
     { @"text", { texts } },
     { @"play", { preview, playing, strip_and_wave } },
     { @"movie", { exports } },
