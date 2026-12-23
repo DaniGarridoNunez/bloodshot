@@ -227,6 +227,8 @@ pub struct Edit {
     pub keys: reel.Keys = reel.Keys {}
     /// Show what is said. `reel.captions` says which words and when.
     pub captions: bool = false
+    /// The `Transcript.language` of the words that `captions` and `fixes` are about. Empty before there are any.
+    pub language: str = ""
     /// Words the speech engine misheard. Sorted, one for each word.
     pub fixes: Vec<reel.Fix> = []
 }

@@ -164,7 +164,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
             if on && !d.playing { d.look_at(d.shortcuts) }
         }
         .Back(b) => d.edit.camera.back = b
-        .Clean(on) => d.edit.sound.clean = on
+        .Clean(on) => { d.edit.sound.clean = on; d.unclean = false }
         .ShowCamera(on) => d.edit.camera.show = on
         .Shape(s) => d.edit.camera.shape = s
         .Spot { x, y } => { d.edit.camera.x = x; d.edit.camera.y = y; d.placed = true }

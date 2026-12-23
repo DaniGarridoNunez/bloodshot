@@ -342,6 +342,7 @@ fn Desk.cancel(mut d: vial.desk.Desk) {
         d.changing = false
         d.slide_from(was)
         d.seek(d.old_at)
+        d.pick = d.old_pick
     }
     d.grip = .None
     d.snap = .None

@@ -369,6 +369,7 @@ test "an export runs while editing goes on, and ends with the file" {
         send(mut d, .Target("/out/Demo.mp4"))
         lens.Fake.world({ mut w => { w.job.progress = 0.5 } })
         send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        send(mut d, .Undo)
         d.tick(2.0)
         assert d.ship.phase is .Working && d.ship.progress == 0.5
         lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
@@ -466,11 +467,20 @@ test "a disk that is full is spoken of once, and asked again before the editor c
         assert d.wishes.len() == 1
         let .Some(n) = d.note else { assert false; return }
         assert n.offer is .Leave
+        d.wishes.clear()
         // The question stays until it is answered.
         d.tick(600.0)
         assert d.note is .Some(_)
+        // Whatever took the question away, a plain close only asks again.
+        send(mut d, .Find)
+        assert d.note is .None
         send(mut d, .Close)
-        assert d.wishes.len() == 2 && d.wishes[1] is .Close
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+        d.wishes.clear()
+        send(mut d, .Kept(false))
+        assert d.note is .Some(n) && n.offer is .Leave
+        send(mut d, .CloseAnyway)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Close
     }
 }
 
@@ -479,8 +489,10 @@ test "a disk with room again lets the editor close by itself" {
         let d = desk()
         send(mut d, .Kept(false))
         send(mut d, .Quit)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(_)
+        d.wishes.clear()
         send(mut d, .Kept(true))
-        assert d.wishes.len() == 2 && d.wishes[1] is .Close
+        assert d.wishes.len() == 1 && d.wishes[0] is .Close
     }
 }
 
@@ -937,5 +949,143 @@ test "a drag changes the picture under the playhead at once, and all of the vide
         let whole = reel.bake(d.take, d.events, d.edit, FPS)
         assert d.partly is .None && d.frames == whole
         lens.Fake.world({ mut w => assert w.frames == whole })
+    }
+}
+
+test "a finished file is offered for the video it shows, and for no other" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Target("/out/Before.mp4"))
+        lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
+        d.tick(2.0)
+        assert d.ship.open && d.next() is .Reveal
+        send(mut d, .Ship(.Open(false)))
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        send(mut d, .Ship(.Open(true)))
+        assert d.shipped() is .Ready && d.next() is .Start
+        d.wishes.clear()
+        send(mut d, .Ship(.Share))
+        send(mut d, .Ship(.Copy))
+        assert d.wishes.is_empty()
+        send(mut d, .Undo)
+        assert d.next() is .Reveal
+        send(mut d, .Ship(.Share))
+        assert d.wishes[d.wishes.len() - 1] is .Share(p) && p == "/out/Before.mp4"
+    }
+}
+
+test "an export that a change overtook says so, and is not handed out" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Target("/out/Demo.mp4"))
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        lens.Fake.world({ mut w => w.job.phase = lens.DONE })
+        d.tick(2.0)
+        assert !d.ship.open && d.shipped() is .Ready
+        assert d.note is .Some(n) && n.offer is .Reveal
+        d.wishes.clear()
+        send(mut d, .Ship(.Reveal))
+        assert d.wishes.len() == 1 && d.wishes[0] is .Reveal(p) && p == "/out/Demo.mp4"
+    }
+}
+
+test "a voice that cannot be cleaned waits for the hand, and never ends its drag" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Choose(.Clean(true)))
+        d.send(false)
+        send(mut d, .Mark)
+        send(mut d, .Stage { touch: .Down, x: 0.2, y: 0.3 })
+        lens.Fake.world({ mut w => w.cleaned.phase = lens.FAILED })
+        d.tick(2.0)
+        assert d.changing && d.edit.sound.clean
+        d.wishes.clear()
+        send(mut d, .Stage { touch: .Move, x: 0.6, y: 0.5 })
+        send(mut d, .Stage { touch: .Up, x: 0.6, y: 0.5 })
+        assert d.wishes.len() == 1 && d.wishes[0] is .Keep(e) && e.covers[0].w > 0.3
+        d.tick(2.1)
+        assert !d.edit.sound.clean && d.edit.covers.len() == 1
+    }
+}
+
+test "undo goes past a voice that could not be cleaned" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let first = d.edit.clone()
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        send(mut d, .Choose(.Clean(true)))
+        send(mut d, .Turn { knob: .Shadow, to: 0.9, hold: .Up })
+        d.send(false)
+        lens.Fake.world({ mut w => w.cleaned.phase = lens.FAILED })
+        d.tick(2.0)
+        assert !d.edit.sound.clean && d.edit.look.shadow == 0.9
+        send(mut d, .Undo)
+        assert !d.edit.sound.clean && d.edit.look.shadow == first.look.shadow && d.edit.look.pad == 0.2
+        send(mut d, .Undo)
+        assert d.edit == first
+        send(mut d, .Redo)
+        send(mut d, .Redo)
+        assert !d.edit.sound.clean && d.edit.look.pad == 0.2
+        // Whoever asks again gets another try.
+        send(mut d, .Choose(.Clean(true)))
+        assert d.edit.sound.clean
+    }
+}
+
+test "Escape while a box is drawn leaves nothing selected that is not there" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Mark)
+        send(mut d, .Stage { touch: .Down, x: 0.2, y: 0.3 })
+        send(mut d, .Stage { touch: .Move, x: 0.6, y: 0.5 })
+        assert d.pick is .Some(_)
+        send(mut d, .Escape)
+        assert d.pick is .None && d.edit.covers.is_empty()
+    }
+}
+
+test "closing in the middle of a drag keeps the drag and waits for the disk" {
+    provide { lens.Host.Memory } {
+        for sliding in [false, true] {
+            let d = seen()
+            if sliding {
+                send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Down })
+                send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Move })
+            } else {
+                send(mut d, .Mark)
+                send(mut d, .Stage { touch: .Down, x: 0.2, y: 0.3 })
+                send(mut d, .Stage { touch: .Move, x: 0.6, y: 0.5 })
+            }
+            send(mut d, .Quit)
+            assert d.wishes.len() == 1 && d.wishes[0] is .Keep(e) && (e.covers.len() == 1 || e.look.pad == 0.2)
+            d.wishes.clear()
+            send(mut d, .Kept(true))
+            assert d.wishes.len() == 1 && d.wishes[0] is .Close
+        }
+    }
+}
+
+test "a shortcut in the middle of a drag does not end it half way" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let y = d.lane_y(.Zooms) + 5.0
+        send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Down, x: d.axis.x(12.0), y })
+        send(mut d, .Line { touch: .Move, x: d.axis.x(22.0), y })
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Split)))
+        assert d.wishes.is_empty() && d.edit.clips.len() == 1
+        send(mut d, .Line { touch: .Move, x: d.axis.x(32.0), y })
+        send(mut d, .Line { touch: .Up, x: d.axis.x(32.0), y })
+        assert d.wishes.len() == 1 && close(d.edit.zooms[0].at.a, 30.0)
+    }
+}
+
+test "there is a page for captions wherever there is sound" {
+    provide { lens.Host.Memory } {
+        for (system, mic) in [(true, false), (false, true), (false, false)] {
+            let d = vial.desk.Desk.open("/t.vial", reel.Take { system, mic, ..take_of() }, [], reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] })
+            assert d.pages().contains(.Words) == (system || mic)
+        }
     }
 }

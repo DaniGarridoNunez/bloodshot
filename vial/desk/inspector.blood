@@ -55,11 +55,16 @@ priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, h: f32, body: |mut ui.Vie
     }
 }
 
+/// The pages this recording has something for.
+fn Desk.pages(d: vial.desk.Desk) -> Vec<vial.desk.Page> {
+    let out: Vec<vial.desk.Page> = [.Backdrop, .Pointer]
+    if d.take.cam_w > 0 { out.push(.Camera) }
+    if d.take.system || d.take.mic { out.push(.Sound); out.push(.Words) }
+    out
+}
+
 priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    let pages: Vec<vial.desk.Page> = [.Backdrop, .Pointer]
-    if d.take.cam_w > 0 { pages.push(.Camera) }
-    if d.take.system || d.take.mic { pages.push(.Sound) }
-    if d.take.mic { pages.push(.Words) }
+    let pages = d.pages()
     let at: u64 = 0
     for i in 0..pages.len() { if pages[i] == d.page { at = i } }
     let items = [tab_look(p) for p in pages]

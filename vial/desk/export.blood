@@ -10,7 +10,8 @@ priv const WIDE: f32 = OPEN_W - GUT * 2.0
 
 fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let open = v.spring("open", if d.ship.open { 1.0 } else { 0.0 }, ui.motion.SETTLE)
-    let tall: f32 = match d.ship.phase {
+    let phase = d.shipped()
+    let tall: f32 = match phase {
         .Ready => if d.ship.format is .Mp4 { 302.0 } else { 260.0 }
         .Working => 142.0
         .Done { .. } => 260.0
@@ -18,7 +19,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         .Failed(why) => 124.0 + 18.0 * (why.len() / 40 + 1).to_f32()
     }
     let h = v.spring("tall", tall, ui.motion.SETTLE)
-    let pop = v.spring("pop", if d.ship.phase is .Done { .. } { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let pop = v.spring("pop", if phase is .Done { .. } { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     let w = v.width()
     if d.ship.open {
         // A press anywhere else puts it away, and Tab stays in the panel.
@@ -29,7 +30,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
     let (bw, bh) = (SHUT_W + (OPEN_W - SHUT_W) * open, SHUT_H + (h - SHUT_H) * open)
     let r = ui.Rect.new(w - EDGE - bw, (TOP - SHUT_H) / 2.0, bw, bh)
-    let working = d.ship.phase is .Working
+    let working = phase is .Working
     let shut = if working { ui.Color.srgb(44, 44, 49, 1.0) } else { vial.kit.blood(1.0) }
     vial.kit.at(mut v, "export", 0, r) { mut v =>
         v.stack("body", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style {
@@ -43,7 +44,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                 // Laid out at full size and uncovered, so nothing inside reflows on the way.
                 vial.kit.at(mut v, "inside", 0, ui.Rect.new(bw - OPEN_W, 0.0, OPEN_W, h)) { mut v =>
                     v.col("c", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: v.style(ui.Style { pad: ui.Insets.all(GUT), opacity: ui.clamp01((open - 0.3) / 0.6) }) }) { mut v =>
-                        match d.ship.phase {
+                        match phase {
                             .Ready => choices(d, mut v)
                             .Working => leaving(mut v, d.quitting)
                             .Done { path, bytes, copied } => done(mut v, path, bytes, copied, pop)

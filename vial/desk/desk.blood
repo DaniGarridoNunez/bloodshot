@@ -39,6 +39,8 @@ pub enum Msg {
     Close
     /// As `Close`, for the whole app.
     Quit
+    /// Closes and lets go of what could not be saved.
+    CloseAnyway
     /// The window's size in points and its pixels per point.
     Sized { w: f32, h: f32, scale: f32 }
 
@@ -145,6 +147,7 @@ pub struct Desk {
     /// The document and playhead when the change in progress began.
     old: reel.Edit
     old_at: f64 = 0.0
+    old_pick: Option<vial.desk.Pick> = .None
     changing: bool = false
     /// What the host shows.
     sent: reel.Edit
@@ -199,6 +202,8 @@ pub struct Desk {
     clicks: Vec<f64>
     pub prose: vial.desk.Prose
     asked: vial.desk.Asked = .Video
+    /// An .srt file is being written, and somebody waits to hear of it.
+    subtitling: bool = false
     /// The text on the video is not what the edit says.
     unlabelled: bool = true
     /// What `Edit.keys` can show.
@@ -209,6 +214,8 @@ pub struct Desk {
     eager: bool = false
     /// How far the clean voice is, 0 to 1, while it is made.
     cleaning: Option<f32> = .None
+    /// The voice of this recording cannot be cleaned, so undo must not ask for it again.
+    unclean: bool = false
     /// Nothing holds the person here any more, but the host may still read from the recording.
     closing: bool = false
     /// How far the masks of the camera's background are, 0 to 1, while they are made.
@@ -229,7 +236,7 @@ pub struct Desk {
     typing: Option<vial.desk.Typing> = .None
     /// The disk does not have the latest changes.
     unsaved: bool = false
-    /// Closing has been asked for and waits for the disk, or for a second word.
+    /// Closing has been asked for and waits for the disk.
     leaving: bool = false
     quitting: bool = false
 }
@@ -273,6 +280,7 @@ fn Desk.begin(mut d: vial.desk.Desk) {
     d.changing = true
     d.old = d.edit.clone()
     d.old_at = d.at
+    d.old_pick = d.pick
 }
 
 fn Desk.keep(mut d: vial.desk.Desk) {
@@ -316,6 +324,8 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
     if d.changing { return }
     let was = d.edit.clone()
     if !(if back { d.past.undo(mut d.edit) } else { d.past.redo(mut d.edit) }) { return }
+    if d.unclean { d.edit.sound.clean = false }
+    d.reword()
     d.old = move was
     d.old_at = d.at
     d.slide_from(d.old.clone())
@@ -388,13 +398,28 @@ fn Desk.escape(mut d: vial.desk.Desk) {
     else { d.pick = .None }
 }
 
-/// Closes, unless something would be lost. Then it says what, and the second time it closes.
+/// Ends what a hand or the keyboard is in the middle of, and keeps it.
+priv fn Desk.finish(mut d: vial.desk.Desk) needs { lens.Host } {
+    d.type_end(true)
+    // A press that went nowhere yet is no click.
+    if d.grip is .Some(g) { if g.moved || g.held is .Aim { d.release() } else { d.cancel() } }
+    if d.changing { d.keep() }
+}
+
+/// Closes once everything is saved. It asks before it stops an export.
 priv fn Desk.leave(mut d: vial.desk.Desk) needs { lens.Host } {
-    let exporting = d.ship.phase is .Working
-    if exporting && !d.ship.open { d.ship.open = true; return }
+    if d.ship.phase is .Working && !d.ship.open { d.ship.open = true; return }
+    d.finish()
+    let asked = d.wishes.any({ w => w is .Keep(_) })
     // The disk may have room by now.
-    if d.unsaved && !d.leaving { d.leaving = true; d.wishes.push(.Keep(d.edit.clone())); return }
-    if exporting { lens.Host.export_cancel() }
+    if d.unsaved && !asked { d.wishes.push(.Keep(d.edit.clone())) }
+    d.leaving = d.unsaved || asked
+    if !d.leaving { d.go() }
+}
+
+/// Closes, whatever is lost.
+priv fn Desk.go(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.ship.phase is .Working { lens.Host.export_cancel() }
     lens.Host.hear_stop()
     lens.Host.search_stop()
     d.closing = true
@@ -413,7 +438,7 @@ fn Desk.part(mut d: vial.desk.Desk) needs { lens.Host } {
 priv fn Desk.kept(mut d: vial.desk.Desk, ok: bool) needs { lens.Host } {
     let was = d.unsaved
     d.unsaved = !ok
-    if d.leaving {
+    if std.mem.replace(mut d.leaving, false) {
         if ok { d.leave() } else { d.say("The last changes can't be saved.", .Leave) }
     } else if ok && was {
         d.say("Saved.", .None)
@@ -425,7 +450,7 @@ priv fn Desk.kept(mut d: vial.desk.Desk, ok: bool) needs { lens.Host } {
 /// Whether `m` shows that the person goes on editing after asking to close.
 pub fn Msg.stays(m: vial.desk.Msg) -> bool {
     match m {
-        .Close | .Quit | .Kept(_) | .Sized { .. } | .Prose(.Hand { touch: .Move | .Leave, .. }) | .Line { touch: .Move | .Leave, .. } | .Stage { touch: .Move | .Leave, .. } => false
+        .Close | .Quit | .CloseAnyway | .Kept(_) | .Sized { .. } | .Prose(.Hand { touch: .Move | .Leave, .. }) | .Line { touch: .Move | .Leave, .. } | .Stage { touch: .Move | .Leave, .. } => false
         _ => true
     }
 }
@@ -434,10 +459,17 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
     // Whoever does something else no longer waits to mark a part of the picture.
     if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
     match move m {
-        .Stroke(b) => { c.focus(ui.Id.none()); d.update(b.get(), mut c) }
+        .Stroke(b) => {
+            let m = b.get()
+            // Any other key would end a drag half way.
+            if d.changing && m.stays() && !(m is .Escape) { return }
+            c.focus(ui.Id.none())
+            d.update(move m, mut c)
+        }
         .Kept(ok) => d.kept(ok)
         .Close => { d.quitting = false; d.leave() }
         .Quit => { d.quitting = true; d.leave() }
+        .CloseAnyway => d.go()
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
         .Play => { let on = !d.playing; d.play(on) }
         .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
@@ -495,7 +527,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             d.prosing(move m)
         }
         .Target(path) => if path != "" {
-            match d.asked { .Video => d.launch(move path), .Srt => d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) }
+            match d.asked { .Video => d.launch(move path), .Srt => { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) } }
         }
     }
 }
@@ -629,7 +661,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     d.wash()
     d.cut_out()
     d.found()
-    if d.eager && !d.strip.want_mic && !d.strip.want_system { d.tighten() }
+    if d.eager && !d.strip.want_mic && !d.strip.want_system && !d.changing { d.tighten() }
     d.watch()
 }
 
@@ -640,13 +672,15 @@ priv fn Desk.wash(mut d: vial.desk.Desk) needs { lens.Host } {
     lens.Host.cleaned(mut j)
     // It is idle until the movies are open.
     if d.edit.sound.clean && j.phase != lens.DONE && j.phase != lens.FAILED { d.cleaning = .Some(j.progress); return }
+    if d.changing { return }
     d.cleaning = .None
     // The voice to be drawn, and to look for pauses in, is another one now.
     d.strip.again(d.now)
     if d.edit.sound.clean && j.phase == lens.FAILED {
-        d.begin()
+        // Not a step of its own: nobody made it, and undo would only come back to the failure.
+        d.unclean = true
         d.edit.sound.clean = false
-        d.keep()
+        d.wishes.push(.Keep(d.edit.clone()))
         d.say("The voice could not be cleaned. It sounds as it was recorded.", .None)
     }
 }

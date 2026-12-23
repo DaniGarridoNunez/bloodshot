@@ -27,6 +27,8 @@ pub struct Ship {
     /// 0..1.
     progress: f32 = 0.0
     path: str = ""
+    /// The edit that the file shows.
+    made: Option<reel.Edit> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -102,9 +104,15 @@ pub fn weight(bytes: f64) -> str {
     }
 }
 
+/// Where an export stands, for this edit: a file that shows another one is not offered as this video.
+fn Desk.shipped(d: vial.desk.Desk) -> vial.desk.Phase {
+    let same = if d.ship.made is .Some(e) { e == d.edit } else { false }
+    if d.ship.phase is .Done { .. } && !same { .Ready } else { d.ship.phase.clone() }
+}
+
 /// What Return does while the panel is open.
-fn Ship.next(s: vial.desk.Ship) -> vial.desk.ShipMsg {
-    match s.phase { .Ready => .Start, .Working => .Open(false), .Done { .. } => .Reveal, .Failed(_) => .Again }
+fn Desk.next(d: vial.desk.Desk) -> vial.desk.ShipMsg {
+    match d.shipped() { .Ready => .Start, .Working => .Open(false), .Done { .. } => .Reveal, .Failed(_) => .Again }
 }
 
 fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host } {
@@ -126,11 +134,11 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
         }
         .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready }
         .Reveal => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Reveal(path.clone())) }
-        .Copy => if d.ship.phase is .Done { path, bytes, .. } {
+        .Copy => if d.shipped() is .Done { path, bytes, .. } {
             d.wishes.push(.Copy(path.clone()))
             d.ship.phase = .Done { path: path.clone(), bytes, copied: true }
         }
-        .Share => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Share(path.clone())) }
+        .Share => if d.shipped() is .Done { path, .. } { d.wishes.push(.Share(path.clone())) }
         .Again => d.ship.phase = .Ready
     }
 }
@@ -142,6 +150,7 @@ fn Desk.launch(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
     d.send(false)
     if !lens.Host.export(d.order(), path) { d.ship.failed(); return }
     d.ship.path = move path
+    d.ship.made = .Some(d.edit.clone())
     d.ship.phase = .Working
     d.ship.progress = 0.0
     d.ship.open = false
@@ -172,7 +181,7 @@ fn Desk.watch(mut d: vial.desk.Desk) needs { lens.Host } {
     d.ship.progress = j.progress
     if j.phase == lens.DONE {
         d.ship.phase = .Done { path: d.ship.path.clone(), bytes: j.bytes, copied: false }
-        d.ship.open = true
+        if d.shipped() is .Done { .. } { d.ship.open = true } else { d.say("The export is done, without your last changes.", .Reveal) }
     }
     if j.phase == lens.FAILED { d.ship.failed() }
 }
