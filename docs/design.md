@@ -39,6 +39,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |
 | `voice.m4a` | `lens` | The microphone cleaned and evened out, once somebody asked for it |
+| `music-<n>.*` | `lens` | A copy of the song under the video, as it came. `Edit.music` says which. The others are deleted when the editor closes |
 | `mask.mov` | `lens` | Where the person is in each picture of `camera.mov`, light on dark, once the background was blurred or removed |
 | `faces.bin` | `lens` | Where the face is in `camera.mov`, five `reel.Face` a second |
 
@@ -168,6 +169,23 @@ so doing one twice changes nothing. Each is one step of undo.
 - Neither knows whether the picture itself moves. A video that plays while nobody touches anything
   counts as a pause unless its sound is in `loud`, so pass the louder of the microphone and the
   system sound when that sound matters.
+
+## Music
+
+`Edit.music` is one song for the whole video. It lies under the finished video, so a cut or a speed never touches
+it. `lay_song` builds it for preview and export alike.
+
+- It is copied into the recording's folder and listened to once. That gives its loudness by BS.1770, its peak, and
+  where it begins and ends without the silence around it.
+- Its level hangs on the voice of this take, measured where somebody speaks: 8 dB below it in the pauses, 20 dB
+  below it under words, which is what WCAG 1.4.7 asks for. Where nobody speaks in the whole take it plays at
+  -16 LUFS, as loud as a clean voice. So a song sounds the same whatever it was mastered at. `Music.level` turns all of it.
+- Whoever speaks is the microphone, or without one the Mac's sound. Words are told from the loudness that draws the
+  waveform, by the rule of `reel.tighten`. It is down when the first word begins, and pauses under 2.2 s do not
+  bring it back.
+- When it is shorter than the video it begins again over its own last 30 ms. It starts within 0.8 s and fades out over the last 2.5 s.
+- A song that cannot be read is said on the page and in a note, plays nowhere, and stops an export with sound.
+- `AVMutableAudioMixInputParameters` takes as long for a ramp as it has ramps already, so a glide is one ramp.
 
 ## Background of the camera
 
@@ -348,7 +366,8 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   dragged over half of its neighbour to change places with it, and what lies on it goes along. A zoom, a scene or a
   cover ends where the video goes on with another part of the recording.
 - A right click on the timeline goes there, selects and offers a menu. Every row is a shortcut, so
-  the menu teaches them and offers nothing of its own.
+  the menu teaches them and offers nothing of its own. The song on the page for sound has one too, to
+  put another in its place at the same level.
 - Nothing behind an overlay hears a key. A panel or menu that wants the shortcuts declares them itself.
 - A click on a zoom or a camera scene goes to the pointer, but no earlier than its first second, in
   which it is still on its way in.
@@ -357,7 +376,7 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
 ## Presets
 
 A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
-what fits this recording alone: everything on the timeline, the sound, the key labels, and of the
+what fits this recording alone: everything on the timeline, the sound, the music, the key labels, and of the
 camera whether it shows, where it stands, its mirroring and how the face is cropped.
 
 ## Look
@@ -405,9 +424,11 @@ they take the path a real click takes and never move the real pointer.
 | `target <file>` | Starts the export into that file, as the save panel's answer does |
 | `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
 | `add <folder.vial>` | Adds that recording behind the open one, as the open panel's answer does |
+| `music <file>` | Puts that song under the video, as the open panel's answer does |
 | `toggle` | Does what the hotkey does: starts, or stops a recording |
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
 With a script, Export, Copy, Share, Show in Finder and the panels that open a file do nothing outside of
-Vial. `target`, `image` and `add` stand for the answer of a panel. Only the clipboard of a text field is real.
+Vial, and the preview plays without a sound. `target`, `image`, `add` and `music` stand for the answer of
+a panel. Only the clipboard of a text field is real.

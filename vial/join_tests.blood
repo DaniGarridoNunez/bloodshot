@@ -32,6 +32,8 @@ test "a recording comes in whole, in one step, and only one made for it goes to 
             // Changed after the join began.
             add(mut s, vial.load("/r/Two.vial")?, own)
             s.desk[0].edit.look.pad = 0.2
+            s.desk[0].edit.music = .Some(reel.Music { file: "music-2.mp3", name: "Two" })
+            std.sys.Fs.write_atomic("/r/One.vial/music-2.mp3", "la la")?
             lens.Fake.world({ mut w => if w.join is .Some(j) { assert j.end == 4.0 && j.at == 4.0 + reel.SEAM && j.to == 8.0 + reel.SEAM && j.mic_a == 1 && j.mic_b == 1 && j.system_a == 0 } })
             films_made()?
             settle(mut s)
@@ -42,6 +44,7 @@ test "a recording comes in whole, in one step, and only one made for it goes to 
             let all = vial.load("/tmp/x/One.vial")?
             assert all.take.duration == 8.0 + reel.SEAM && all.take.name == "One" && all.edit.clips.len() == 2 && all.edit.look.pad == 0.2
             assert s.desk[0].take == all.take && s.desk[0].edit == all.edit && s.desk[0].dir == "/r/One.vial"
+            assert all.edit.music is .Some(m) && std.sys.Fs.read_text("/tmp/x/One.vial/${m.file}")? == "la la"
             assert vial.load("/r/One.vial")?.edit.clips.len() == 1
         }
     }

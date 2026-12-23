@@ -383,6 +383,16 @@ pub service Host {
     fn clean(on: bool)
     /// How far that is: `IDLE` when it is off or there is no microphone, then `WORKING`, `DONE` or `FAILED`.
     fn cleaned(mut out: lens.Job)
+    /// Copies the sound file `from` to the path `to` and listens to it, in the background.
+    fn bring(from: str, to: str)
+    /// How far that is. When it `FAILED`, `error` says why and there is nothing at `to`.
+    fn brought(mut out: lens.Job)
+    /// Lays the song at `path` under the video, an empty path for none. `level` is `reel.Music.level`. It plays
+    /// once it was listened to, and an export with sound waits for that.
+    fn music(path: str, level: f32)
+    /// How far that is: `IDLE` without a song. When it `FAILED` there is none in the preview, and an export with
+    /// sound fails.
+    fn song(mut out: lens.Job)
     /// The baked frames. Frame `i` is shown at output second `i / fps`.
     fn frames(frames: [reel.Frame], fps: u32)
     fn style(s: reel.Style)

@@ -1106,11 +1106,11 @@ test "a shortcut in the middle of a drag does not end it half way" {
     }
 }
 
-test "there is a page for captions wherever there is sound" {
+test "there is a page for captions wherever there is sound, and one for music everywhere" {
     provide { lens.Host.Memory } {
         for (system, mic) in [(true, false), (false, true), (false, false)] {
             let d = vial.desk.Desk.open("/t.vial", reel.Take { system, mic, ..take_of() }, [], reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] })
-            assert d.pages().contains(.Words) == (system || mic)
+            assert d.pages().contains(.Words) == (system || mic) && d.pages().contains(.Sound)
         }
     }
 }
@@ -1632,5 +1632,17 @@ test "any number of backdrop pictures keep their own place" {
         assert d.pictures[1100].image == one && d.pictures[1100].soft == one
         assert d.pictures.filter({ p => p.image == one || p.soft == one }).len() == 1
         assert d.grades.images.all({ i => i.is_none() }) && d.strip.images.all({ i => i.is_none() })
+    }
+}
+
+test "a clip can have a speed that has no button" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Clips, 30.0)
+        send(mut d, .Turn { knob: .Speed, to: 1.6, hold: .Down })
+        assert close(d.edit.clips[0].speed, 3.03)
+        let w = ui.Scene.open<vial.desk.Msg>(16, 1360.0, 860.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(d, mut sh, ui.OutlineText {}, { d, mut v => vial.desk.draw(d, mut v) })
     }
 }

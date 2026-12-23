@@ -1,6 +1,6 @@
 // Small pictures of a take, and its loudness, made in the background.
 #import "compose.h"
-#import <Accelerate/Accelerate.h>
+#import <objc/runtime.h>
 #include <os/lock.h>
 
 @interface Strip : NSObject {
@@ -143,25 +143,39 @@ void stop_strip(void) {
     strip = portraits = nil;
 }
 
-// Peaks for each hundredth of a second of a track, 0..1.
 enum { PEAKS = 100, RATE = 16000 };
 
-@interface Wave : NSObject {
-@public
-    AVAssetTrack *of;
-}
+@interface Wave ()
 @property (atomic) NSData *peaks;
 @end
-@implementation Wave
-@end
 
-static NSData *peaks(AVAssetTrack *track, double duration) {
-    size_t n = (size_t)ceil(duration * PEAKS) + 1;
-    NSMutableData *out = [NSMutableData dataWithLength:n * sizeof(float)];
-    float *peak = out.mutableBytes;
-    AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:track.asset error:NULL] : nil;
+@implementation Wave {
+    dispatch_group_t work;
+}
+
++ (instancetype)of:(AVAssetTrack *)track in:(Take *)take {
+    static char key;
+    @synchronized (track) {
+        Wave *w = objc_getAssociatedObject(track, &key);
+        if (w) return w;
+        w = [Wave new];
+        objc_setAssociatedObject(track, &key, w, OBJC_ASSOCIATION_RETAIN);
+        w->work = dispatch_group_create();
+        dispatch_group_async(w->work, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [w listenTo:track in:take]; });
+        return w;
+    }
+}
+
+- (void)wait:(_Atomic bool *)stop {
+    while (dispatch_group_wait(work, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC)) && !*stop) {}
+}
+
+- (void)listenTo:(AVAssetTrack *)track in:(Take *)take {
+    size_t n = (size_t)ceil(take->screen->duration * PEAKS) + 1;
+    NSMutableData *out = [NSMutableData dataWithLength:n * sizeof(float)], *squares = [NSMutableData dataWithLength:n * sizeof(float)];
+    float *peak = out.mutableBytes, *square = squares.mutableBytes;
+    AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:track.asset error:NULL];
     NSDictionary *pcm = @{ AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1, AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO };
-    if (!reader) return out;
     AVAssetReaderTrackOutput *from = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:pcm];
     from.alwaysCopiesSampleData = NO;
     [reader addOutput:from];
@@ -178,28 +192,61 @@ static NSData *peaks(AVAssetTrack *track, double duration) {
         while (i < count) {
             // To the end of the peak this sample falls in.
             size_t slot = (size_t)fmax((at + (double)i / RATE) * PEAKS + 1e-6, 0);
-            size_t run = (size_t)fmax(ceil(((slot + 1.0) / PEAKS - at) * RATE - i), 1);
-            float top;
-            vDSP_maxmgv(v + i, 1, &top, MIN(run, count - i));
-            if (slot < n) peak[slot] = fmaxf(peak[slot], fminf(top, 1));
+            size_t run = (size_t)fmax(ceil(((slot + 1.0) / PEAKS - at) * RATE - i), 1), k = MIN(run, count - i);
+            float top, sum;
+            vDSP_maxmgv(v + i, 1, &top, k);
+            vDSP_svesq(v + i, 1, &sum, k);
+            if (slot < n) peak[slot] = fmaxf(peak[slot], fminf(top, 1)), square[slot] += sum * PEAKS / RATE;
             i += run;
         }
         CFRelease(s);
     }
-    return out;
+    [self tell:peak squares:square count:n];
+    self.peaks = out;
 }
 
+// Finds the words, as `reel.tighten` does: the room and the voice are both told from the take itself, a word
+// gets half the way from one to the other in decibels, and lasts until it is back near the room.
+- (void)tell:(const float *)peak squares:(const float *)square count:(size_t)n {
+    float *ranked = malloc(n * sizeof *ranked);
+    memcpy(ranked, peak, n * sizeof *ranked);
+    vDSP_vsort(ranked, n, 1);
+    // A hundredth of full scale is the softest a voice gets, and a hum rises less than threefold.
+    const double softest = 0.01, hum = 3.2, word = 0.1;
+    double room = fmax(ranked[n / 10], 1e-4), way = fmax(ranked[n - 1 - MIN((size_t)PEAKS, n - 1)] / room, hum);
+    float clear = fmax(room * sqrt(way), softest), over = room * pow(way, 0.3), top = 0;
+    free(ranked);
+    NSMutableData *words = [NSMutableData data];
+    double sum = 0;
+    size_t heard = 0;
+    for (size_t i = 0, start = 0; i <= n; i++) {
+        if (i < n && peak[i] > over) {
+            top = fmaxf(top, peak[i]);
+            continue;
+        }
+        if (top > clear && i - start >= word * PEAKS) {
+            [words appendBytes:&(Spell) { (double)start / PEAKS, (double)i / PEAKS } length:sizeof(Spell)];
+            for (size_t k = start; k < i; k++) sum += square[k];
+            heard += i - start;
+        }
+        start = i + 1, top = 0;
+    }
+    _spoken = words;
+    // One channel plays from both speakers.
+    _voice = heard ? lufs(2 * sum / heard) : -INFINITY;
+}
+
+@end
+
 bool lens_wave(uint32_t track, float *out, size_t n) {
-    static Wave *waves[2];
     Take *t = open_take();
     if (!t || track > TRACK_MIC) return false;
     AVAssetTrack *from = track_for(open_plan, t, track);
-    if (!waves[track] || waves[track]->of != from) {
-        Wave *w = waves[track] = [Wave new];
-        w->of = from;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ w.peaks = peaks(from, t->screen->duration); });
+    if (!from) {
+        vDSP_vclr(out, 1, n);
+        return true;
     }
-    NSData *all = waves[track].peaks;
+    NSData *all = [Wave of:from in:t].peaks;
     if (!all) return false;
     const float *peak = all.bytes;
     double each = (all.length / sizeof *peak - 1.0) / n;

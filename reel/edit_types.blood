@@ -221,6 +221,18 @@ pub struct Sound {
     pub clean: bool = false
 }
 
+/// A song under the whole video. It begins again when it is shorter, gives way to whoever speaks, and fades out at
+/// the end.
+@derive(Eq, Show, std.Json)
+pub struct Music {
+    /// The copy of it in the recording's folder.
+    pub file: str
+    /// What it is called, in words.
+    pub name: str
+    /// 0..2. At 1 it is well under the voice, however loud its maker made it.
+    pub level: f32 = 1.0
+}
+
 /// Shortcuts shown on screen while they are pressed. `reel.labels` says which and when.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Keys {
@@ -240,6 +252,7 @@ pub struct Edit {
     pub camera: reel.Camera = reel.Camera {}
     pub motion: reel.Motion = reel.Motion {}
     pub sound: reel.Sound = reel.Sound {}
+    pub music: Option<reel.Music> = .None
     pub keys: reel.Keys = reel.Keys {}
     /// Show what is said. `reel.captions` says which words and when.
     pub captions: bool = false

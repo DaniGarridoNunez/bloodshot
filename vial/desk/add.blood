@@ -91,7 +91,7 @@ fn Desk.gather(mut d: vial.desk.Desk) needs { lens.Host } {
     lens.Host.joined(mut j)
     d.adding = .Some(j.progress)
     if j.phase == lens.FAILED { d.refuse(reason()) }
-    let busy = d.busy() || d.typing is .Some(_) || d.playing || d.ship.phase is .Working || d.finding is .Some(_) || d.leaving > 0 || d.closing || !d.wishes.is_empty()
+    let busy = d.busy() || d.typing is .Some(_) || d.playing || d.ship.phase is .Working || d.finding is .Some(_) || d.tune.coming is .Some(_) || d.leaving > 0 || d.closing || !d.wishes.is_empty()
     if j.phase == lens.DONE && !busy { d.wishes.push(.Joined) }
 }
 

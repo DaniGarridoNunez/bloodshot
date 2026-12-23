@@ -44,8 +44,10 @@ static enum { STILL, STARTING, PLAYING } motion;
 static AVPlayer *player;
 static Start *start;
 static double asked;       // When playing was asked for.
-static bool sound_stale;
-static AVAssetTrack *playing_mic; // The track the player was given for it.
+static bool sound_stale, mix_stale;
+// What the player was given: the track of the microphone, the song, and whom it gives way to.
+static AVAssetTrack *playing_mic, *playing_song;
+static Wave *heeded;
 static double cut_at;      // When the cuts last changed, on the host clock.
 
 // When new frames show another part of the camera picture than the old ones did, as they do once more is known
@@ -115,6 +117,8 @@ void lens_close(void) {
     open_plan = nil;
     [player pause];
     player = nil;
+    playing_mic = playing_song = nil;
+    heeded = nil;
     motion = STILL;
     rest = 0;
     edition++;
@@ -151,8 +155,10 @@ void lens_backdrop(Bytes path, size_t n) {
 
 static void prepare_sound(void) {
     if (!sound_stale) return;
-    sound_stale = false;
+    sound_stale = mix_stale = false;
     playing_mic = track_for(open_plan, take, TRACK_MIC);
+    playing_song = song_for(open_plan, take);
+    heeded = playing_song ? speaking(open_plan, take) : nil;
     AVMutableAudioMix *mix;
     AVMutableComposition *sound = cut_sound(open_plan, take, &mix, NULL);
     if (!sound) { player = nil; return; }
@@ -165,6 +171,8 @@ static void prepare_sound(void) {
         // One clock for sound and picture. The player keeps up with it.
         player.sourceClock = CMClockGetHostTimeClock();
         player.automaticallyWaitsToMinimizeStalling = NO;
+        // A script may press play while somebody sleeps beside the Mac.
+        player.muted = getenv("VIAL_DRIVE") != NULL;
     }
 }
 
@@ -226,6 +234,22 @@ void lens_seek(double at) {
     if (motion != STILL) begin();
 }
 
+// Goes over to other sound once there is some, as when the voice is clean or the song was listened to, and back
+// when it is not wanted any more. What only gets louder or softer does so while it plays.
+static void follow_sound(void) {
+    if (sound_stale) return;
+    if (track_for(open_plan, take, TRACK_MIC) != playing_mic || song_for(open_plan, take) != playing_song) {
+        sound_stale = true;
+        if (motion != STILL) rest = now(), begin();
+    } else if (mix_stale || (playing_song && speaking(open_plan, take) != heeded)) {
+        mix_stale = false;
+        heeded = playing_song ? speaking(open_plan, take) : nil;
+        AVMutableAudioMix *mix;
+        cut_sound(open_plan, take, &mix, NULL);
+        player.currentItem.audioMix = mix;
+    }
+}
+
 void lens_cut(const Cut *cuts, size_t n, float system, float mic) {
     double at = now();
     Plan *old = open_plan, *p = changed();
@@ -237,12 +261,21 @@ void lens_cut(const Cut *cuts, size_t n, float system, float mic) {
         cut_at = CACurrentMediaTime();
         rest = fmin(at, p.duration);
         if (motion != STILL) begin();
-    } else if (player && !sound_stale) {
-        AVMutableAudioMix *mix;
-        cut_sound(p, take, &mix, NULL);
-        player.currentItem.audioMix = mix;
+    } else {
+        mix_stale = true;
     }
 }
+
+void lens_music(Bytes path, size_t n, float level) {
+    NSString *file = text(path, n);
+    Plan *p = changed();
+    p->level = level;
+    if (!n) p->song = nil;
+    else if (![p->song.path isEqual:file]) p->song = song_at(file);
+    mix_stale = true;
+}
+
+void lens_song(Job *out) { *out = open_plan->song.job; }
 
 void lens_clean(bool on) {
     if (on == open_plan->clean) return;
@@ -254,15 +287,8 @@ void lens_cleaned(Job *out) {
     *out = open_take() && open_plan->clean ? take->voice.job : (Job) {};
 }
 
-// Goes over to the clean voice once it is made, and back when it is not wanted any more.
-static void follow_voice(void) {
-    if (sound_stale || track_for(open_plan, take, TRACK_MIC) == playing_mic) return;
-    sound_stale = true;
-    if (motion != STILL) rest = now(), begin();
-}
-
 void lens_player(Play *out) {
-    if (open_take()) follow_voice();
+    if (open_take()) follow_sound();
     out->at = now();
     out->playing = motion != STILL;
     out->ready = take != nil;

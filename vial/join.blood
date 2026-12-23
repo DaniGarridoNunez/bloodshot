@@ -32,6 +32,8 @@ fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
         let words = both_told(old, next)
         let whole = try {
             if words is .Some(json) { std.sys.Fs.write_atomic("$made/words.json", json)? }
+            // Undo may come back to one that was tried before.
+            for f in std.sys.Fs.list(old.dir)? { if f.name.starts_with(vial.desk.SONG) { let _ = std.sys.Fs.copy_file("${old.dir}/${f.name}", "$made/${f.name}")? } }
             vial.save(vial.Project { dir: made.clone(), take: all.take.clone(), events: all.events.clone(), edit: all.edit.clone() })?
             true
         } catch { std.sys.IoError { .. } => false }

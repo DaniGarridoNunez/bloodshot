@@ -34,6 +34,8 @@ pub enum Msg {
     Target(str)
     /// The answer to `Wish.Image`.
     Image(str)
+    /// The answer to `Wish.Music`.
+    Music(str)
     /// Whether the last `Wish.Keep` reached the disk.
     Kept(bool)
     Close
@@ -67,6 +69,8 @@ pub enum Msg {
     Menu(Option<(f32, f32)>)
     /// Cuts away what its clip has before the playhead, or after it.
     Shear(reel.Edge)
+    /// Opens the menu of the song at this point of the window.
+    AboutSong(f32, f32)
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
@@ -86,6 +90,7 @@ pub enum Msg {
     Turn { knob: vial.desk.Knob, to: f32, hold: vial.kit.Hold }
     Choose(vial.desk.Choice)
     PickImage
+    PickMusic
     Look(vial.desk.LookMsg)
     Prose(vial.desk.ProseMsg)
     /// Another recording behind this one.
@@ -122,6 +127,8 @@ pub enum Wish {
     Place(str)
     /// Choose a backdrop picture. Answered with `Msg.Image`.
     Image
+    /// Choose a song. Answered with `Msg.Music`.
+    Music
     /// Show the file in Finder.
     Reveal(str)
     /// Put the file on the clipboard.
@@ -235,6 +242,7 @@ pub struct Desk {
     cleaning: Option<f32> = .None
     /// The voice of this recording cannot be cleaned, so undo must not ask for it again.
     unclean: bool = false
+    tune: vial.desk.Tune
     /// Nothing holds the person here any more, but the host may still read from the recording.
     closing: bool = false
     /// How far the masks of the camera's background are, 0 to 1, while they are made.
@@ -282,6 +290,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
         moments: [ev.t for ev in events if ev.kind == reel.DOWN || ev.kind == reel.MARK]
         shortcuts: reel.labels(events)
         strip: vial.desk.Strip.start(take)
+        tune: vial.desk.Tune.start(e)
         swatches: [ui.ImageId.none() for _ in reel.meshes()]
         grades: vial.desk.Grades { images: [ui.ImageId.none() for _ in reel.grades()] }
     }
@@ -550,6 +559,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Redo => d.travel(false)
         .Escape => d.escape()
         .Take(p) => { d.pick = .Some(p); d.glance(p) }
+        .AboutSong(x, y) => d.menu = .Some((x, y))
         .Menu(at) => { d.menu = .None; if at is .Some((x, y)) && !d.busy() { d.offer(x, y) } }
         .Shear(edge) => d.shear(edge)
         .Nudge { part, by } => d.nudge(part, by)
@@ -570,6 +580,8 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Choose(x) => { d.begin(); d.choose(x); d.hug(); d.keep() }
         .Look(m) => { if m is .Keep(field) { c.after(std.time.millis(1), .Caret(field)) }; d.dress(m) }
         .PickImage => d.wishes.push(.Image)
+        .PickMusic => d.wishes.push(.Music)
+        .Music(path) => d.sing(path)
         .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
         .Line { touch, x, y } => d.line(touch, x, y)
         .Stage { touch, x, y } => d.touch(touch, x, y)
@@ -677,6 +689,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in e.clips]
             lens.Host.cut(cuts, e.sound.system, e.sound.mic)
         }
+        if all || e.music != d.sent.music { d.hum(e) }
         d.sent = move e
         d.sent_any = true
         d.awake = d.now + 1.0
@@ -696,7 +709,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) || d.adding is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) || d.adding is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -724,6 +737,7 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }
     d.strip.listen(now)
     d.wash()
+    d.listen()
     d.cut_out()
     d.see_face()
     d.portray()

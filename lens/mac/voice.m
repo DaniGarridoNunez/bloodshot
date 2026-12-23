@@ -1,7 +1,6 @@
 // The microphone without the room around it, and evened out. Made once in the background and kept beside
 // the take as `voice.m4a`.
 #import "compose.h"
-#import <Accelerate/Accelerate.h>
 #import <AudioToolbox/AudioToolbox.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -67,18 +66,16 @@ static const float CEILING = 0.875f;
 
 @end
 
-// Loudness as in ITU-R BS.1770, of a mean square after its two filters.
-static double lufs(double power) { return -0.691 + 10 * log10(power + 1e-12); }
+double lufs(double power) { return -0.691 + 10 * log10(power + 1e-12); }
 
-static vDSP_biquad_Setup weighting(void) {
+vDSP_biquad_Setup weighting(void) {
     static const double c[] = { 1.53512485958697, -2.69169619940638, 1.19839281085285, -1.69065929318241, 0.73248077421585,
                                 1, -2, 1, -1.99004745483398, 0.99007225036621 };
     return vDSP_biquad_CreateSetup(c, 2);
 }
 
-// The integrated loudness of `beats` hundredths of a second: blocks of 0.4 s, without the silent ones
-// and those 10 LU under the rest.
-static double integrated(const float *power, size_t beats) {
+// Of blocks of 0.4 s, without the silent ones and those 10 LU under the rest.
+double integrated(const float *power, size_t beats) {
     enum { LONG = 40, HOP = 10 };
     size_t n = beats >= LONG ? (beats - LONG) / HOP + 1 : 0;
     float *block = malloc((n + 1) * sizeof *block);
@@ -216,7 +213,7 @@ static float true_peak(const float *v) {
     return fcntl(folder, F_GETPATH, path) == -1 ? nil : @(path);
 }
 
-static NSArray<AVAssetTrack *> *heard(AVAsset *asset) {
+NSArray<AVAssetTrack *> *heard(AVAsset *asset) {
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block NSArray<AVAssetTrack *> *all;
     [asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *found, NSError *e) {

@@ -87,8 +87,6 @@ static void clean_voice(void) {
     check(recorded[72] > 0.05 && cleaned[72] < 0.02 && cleaned[100] > 1.5 * recorded[100], @"its wave goes from %.2f to %.2f in the pause and from %.2f to %.2f in the quiet words", recorded[72], cleaned[72], recorded[100], cleaned[100]);
 
     // What the player plays, and what it goes back to.
-    Method m = class_getInstanceMethod(AVPlayer.class, @selector(setRate:time:atHostTime:));
-    set_rate = (void *)method_setImplementation(m, (IMP)catch_rate);
     NSString *(^source)(void) = ^{
         AVComposition *c = (AVComposition *)caught.currentItem.asset;
         return [c.tracks.lastObject segments].firstObject.sourceURL.lastPathComponent;
@@ -102,7 +100,6 @@ static void clean_voice(void) {
     lens_player(&p);
     check([on isEqual:@"voice.m4a"] && [source() isEqual:@"screen.mov"] && p.playing && p.at > 0.5, @"playing uses %@, and %@ once that is off, without a stop", on, source());
     lens_play(false);
-    method_setImplementation(m, (IMP)set_rate);
 
     lens_open(bytes(with), strlen(with.UTF8String), 2, 0, true, true);
     lens_clean(true);
