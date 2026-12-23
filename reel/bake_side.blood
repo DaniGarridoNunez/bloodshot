@@ -1,0 +1,73 @@
+/// The screen and the camera side by side. The two are equally high with the look's padding around
+/// and between them, or equally wide with the camera below where the canvas is too narrow for that.
+/// The screen gets there by moving the view away from it, so everything on it comes along.
+namespace reel
+
+/// Width divided by height of the camera at the right, and the most when there is width to spare.
+priv const SLIM: f64 = 0.6
+priv const SLIM_MOST: f64 = 1.0
+/// The same for the camera below, where height is spare.
+priv const FLAT: f64 = 16.0 / 9.0
+priv const FLAT_LEAST: f64 = 0.8
+
+@derive(Copy)
+priv struct Side {
+    /// The middle of the screen, 0..1 of the canvas, and the magnification that gives it its size.
+    x: f64
+    y: f64
+    zoom: f64
+    /// The middle and size of the camera, in shares of canvas height.
+    cam: Rect
+    /// Corner radius of both, a share of canvas height.
+    round: f64
+}
+
+/// `None` when the edit never shows them side by side.
+priv fn side_of(take: reel.Take, e: reel.Edit) -> Option<Side> {
+    if !e.camera.show || take.cam_w == 0 || !e.scenes.any({ s => s.shot == .Side }) { return .None }
+    let wide = reel.aspect(take, e.look).to_f64()
+    let pad = e.look.pad.to_f64() * std.f64.min(wide, 1.0)
+    let ratio = take.w.to_f64() / take.h.to_f64()
+    let high = std.f64.min((wide - 3.0 * pad) / (ratio + SLIM), 1.0 - 2.0 * pad)
+    let across = std.f64.min((1.0 - 3.0 * pad) / (1.0 / ratio + 1.0 / FLAT), wide - 2.0 * pad)
+    let card = card_of(take, e.look)
+    // Whichever leaves the screen larger.
+    let below = across > high * ratio
+    let (w, h) = if below { (across, across / ratio) } else { (high * ratio, high) }
+    let cam = if below {
+        let cam_h = std.f64.min(1.0 - 3.0 * pad - h, w / FLAT_LEAST)
+        let top = (1.0 - h - pad - cam_h) / 2.0
+        Rect { x: wide / 2.0, y: top + h + pad + cam_h / 2.0, w, h: cam_h }
+    } else {
+        let cam_w = std.f64.min(wide - 3.0 * pad - w, h * SLIM_MOST)
+        let left = (wide - w - pad - cam_w) / 2.0
+        Rect { x: left + w + pad + cam_w / 2.0, y: 0.5, w: cam_w, h }
+    }
+    let zoom = h / card.h
+    .Some(Side {
+        x: if below { 0.5 } else { (cam.x - cam.w / 2.0 - pad - w / 2.0) / wide }
+        y: if below { cam.y - cam.h / 2.0 - pad - h / 2.0 } else { 0.5 }
+        zoom, cam: if e.camera.back == .Remove { person_in(cam, take) } else { cam }
+        round: radius_of(take, e.look).to_f64() * zoom
+    })
+}
+
+/// Somebody who was cut out of their room keeps the whole camera picture, so that nothing cuts off an
+/// arm, and stands where the camera would be.
+priv fn person_in(cam: Rect, take: reel.Take) -> Rect {
+    let ratio = take.cam_w.to_f64() / take.cam_h.to_f64()
+    let h = std.f64.min(cam.w / (BODY * ratio), cam.h)
+    Rect { x: cam.x, y: 1.0 - h / 2.0, w: h * ratio, h }
+}
+
+/// Moves the view of frame `f` the share `aside` of the way to where the screen makes room.
+priv fn step_aside(mut f: reel.Frame, card: Rect, s: Side, aside: f64) {
+    let (mid_x, mid_y) = (card.x + card.w / 2.0, card.y + card.h / 2.0)
+    let zoom = f.zoom.to_f64()
+    let x = std.f64.lerp((mid_x - f.cx.to_f64()) * zoom + 0.5, s.x, aside)
+    let y = std.f64.lerp((mid_y - f.cy.to_f64()) * zoom + 0.5, s.y, aside)
+    let to = zoom * std.f64.pow(s.zoom, aside)
+    f.zoom = to.to_f32()
+    f.cx = (mid_x - (x - 0.5) / to).to_f32()
+    f.cy = (mid_y - (y - 0.5) / to).to_f32()
+}

@@ -46,7 +46,13 @@ pub const MIN_SPAN: f64 = 0.2
 
 /// How the camera sits in the frame during a scene. Outside every scene it is `Bubble`.
 @derive(Copy, Eq, Show, std.Json)
-pub enum Shot { Bubble, Full, Hidden }
+pub enum Shot {
+    Bubble
+    Full
+    Hidden
+    /// The screen makes room for a large camera next to it. Zooms rest meanwhile.
+    Side
+}
 
 @derive(Copy, Eq, Show, std.Json)
 pub struct Scene {

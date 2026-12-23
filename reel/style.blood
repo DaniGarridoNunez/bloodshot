@@ -20,11 +20,19 @@ priv fn card_of(take: reel.Take, look: reel.Look) -> Rect {
     Rect { x: (1.0 - w) / 2.0, y: (1.0 - h) / 2.0, w, h }
 }
 
+/// One recorded point as a share of canvas height.
+priv fn point_of(take: reel.Take, look: reel.Look) -> f32 { card_of(take, look).h.to_f32() * take.scale / take.h.to_f32() }
+
+/// Corner radius of the picture, a share of canvas height.
+priv fn radius_of(take: reel.Take, look: reel.Look) -> f32 {
+    let card = card_of(take, look)
+    let margin = std.f64.min(card.x * reel.aspect(take, look).to_f64(), card.y).to_f32()
+    // A picture that reaches the edge of the canvas has no corners to round.
+    std.f32.min(look.radius * point_of(take, look), 2.0 * margin)
+}
+
 pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
     let card = card_of(take, e.look)
-    // One recorded point as a share of canvas height.
-    let point = card.h.to_f32() * take.scale / take.h.to_f32()
-    let margin = std.f64.min(card.x * reel.aspect(take, e.look).to_f64(), card.y).to_f32()
     // Shows until a backdrop image has loaded, and when it can't be.
     let dark = rgba(0x101014, 1.0)
     let bg = [dark, dark, dark, dark, dark]
@@ -55,10 +63,9 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
         // Mid grey shows on a white page and on a dark one.
         ring_rgba: rgba(0x808080, 0.6)
         bg_kind: kind, bg_seed: seed, bg_blur: e.look.blur
-        // A picture that reaches the edge of the canvas has no corners to round.
-        radius: std.f32.min(e.look.radius * point, 2.0 * margin)
+        radius: radius_of(take, e.look)
         shadow: e.look.shadow, motion_blur: e.motion.blur
-        cur_pt: point * e.pointer.size
+        cur_pt: point_of(take, e.look) * e.pointer.size
         cam_border: bubble * e.camera.border / 1080.0, cam_shadow: bubble * e.camera.shadow
         cam_squircle: if e.camera.shape == .Circle { 0.0 } else { 1.0 }
         ring: if e.pointer.show && e.pointer.click == .Ripple { 1.0 } else { 0.0 }
