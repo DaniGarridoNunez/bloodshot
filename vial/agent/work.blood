@@ -69,7 +69,7 @@ fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     let scenes = ["  ${range(c.at)}, ${match c.shot { .Bubble => "camera in its place", .Full => "camera fills the picture", .Hidden => "no camera", .Side => "camera beside the screen" }}" for c in e.scenes if seen(e, c.at)]
     if !scenes.is_empty() { out.push("Camera scenes:\n${std.text.join(scenes, "\n")}") }
     // Not where they are, or an agent would look there.
-    let (hidden, marked) = ([range(at) for at in hidden_parts(e, shape_of(t))], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
+    let (hidden, marked) = ([range(at) for at in hidden_parts(e, t)], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
     out.push(if hidden.is_empty() { "Nothing is hidden." } else { "Hidden parts: ${std.text.join(hidden, ", ")}." })
     if !marked.is_empty() { out.push("Lit up or enlarged: ${std.text.join(marked, ", ")}.") }
     let notes = ["  ${range(c.at)}, ${match c.says { .Text(p) => std.json.encode(p.words), .Arrow(_) => "an arrow" }}" for c in e.callouts if seen(e, c.at)]
@@ -377,13 +377,16 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
             if f.phase != lens.DONE { fail Refused { why: "The recording cannot be read. Hide a box instead." } }
             s.desk[0].searched = true
         }
-        // The host has read all of it, so this is over at once.
+        // Nobody else has to wait for this.
+        let (covers, read) = lens.find_secrets(s.desk[0].take, if what is .Word(w) { w.clone() } else { "" })
+        let all: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in covers if (c.face > 0) == (what is .Faces)]
+        read.retain { o => (o.face > 0) == (what is .Faces) }
         let fresh: Vec<reel.Span> = []
         let text = s.change(k) { mut d =>
+            if !d.searched { return "“${k.name}” was just changed. Look at it again" }
             let was = d.edit.clone()
-            d.find(what.clone())
-            d.found()
-            let open = open_covers(d, was)
+            d.edit.add_covers(all)
+            let open = open_covers(d, was, read)
             fresh = [c.at for c in open]
             // Whatever would change now, it could tell from.
             if fresh.is_empty() { d.edit = move was; return "${vial.desk.none_found(what)}. $MISSES" }
@@ -401,11 +404,10 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
     s.with_picture(text, g.number("seen_at") ?? a)?
 }
 
-/// The new covers in `d` that hide something which the video showed before, as it was then.
-priv fn open_covers(d: vial.desk.Desk, was: reel.Edit) -> Vec<reel.Cover> needs { lens.Host } {
-    let (word, faces) = if d.seeks is .Word(w) { (w.clone(), false) } else { ("", d.seeks is .Faces) }
-    let bare = [o for o in lens.bare_secrets(d.take, word) if (o.face > 0) == faces && in_sight(was, o, shape_of(d.take))]
-    [c for c in d.edit.covers if !was.covers.contains(c) && bare.any({ o => meet(o, c) })]
+/// The new covers in `d` that hide something of what was `read` which the video showed before, as it was then.
+priv fn open_covers(d: vial.desk.Desk, was: reel.Edit, read: [reel.Cover]) -> Vec<reel.Cover> {
+    let shown = [o for o in read if in_sight(was, o, d.take)]
+    [c for c in d.edit.covers if !was.covers.contains(c) && shown.any({ o => meet(o, c) })]
 }
 
 priv const MISSES: str = "It can miss some, so watch it once"

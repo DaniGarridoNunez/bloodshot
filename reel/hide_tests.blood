@@ -681,3 +681,99 @@ test "a heading that leaves while its like comes in does not lead the cover astr
     }
     assert leak(covers_for(shots), TOKEN, shots) == -1.0
 }
+
+/// The upper half of `page` without its secret, and below it, too far away to be read with it, what `below` says.
+priv fn panels(up: f32, move below: Vec<Shown>) -> Vec<Shown> {
+    let out = [s.clone() for s in page(up) if s.y >= 0.0 && s.y + HIGH <= 0.5 && s.text.starts_with("line")]
+    for s in below { out.push(s.clone()) }
+    out
+}
+
+test "what slides under or beside a page that scrolls is covered on its own way" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let from = 1.0 + r.unit()
+    // By more than its own width between two looks. Beside the page the host finds only the text going another way.
+    for (who, speed, y) in [(MAIL, 1.3 + r.unit() * 5.0, 0.7f32), (MAIL, 1.3 + r.unit() * 5.0, 0.2), ("${FACE}ana", 0.6 + r.unit() * 1.4, 0.7)] {
+        let f = film(4.0, { t => panels(0.6 * moved_by(t, 0.8, 2.6), [written(who, 0.3 + 0.5 * moved_by(t, from, from + 0.5 / speed), y)]) })
+        let c = covers_for(f)
+        assert leak(c, MAIL, f) == -1.0 && seen(c, FACE, f) == -1.0 && !(c.any { c => c.face > 1 })
+    }
+}
+
+test "a key that comes over the edge of a list is covered while a page above goes the other way" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (up, down, end) = (0.3 + r.unit().to_f32(), 0.4 + r.unit().to_f32() * 0.3, 1.2 + r.unit())
+    let f = film(4.0, { t =>
+        let below: Vec<Shown> = []
+        for i in 0..40 {
+            let y = 0.6 + 0.03 * i.to_f32() - down * (1.0 - moved_by(t, 1.0, end))
+            if y > 0.6 && y + HIGH < 1.0 { below.push(written(if i == 5 { "key $TOKEN" } else { "row $i of the list" }, 0.2, y)) }
+        }
+        panels(up * moved_by(t, 1.0, end), move below)
+    })
+    let c = covers_for(f)
+    assert leak(c, TOKEN, f) == -1.0
+    // It is not kept covered where the page would have taken it.
+    assert !(c.any { c => c.at.b - c.at.a > 0.6 && c.y > 0.8 })
+}
+
+test "somebody whom a cut leaves in the picture has another number in the next recording" {
+    // Text above them changes at the cut. They stand still around it, and move on in the second recording.
+    let f = film(8.0, { t => [written(if t < 3.25 { "one page" } else { "another" }, 0.1, 0.1), talking("ana", 0.5, 0.7, std.f64.min(t, 2.0) + std.f64.max(t - 5.0, 0.0))] })
+    let second: Vec<Vec<Shown>> = [if i < 195 { [] } else { f[i].clone() } for i in 0..f.len()]
+    // The second time Ana looks away before the cut, and nobody finds her again for a while.
+    for from in [100u64, 15] {
+        let r = read_all(f, { look, s => if s.starts_with(FACE) && look >= from && look < 28 { "" } else { s.clone() } })
+        r.cuts = [3.25]
+        let c = reel.hide_secrets(r, 8.0)
+        assert seen(c, FACE, f) == -1.0 && c.all({ c => c.face == 1 || c.face == 2 })
+        c.retain { c => c.face != 1 }
+        assert seen(c, FACE, second) == -1.0 && c.all({ c => c.at.a > 3.2 })
+    }
+}
+
+test "a short word that stood where a secret comes is not covered" {
+    let c = covers_for(film(4.0, { t => [written(if t < 2.0 { "OK" } else { MAIL }, 0.2, 0.3)] }))
+    assert c.len() == 1 && c[0].at.a > 1.9
+}
+
+test "three panels full of rows that read alike each go their own way" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let kinds = 4 + r.below(10)
+    // How far each goes to the side or down, and from when to when. Some rows can always be read before and after.
+    let ways: Vec<(f32, f32, f64, f64)> = []
+    for _ in 0..3 {
+        let (far, from) = ((r.unit() * 1.2 - 0.6).to_f32(), 0.8 + r.unit())
+        let to = from + 0.5 + r.unit()
+        ways.push(if r.below(3) == 0 { (far / 2.0, 0.0, from, to) } else { (0.0, far, from, to) })
+    }
+    let f = film(3.5, { t =>
+        let out: Vec<Shown> = []
+        for n in 0..3u64 {
+            let (top, (dx, dy, from, to)) = (0.34 * n.to_f32(), ways[n])
+            for i in 0..60 {
+                let y = top + 0.03 * (i.to_f32() - 18.0) + dy * moved_by(t, from, to)
+                if y < top || y + HIGH > top + 0.29 { continue }
+                let text = if (i + n) % 11 == 3 { "key$n$i $TOKEN" } else if i % 7 == 1 { "chapter $n $i" } else { "row of kind ${(i + n) % kinds}" }
+                out.push(written(text, 0.35 + dx * moved_by(t, from, to), y))
+            }
+        }
+        out
+    })
+    assert leak(covers_for(f), TOKEN, f) == -1.0
+}
+
+test "where as many rows say one way as another a key is covered on both" {
+    // Six kinds of rows, again and again, in a list of nine. Going some rows down looks like going fewer up.
+    for far in [0.125f32, 0.13, 0.15] {
+        let f = film(3.0, { t =>
+            let out: Vec<Shown> = []
+            for i in 0..30 {
+                let y = 0.03 * i.to_f32() - 0.6 + far * moved_by(t, 1.0, 1.1)
+                if y >= 0.0 && y + HIGH <= 0.27 { out.push(written(if i == 25 { "key $TOKEN" } else { "row of kind ${i % 6}" }, 0.1, y)) }
+            }
+            out
+        })
+        assert leak(covers_for(f), TOKEN, f) == -1.0
+    }
+}

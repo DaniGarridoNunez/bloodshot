@@ -679,8 +679,8 @@ pub fn text(bytes: [u8]) -> str {
 /// `reel.Cover.face`. With a `word` they are for that in place of the secrets.
 /// `reel.Edit.add_covers` puts them into the edit.
 pub fn secrets(take: reel.Take, word: str = "") -> Vec<reel.Cover> needs { lens.Host } { reel.hide_secrets(reading(take), take.duration, word) }
-/// What these are around: the text and the faces alone.
-pub fn bare_secrets(take: reel.Take, word: str = "") -> Vec<reel.Cover> needs { lens.Host } { reel.bare_secrets(reading(take), take.duration, word) }
+/// These, and the text and the faces that they are around. See `reel.find_secrets`.
+pub fn find_secrets(take: reel.Take, word: str = "") -> (Vec<reel.Cover>, Vec<reel.Cover>) needs { lens.Host } { reel.find_secrets(reading(take), take.duration, word) }
 
 /// What `search` has read, once it is `DONE`.
 priv fn reading(take: reel.Take) -> reel.Reading needs { lens.Host } {

@@ -2,12 +2,11 @@
 /// cover, beside the crop or in a part that is cut out would tell it what the person has hidden, one word at a time.
 namespace vial.agent
 
-/// How wide the recorded picture is for its height.
-fn shape_of(t: reel.Take) -> f32 { t.w.to_f32() / t.h.to_f32() }
-
-/// Whether the video of `e` shows any of what is in the box `b` in its time. `wide` is the shape of the picture.
-fn in_sight(e: reel.Edit, b: reel.Cover, wide: f32) -> bool {
-    let over = [o for o in e.covers if o.kind is .Blur && meet(o, b)]
+/// Whether the video of `e` shows any of what is in the box `b` in its time.
+fn in_sight(e: reel.Edit, b: reel.Cover, take: reel.Take) -> bool {
+    let wide = take.w.to_f32() / take.h.to_f32()
+    let over: Vec<reel.Cover> = [drawn(o, e.crop, take.h.to_f32(), wide) for o in e.covers if o.kind is .Blur]
+    over.retain { o => meet(o, b) }
     for p in e.clips {
         let (from, to) = (std.num.max<f64>(p.at.a, b.at.a), std.num.min<f64>(p.at.b, b.at.b))
         if to <= from { continue }
@@ -24,6 +23,18 @@ fn in_sight(e: reel.Edit, b: reel.Cover, wide: f32) -> bool {
         }
     }
     false
+}
+
+/// A cover as large as the video has it, `rows` being those of the recorded picture and `wide` its shape. This is what
+/// `lay_covers` in lens/mac/ink.m does, which draws it wider for its round corners and by two pixels to each side. In
+/// the largest video that is no less than two of the recording. The test of both looks at the same covers.
+priv fn drawn(o: reel.Cover, crop: reel.Crop, rows: f32, wide: f32) -> reel.Cover {
+    let (x0, y0) = (std.num.max<f32>(o.x, crop.x), std.num.max<f32>(o.y, crop.y))
+    let (w, h) = (std.num.min<f32>(o.x + o.w, crop.x + crop.w) - x0, std.num.min<f32>(o.y + o.h, crop.y + crop.h) - y0)
+    // All of it lies beside what the video shows.
+    if w <= 0.0 || h <= 0.0 { return o }
+    let more = 0.3 * std.num.min<f32>(0.012 * crop.h, 0.25 * std.num.min<f32>(w * wide, h)) + 2.0 / rows
+    reel.Cover { x: x0 - more / wide, y: y0 - more, w: w + 2.0 * more / wide, h: h + 2.0 * more, ..o }
 }
 
 /// Whether a square that is large enough to see something of a letter fits into the box `b` inside the crop and beside
@@ -49,12 +60,12 @@ fn meet(a: reel.Cover, b: reel.Cover) -> bool {
 }
 
 /// When something is hidden, as far as the video shows that, in order.
-fn hidden_parts(e: reel.Edit, wide: f32) -> Vec<reel.Span> {
+fn hidden_parts(e: reel.Edit, take: reel.Take) -> Vec<reel.Span> {
     let all = [c for c in e.covers if c.kind is .Blur]
     // One that lies under a larger one is not to be seen.
     all.sort_by { p, q => (q.w * q.h).cmp(p.w * p.h) }
     let out: Vec<reel.Span> = []
-    for i in 0..all.len() { if in_sight(reel.Edit { covers: [all[k] for k in 0..i], ..e.clone() }, all[i], wide) { out.push(all[i].at) } }
+    for i in 0..all.len() { if in_sight(reel.Edit { covers: [all[k] for k in 0..i], ..e.clone() }, all[i], take) { out.push(all[i].at) } }
     out.sort_by { p, q => p.a.cmp(q.a) }
     out
 }
