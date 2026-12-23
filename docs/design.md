@@ -273,13 +273,15 @@ heard, a volume, and one second of the recording.
   or not. Less than 0.3 s, or perfect silence in all of the wave, leaves nothing behind. All of it is one step for Undo.
 - "Say it again" lets go of the old voice only when the new one is whole: finished, read once more, and with something
   to hear in it. Until then `edit.json` holds both, so a crash leaves both, one after the other. When the new one
-  fails, the old one is back, and a window that was to close stays open to say why.
+  fails, the old one is back, and a window that was to close stays open to say why. When the microphone goes away in
+  the middle, what was said stays, and Undo in the message brings the old one back.
 - A file is never written over. The editor counts on from the highest number that lies in the folder, also when the
   edit that has it cannot be read, and `lens` refuses a number that is taken. So Undo always finds the file it needs.
 - The file grows on the disk every second, as `screen.mov` does, and `edit.json` hears of it as often. A crash costs a
   second at most.
-- What the encoder does not take, because it or the disk is busy, waits in memory and goes out in order. After ten
-  seconds speaking ends, says so, and what can be read stays.
+- What the encoder does not take, because it or the disk is busy, waits in memory and goes out in order. `Sound` in
+  `movie.m` does that, so a recording loses no sound either. After ten seconds speaking ends, says so, and what can be
+  read stays. In a recording silence takes the place of what comes after those ten seconds.
 - A trim moves one end only, and never changes whose turn it is: the start of a voice goes no further than the picture
   of the next one.
 - `lay_overs` builds them for preview and export alike. Each is brought to -16 LUFS by one gain for the
@@ -724,11 +726,13 @@ dies.
   writes `edit.json` while an older one waits there, or that would be done to it again. If the disk does not let go of
   one, or is full, the editor's next change waits behind it and an agent is refused.
 - `Trail.was`, which Undo in the app comes back to, gets what waited too, and before `edit.json` does. So Undo of what
-  an agent did never takes away what the person did meanwhile.
+  an agent did never takes away what the person did meanwhile, nor what they do later when the agent's change did not
+  last.
 - The editor asks for the lock at each turn, and when it is closed before it gets it, the next one to have it does all
   this.
 - An edit that cannot be read, or is not there, is never taken for a new one. An agent is refused, and the app says
-  that what was hidden shows again and keeps the old file as `edit-unreadable.json`.
+  that what was hidden shows again and keeps the old file as `edit-unreadable.json`. When only the disk did not answer,
+  a save of the open editor waits beside it and nothing is put aside.
 
 - While the editor is open, the app looks after each turn whether `edit.json` is the file it wrote last, by time
   and inode, and takes in another one as one step with a line that says who did what and Undo beside it. As long as
@@ -770,7 +774,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `busy=3-6` lets no voice-over reach the disk in that time, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `VIAL_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
+| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `busy=3-6` lets no sound reach the disk in that time, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `VIAL_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_PHONE=<movie>` | Adds an iPhone on the cable, `Test iPhone`, and leaves out real ones. It shows `<movie>-tall.mov`, or `<movie>-wide.mov` on its side, a fifth of a second late, and beeps with 880 Hz for 100 ms at each whole second. `stage phone` draws both |
