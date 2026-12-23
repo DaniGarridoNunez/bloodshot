@@ -421,7 +421,11 @@ test "an export runs while editing goes on, and ends with the file" {
         assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: false }
         assert d.ship.open
         send(mut d, .Ship(.Copy))
+        send(mut d, .Ship(.Copied(true)))
         assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
+        // Something else held the clipboard.
+        send(mut d, .Ship(.Copied(false)))
+        assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: false } && d.note is .Some(_)
         send(mut d, .Ship(.Share))
         assert d.wishes[d.wishes.len() - 1] is .Share(p) && p == "/out/Demo.mp4"
     }
@@ -1401,6 +1405,7 @@ test "Copy makes the video without asking where, and says when it can be pasted"
         lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
         d.tick(2.1)
         assert d.wishes.len() == 1 && d.wishes[0] is .Copy(path) && path == "/out/Demo.mp4"
+        send(mut d, .Ship(.Copied(true)))
         assert d.ship.open && d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
         // Another size is another file, and Export does not touch the clipboard.
         d.wishes.clear()

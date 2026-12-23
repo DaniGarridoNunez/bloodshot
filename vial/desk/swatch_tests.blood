@@ -1,0 +1,15 @@
+namespace vial.desk
+
+test "a softened picture keeps its light and loses its shapes" {
+    let board: Vec<u8> = []
+    for y in 0..SWATCH_H { for x in 0..SWATCH_W { let on = (x / 6 + y / 6) % 2 == 0; for _ in 0..3 { board.push(if on { 255u8 } else { 0u8 }) }; board.push(255) } }
+    let soft = soften(board)
+    assert soft.len() == board.len() / 16
+    for i in 0..soft.len() / 4 { assert soft[i * 4] > 100 && soft[i * 4] < 155 && soft[i * 4 + 3] == 255 }
+}
+
+test "white shines as bright as it gets and black not at all" {
+    let white: Vec<u8> = [255u8 for _ in 0..64]
+    let black: Vec<u8> = [0u8 for _ in 0..64]
+    assert light_in(white) > 0.99 && light_in(black) < 0.01
+}

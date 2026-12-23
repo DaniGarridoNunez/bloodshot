@@ -140,14 +140,18 @@ priv fn keep(mut v: ui.View<vial.desk.Msg>, i: u64) {
     }
 }
 
-/// A look in small: its backdrop, a window on it, and the camera as it is shaped.
-priv fn small(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, p: reel.Preset) {
-    let whole = ui.Size { w: CARD_W, h: CARD_H }
-    match p.look.backdrop {
+/// A backdrop from its small picture, `soft` when it is drawn much larger.
+fn shine(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, b: reel.Backdrop, whole: ui.Size, soft: bool) {
+    match b {
         .Mesh { index } => { let i = d.swatches[index.to_u64() % d.swatches.len()]; if !i.is_none() { v.image("bg", whole, i) } }
         .Color { rgb } => v.rect("bg", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.rgb(rgb)) }) })
-        .Image { path } => { let i = d.pictured(path); if !i.is_none() { v.image("bg", whole, i) } }
+        .Image { path } => { let i = d.pictured(path, soft); if !i.is_none() { v.image("bg", whole, i) } }
     }
+}
+
+/// A look in small: its backdrop, a window on it, and the camera as it is shaped.
+priv fn small(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, p: reel.Preset) {
+    shine(d, mut v, p.look.backdrop, ui.Size { w: CARD_W, h: CARD_H }, false)
     let gap = 4.0 + p.look.pad * CARD_H
     let r = ui.Rect.new(gap * 1.5, gap, CARD_W - gap * 3.0, CARD_H - gap * 2.0)
     vial.kit.mark(mut v, "window", 0, r, vial.kit.white(0.94), p.look.radius * 0.25)
@@ -161,10 +165,29 @@ priv fn small(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, p: reel.Preset) 
 struct Picture {
     path: str
     image: ui.ImageId = ui.ImageId.none()
+    /// The same without its shapes, for the glow.
+    soft: ui.ImageId = ui.ImageId.none()
+    /// See `Desk.light`.
+    light: f32 = 1.0
 }
 
-fn Desk.pictured(d: vial.desk.Desk, path: str) -> ui.ImageId {
-    for p in d.pictures { if p.path == path { return p.image } }
+/// How bright a backdrop is on the whole, 0 for black and 1 for white.
+fn Desk.light(d: vial.desk.Desk, b: reel.Backdrop) -> f32 {
+    match b {
+        .Mesh { index } => { let all = reel.meshes(); let m = all[index.to_u64() % all.len()]; let lit: Vec<f32> = [light_of(c) for c in m.rgb]; average(lit) }
+        .Color { rgb } => light_of(rgb)
+        .Image { path } => { for p in d.pictures { if p.path == path { return p.light } }; 1.0 }
+    }
+}
+priv fn light_of(rgb: u32) -> f32 { let c = vial.kit.rgb(rgb); 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+priv fn average(xs: [f32]) -> f32 { let sum: f32 = 0.0; for x in xs { sum += x }; sum / std.num.max<u64>(xs.len(), 1).to_f32() }
+fn light_in(rgba: [u8]) -> f32 {
+    let lit: Vec<f32> = [light_of(rgba[i * 4].to_u32() << 16 | rgba[i * 4 + 1].to_u32() << 8 | rgba[i * 4 + 2].to_u32()) for i in 0..rgba.len() / 4]
+    average(lit)
+}
+
+fn Desk.pictured(d: vial.desk.Desk, path: str, soft: bool) -> ui.ImageId {
+    for p in d.pictures { if p.path == path { return if soft { p.soft } else { p.image } } }
     ui.ImageId.none()
 }
 
