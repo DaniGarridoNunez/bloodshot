@@ -353,6 +353,12 @@ test "a face that is overlooked at the end stays hidden to the last picture" {
     assert seen(c, FACE, f) == -1.0 && !(c.any { c => c.face != 1 })
 }
 
+test "people whose page goes away at the end leave no cover on the next one" {
+    let f = film(6.0, { t => if t < 5.0 { [talking("ana", 0.5, 0.4, t), talking("ben", 0.2, 0.4, t), written("two people", 0.1, 0.5)] } else { [written("The end", 0.1, 0.4)] } })
+    let c = covers_for(f)
+    assert seen(c, FACE, f) == -1.0 && c.len() == 2 && c.all({ c => c.at.b < 5.2 })
+}
+
 test "a face at the same place of two recordings is another one" {
     // The second begins at 3.25, and the last picture of the first stands until then.
     let f = film(6.0, { t => [talking(if t < 3.25 { "ana" } else { "ben" }, 0.5, 0.4, if t < 3.25 { std.f64.min(t, 2.0) } else { t })] })

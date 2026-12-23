@@ -910,6 +910,37 @@ test "Find faces hides faces and no secrets, and what was read once answers both
     }
 }
 
+test "a word is typed in the menu and hidden wherever it stands" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let type_word = "northwind"
+        send(mut d, .Marks(true))
+        send(mut d, .TypeOver(.Hidden, ui.Id.none()))
+        write(mut d, type_word)
+        send(mut d, .TypeEnd(true))
+        assert !d.marks && d.typing is .None && d.finding is .Some(_) && d.spoken() is .Some(n) && n.text == "Looking for “northwind”, 0%"
+        read_line("Northwind GmbH")
+        d.tick(2.0)
+        assert d.edit.covers.len() == 1 && d.note is .Some(n) && n.text == "Hid “northwind” in 1 place. It can miss some, so watch it once." && n.offer is .Undo
+        // What was read answers the next word at once. Escape goes back to the menu, and a press beside it closes both.
+        for (word, says) in [("Acme", "“Acme” was not found. It can miss some, so watch it once."), ("?!", "Type at least two letters or digits. Vial reads Latin ones.")] {
+            send(mut d, .Marks(true))
+            send(mut d, .TypeOver(.Hidden, ui.Id.none()))
+            write(mut d, word)
+            send(mut d, .TypeEnd(true))
+            d.tick(2.1)
+            assert d.note is .Some(n) && n.text == says && d.edit.covers.len() == 1
+        }
+        send(mut d, .Marks(true))
+        send(mut d, .TypeOver(.Hidden, ui.Id.none()))
+        send(mut d, .TypeEnd(false))
+        assert d.marks && d.typing is .None && d.finding is .None
+        send(mut d, .TypeOver(.Hidden, ui.Id.none()))
+        send(mut d, .Marks(false))
+        assert !d.marks && d.typing is .None && d.finding is .None
+    }
+}
+
 test "deleting a face lets it free wherever it goes, as one step" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -938,7 +969,7 @@ test "Find secrets says when there are none and when the recording can't be read
         send(mut d, .Find)
         read_line("Hello there")
         d.tick(2.0)
-        assert d.note is .Some(n) && n.text == "No mail addresses, phones, cards, keys or passwords found. It can miss some."
+        assert d.note is .Some(n) && n.text == "No mail addresses, phones, cards, keys or passwords found. It can miss some, so watch it once."
 
         send(mut d, .Find)
         lens.Fake.world({ mut w => w.search = lens.FAILED })

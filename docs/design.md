@@ -270,6 +270,8 @@ A face goes through the same rules as a line of text. It is a `Row` without lett
 - A face has a number, `Cover.face`, that all its covers share. Deleting one of them lets that person go wherever
   the page scrolls.
 - The cover of a profile picture hides all of the picture. In a larger one it hides the head with its hair.
+- A face that the last looks miss stays hidden to the end, unless all else there went with it. Nothing is followed from
+  one recording into another that was added to it.
 - One pass finds both. Whoever asks for faces after secrets has the answer at once.
 - `test_secrets.sh` draws its people, from a profile picture of 24 points to a video call. On a display
   with one pixel to a point a look misses half of those of 24 points, which the next looks make up for. It misses
@@ -401,6 +403,9 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
   are covers like any other, added in one step. The answer says what was looked for and that something can be missed,
   also when nothing was found.
+- "Find a word…" in the same menu hides a name wherever it stands, such as that of a client. Its row turns into the
+  field. `reel/named.blood` compares letters and digits only, and forgives one misread letter in a long word. The
+  reader knows Latin letters. Whoever types a second word has the answer at once.
 - Hide lasts the whole video, because what nobody should see is rarely there only once. Light up and
   Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other. When clips change
   places a Hide becomes one for each part of the video, and what is cut out stays covered for when it comes back. The

@@ -241,8 +241,8 @@ pub struct Desk {
     guides: vial.desk.Guides = vial.desk.Guides {}
     /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
     finding: Option<f32> = .None
-    /// It is faces that were asked for.
-    for_faces: bool = false
+    /// What was asked for.
+    seeks: vial.desk.Sought = .Secrets
     /// The host has been through the recording. It keeps what it read, so the other question is answered at once.
     searched: bool = false
     /// When that search began.
@@ -635,7 +635,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         }
         .AddZoom => d.add(.Zooms, d.at)
         .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
-        .Marks(on) => d.marks = on
+        .Marks(on) => { d.marks = on; if !on && d.typing is .Some(vial.desk.Typing { what: .Hidden, .. }) { d.type_end(false) } }
         .Mark(mark) => {
             if d.playing { d.play(false) }
             d.pick = .None
@@ -645,8 +645,8 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         }
         .Rewrite(at) => { d.write_again(at); d.go_on_writing(mut c) }
         .Pen(m) => d.writing(m)
-        .Find => d.find(false)
-        .FindFaces => d.find(true)
+        .Find => d.find(.Secrets)
+        .FindFaces => d.find(.Faces)
         .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
         .Undo => d.travel(true)
         .Redo => d.travel(false)

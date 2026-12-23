@@ -77,8 +77,9 @@ priv struct Seen {
 }
 
 /// A face that is not where it must be since `t`, `at` away from where it was. `path` hides it on the way if it is
-/// found again. Vision overlooks a face now and then.
-priv struct Lost { i: u64, at: (f32, f32), t: f64, path: Vec<Patch> }
+/// found again. Vision overlooks a face now and then. `turned` when nothing else stayed there either, so that another
+/// page has taken the place.
+priv struct Lost { i: u64, at: (f32, f32), t: f64, path: Vec<Patch>, turned: bool }
 
 /// What the text of a line means. Kept for each text, because most lines are read many times.
 priv struct Meaning { read: Vec<u8>, parts: Vec<reel.Part>, label: bool, field: bool }
@@ -161,7 +162,7 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
 priv fn missed(all: [Seen], mut lost: Vec<Lost>, end: f64, mut out: Vec<Patch>) {
     for l in lost {
         let row = all[l.i].row
-        if l.at.0.abs() > row.w / 2.0 || l.at.1.abs() > row.h / 2.0 { continue }
+        if l.turned || l.at.0.abs() > row.w / 2.0 || l.at.1.abs() > row.h / 2.0 { continue }
         for p in l.path { out.push(p) }
         out.push(patch(row, (row.x, row.x + row.w), l.t, end, l.at, l.at))
     }
@@ -201,10 +202,11 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f
         }
     }
     lost.retain { l => look.t - all[l.i].b < MISSED }
+    let turned = gone.len > 1 && way is .None && !gone.any({ g => all[g].stays })
     for g in before {
         if cut || was.contains(.Some(g)) { continue }
         let (row, at) = (all[g].row, way.unwrap_or((0.0, 0.0)))
-        lost.push(Lost { i: g, at, t: look.t, path: [patch(row, (row.x, row.x + row.w), look.a, look.t, (0.0, 0.0), at)] })
+        lost.push(Lost { i: g, at, t: look.t, turned, path: [patch(row, (row.x, row.x + row.w), look.a, look.t, (0.0, 0.0), at)] })
     }
 
     let fresh: Vec<u64> = []

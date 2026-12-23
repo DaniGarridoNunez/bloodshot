@@ -145,15 +145,25 @@ priv fn pulled(a: f32, b: f32, side: f32, by: f32) -> (f32, f32) {
     if a < b { (a, b) } else { (b, a) }
 }
 
-/// Looks for secrets or for faces on the screen, or no longer. Stop comes up where the button was, and the second
+/// What to look for on the screen.
+@derive(Eq, Show)
+pub enum Sought {
+    Secrets
+    Faces
+    /// A name or a word that nobody should read, such as that of a client.
+    Word(str)
+}
+
+/// Looks for something on the screen to hide, or no longer. Stop comes up where the button was, and the second
 /// half of a double click does not mean it.
-fn Desk.find(mut d: vial.desk.Desk, faces: bool) needs { lens.Host } {
+fn Desk.find(mut d: vial.desk.Desk, move what: vial.desk.Sought) needs { lens.Host } {
     if d.finding is .Some(_) && d.now < d.find_at + 0.5 { return }
     d.note = .None
     if d.finding is .Some(_) { lens.Host.search_stop(); d.finding = .None; return }
+    if what is .Word(w) && !reel.can_find(w) { d.say("Type at least two letters or digits. Vial reads Latin ones.", .None); return }
     if !d.searched { lens.Host.search(d.dir) }
     d.finding = .Some(0.0)
-    d.for_faces = faces
+    d.seeks = move what
     d.find_at = d.now
 }
 
@@ -167,7 +177,7 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     d.finding = .None
     d.searched = f.phase == lens.DONE
     if !d.searched { d.say("The recording can't be read. Drag over what nobody should see.", .None); return }
-    let all: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take) if (c.face > 0) == d.for_faces]
+    let all: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take, if d.seeks is .Word(w) { w.clone() } else { "" }) if (c.face > 0) == (d.seeks is .Faces)]
     let before = d.edit.covers.len()
     d.begin()
     d.edit.add_covers(all)
@@ -177,16 +187,14 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     }
     d.keep()
     let n = d.edit.covers.len() - before
-    if d.for_faces {
-        let last: u32 = 0
-        for c in all { last = std.num.max<u32>(last, c.face) }
-        if last == 0 { d.say("No faces found. It can miss some, so watch it once.", .None) }
-        else if n == 0 { d.say("No other faces found. It can miss some, so watch it once.", .None) }
-        else { d.say("Hid ${counted(last, "face")}. It can miss some, so watch it once.", .Undo) }
+    let last: u32 = 0
+    for c in all { last = std.num.max<u32>(last, c.face) }
+    let (none, more, hid): (str, str, str) = match d.seeks {
+        .Faces => ("No faces found", "No other faces found", "Hid ${counted(last, "face")}")
+        .Secrets => ("No $WANTED found", "No other secrets found", "Hid secrets in ${counted(n.to_u32(), "place")}")
+        .Word(w) => ("“$w” was not found", "“$w” was not found anywhere else", "Hid “$w” in ${counted(n.to_u32(), "place")}")
     }
-    else if all.len() == 0 { d.say("No $WANTED found. It can miss some.", .None) }
-    else if n == 0 { d.say("No other secrets found. It can miss some, so watch it once.", .None) }
-    else { d.say("Hid secrets in ${counted(n.to_u32(), "place")}. It can miss some, so watch it once.", .Undo) }
+    d.say("${if all.is_empty() { none } else if n == 0 { more } else { hid }}. It can miss some, so watch it once.", if n == 0 { .None } else { .Undo })
 }
 
 /// What the search for secrets knows. See reel/secrets.blood.

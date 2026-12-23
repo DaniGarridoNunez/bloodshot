@@ -9,7 +9,7 @@ pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         draw_pen(d, mut v)
         draw_note(d, mut v)
         draw_line(d, mut v)
-        if d.typing is .Some(_) { type_guard(mut v) }
+        if d.typing is .Some(_) && !d.marks { type_guard(mut v) }
         draw_side(d, mut v)
         draw_top(d, mut v)
         draw_export(d, mut v)
