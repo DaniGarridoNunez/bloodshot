@@ -45,6 +45,8 @@ pub struct Slide {
     free: bool = false
     /// The clip that a hand carries, and how many seconds from its place it is drawn.
     held: Option<(u64, f64)> = .None
+    /// The clips change places. The ruler stays where it is then, or its numbers would run through each other.
+    swaps: bool = false
 }
 
 /// Where output second `t` is drawn, itself an output second. Something that begins where two clips
@@ -72,7 +74,9 @@ fn Desk.slide_from(mut d: vial.desk.Desk, was: reel.Edit) {
         ways.push(vial.desk.Way { now: reel.Span { a, b }, was: reel.Span { a: d.slide.of(old.a, false), b: d.slide.of(old.b, true) } })
         a = b
     }
-    d.slide = vial.desk.Slide { ways: move ways, free: true }
+    let swaps = d.slide.swaps
+    for i in 1..ways.len() { if ways[i].was.a < ways[i - 1].was.a { swaps = true } }
+    d.slide = vial.desk.Slide { ways: move ways, free: true, swaps }
 }
 
 /// Carries clip `i` of the document as it was at the press, so that it begins at output second `want`. The
@@ -96,6 +100,7 @@ fn Desk.carry_clip(mut d: vial.desk.Desk, i: u64, want: f64) {
         }
     }
     d.pick = .Some(vial.desk.Pick { lane: .Clips, i: to })
+    d.slide.swaps = true
     d.slide.held = .Some((to, std.num.clamp<f64>(want, 0.0, others) - vial.desk.span(d.edit, vial.desk.Pick { lane: .Clips, i: to }).a))
     d.seek(d.edit.to_out(d.old.to_src(d.old_at)))
 }

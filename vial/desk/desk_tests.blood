@@ -1440,6 +1440,8 @@ test "a carried clip stays under the hand while the others glide to make room" {
         send(mut d, .Line { touch: .Down, x: from, y })
         send(mut d, .Line { touch: .Move, x: d.axis.x(17.0), y })
         assert (under(d, 1) - d.axis.x(12.0)).abs() < 0.1
+        // The ruler does not go along.
+        assert d.mark_x(3.0) == d.axis.x(3.0) && d.flagged() is .None
         // The second has not moved yet, and is where it belongs half a second later.
         assert (under(d, 0) - d.axis.x(10.0)).abs() < 0.1
         rest(mut d)
