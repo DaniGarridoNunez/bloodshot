@@ -80,21 +80,30 @@ priv fn centre(a: Axis, zoom: f64) -> f32 {
 }
 
 priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
-    if e.zooms.is_empty() { return }
+    let side = side_of(take, e)
+    if e.zooms.is_empty() && side.is_none() { return }
     let card = card_of(take, e.look)
     let pull = reel.Pull.new(response(e.motion.pace), r.fps)
     let lag = (AHEAD * pull.lag() * r.fps).to_u64()
     let spans = [z.at for z in e.zooms]
     let k = Seek {}
+    let scenes = [c.at for c in e.scenes]
+    let scene_seek = Seek {}
     for part in 1..r.breaks.len() {
         let (from, to) = (r.breaks[part - 1], r.breaks[part])
+        let aside = reel.Spring { at: 0.0 }
+        let to_aside: f64 = 0.0
         // In log space, so 1 to 2 feels like 2 to 4.
         let level = reel.Spring { at: 0.0 }
         let (x, y) = (Axis {}, Axis {})
         let current: Option<u64> = .None
         let arrives: u64 = 0
         for i in from..to {
-            let now = seek(mut k, spans, r.frames[i].src)
+            let shot: reel.Shot = if seek(mut scene_seek, scenes, r.frames[i].src) is .Some(n) { e.scenes[n].shot } else { .Bubble }
+            // Under a full camera nobody sees the screen, so it stays where it was.
+            if shot != .Full { to_aside = if shot == .Side { 1.0 } else { 0.0 } }
+            if i == from { aside.at = to_aside } else { aside.step(to_aside, pull) }
+            let now: Option<u64> = if shot == .Side { .None } else { seek(mut k, spans, r.frames[i].src) }
             let goal: f64 = 0.0
             let follows = false
             if now is .Some(n) {
@@ -127,6 +136,7 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
             r.frames[i].zoom = zoom.to_f32()
             r.frames[i].cx = centre(x, zoom)
             r.frames[i].cy = centre(y, zoom)
+            if side is .Some(s) { step_aside(mut r.frames[i], card, s, aside.at) }
         }
     }
 }

@@ -144,6 +144,44 @@ pub struct Cut {
     pub speed: f64
 }
 
+/// `Veil.kind`.
+/// Nothing can be read under it.
+pub const VEIL_HIDE: u32 = 0u32
+/// Everything around it is dimmed.
+pub const VEIL_LIGHT: u32 = 1u32
+
+/// A `reel.Cover` as the host draws it. It covers fully from `a` to `b`, in source seconds, and fades
+/// outside of them.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct Veil {
+    pub a: f64
+    pub b: f64
+    /// The box inside the picture, 0..1 from its top left.
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub kind: u32
+    pub zero: u32 = 0
+}
+
+/// `Text.kind`.
+pub const TEXT_CAPTION: u32 = 0u32
+/// Each character is drawn as a key of its own.
+pub const TEXT_KEYS: u32 = 1u32
+
+/// A line of text on the video from `a` to `b`, in source seconds. The words are `len` UTF-8 bytes
+/// from byte `from` on of what is handed over with it.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct Text {
+    pub a: f64
+    pub b: f64
+    pub from: u32
+    pub len: u32
+    pub kind: u32
+    pub zero: u32 = 0
+}
+
 /// The state of the open take's player.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct Play {
@@ -264,6 +302,8 @@ pub service Host {
     fn rec_stop()
     /// Stops and removes the folder.
     fn rec_cancel()
+    /// Adds a `reel.MARK` at the pointer now. Does nothing while paused or not recording.
+    fn rec_mark()
     fn rec(mut out: lens.Rec)
     /// Events from index `from` on, oldest first. Returns how many were written.
     fn rec_events(from: u64, mut out: [reel.Event]) -> u64
@@ -280,6 +320,11 @@ pub service Host {
     fn style(s: reel.Style)
     /// The picture for `reel.BG_IMAGE`. Empty for none.
     fn backdrop(path: str)
+    /// What is hidden or lit up. May overlap.
+    fn veils(list: [lens.Veil])
+    /// The text on the video, sorted by `a`. Two of one kind never show at once: the later one takes
+    /// over.
+    fn labels(list: [lens.Text], bytes: [u8])
 
     /// Playing past the end stops there.
     fn play(on: bool)
