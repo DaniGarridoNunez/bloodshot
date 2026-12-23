@@ -392,6 +392,15 @@ test "a tall video begins with the picture as high as it is, the others with all
     }
 }
 
+test "a phone on its side shows all of it in a tall video" {
+    provide { lens.Host.Memory } {
+        let take = reel.Take { source: .Phone, w: 2622, h: 1206, scale: 3.0, ..take_of() }
+        let d = vial.desk.Desk.open("/t.vial", take, [], reel.Edit.fresh(take, []))
+        send(mut d, .Choose(.Aspect(.Tall)))
+        assert reel.narrow(d.take, d.edit.look) && d.edit.look.fit == .Whole
+    }
+}
+
 test "a look keeps how the picture fits, and is worn by whoever chose the same" {
     provide { lens.Host.Memory } {
         let d = desk()
