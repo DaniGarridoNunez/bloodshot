@@ -111,8 +111,10 @@ fn Deck.tipped(d: vial.deck.Deck) -> Option<(f32, str, str)> {
         let (say, keys) = d.hint_text(h.part)
         return .Some((h.x, say, keys))
     }
+    // It has no place in the bar while the pointer is near. Its key works all the same.
+    if d.stage is .Ready(.Bare) && d.newcomer() is .Some(n) { return .Some((d.sources_end(), "${short(n.1.name, 180.0)} is connected", "${4 + n.0}")) }
     if d.stage is .Ready(.Bare) && d.plaint(false) is .Some(p) && d.ill[p.0.to_u64()] is .Some(since) && d.now < since + SAID {
-        return .Some((button_x(if p.0 == lens.CAMERA { .Camera } else { .Mic }), p.1.clone(), ""))
+        return .Some((d.button_x(if p.0 == lens.CAMERA { .Camera } else { .Mic }), p.1.clone(), ""))
     }
     .None
 }

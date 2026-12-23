@@ -95,7 +95,7 @@
                 double t = begun + (sent + i) / rate, beep = t - floor(t);
                 samples[i] = beep < 0.1 && !mute ? 0.5 * sin(2 * M_PI * 440 * beep) : 0;
             }
-            if (!fake_unplugged()) [self sound:samples count:N at:begun + sent / rate];
+            if (!fake_during(@"unplug")) [self sound:samples count:N at:begun + sent / rate];
             sent += N;
         }
     });

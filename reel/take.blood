@@ -3,7 +3,11 @@ namespace reel
 
 /// What was captured.
 @derive(Copy, Eq, Show, std.Json)
-pub enum Source { Display, Window, Area }
+pub enum Source {
+    Display, Window, Area
+    /// An iPhone or iPad on the cable. Such a take has no pointer and no clicks.
+    Phone
+}
 
 /// Facts about one recording. Times are seconds with pauses already removed.
 @derive(Eq, Show, std.Json)
@@ -13,7 +17,7 @@ pub struct Take {
     /// Captured size in pixels.
     pub w: u32
     pub h: u32
-    /// Pixels per point on the captured display.
+    /// Pixels per point on the captured display or phone.
     pub scale: f32 = 2.0
     pub duration: f64
     /// Camera picture size in pixels, 0 when no camera was recorded.
