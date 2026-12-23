@@ -99,7 +99,9 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
             }
         }
     }
-    for i in 0..count(d.edit, lane) {
+    let n = count(d.edit, lane)
+    for back in 0..n + 1 {
+        let i = if lane is .Covers { d.layer(n - back) ?? continue } else if back < n { back } else { break }
         let p = vial.desk.Pick { lane, i }
         let .Some((a, b)) = d.ends(p) else { continue }
         let (lo, hi) = (std.num.max<f32>(a, -20.0), std.num.min<f32>(if lane is .Clips { b - SEAM } else { b - 1.0 }, w + 20.0))
@@ -111,15 +113,18 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
             .Zooms => {
                 let z = d.edit.zooms[i]
                 let symbol = if z.focus is .Follow { "cursorarrow" } else { "scope" }
-                block(mut v, p, r, picked, symbol, times(z.level), "Zoom ${times(z.level)} at ${clock(vial.desk.span(d.edit, p).a, true)}")
+                block(mut v, p, r, (0.0, r.w), picked, symbol, times(z.level), "Zoom ${times(z.level)} at ${clock(vial.desk.span(d.edit, p).a, true)}")
             }
             .Scenes => {
                 let (symbol, name) = shot_look(d.edit.scenes[i].shot)
-                block(mut v, p, r, picked, symbol, name, "Camera, $name")
+                block(mut v, p, r, (0.0, r.w), picked, symbol, name, "Camera, $name")
             }
             .Covers => {
                 let (symbol, name) = cover_look(d.edit.covers[i].kind)
-                block(mut v, p, r, picked, symbol, name, "$name at ${clock(vial.desk.span(d.edit, p).a, true)}")
+                // What lies below must not shine through, and ends a little before it.
+                vial.kit.mark(mut v, "gap", i, ui.Rect.new(r.x - 1.5, top, r.w + 3.0, h), vial.kit.panel(), ROUND + 1.5)
+                let (from, to) = d.bare(i)
+                block(mut v, p, r, (std.num.max<f32>(from - lo, 0.0), std.num.min<f32>(to - lo, r.w)), picked, symbol, name, "$name at ${clock(vial.desk.span(d.edit, p).a, true)}")
             }
         }
     }
@@ -147,8 +152,8 @@ pub fn shot_look(s: reel.Shot) -> (str, str) {
 
 pub fn cover_look(k: reel.CoverKind) -> (str, str) { if k is .Blur { ("eye.slash", "Hide") } else { ("lightbulb", "Light up") } }
 
-/// A zoom or a camera scene.
-priv fn block(mut v: ui.View<vial.desk.Msg>, p: vial.desk.Pick, r: ui.Rect, picked: bool, symbol: str, name: str, label: str) {
+/// A zoom, a camera scene or a cover. Its name stands between the two `bare` ends, where no other lies on it.
+priv fn block(mut v: ui.View<vial.desk.Msg>, p: vial.desk.Pick, r: ui.Rect, bare: (f32, f32), picked: bool, symbol: str, name: str, label: str) {
     let hot = p.lane is .Zooms
     vial.kit.at(mut v, match p.lane { .Clips => "clip", .Zooms => "zoom", .Scenes => "scene", .Covers => "cover" }, p.i, r) { mut v =>
         let fill = if hot { vial.kit.blood(if picked { 1.0 } else { 0.62 }) } else { vial.kit.white(if picked { 0.34 } else { 0.2 }) }
@@ -156,12 +161,15 @@ priv fn block(mut v: ui.View<vial.desk.Msg>, p: vial.desk.Pick, r: ui.Rect, pick
             radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill)
             border_w: if picked { 1.5 } else { 0.0 }, border: .Some(vial.kit.white(0.95))
         }), .Take(p))
-        v.row("mark", ui.Box { w: .Fill, h: .Fill, gap: 4.0, align: .Center, justify: .Center, style: v.style(ui.Style { clip_children: true, radius: ROUND }) }) { mut v =>
-            v.decorative()
-            let ink = vial.kit.white(if picked || hot { 0.96 } else { 0.8 })
-            if r.w > 58.0 { v.system_symbol("s", symbol, 14.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: ink }) }
-            if r.w > 30.0 { v.text("t", name, v.style(ui.Style { font: vial.kit.small(), color: .Some(ink) })) }
-        }
+        let wide = bare.1 - bare.0
+        if wide > 30.0 { vial.kit.at(mut v, "name", 0, ui.Rect.new(bare.0, 0.0, wide, r.h)) { mut v =>
+            v.row("mark", ui.Box { w: .Fill, h: .Fill, gap: 4.0, align: .Center, justify: .Center, style: v.style(ui.Style { clip_children: true, radius: ROUND }) }) { mut v =>
+                v.decorative()
+                let ink = vial.kit.white(if picked || hot { 0.96 } else { 0.8 })
+                if wide > 58.0 { v.system_symbol("s", symbol, 14.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: ink }) }
+                v.text("t", name, v.style(ui.Style { font: vial.kit.small(), color: .Some(ink) }))
+            }
+        } }
         if r.w > 26.0 { handles(mut v, r, picked) }
     }
 }

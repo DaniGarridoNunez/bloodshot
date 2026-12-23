@@ -102,7 +102,31 @@ fn Desk.x(d: vial.desk.Desk, t: f64, tail: bool = false) -> f32 { d.axis.x(d.sli
 fn Desk.ends(d: vial.desk.Desk, p: vial.desk.Pick) -> Option<(f32, f32)> {
     let s = vial.desk.span(d.edit, p)
     if (s.b - s.a) * d.axis.pps < 2.0 { return .None }
-    .Some((d.x(s.a), d.x(s.b, true)))
+    .Some(d.sides(p))
+}
+priv fn Desk.sides(d: vial.desk.Desk, p: vial.desk.Pick) -> (f32, f32) {
+    let s = vial.desk.span(d.edit, p)
+    (d.x(s.a), d.x(s.b, true))
+}
+
+/// Covers may overlap in their lane. This is the one that is `depth` below the topmost: the selected one
+/// comes first, then the later before the earlier. `None` where the selected one would stand otherwise.
+fn Desk.layer(d: vial.desk.Desk, depth: u64) -> Option<u64> {
+    let first: Option<u64> = if d.pick is .Some(p) && p.lane is .Covers { .Some(p.i) } else { .None }
+    if depth == 0 { return first }
+    let i = d.edit.covers.len() - depth
+    if first == .Some(i) { .None } else { .Some(i) }
+}
+
+/// From where to where nothing lies on cover `i`, up to the next one that does.
+fn Desk.bare(d: vial.desk.Desk, i: u64) -> (f32, f32) {
+    let (a, b) = d.sides(vial.desk.Pick { lane: .Covers, i })
+    if d.layer(0) is .Some(top) {
+        if top == i { return (a, b) }
+        if top < i { a = std.num.max<f32>(a, d.sides(vial.desk.Pick { lane: .Covers, i: top }).1) }
+    }
+    if i + 1 < d.edit.covers.len() { b = std.num.min<f32>(b, d.sides(vial.desk.Pick { lane: .Covers, i: i + 1 }).0) }
+    (a, b)
 }
 
 fn Desk.hit(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Over {
@@ -112,9 +136,8 @@ fn Desk.hit(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Over {
         if y < top || y >= top + lane_h(lane) + LANE_GAP { continue }
         let near: vial.desk.Over = .Lane(lane)
         let n = count(d.edit, lane)
-        for back in 0..n {
-            // Covers may overlap. The later one lies on top.
-            let i = n - 1 - back
+        for back in 0..n + 1 {
+            let i = if lane is .Covers { d.layer(back) ?? continue } else if back < n { n - 1 - back } else { break }
             let pick = vial.desk.Pick { lane, i }
             let .Some((a, b)) = d.ends(pick) else { continue }
             // Half of a narrow block stays free to be moved.
