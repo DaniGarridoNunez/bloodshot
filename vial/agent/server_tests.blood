@@ -255,3 +255,26 @@ test "a recording whose edit nobody can read is neither shown nor written over" 
         assert asks("cut", "{\"from\":1,\"to\":2}").starts_with("Cut 1 s.")
     }
 }
+
+test "only what the edit says is shown, whatever keeps it from being read" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        let dir = "/u/Movies/Vial/Demo.vial"
+        for how in 0..3u32 {
+            put("Demo", 1)?
+            let edit = std.sys.Fs.read("$dir/edit.json")?
+            match how {
+                // Half of a letter.
+                0 => std.sys.Fs.write("$dir/edit.json", [123u8, 0xC3u8, 125u8])?
+                // A read error.
+                1 => { std.sys.Fs.remove("$dir/edit.json")?; std.sys.Fs.make_dir_all("$dir/edit.json")? }
+                // Every recording has had one.
+                _ => std.sys.Fs.remove("$dir/edit.json")?
+            }
+            for (tool, given) in [("look", "{}"), ("frame", "{\"at\":1}"), ("cut", "{\"from\":1,\"to\":2}"), ("export", "{}")] { assert asks(tool, given).starts_with("Vial cannot read how “Demo” was edited.") }
+            // The app does not go on without a word either.
+            assert vial.load(dir)?.lost
+            assert edit.len() > 0
+            std.sys.Fs.remove_tree(dir)?
+        }
+    }
+}

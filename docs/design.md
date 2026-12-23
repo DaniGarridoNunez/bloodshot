@@ -35,7 +35,8 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `events.bin` | Vial | Packed `reel.Event` |
 | `take.json` | Vial | `reel.Take` |
 | `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
-| `edit.json` | Vial | `reel.Edit` |
+| `edit.json` | Vial | `reel.Edit`. A recording without one, or with one that cannot be read, has lost it: it had one before it had a `take.json` |
+| `waiting-<time>.json` | Vial | What the person did while an agent had the lock, see Agents. Absent but for a moment |
 | `left.json` | `vial` | The output second at which the editor was closed. Absent until then |
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `agent.json` | Vial | `vial.agent.Trail`: what agents changed, for their undo and for the line that tells the person. Absent until one did |
@@ -380,6 +381,9 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
   needed. The words of both are put together when both were written down in one language. Otherwise the old ones stay
   on show until all of it was written down again, and in `words.json` with how far they go, so that the next launch
   goes on when this one ends too early.
+- The second recording is read again before the folders change places, because somebody may have hidden something in
+  it while the films were made. When it was moved or is another one by then, both stay as they were. The join waits as
+  long as an agent has the lock.
 - A film, a camera or an edit that cannot be read stops it, because a part that is missing or no longer hidden would
   not be noticed. Once the folders have changed places nothing in Vial deletes the old one but the Trash.
 - The editor can be used meanwhile. It takes the new recording when no hand is on it and nothing plays, and undo
@@ -571,7 +575,17 @@ icon, asks for no permission and ends when the agent's program does. Nothing of 
 
 The app and the server are two processes that write the same `edit.json`. Both take `recordings.lock` beside the
 settings before they read, change and write, for a few milliseconds. The system lets go of it when one of them
-dies, and the app waits for a second at most.
+dies.
+
+- Nobody writes `edit.json` without the lock. An agent may be stopped in the middle of a change, go on minutes later
+  and write what it has. The editor does not wait for that longer than 30 ms: it writes what the person did into
+  `waiting-<time>.json`, with the edit that both last agreed on. No agent ever writes over that file.
+- `vial.kept` is the one way to read an edit, for the app and for agents. It puts what waits together with
+  `edit.json`, so what the person hid is hidden from the moment that the hand let go. Whoever has the lock next writes
+  that down and drops the file (`vial.fold`), by its name, so one that comes meanwhile stays. The editor tries again at
+  each turn, and when it is closed before, the next one to have the lock does it.
+- An edit that cannot be read, or is not there, is never taken for a new one. An agent is refused, and the app says
+  that what was hidden shows again and keeps the old file as `edit-unreadable.json`.
 
 - While the editor is open, the app looks after each turn whether `edit.json` is the file it wrote last, by time
   and inode, and takes in another one as one step with a line that says who did what and Undo beside it. As long as

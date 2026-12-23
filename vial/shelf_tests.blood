@@ -183,6 +183,16 @@ priv fn cut_short(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError
     dir
 }
 
+test "a recording that was cut short does not lose what was hidden in it without a word" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), lens.Host.Memory } {
+        let dir = cut_short("A")?
+        std.sys.Fs.write_atomic("$dir/edit.json", "{ from a later Vial }")?
+        lens.Fake.world({ mut w => w.film = 1.0 })
+        assert vial.rescue(vial.Settings {}) == .Some(dir.clone())
+        assert vial.load(dir)?.lost && std.sys.Fs.read_text("$dir/edit-unreadable.json")? == "{ from a later Vial }"
+    }
+}
+
 test "a recording that was cut short is made whole at the next launch" {
     provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory } {
         let _ = cut_short("A")?

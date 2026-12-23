@@ -165,3 +165,66 @@ test "words that an agent wrote can be taken hold of at once, and wait while the
         assert s.desk[0].edit.callouts.len() == 1 && s.desk[0].callout_at(0.5, 0.5) is .Some(.Callout { i: 0, by: .Whole })
     }
 }
+
+test "what the person hides while an agent is stuck in the middle of a change stays hidden" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Test, lens.Host.Memory, vial.agent.Line.Memory } {
+        // The editor stays open, or it closes before the agent goes on.
+        for closes in [false, true] {
+            let s = with_demo_open()?
+            let agent = vial.agent.Server { who: "Claude", start: 0 }
+            let k = vial.agent.find(.None)?
+            let _ = agent.change(k) { mut d =>
+                // It has read the edit, and has the lock.
+                s.desk[0].begin()
+                s.desk[0].edit.hide_over(reel.Span { a: 3.0, b: 5.0 }, 0.7, 0.7, 0.1, 0.1)
+                s.desk[0].keep()
+                turn(mut s)
+                assert d.edit.cut(reel.Span { a: 7.0, b: 8.0 })
+                "cut 1 s"
+            }?
+            if !closes { turn(mut s); turn(mut s); assert s.desk[0].edit.covers.len() == 1 && s.desk[0].edit.clips.len() == 2 }
+            let e = vial.load(DEMO)?.edit
+            assert e.covers.len() == 1 && e.clips.len() == 2
+            // And once more, with nobody else about.
+            let _ = vial.agent.asks("cut", "{\"from\":1,\"to\":2}")
+            assert vial.load(DEMO)?.edit.covers.len() == 1 && vial.load(DEMO)?.edit.clips.len() == 3
+        }
+    }
+}
+
+test "a change that the disk did not give out at first is taken in once it does" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        assert vial.agent.asks("hide", "{\"x\":0.3,\"y\":0.3,\"w\":0.2,\"h\":0.1,\"seen_at\":1}").starts_with("Hid a part")
+        // In place, so that nothing tells the two apart but what is in them.
+        let edit = std.sys.Fs.read("$DEMO/edit.json")?
+        std.sys.Fs.write("$DEMO/edit.json", [0xFFu8])?
+        turn(mut s)
+        assert s.desk[0].edit.covers.is_empty()
+        std.sys.Fs.write("$DEMO/edit.json", edit)?
+        turn(mut s)
+        assert s.desk[0].edit.covers.len() == 1
+        // What still cannot be read when the person changes something is not written over.
+        std.sys.Fs.write("$DEMO/edit.json", [0xFFu8])?
+        s.file.behind = true
+        pads(mut s.desk[0], 0.2)
+        turn(mut s)
+        assert std.sys.Fs.read("$DEMO/edit-unreadable.json")? == [0xFFu8] && vial.load(DEMO)?.edit == s.desk[0].edit
+    }
+}
+
+test "a song that was chosen while an agent had the lock is there when the recording opens again" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        std.sys.Fs.write_atomic("$DEMO/music-1.mp3", "la la")?
+        let l = vial.agent.lock(0)?
+        s.desk[0].begin()
+        s.desk[0].edit.music = .Some(reel.Music { file: "music-1.mp3", name: "One" })
+        s.desk[0].keep()
+        turn(mut s)
+        vial.sweep(DEMO)
+        std.sys.Fs.close_quiet(move l)
+        let p = vial.load(DEMO)?
+        assert !p.lost && p.edit.music is .Some(m) && std.sys.Fs.exists("$DEMO/${m.file}")?
+    }
+}

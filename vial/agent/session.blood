@@ -48,10 +48,8 @@ fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Cl
     // The app may have given it another name since it was found, or put another one behind it.
     let take = try { reel.Take.decode(std.sys.Fs.read_text("${k.dir}/take.json")?)? } catch { _ => fail Refused { why: "“${k.name}” was just moved or renamed. Look at the recordings again." } }
     let events = try { reel.unpack_events(std.sys.Fs.read("${k.dir}/events.bin")?)? } catch { _ => [] }
-    // `vial.load` may have put one by that it could not read.
-    let lost = try { std.sys.Fs.exists("${k.dir}/edit${vial.UNREADABLE}")? } catch { _ => false }
-    let text = try { std.sys.Fs.read_text("${k.dir}/edit.json")? } catch { _ => if lost { "" } else { reel.Edit.fresh(take, events).encode() } }
-    let edit = try { reel.Edit.decode(text)? } catch { reel.Unreadable {} => fail Refused { why: "Vial cannot read how “${k.name}” was edited. What was hidden in it would show, so you can neither see nor change it. The person can open it in the Vial that edited it, or in this one, where the edit starts over." } }
+    let edit = try { vial.kept(k.dir)? } catch { vial.Lost {} => fail Refused { why: "Vial cannot read how “${k.name}” was edited. What was hidden in it would show, so you can neither see nor change it. The person can open it in the Vial that edited it, or in this one, where the edit starts over." } }
+    let text = edit.encode()
     let same = s.desk.len() > 0 && s.desk[0].dir == k.dir && s.desk[0].take == take
     if !same {
         if s.desk.len() > 0 { lens.Host.close(); s.desk.clear() }
@@ -71,11 +69,15 @@ fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Cl
     s.desk[0].wishes.clear()
 }
 
+/// How long an agent waits for the app or for another agent.
+priv const PATIENCE_MS: u64 = 1000
+
 /// Changes `k` as it is on the disk now, as one step, and says what came of it. `change` answers what it did, to go
 /// on after a name, or why it did nothing.
 fn Server.change(mut s: Server, k: Kept, change: |mut vial.desk.Desk| -> str fails E) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, E } {
-    let l = try { lock()? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
+    let l = try { lock(PATIENCE_MS)? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
     defer std.sys.Fs.close_quiet(move l)
+    vial.fold(k.dir)
     let old = if s.desk.len() > 0 && s.desk[0].dir == k.dir { s.words.clone() } else { "" }
     s.open(k)?
     let words = if s.words == old { "" } else { move old }
@@ -106,8 +108,9 @@ priv fn Server.leave(mut s: Server, dir: str, move t: Trail) needs { std.sys.Fs 
 
 /// Takes back the last change that an agent made to `k`, and leaves what the person did since.
 fn Server.take_back(mut s: Server, k: Kept) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused } {
-    let l = try { lock()? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
+    let l = try { lock(PATIENCE_MS)? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
     defer std.sys.Fs.close_quiet(move l)
+    vial.fold(k.dir)
     s.open(k)?
     let t = Trail.load(k.dir)
     let .Some(step) = t.steps.try_pop() else { fail Refused { why: "No agent has changed anything in “${k.name}” that is not taken back already." } }
