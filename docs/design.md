@@ -282,7 +282,8 @@ never written down.
   behind the edge of a page.
 - Lines that are on the screen only once say how far the page went. Rows of a list look alike, and after
   a flick each of them seems to have gone a few rows.
-- A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
+- A key that is misread later keeps its cover, also where its page has scrolled to, and one that was typed gets it from
+  its first letter on. A line that a page leaves half cut off by its edge stays covered until something changes there.
 - What was found has `Cover.found`. In the timeline all of it is one bar, "12 secrets and 3 faces hidden", with
   dashes where something is hidden. A click takes the one at that moment, shows each in the lane, and the panel goes
   from one to the next. Deleting one goes on to the next as well.
@@ -294,15 +295,25 @@ A face goes through the same rules as a line of text. It is a `Row` without lett
   of the screen whatever has the colours of a photo, and puts many cuttings onto one sheet. Each cutting is as
   bright as the others there, or dark faces are found less often than light ones.
 - Vision overlooks a face now and then. So one that was found stays while its pixels do, and one that is found
-  late has been there since its pixels last changed. `Row.from` is that millisecond.
-- A face that is overlooked keeps its cover for three seconds. A cover that flickers is worse than one that is too
-  long.
+  late has been there since half of the picture around it is what it is. `Row.from` is that millisecond.
+- A head that turns away is no face to Vision. So the last place of a face stays covered until somebody is found
+  there or its picture has gone. That is judged in three ways:
+  - Most of it, with some room around the head, is another picture than when the face was found, and no photo is left
+    there (`reel.BARE`). A page that is scrolled and a window that closes over text end like that. A turning head
+    changes less than half, and leaves a photo.
+  - Most of it changed (`reel.LEFT`) and that was over within 0.4 s: a cut, or a window that closes over a colourful
+    desktop. A camera that is carried around changes all of the picture too, but for longer.
+  - The same picture is somewhere else now (`reel.WENT`). Then the cover goes there. A window can be dragged while
+    the person in it looks away.
+  What is not sure stays hidden. So a cover stays too long when a page with hardly any text is scrolled slowly and a
+  photo without anybody stops at the place of a face that was not found. And it ends too early when somebody who
+  looks away jolts their camera for less than 0.4 s and is not found again.
 - A face has a number, `Cover.face`, that all its covers share. Deleting one of them lets that person go wherever
-  the page scrolls.
+  the page scrolls. Who comes in a cut to the place of somebody has a number of their own, so somebody who comes and
+  goes in a call has several. `Edit.add_covers` gives numbers that no other face in the edit has: each search counts
+  from 1 on, and the recording may be made of two.
 - The cover of a profile picture hides all of the picture. In a larger one it hides the head with its hair.
-- A face that the last looks miss stays hidden to the end, unless most of the picture around it changed at once, as
-  when a photo is closed (`reel.LEFT`). Nothing is followed from
-  one recording into another that was added to it.
+- Nothing is followed from one recording into another that was added to it.
 - One pass finds both. Whoever asks for faces after secrets has the answer at once.
 - `test_secrets.sh` draws its people, from a profile picture of 24 points to a video call. On a display
   with one pixel to a point a look misses half of those of 24 points, which the next looks make up for. It misses
