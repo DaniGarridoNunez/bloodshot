@@ -306,3 +306,158 @@ test "the Finder never shows what is hidden since, whoever hid it" {
         assert ok && !pictured(false)? && posed() == 0
     }
 }
+
+priv fn covers(mut d: vial.desk.Desk) { d.begin(); d.edit.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.3, 0.3, 0.2, 0.2); d.keep() }
+priv fn uncovers(mut d: vial.desk.Desk) { d.begin(); d.edit.covers.clear(); d.keep() }
+/// `turn`, while an agent has the lock.
+priv fn turn_stuck(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let l = vial.agent.lock(0)?
+    defer std.sys.Fs.close_quiet(move l)
+    turn(mut s)
+}
+
+test "what the person hid is there when the recording opens again on a full disk" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        covers(mut s.desk[0])
+        turn_stuck(mut s)?
+        std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 1 })
+        let s = open_again()?
+        assert s.desk[0].edit.covers.len() == 1
+        assert vial.agent.asks("cut", "{\"from\":2,\"to\":4}") == "The change could not be saved. The disk may be full."
+        // It says so when nothing can be saved, and does all of it later.
+        pads(mut s.desk[0], 0.2)
+        assert !store(mut s, s.desk[0].edit.clone())
+        let _ = notice(mut s)
+        std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+        assert store(mut s, s.desk[0].edit.clone())
+        assert vial.load(DEMO)?.edit == s.desk[0].edit && s.desk[0].edit.covers.len() == 1 && s.desk[0].edit.look.pad == 0.2
+    }
+}
+
+test "Undo of what an agent did leaves what the person hid meanwhile" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Test, lens.Host.Memory, vial.agent.Line.Memory } {
+        // The app is the next one to have the lock, or another agent is.
+        for agents in 1..3 {
+            let s = with_demo_open()?
+            let agent = vial.agent.Server { who: "Claude", start: 0 }
+            let _ = agent.change(vial.agent.find(.None)?) { mut d =>
+                covers(mut s.desk[0])
+                turn(mut s)
+                assert d.edit.cut(reel.Span { a: 7.0, b: 8.0 })
+                "cut 1 s"
+            }?
+            if agents == 2 { let _ = vial.agent.asks("cut", "{\"from\":1,\"to\":2}") }
+            let s = open_again()?
+            assert s.desk[0].edit.covers.len() == 1 && s.desk[0].edit.clips.len() == 1 + agents && says(s.desk[0]).ends_with(" Undo")
+            s.desk[0].travel(true)
+            assert s.desk[0].edit.covers.len() == 1 && s.desk[0].edit.clips.len() == 1
+            std.sys.Fs.remove_tree(DEMO)?
+        }
+    }
+}
+
+test "of what the person does while an agent is stuck the last counts" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Test, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        covers(mut s.desk[0])
+        turn(mut s)
+        uncovers(mut s.desk[0])
+        turn_stuck(mut s)?
+        let first = waiting_files()?
+        assert first.len() == 1 && vial.load(DEMO)?.edit.covers.is_empty()
+        std.sys.Clock.Test.advance(std.time.millis(5))
+        s.desk[0].travel(true)
+        turn_stuck(mut s)?
+        // The disk did not let the first one go.
+        std.sys.Fs.write_atomic("$DEMO/${first[0].0}", first[0].1)?
+        assert vial.load(DEMO)?.edit.covers.len() == 1
+        turn(mut s)
+        assert vial.load(DEMO)?.edit.covers.len() == 1 && waiting_files()?.is_empty() && s.desk[0].edit.covers.len() == 1
+        // An agent was faster than the editor, which has its own idea of what waits.
+        uncovers(mut s.desk[0])
+        turn_stuck(mut s)?
+        let _ = vial.agent.asks("cut", "{\"from\":2,\"to\":4}")
+        s.desk[0].travel(true)
+        turn(mut s)
+        let e = vial.load(DEMO)?.edit
+        assert e.covers.len() == 1 && e.clips.len() == 2
+    }
+}
+priv fn waiting_files() -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<(str, str)> = []
+    for f in std.sys.Fs.list(DEMO)? { if f.name.starts_with("waiting-") { out.push((f.name.clone(), std.sys.Fs.read_text("$DEMO/${f.name}")?)) } }
+    out
+}
+
+/// Vial ends right after the `at`th thing that it writes from now on, and never for 0. What is on the disk then stays.
+/// Answers how many it has written since the last time.
+priv fn ends_after(at: u64) -> u64 needs { std.sim.Disk } {
+    try {
+        let n = if std.sim.Disk.run(.CutState)? is .Cut { edges, .. } { edges } else { 0u64 }
+        let _ = std.sim.Disk.run(.Cut { at, before: false })?
+        n
+    } catch { std.sys.IoError { .. } => 0 }
+}
+
+test "wherever Vial ends while it saves, what was hidden stays hidden and no picture shows it" {
+    let bad: Vec<str> = []
+    for how in 0..6u32 {
+        let (at, last) = (0u64, 1u64)
+        while at <= last {
+            provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Test, lens.Host.Memory, vial.agent.Line.Memory } {
+                let s = with_demo_open()?
+                match how {
+                    // Hides something, and an agent has the lock.
+                    0 => covers(mut s.desk[0])
+                    // Takes back that it shows, which waits. An agent has the lock still, or no more.
+                    1 | 2 => { covers(mut s.desk[0]); turn(mut s); uncovers(mut s.desk[0]); turn_stuck(mut s)?; s.desk[0].travel(true) }
+                    // Hides something before the editor has seen what an agent did.
+                    3 => { let _ = vial.agent.asks("cut", "{\"from\":2,\"to\":4}"); covers(mut s.desk[0]) }
+                    // Hid something while an agent was stuck that wrote its older edit then. The editor puts both
+                    // together, or another agent does.
+                    _ => {
+                        let agent = vial.agent.Server { who: "Claude", start: 0 }
+                        let _ = agent.change(vial.agent.find(.None)?) { mut d =>
+                            covers(mut s.desk[0])
+                            turn(mut s)
+                            assert d.edit.cut(reel.Span { a: 7.0, b: 8.0 })
+                            "cut 1 s"
+                        }?
+                    }
+                }
+                std.sys.Clock.Test.advance(std.time.millis(5))
+                // The other two have it hidden already, and no picture.
+                if how < 4 { assert pictured(true)? }
+                let e = s.desk[0].edit.clone()
+                let ok = if how < 2 {
+                    let l = vial.agent.lock(0)?
+                    let _ = ends_after(at)
+                    let ok = store(mut s, e)
+                    std.sys.Fs.close_quiet(move l)
+                    ok
+                } else {
+                    let _ = ends_after(at)
+                    match how {
+                        4 => { let _ = notice(mut s); true }
+                        5 => { let _ = vial.agent.asks("cut", "{\"from\":1,\"to\":2}"); true }
+                        _ => store(mut s, e)
+                    }
+                }
+                let n = ends_after(0)
+                if at == 0 { last = n; assert ok }
+                let hidden = vial.load(DEMO)?.edit.covers.len() == 1
+                if ok && !hidden { bad.push("$how is not saved after $at") }
+                if hidden && pictured(false)? { bad.push("$how has a picture after $at") }
+                // The person opens it again, and takes back what the agent did.
+                let s = open_again()?
+                if how >= 3 && says(s.desk[0]) != "" { s.desk[0].travel(true); if s.desk[0].edit.clips.len() > 1 { bad.push("$how is not undone after $at") } }
+                turn(mut s)
+                if hidden && (s.desk[0].edit.covers.is_empty() || vial.load(DEMO)?.edit.covers.is_empty()) { bad.push("$how shows it again after $at") }
+            }
+            at += 1
+        }
+        assert last > 2
+    }
+    assert std.text.join(bad, "; ") == ""
+}

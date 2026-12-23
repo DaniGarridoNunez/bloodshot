@@ -11,14 +11,15 @@ pub struct Project {
     pub lost: bool = false
 }
 
-/// What the person did while an agent had the lock, in a file of its own beside `edit.json`. See vial/agents.blood.
+/// One thing that the person did while an agent had the lock, in a file of its own beside `edit.json`. See
+/// vial/agents.blood.
 @derive(Eq, Show, std.Json)
 struct Waiting {
-    /// `edit.json` as the editor and the file last agreed on it, and as the editor had it then.
+    /// The edit as the editor wrote it last, here or into the one before, and as it was after this.
     was: str
     now: str
 }
-/// How the names of these files begin. The time follows.
+/// How the names of these files begin. Their number follows, which says in what order they were done.
 const WAITING: str = "waiting-"
 
 /// Nobody can say how a recording was edited, nor what was hidden in it.
@@ -212,39 +213,76 @@ fn unpicture(dir: str) needs { std.sys.Fs } {
 }
 
 /// How the recording in `dir` is edited. The one way to know it, for the app and for agents.
-pub fn kept(dir: str) -> reel.Edit needs { std.sys.Fs } fails { Lost } { whole(dir)?.0 }
+pub fn kept(dir: str) -> reel.Edit needs { std.sys.Fs } fails { Lost } { whole(dir, mut Vec.new<str>())?.0 }
 
-/// Puts what waits beside `edit.json` into it. Only for whoever has the lock, and before it reads the edit.
-pub fn fold(dir: str) needs { std.sys.Fs } {
-    try {
-        let (e, files) = whole(dir)?
-        if files.is_empty() { return }
-        vial.keep(dir, e)?
-        // Only those that are in it now. Another one may have come meanwhile.
-        for f in files { std.sys.Fs.remove("$dir/$f")? }
-    } catch { _ => {} }
+/// Puts what waits beside `edit.json` into it. Only for whoever has the lock, before it reads the edit, and nobody
+/// writes `edit.json` when this fails: what still waits is done once more to whatever is in there. Answers what the
+/// person and an agent both changed, which is as the person has it.
+pub fn fold(dir: str) -> Vec<str> needs { std.sys.Fs } fails { Lost, std.sys.IoError } {
+    let clash: Vec<str> = []
+    let (e, late) = whole(dir, mut clash)?
+    if late.is_empty() { return clash }
+    // First, because Undo of what the agent did would take away what waited, once that waits no more.
+    let t = vial.agent.Trail.load(dir)
+    if !t.news.is_empty() || !clash.is_empty() {
+        try { t.was = after(late, reel.Edit.decode(t.was)?, mut Vec.new<str>()).encode() } catch { reel.Unreadable {} => {} }
+        t.lose(clash)
+        t.keep(dir)?
+    }
+    vial.keep(dir, e)?
+    // Only those that are in it now, because another one may have come meanwhile. The oldest first: all that follow one
+    // are done again with it.
+    for w in late { std.sys.Fs.remove("$dir/${w.file}")? }
+    clash
 }
 
-/// `kept`, and the files besides `edit.json` that are in it.
-priv fn whole(dir: str) -> (reel.Edit, Vec<str>) needs { std.sys.Fs } fails { Lost } {
+/// Has what the person did wait in `dir`, behind all that waits there already.
+fn wait(dir: str, was: reel.Edit, now: reel.Edit) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let n: u64 = 1
+    for f in std.sys.Fs.list(dir)? { if numbered(f.name) is .Some(k) { n = std.num.max<u64>(n, k + 1) } }
+    unpicture(dir)
+    std.sys.Fs.write_atomic("$dir/$WAITING$n.json", std.json.encode(Waiting { was: was.encode(), now: now.encode() }))?
+    // One of the last edit may just have been made.
+    unpicture(dir)
+}
+priv fn numbered(name: str) -> Option<u64> {
+    if !name.starts_with(WAITING) { return .None }
+    let n = std.text.replace(std.text.replace(name, WAITING, ""), ".json", "")
+    try { .Some(std.num.parse_u64(n)?) } catch { _ => .None }
+}
+
+/// `e`, which is of `dir` too, with what waits there.
+fn with_late(dir: str, e: reel.Edit) -> reel.Edit needs { std.sys.Fs } fails { Lost } {
+    after(try { waiting(dir)? } catch { _ => fail Lost {} }, e, mut Vec.new<str>())
+}
+
+/// What waits, as it was read.
+priv struct Late { n: u64, file: str, was: reel.Edit, now: reel.Edit }
+
+/// `kept`, and what waited of it.
+priv fn whole(dir: str, mut clash: Vec<str>) -> (reel.Edit, Vec<Late>) needs { std.sys.Fs } fails { Lost } {
     try {
         // Before the edit, because one that goes is in the edit already. Then it cannot be read, but is not listed either.
         let late = try { waiting(dir)? } catch { _ => waiting(dir)? }
         let e = reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)?
-        // What is in there twice stays the same.
-        for (_, was, now) in late { e = reel.merge(was, now, e, mut Vec.new<str>()) }
-        (e, [f.0.clone() for f in late])
+        (after(late, e, mut clash), late)
     } catch { _ => fail Lost {} }
 }
-/// What waits, oldest first.
-priv fn waiting(dir: str) -> Vec<(str, reel.Edit, reel.Edit)> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, reel.Unreadable } {
-    let out: Vec<(str, reel.Edit, reel.Edit)> = []
+/// What is in `e` already stays the same.
+priv fn after(late: [Late], e: reel.Edit, mut clash: Vec<str>) -> reel.Edit {
+    let out = e.clone()
+    for w in late { out = reel.merge(w.was, w.now, out, mut clash) }
+    out
+}
+/// Oldest first.
+priv fn waiting(dir: str) -> Vec<Late> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, reel.Unreadable } {
+    let out: Vec<Late> = []
     for f in std.sys.Fs.list(dir)? {
-        if !f.name.starts_with(WAITING) { continue }
+        let .Some(n) = numbered(f.name) else { continue }
         let w = std.json.decode<Waiting>(std.sys.Fs.read_text("$dir/${f.name}")?)?
-        out.push((f.name.clone(), reel.Edit.decode(w.was)?, reel.Edit.decode(w.now)?))
+        out.push(Late { n, file: f.name.clone(), was: reel.Edit.decode(w.was)?, now: reel.Edit.decode(w.now)? })
     }
-    out.sort_by { p, q => p.0.cmp(q.0) }
+    out.sort_by { p, q => p.n.cmp(q.n) }
     out
 }
 
@@ -313,7 +351,7 @@ priv fn aside(file: str, name: str) needs { std.sys.Fs } {
     try { std.sys.Fs.rename(file, unused("$name-unreadable", "json")?)? } catch { std.sys.IoError { .. } => {} }
 }
 /// The same with all that says how a recording is edited.
-priv fn forget(dir: str) needs { std.sys.Fs } {
+fn forget(dir: str) needs { std.sys.Fs } {
     put_by("$dir/edit")
     for f in try { std.sys.Fs.list(dir)? } catch { _ => [] } { if f.name.starts_with(WAITING) { aside("$dir/${f.name}", "$dir/edit") } }
 }
