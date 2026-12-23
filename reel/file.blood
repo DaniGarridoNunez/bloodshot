@@ -25,6 +25,7 @@ pub fn Edit.decode(text: str) -> reel.Edit fails { Unreadable } {
         || e.covers.any({ c => c.w <= 0.0 || c.w > 1.0 || c.h <= 0.0 || c.h > 1.0 }) {
         fail reel.Unreadable {}
     }
+    e.fixes.sort_by { p, q => p.at.cmp(q.at) }
     e
 }
 

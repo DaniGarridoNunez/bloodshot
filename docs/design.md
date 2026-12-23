@@ -35,6 +35,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `take.json` | Vial | `reel.Take` |
 | `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
 | `edit.json` | Vial | `reel.Edit` |
+| `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |
 
@@ -131,6 +132,25 @@ video, like every window of Vial.
   words were really said since the last one. Four lines and more only look for another place.
 - A click stops the words and another lets them go on.
 
+## Words
+
+`lens.Host.hear` writes down what was said. Apple's speech engine does it on the Mac itself, and no sound
+leaves it. Only Swift reaches that engine, and it can hang for good, so it runs in a program of its own,
+`Contents/Helpers/vial-words`. The host kills it after 45 s without a sign of life, or at once when
+somebody stops it, and it ends by itself when Vial does. `words.json` is saved whole or not at all.
+
+- The words never change. A word that is cut out is one the clips do not have, so undo, trimming and
+  `reel.said` always agree. A corrected word is a `reel.Fix` in the edit.
+- A cut never touches the words beside it. It takes half of the silence on each side along, up to 0.25 s,
+  so a pause of the usual length is left. `keep_words` undoes `cut_words`.
+- Captions follow the BBC's and Netflix's guides as far as nobody has to check them by hand: two lines of
+  42 characters, breaks at sentence ends, commas, pauses and before "and" rather than after a small
+  word, 1 to 7 s on screen where the speech allows it, and no gap under 1 s between two of them. The
+  breaks are chosen over the whole video at once. A caption mends the sentence that a cut left: "Um, so we start" reads "So we start".
+- `reel.fillers` finds only sounds that mean nothing in the language spoken. "um" is a word in German
+  and in Portuguese. "like", "pues" or "alors" are often meant, so they stay.
+- `reel.captions` is in source seconds for the host, `reel.srt` in output seconds for the file.
+
 ## Presets
 
 A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
@@ -152,6 +172,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 | `VIAL_FAKE=1` | Adds a camera `fake:camera` (moving colour bars, a white disc that crosses the picture once a second) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `key` or `scroll`. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
+| `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
 | `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |
 
 A drive script has one command on each line, `<seconds> <command> <arguments>`. Lines starting with

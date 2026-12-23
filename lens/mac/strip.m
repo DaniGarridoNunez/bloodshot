@@ -126,14 +126,14 @@ static NSData *peaks(AVAssetTrack *track, double duration) {
     [reader addOutput:from];
     [reader startReading];
     CMSampleBufferRef s;
+    NSMutableData *samples = [NSMutableData data];
     while ((s = [from copyNextSampleBuffer])) {
         double at = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s));
         CMBlockBufferRef bytes = CMSampleBufferGetDataBuffer(s);
-        size_t size = 0;
-        char *data = NULL;
-        if (bytes) CMBlockBufferGetDataPointer(bytes, 0, NULL, &size, &data);
-        const float *v = (const float *)data;
-        size_t count = size / sizeof *v, i = 0;
+        size_t size = bytes ? CMBlockBufferGetDataLength(bytes) : 0, count = size / sizeof(float), i = 0;
+        if (samples.length < size) samples.length = size;
+        float *v = samples.mutableBytes;
+        if (CMBlockBufferCopyDataBytes(bytes, 0, size, v)) count = 0;
         while (i < count) {
             // To the end of the peak this sample falls in.
             size_t slot = (size_t)fmax((at + (double)i / RATE) * PEAKS + 1e-6, 0);

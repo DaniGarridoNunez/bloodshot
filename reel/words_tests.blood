@@ -1,0 +1,175 @@
+namespace reel
+
+/// Words from text, spoken without a pause from `at` on: 0.06 s for each letter. "|" is a pause of a
+/// tenth of a second, so "a |||b" has 0.3 s between them.
+priv fn speech_of(text: str, at: f64 = 0.0) -> Vec<reel.Word> {
+    let out: Vec<reel.Word> = []
+    let t = at
+    for chunk in std.text.split_whitespace(text) {
+        let part = std.text.trim_matches(chunk, "|")
+        t += (chunk.len() - part.len()).to_f64() * 0.1
+        if part == "" { continue }
+        let b = t + 0.06 * std.num.max(std.text.str_width(part), 2).to_f64()
+        out.push(reel.Word { a: t, b, text: part })
+        t = b
+    }
+    out
+}
+
+/// The words that are still in the video, as text.
+priv fn left_of(e: reel.Edit, words: Vec<reel.Word>) -> str {
+    let left = reel.said(e, words)
+    std.text.join([words[i].text.clone() for i in 0..words.len() if left[i]], " ")
+}
+
+/// Random words with random pauses, some of them long.
+priv fn chatter(duration: f64, mut r: std.rand.Rng) -> Vec<reel.Word> {
+    let some = ["so", "we", "open", "the", "settings,", "um,", "and", "then.", "Now", "a", "configuration", "is", "saved.", "What?", "uh", "Donaudampfschifffahrt", "ok"]
+    let out: Vec<reel.Word> = []
+    let t = r.unit()
+    while t < duration - 1.0 {
+        let b = t + 0.05 + r.unit() * 0.5
+        out.push(reel.Word { a: t, b, text: some[r.below(some.len())].clone() })
+        t = b + (match r.below(8) {
+            0 => r.unit() * 4.0
+            1 | 2 => r.unit() * 0.5
+            _ => 0.0
+        })
+    }
+    out
+}
+
+test "words are read whatever state they are in" {
+    let t = reel.Transcript.decode("{\"language\":\"en-US\",\"words\":[{\"a\":2,\"b\":2.5,\"text\":\" world. \"},{\"a\":1,\"b\":2.2,\"text\":\"Hello\",\"sure\":0.25,\"new\":[1]},{\"a\":3,\"b\":3,\"text\":\"  \"},{\"a\":3,\"b\":2,\"text\":\"New  York\"},{\"a\":3,\"b\":3.5,\"text\":\"–\"},{\"a\":3,\"b\":4,\"text\":\"it\"}]}")?
+    assert t.language == "en-US"
+    assert [w.text.clone() for w in t.words] == ["Hello", "world.", "New York –", "it"]
+    assert t.words[0] == reel.Word { a: 1.0, b: 2.0, text: "Hello", sure: 0.25 }
+    // Two that start at once follow each other.
+    assert t.words[2].a == 3.0 && t.words[2].b == t.words[3].a && t.words[3].b == 4.0
+    assert reel.Transcript.decode("{}")? == reel.Transcript {}
+    for text in ["", "[]", "{\"words\":3}", "{\"words\":[{\"a\":1}]}"] { assert (try reel.Transcript.decode(text)).is_err() }
+}
+
+test "a word is cut in the silence around it, and air stays" {
+    let take = take_of(20.0)
+    let words = speech_of("So ||um ||||we ||||||||||||||||||||start")
+    let e = reel.Edit.fresh(take, [])
+    // Half of a short pause goes with the word: 0.12 + 0.1 and 0.52 + 0.2.
+    assert reel.cut_words(mut e, take, words, 1, 1)
+    assert near(e.clips[0].at.b, 0.22) && near(e.clips[1].at.a, 0.64)
+    assert left_of(e, words) == "So we start"
+    // Of a long one a quarter of a second goes. Something may be going on in the rest.
+    assert reel.cut_words(mut e, take, words, 3, 3)
+    assert near(e.clips[1].at.b, words[2].b + 1.75) && near(e.clips[2].at.a, words[3].b + 0.25)
+    assert left_of(e, words) == "So we"
+}
+
+test "keeping words undoes cutting them" {
+    let take = take_of(20.0)
+    let words = speech_of("|One two, |three |||||||||||||||four five. ||Six")
+    let e = reel.Edit.fresh(take, [])
+    e.clips = [clip(0.0, 4.0), clip(4.0, 20.0, 2.0)]
+    let before = e.clone()
+    for i in 0..words.len() {
+        for j in i..words.len() {
+            assert reel.cut_words(mut e, take, words, i, j)
+            assert !reel.cut_words(mut e, take, words, i, j)
+            assert reel.keep_words(mut e, take, words, i, j)
+            assert !reel.keep_words(mut e, take, words, i, j)
+            assert e == before
+        }
+    }
+}
+
+test "one word of several that were cut comes back alone" {
+    let take = take_of(20.0)
+    let words = speech_of("We open |||the |||settings and ||close it again")
+    let e = reel.Edit.fresh(take, [])
+    assert reel.cut_words(mut e, take, words, 1, 6)
+    assert left_of(e, words) == "We again"
+    assert reel.keep_words(mut e, take, words, 3, 3)
+    assert left_of(e, words) == "We settings again"
+    assert e.clips.len() == 3 && edit_fault(e, 20.0) == ""
+    assert reel.keep_words(mut e, take, words, 1, 6)
+    assert e.clips == [clip(0.0, 20.0)]
+}
+
+test "a word that a trim took out can be brought back" {
+    let take = take_of(20.0)
+    let words = speech_of("Bye now ||||||||||||||||||||||||||||||||||||||||oh and thanks")
+    let e = reel.Edit.fresh(take, [])
+    e.trim(take, 0, .End, 1.0)
+    assert left_of(e, words) == "Bye now"
+    assert reel.keep_words(mut e, take, words, 4, 4)
+    assert left_of(e, words) == "Bye now thanks"
+    assert e.clips.len() == 2
+}
+
+test "a very short word between two that are cut stays" {
+    let take = take_of(20.0)
+    let words = speech_of("Then I went")
+    words[1].b = words[1].a + 0.08
+    words[2].a = words[1].b
+    let e = reel.Edit.fresh(take, [])
+    assert reel.cut_words(mut e, take, words, 0, 0)
+    assert left_of(e, words) == "I went"
+    assert reel.cut_words(mut e, take, words, 2, 2)
+    assert left_of(e, words) == "I"
+    assert edit_fault(e, 20.0) == ""
+}
+
+test "the last thing in a video can't be cut" {
+    let take = take_of(1.0)
+    let words = [reel.Word { a: 0.0, b: 0.5, text: "All" }, reel.Word { a: 0.5, b: 1.0, text: "gone." }]
+    let e = reel.Edit.fresh(take, [])
+    assert !reel.cut_words(mut e, take, words, 0, 1)
+    assert e.clips == [clip(0.0, 1.0)]
+    assert reel.cut_words(mut e, take, words, 1, 1)
+    assert !reel.cut_words(mut e, take, words, 0, 0)
+}
+
+test "cutting and keeping words at random leaves a sound edit that says what was asked" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(20.0 + r.unit() * 40.0)
+    let words = chatter(take.duration, mut r)
+    let e = reel.Edit.fresh(take, [])
+    for _ in 0..200 {
+        let i = r.below(words.len())
+        let j = std.num.min(i + r.below(4), words.len() - 1)
+        let before = reel.said(e, words)
+        let cut = r.below(5) < 3
+        let done = if cut { reel.cut_words(mut e, take, words, i, j) } else { reel.keep_words(mut e, take, words, i, j) }
+        if r.below(20) == 0 { let _ = e.split(r.unit() * e.duration()) }
+        assert edit_fault(e, take.duration) == ""
+        let after = reel.said(e, words)
+        for k in 0..words.len() {
+            if k >= i && k <= j { assert !done || after[k] == !cut }
+            // A word hardly longer than the shortest clip can come or go with them.
+            else if words[k].b < words[i].a - 0.2 || words[k].a > words[j].b + 0.2 || words[k].b - words[k].a > 0.3 { assert after[k] == before[k] }
+        }
+    }
+    // Whatever else happens to the clips, nothing breaks.
+    for _ in 0..100 {
+        poke(mut e, take, [], mut r)
+        let i = r.below(words.len())
+        if r.below(2) == 0 { let _ = reel.cut_words(mut e, take, words, i, i) } else { let _ = reel.keep_words(mut e, take, words, i, i) }
+        assert edit_fault(e, take.duration) == ""
+    }
+}
+
+test "a corrected word reads as it was written, and undo takes it back" {
+    let words = speech_of("Vile is on Git Hub.")
+    let e = reel.Edit.fresh(take_of(20.0), [])
+    let h = reel.History {}
+    h.push(e)
+    e.correct(words[0], " Vial ")
+    e.correct(words[3], "GitHub")
+    e.correct(words[4], "")
+    assert std.text.join(reel.spelled(e, words), "/") == "Vial/is/on/GitHub/"
+    assert reel.Edit.decode(e.encode())? == e
+    e.correct(words[3], "Git")
+    e.correct(words[0], "The Vial")
+    assert std.text.join(reel.spelled(e, words), "/") == "The Vial/is/on/Git/"
+    assert e.fixes.len() == 2
+    assert h.undo(mut e) && reel.spelled(e, words) == [w.text.clone() for w in words]
+}

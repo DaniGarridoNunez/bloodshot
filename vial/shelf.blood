@@ -81,7 +81,10 @@ pub fn rescue(s: vial.Settings) -> Option<str> needs { std.sys.Fs, std.sys.Env, 
             // The events are on disk at once, the picture a second later.
             let kept: Vec<reel.Event> = []
             for e in events { if e.t <= d.take.duration { kept.push(e) } }
-            vial.save(vial.begin(dir, d.take, kept, d.camera, s))?
+            let p = vial.begin(dir, d.take, kept, d.camera, s)
+            // It may have been edited before Vial ended.
+            p.edit = try { reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)? } catch { _ => p.edit }
+            vial.save(p)?
             if last is .Some(l) && l > dir { continue }
             last = .Some(dir)
         } catch { _ => {} }

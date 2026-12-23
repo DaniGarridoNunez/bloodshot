@@ -58,6 +58,8 @@
     return sum;
 }
 
+- (int64_t)pictures:(uint32_t)rate { return MAX((int64_t)ceil(self.duration * rate - 1e-6), 1); }
+
 - (uint32_t)at:(double)t {
     // A hair of slack, so frame i is found at i / fps.
     double i = floor(t * fps + 1e-3);
@@ -76,7 +78,7 @@
 
 @end
 
-AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix) {
+AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error) {
     // Fine enough that no sample at 48 kHz lands beside its place.
     const int32_t scale = 48000;
     const double fade = 0.006;
@@ -100,7 +102,7 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix)
             if (stop > cuts[i].a) {
                 CMTime start = CMTimeMakeWithSeconds(at, scale);
                 CMTimeRange span = CMTimeRangeFromTimeToTime(CMTimeMakeWithSeconds(cuts[i].a, scale), CMTimeMakeWithSeconds(stop, scale));
-                [track insertTimeRange:span ofTrack:from atTime:start error:NULL];
+                if (![track insertTimeRange:span ofTrack:from atTime:start error:error]) return nil;
                 if (cuts[i].speed != 1)
                     [track scaleTimeRange:CMTimeRangeMake(start, span.duration) toDuration:CMTimeSubtract(CMTimeMakeWithSeconds(at + (stop - cuts[i].a) / cuts[i].speed, scale), start)];
                 // Sound that jumps clicks, so it dips on each side of a cut.
