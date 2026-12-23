@@ -3,6 +3,10 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <os/lock.h>
 
+// Both are the player's. Its compose.h cannot be read beside capture.h: they name different things alike.
+dispatch_queue_t loading(void);
+void warm_up(void);
+
 // Host seconds left out of the take. `b` is INFINITY while it lasts. The stop is a gap that never ends.
 typedef struct { double a, b; } Gap;
 
@@ -266,6 +270,8 @@ static NSString *explain(NSError *e) {
     if (state.phase == ROLLING) state.elapsed = now - base;
     if (ok) state.phase = FINISHING;
     os_unfair_lock_unlock(&lock);
+    // The editor comes next. The first time on a Mac its shaders take a fifth of a second, as long as the files.
+    if (ok && !cancel) dispatch_async(loading(), ^{ warm_up(); });
     if (ok) dispatch_async(queue, ^{
         self->discard |= cancel;
         [self endAt:now because:nil];

@@ -791,9 +791,15 @@ pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs {
 /// The app answers each with `uploaded`.
 pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens.Host } {
     if d.painted < d.swatches.len() {
-        let i = d.painted
-        d.painted += 1
-        return [vial.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H }]
+        // The one in use lights the window, so it comes first.
+        let mine = if d.edit.look.backdrop is .Mesh { index } { index.to_u64() % d.swatches.len() } else { 0 }
+        let out: Vec<vial.desk.Upload> = []
+        while out.len() < 4 && d.painted < d.swatches.len() {
+            let i = if d.painted == 0 { mine } else if d.painted == mine { 0 } else { d.painted }
+            d.painted += 1
+            out.push(vial.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H })
+        }
+        return out
     }
     if d.unread() is .Some(path) {
         d.pictures.push(vial.desk.Picture { path: path.clone() })
