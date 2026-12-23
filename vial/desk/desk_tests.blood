@@ -1426,3 +1426,15 @@ test "a phone loses its frame, and its zooms know" {
         assert d.edit.look.bezel == .Device && d.frames[720].cy == framed
     }
 }
+
+test "a clip can have a speed that has no button" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Clips, 30.0)
+        send(mut d, .Turn { knob: .Speed, to: 1.6, hold: .Down })
+        assert close(d.edit.clips[0].speed, 3.03)
+        let w = ui.Scene.open<vial.desk.Msg>(16, 1360.0, 860.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(d, mut sh, ui.OutlineText {}, { d, mut v => vial.desk.draw(d, mut v) })
+    }
+}
