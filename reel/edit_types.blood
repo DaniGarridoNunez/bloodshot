@@ -214,6 +214,8 @@ pub struct Motion {
     pub pace: reel.Pace = .Smooth
     /// Motion blur, 0..1.
     pub blur: f32 = 0.4
+    /// Zoom to where somebody clicked. Without it only a mark gets an `auto` zoom.
+    pub clicks: bool = true
 }
 
 /// Volumes, 0..2, 1 as recorded.

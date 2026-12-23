@@ -29,7 +29,7 @@ cat > "$work/drive" <<D
 12.4 key Desk 63273
 12.6 key Desk 63235 2
 13.0 key Desk 104
-13.2 drag Desk 160 500 890 590 0.4
+13.2 drag Desk 181 474 869 559 0.4
 13.9 click Desk 1198 225
 14.2 shot Desk $work/desk.png
 14.4 key Desk 63273

@@ -133,3 +133,17 @@ test "a song that takes too long can be stopped, and the one before stays" {
         assert song(d) == ("music-1.mp3", 1.0) && d.wishes.len() == 1
     }
 }
+
+test "a song that ends before the video says that it starts again" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        assert !d.song_repeats()
+        lens.Fake.world({ mut w => w.song_seconds = 40.0 })
+        send(mut d, .Music("/a.mp3"))
+        d.tick(1.1)
+        d.tick(1.2)
+        assert d.song_repeats()
+        d.edit.clips = [reel.Clip { at: reel.Span { a: 0.0, b: 30.0 } }]
+        assert !d.song_repeats()
+    }
+}

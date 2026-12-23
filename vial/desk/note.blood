@@ -25,8 +25,10 @@ pub fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
     d.note = .Some(vial.desk.Note { text: move text, offer, until })
 }
 
-/// What the picture waits for comes before what has happened, and that before what still goes on.
+/// What the picture waits for comes before what has happened, and that before what still goes on. Nothing is said
+/// below a menu or the list of shortcuts.
 fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
+    if d.menu is .Some(_) || d.marks is .Some(_) || d.plus || d.keys { return .None }
     if d.marking is .Some(mark) && d.grip is .None {
         let (text, offer): (str, vial.desk.Offer) = match mark {
             .Blur => ("Drag over what nobody should see.", if d.finding is .None { .Find } else { .None })
@@ -59,8 +61,8 @@ fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                     .Undo => answer(mut v, "do", "", "Undo", .Undo)
                     .Look => answer(mut v, "do", "", "Undo", .Look(.Undrop))
                     .Find => {
-                        answer(mut v, "do", "", "Find secrets", .Find)
-                        answer(mut v, "faces", "", "Find faces", .FindFaces)
+                        answer(mut v, "do", "", "Hide secrets", .Find)
+                        answer(mut v, "faces", "", "Hide faces", .FindFaces)
                     }
                     .Stop => answer(mut v, "do", "", "Stop", .Find)
                     .Alone => answer(mut v, "do", "", "Stop", .Add(.Stop))

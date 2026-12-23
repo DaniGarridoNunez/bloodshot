@@ -92,7 +92,8 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
     let (from, to) = (std.num.max<f32>(d.axis.x(0.0), -ROUND), std.num.min<f32>(d.tail(), w + ROUND))
     if !(lane is .Clips) {
         vial.kit.mark(mut v, "bed", top.to_u64(), ui.Rect.new(from, top, to - from, h), vial.kit.white(0.04), ROUND)
-        if d.layers(lane).is_empty() && d.hover.ghost is .None { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
+        let waits = if d.hover.ghost is .Some(g) { g.lane == lane } else { false }
+        if d.layers(lane).is_empty() && !waits { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
     }
     if d.hover.ghost is .Some(g) && g.lane == lane {
         let (a, b) = (d.x(g.at.a), d.x(g.at.b, true))
@@ -121,7 +122,7 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
             .Zooms => {
                 let z = d.edit.zooms[i]
                 let symbol = if z.focus is .Follow { "cursorarrow" } else { "scope" }
-                block(mut v, p, r, (0.0, r.w), picked, over, symbol, if r.w > 90.0 { "Zoom ${times(z.level)}" } else { times(z.level) }, "Zoom ${times(z.level)} at ${clock(vial.desk.span(d.edit, p).a, true)}")
+                block(mut v, p, r, (0.0, r.w), picked, over, symbol, if r.w > 90.0 { "Zoom ${vial.desk.Knob.Level.show(z.level)}" } else { vial.desk.Knob.Level.show(z.level) }, "Zoom ${vial.desk.Knob.Level.show(z.level)} at ${clock(vial.desk.span(d.edit, p).a, true)}")
             }
             .Scenes => {
                 let (symbol, name) = shot_look(d.edit.scenes[i].shot)
@@ -148,8 +149,13 @@ priv fn empty(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.desk.
     vial.kit.at(mut v, "empty", r.y.to_u64(), r) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
             v.decorative()
-            v.system_symbol("s", if lane is .Zooms { "plus.magnifyingglass" } else { "person.crop.square" }, 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(vial.kit.HALF) })
-            v.text("t", if lane is .Zooms { "Click to zoom in" } else { "Click to fill the picture with the camera" }, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)) }))
+            let (symbol, says) = match lane {
+                .Zooms => ("plus.magnifyingglass", "Click to zoom in")
+                .Scenes => ("person.crop.square", "Click to fill the picture with the camera")
+                _ => ("pencil.and.outline", "Click to write, point or hide")
+            }
+            v.system_symbol("s", symbol, 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(vial.kit.HALF) })
+            v.text("t", says, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)) }))
         }
     }
 }
@@ -408,11 +414,11 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
     v.stack("tools", ui.Box { w: .Fill, h: .Fixed { pt: TOOLS }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
         let rested = vial.kit.rested(mut v)
         v.row("left", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
-            if d.pointed() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "wand.and.sparkles", label: "Cut the pauses", keys: "T", lean: .Left, rested }, .Tighten) }
+            if d.pointed() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "waveform.badge.minus", label: "Cut the pauses", keys: "T", lean: .Left, rested }, .Tighten) }
             vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S", rested }, .Split)
             vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z", rested }, .AddZoom)
             if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C", rested }, .AddScene) }
-            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "rectangle.dashed", label: "Write, point, hide or magnify", on: d.marks || d.marking is .Some(_), rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(!d.marks) })
+            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "pencil.and.outline", label: "Write, point, hide or magnify", on: d.marks is .Some(_) || d.marking is .Some(_), rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(d.marks is .None) })
             vial.kit.tool(mut v, "drop", vial.kit.Tool { symbol: "trash", label: "Delete", keys: "⌫", off: !d.droppable(), rested }, .Delete)
         }
         v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center }) { mut v =>

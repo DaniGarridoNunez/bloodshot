@@ -27,7 +27,7 @@ cat > "$work/drive" <<D
 10.0 key Desk 63273
 10.1 key Desk 63235 2
 10.3 key Desk 119
-10.4 click Desk 143 342
+10.4 click Desk 165 325
 10.6 type Desk Hi
 10.8 key Desk 13
 11.2 key Desk 63235 2
