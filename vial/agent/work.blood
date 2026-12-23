@@ -575,6 +575,7 @@ priv fn from_home(path: str) -> str needs { std.sys.Env } {
 priv fn Server.ship(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
     s.open(k)?
     s.desk[0].ship = vial.desk.Ship {}
+    s.desk[0].bench = scratch()
     let format: vial.desk.Format = match g.text("format") ?? "mp4" { "gif" => .Gif, "prores" => .ProRes, _ => .Mp4 }
     s.desk[0].shipping(.Format(format))
     for (name, all) in [("size", s.desk[0].sizes()), ("fps", if format is .Gif { [12u32, 25u32] } else { [30u32, 60u32] })] {
@@ -586,18 +587,19 @@ priv fn Server.ship(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
     let path = if g.text("to") is .Some(to) { aim(from_home(to), ending)? } else {
         try { vial.place("${vial.stem(k.dir, k.take)}.$ending")? } catch { std.sys.IoError { .. } => fail Refused { why: "Nothing can be written to ${vial.movies()}/Exports. Say where with “to”." } }
     }
-    s.desk[0].launch(path.clone())
+    s.desk[0].shipping(.Start)
+    s.desk[0].land(path.clone())
     try {
         s.wait { mut d => if d.ship.phase is .Working { .Some(if d.waits() is .Some((what, _)) { (what, 0.0) } else { ("Exporting", d.ship.progress) }) } else { .None } }?
     } catch { Stopped {} => {
         s.desk[0].shipping(.Cancel)
         // It stops at the next picture, and takes the file away.
-        while vial.desk.job().phase == lens.WORKING { std.sys.Clock.sleep(std.time.millis(20)) }
+        while vial.desk.job().phase is lens.WORKING | lens.FINISHING { std.sys.Clock.sleep(std.time.millis(20)) }
         fail Stopped {}
     } }
     match s.desk[0].ship.phase {
         .Done { bytes, .. } => {
-            let (w, h) = s.desk[0].pixels()
+            let (w, h) = s.desk[0].pixels(s.desk[0].size())
             Answer { text: "Exported to $path: ${secs(s.desk[0].edit.duration())} s, $w × $h, ${s.desk[0].ship.fps} frames a second, ${vial.desk.weight(bytes.to_f64())}." }
         }
         .Failed(why) => fail Refused { why: why.clone() }

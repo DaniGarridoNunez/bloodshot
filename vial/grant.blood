@@ -77,9 +77,10 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     let ok = try { std.sys.Fs.write_atomic(path, text)?; true } catch { _ => false }
                     tell(mut r, mut s, .Desk(.Prose(.Wrote(ok))))
                 }
-                .SaveAs(name) => match (try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) })? } catch { _ => .None }) {
-                    .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
-                    .None => {}
+                // The script says when the answer comes, and what it is.
+                .SaveAs(name) => if !s.scripted {
+                    let path = try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) })? } catch { _ => .None }
+                    tell(mut r, mut s, .Desk(.Target(path ?? "")))
                 }
                 // Where nothing can be put, the export says why.
                 .Place(name) => { let path = try { vial.place(name)? } catch { _ => "${vial.movies()}/Exports/$name" }; tell(mut r, mut s, .Desk(.Target(path))) }
@@ -95,6 +96,11 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Copy(path) => if !there(path) { tell(mut r, mut s, .Desk(.Ship(.Gone))) } else {
                     let ok = try { ui.desktop.clipboard_write_files([path])?; true } catch { _ => false }
                     tell(mut r, mut s, .Desk(.Ship(.Copied(ok))))
+                }
+                .CopyPicture(path) => {
+                    let ok = try { ui.desktop.clipboard_write_png(std.sys.Fs.read(path)?)?; true } catch { _ => false }
+                    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => {} }
+                    tell(mut r, mut s, .Desk(.PictureCopied(ok)))
                 }
                 .CopyText(text) => { let _ = r.with_window(vial.Win.Desk) { mut w => let _ = w.clipboard_write(text) } }
                 .Paste => {
@@ -116,6 +122,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Joined => { settle(mut s); r.invalidate_all() }
                 .More => { s.after = .More; tell(mut r, mut s, .Desk(.Close)) }
                 .Close => {
+                    s.desk[i].sit()
                     lens.Host.close()
                     try { vial.leave(dir, s.desk[i].at, s.desk[i].edit.duration())? } catch { _ => {} }
                     vial.sweep(dir)
@@ -154,10 +161,11 @@ pub fn browse(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs {
     if pick("Open", vial.movies(), ["vial"]) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
 }
 
-priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs { lens.Host, std.sys.Clock, std.sys.Fs } {
+priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs { lens.Host, std.sys.Clock, std.sys.Env, std.sys.Fs } {
     s.deck.leave()
     s.desk.clear()
     let d = vial.desk.Desk.open(p.dir, p.take, p.events, p.edit)
+    d.bench = vial.bench()
     d.looks = kept.looks.clone()
     d.prose.language = kept.language.clone()
     try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }

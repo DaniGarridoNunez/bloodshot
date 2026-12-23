@@ -140,6 +140,23 @@ test "a look and a colour are one press each, and reach the video" {
     }
 }
 
+test "a copied picture and an export have the light that was chosen right before" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        send(mut d, .Prose(.Lit(.None)))
+        d.tick(d.now + 0.1)
+        send(mut d, .Prose(.Lit(.Some(0xFF453A))))
+        send(mut d, .CopyPicture)
+        lens.Fake.world({ mut w => {
+            assert w.calls[w.calls.len() - 1].starts_with("still ")
+            assert w.lettering is .Some(s) && s.rgb == 0xFF453A && !w.beats.is_empty()
+        } })
+        send(mut d, .Prose(.Lit(.Some(0x32D74B))))
+        send(mut d, .Ship(.Start))
+        lens.Fake.world({ mut w => assert w.calls.any({ c => c.starts_with("export ") }) && (w.lettering is .Some(s) && s.rgb == 0x32D74B) })
+    }
+}
+
 test "a tall video has large captions until somebody chooses others" {
     provide { lens.Host.Memory } {
         let d = captioned()
