@@ -81,27 +81,16 @@ fn held_back(was: vial.deck.Rect, g: vial.deck.Grip, from: vial.deck.Spot, to: v
 
 /// What a key means while writing. None for one that is not the notes' own.
 fn stroke(key: ui.KeyIn, m: ui.Mods) -> Option<vial.deck.Msg> {
-    let by: vial.deck.Reach = if m.cmd { .Line } else if m.opt { .Word } else { .Letter }
-    let far: vial.deck.Reach = if m.cmd { .All } else { .Letter }
+    if vial.kit.stroke_of(key, m) is .Some(s) { return .Some(.Stroke(s)) }
     match key {
-        .Left => .Some(.Stroke(.Back { by, pick: m.shift }))
-        .Right => .Some(.Stroke(.Fore { by, pick: m.shift }))
-        .Up => .Some(.Stroke(if m.cmd { .Back { by: far, pick: m.shift } } else { .Rows { by: -1, pick: m.shift } }))
-        .Down => .Some(.Stroke(if m.cmd { .Fore { by: far, pick: m.shift } } else { .Rows { by: 1, pick: m.shift } }))
-        .Home => .Some(.Stroke(.Back { by: .Line, pick: m.shift }))
-        .End => .Some(.Stroke(.Fore { by: .Line, pick: m.shift }))
-        .Backspace => .Some(.Stroke(.Rub(by)))
-        .Delete => .Some(.Stroke(.Clear(by)))
         .Enter => .Some(if m.cmd { .Go } else { .Write("\n") })
         // The host tells of these as keys and not as text.
         .Space | .Tab => .Some(.Write(" "))
         .Escape => .Some(.Leave)
         .Char { ch } => if !m.cmd { .None } else { match ch {
-            'a' => .Some(.Stroke(.Everything))
             'c' => .Some(.Copy(false))
             'x' => .Some(.Copy(true))
             'v' => .Some(.Paste)
-            'z' => .Some(.Stroke(if m.shift { .Redo } else { .Undo }))
             '+' | '=' => .Some(.Bigger(1))
             '-' => .Some(.Bigger(-1))
             _ => .None
