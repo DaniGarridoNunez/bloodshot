@@ -1,0 +1,161 @@
+"""The two sessions of scripts/test_agents.sh.
+
+    agent.py alone|along PROGRAM HOME
+"""
+import base64, glob, json, os, queue, subprocess, sys, threading, time
+
+part, app, home = sys.argv[1:]
+dir = f"{home}/Movies/Vial/Clock.vial"
+bad = 0
+def check(ok, what):
+    global bad
+    bad += not ok
+    print("ok  " if ok else "FAIL", what)
+
+class Agent:
+    """What Claude Code does with a server it was given."""
+    def __init__(self, **env):
+        self.p = subprocess.Popen([app, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, "HOME": home, **env})
+        self.last, self.notes, self.heard = 0, [], queue.Queue()
+        threading.Thread(target=self.read, daemon=True).start()
+        self.about = self.ask("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "claude-code", "version": "2"})["result"]
+        self.send(method="notifications/initialized")
+    def read(self):
+        for line in self.p.stdout: self.heard.put(json.loads(line))
+    def send(self, **m):
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", **m}).encode() + b"\n")
+        self.p.stdin.flush()
+    def begin(self, method, **params):
+        self.last += 1
+        self.send(id=self.last, method=method, params=params)
+        return self.last
+    def answer(self, id):
+        while (m := self.heard.get(timeout=20)).get("id") != id: self.notes.append(m)
+        return m
+    def ask(self, method, **params): return self.answer(self.begin(method, **params))
+    def call(self, tool, **given):
+        """What the tool says, with the picture it shows in `self.picture`."""
+        r = self.ask("tools/call", name=tool, arguments=given, _meta={"progressToken": 1})["result"]
+        self.wrong = r["isError"]
+        for c in r["content"]:
+            if c["type"] == "image":
+                self.picture = f"{home}/{self.last}.jpg"
+                open(self.picture, "wb").write(base64.b64decode(c["data"]))
+        return "\n".join(c["text"] for c in r["content"] if c["type"] == "text")
+    def end(self):
+        self.p.stdin.close()
+        return self.p.wait(5)
+
+def clock(path):
+    """The (frame time, clock) pairs of a video or a picture without a border. None is where nobody can read it."""
+    out = subprocess.check_output([sys.executable, "tools/stage/read.py", path, "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True)
+    return [(float(t), None if c == "-" else float(c)) for t, c in (l.split() for l in out.splitlines())]
+def edit(): return json.load(open(f"{dir}/edit.json"))
+def until(done, seconds=5):
+    """How long it took."""
+    start = time.time()
+    while not done() and time.time() < start + seconds: time.sleep(0.01)
+    return time.time() - start
+
+def alone():
+    words = f"{home}/said.json"
+    said = [("This", 0.2, 0.6), ("um", 0.9, 1.2), ("is", 1.5, 1.8), ("Vial.", 2.0, 2.4), ("Two", 5.0, 5.3), ("words.", 5.4, 5.7)]
+    json.dump({"language": "en-US", "words": [{"text": t, "a": a, "b": b} for t, a, b in said]}, open(words, "w"))
+    a = Agent(VIAL_WORDS=words)
+    tools = [t["name"] for t in a.ask("tools/list")["result"]["tools"]]
+    check(a.about["serverInfo"]["name"] == "vial" and tools == "recordings look frame transcribe cut zoom hide speed style undo export".split(), f"tools: {' '.join(tools)}")
+    check(a.call("recordings") == "Clock, 2025-12-23 " + time.strftime("%H:%M", time.localtime(1766448000)) + ", 8 s", "the list has name, date and length")
+
+    a.call("style", backdrop="#000000", padding=0, corners=0, shadow=0, pointer=False)
+    a.call("frame", at=5)
+    check(abs(clock(a.picture)[0][1] - 5) < 0.02, f"the picture of second 5 shows the clock at {clock(a.picture)[0][1]}")
+    check("This um is Vial." in a.call("transcribe"), "what is said is written down")
+    told = a.call("cut", every="um"), a.call("look")
+    check(told[0].startswith("Took out 1 “um”.") and "0.2–0.6 This\n" in told[1] and "1.5–2.4 is Vial.\n" in told[1], "the um is cut")
+    before = edit()["clips"]
+    check(a.call("cut", every="pause").startswith("Cut 1 pause") and edit()["clips"] != before, "so is the pause")
+    check(a.call("undo").startswith("Took back: cut 1 pause") and edit()["clips"] == before, "and undo brings the pause back")
+    check(a.call("cut", words="two words").startswith("Cut “two words”."), "words are cut by what is said")
+    a.call("zoom", **{"from": 0, "to": 0.8, "level": 3, "x": 0.5, "y": 0.5, "seen_at": 0.4})
+    check(clock(a.picture)[0][1] != 0.4 and edit()["zooms"][0]["level"] == 3, "a zoom is there and seen")
+    a.call("undo")
+    a.call("speed", **{"from": 7, "to": 7.5, "speed": 2})
+    a.call("hide", x=0.15, y=0.14, w=0.7, h=0.72, seen_at=6.2, **{"from": 6, "to": 7})
+    check(clock(a.picture)[0][1] is None, "nobody can read the clock in the picture of what was just hidden")
+    a.call("frame", at=6.8, width=2560)
+    check(clock(a.picture)[0][1] is None, "nor in a larger one of another second")
+
+    for given, want in [(("cut", {"recording": "Demo"}), "No recording is called “Demo”. There is 1 recording: “Clock”."),
+                        (("frame", {"at": 5.35}), "Second 5.35 is not in the video. It has "),
+                        (("hide", {"x": 200, "y": 90, "w": 100, "h": 50, "seen_at": 1}), "Points and boxes are shares"),
+                        (("zoom", {"from": 2}), "zoom needs “to”")]:
+        said = a.call(given[0], **given[1])
+        check(a.wrong and said.startswith(want), f"{given[0]} {given[1]}: {said}")
+    check(a.ask("tools/call", name="record", arguments={})["error"]["code"] == -32602, "a tool that is not there is an error")
+
+    a.notes.clear()
+    start = time.time()
+    told = a.call("export", size=720, fps=30, to=f"{home}/out.mp4")
+    took = time.time() - start
+    steps = [n["params"]["progress"] for n in a.notes]
+    check(told.startswith(f"Exported to {home}/out.mp4: ") and len(steps) > 3 and steps == sorted(steps), f"{told} It took {took:.1f} s and said {len(steps)} times how far it was")
+    clips = [(c["at"]["a"], c["at"]["b"], c["speed"]) for c in edit()["clips"]]
+    def source(t):
+        for x, y, speed in clips:
+            if t < (y - x) / speed - 1e-6: return x + t * speed
+            t -= (y - x) / speed
+        return clips[-1][1]
+    read = [(source(t), c) for t, c in clock(f"{home}/out.mp4")]
+    # It fades in before its time and out after it, where the video runs twice as fast.
+    inside, outside = [c for t, c in read if 6.02 < t < 6.98], [(t, c) for t, c in read if not 5.85 < t < 7.3]
+    check(len(inside) > 20 and not any(inside), f"nobody can read the clock in the {len(inside)} frames of the file that hide it")
+    right = [c for t, c in outside if c is not None and abs(t - c) < 0.035]
+    check(len(right) == len(outside) > 100, f"{len(right)} of the {len(outside)} others show the time that the edit gives them")
+
+    # Nobody waits for it any more, and then the agent's program ends in the middle of another one.
+    long = a.begin("tools/call", name="export", arguments={"size": 2160, "to": f"{home}/never.mp4"}, _meta={"progressToken": 2})
+    until(lambda: a.heard.qsize() > 1)
+    a.send(method="notifications/cancelled", params={"requestId": long})
+    a.ask("ping")
+    check(not any(n.get("id") == long for n in a.notes) and not glob.glob(f"{home}/*never*"), "an export that is cancelled gets no answer and leaves no file")
+    a.begin("tools/call", name="export", arguments={"size": 2160, "to": f"{home}/never.mp4"}, _meta={"progressToken": 3})
+    until(lambda: a.heard.qsize() > 1)
+    check(a.end() == 0 and not glob.glob(f"{home}/*never*"), "nor does one whose agent is gone, and the server ends")
+
+def along():
+    a = Agent()
+    a.call("style", padding=0)
+    whole, padded = edit()["clips"], edit()["look"]["pad"]
+    # The hand is on the padding from 5 to 6 seconds.
+    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 323 1300 323 1\n8.0 quit\n")
+    start = time.time()
+    with open(f"{home}/err.txt", "w") as err:
+        vial = subprocess.Popen([app], stderr=err, env={**os.environ, "HOME": home, "VIAL_FAKE": "1", "VIAL_DRIVE": f"{home}/drive"})
+    def at(t): time.sleep(max(0, start + t - time.time()))
+    def said(): return not json.load(open(f"{dir}/agent.json"))["news"]
+    try:
+        at(3)
+        icons = [subprocess.run(["lsappinfo", "find", f"pid={p.pid}"], capture_output=True, text=True).stdout.strip() for p in (vial, a.p)]
+        check(icons[0] != "" and icons[1] == "", "the server is no app to the Mac, which has no icon for it")
+        a.call("cut", **{"from": 2, "to": 3})
+        took = until(said)
+        check(said() and len(edit()["clips"]) == 2, f"a change is in the open editor after {took * 1000:.0f} ms")
+        at(4.8)
+        check(edit()["clips"] == whole, "Command Z takes it back")
+        check(a.call("undo").endswith("The person had taken this back already: cut 1 s."), "and the agent is told so")
+        at(5.5)
+        a.call("cut", **{"from": 5, "to": 6})
+        a.call("style", padding=10)
+        time.sleep(0.2)
+        check(not said(), "a change waits as long as a hand is on the document")
+        at(6.5)
+        until(said)
+        e = edit()
+        check(said() and len(e["clips"]) == 2 and e["look"]["pad"] not in (padded, 0.025), f"what the agent cut and what the hand set are both kept, padding {e['look']['pad']:.3f}")
+        check(a.call("look").startswith("The person has changed this recording since your last call."), "and the agent hears that the person did something")
+        check(vial.wait(6) == 0 and open(f"{home}/err.txt").read() == "", "the app ends as always")
+    finally: vial.kill()
+    a.end()
+
+globals()[part]()
+sys.exit(bad > 0)

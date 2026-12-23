@@ -20,7 +20,7 @@ fn Server.call(mut s: Server, name: str, from: std.json.Cursor) -> Answer needs 
             if speed < 0.25 || speed > 16.0 { fail Refused { why: "“speed” has to be 0.25 to 16." } }
             Answer { text: s.change(k) { mut d =>
                 d.edit.hasten(reel.Span { a, b }, speed)
-                "played ${secs(a)}–${secs(b)} s at ${secs(speed)} times the speed"
+                "played ${secs(b - a)} s at ${secs(speed)} times the speed"
             }? }
         }
         "style" => s.style(k, g)?
@@ -68,7 +68,7 @@ fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     if !scenes.is_empty() { out.push("Camera scenes:\n${std.text.join(scenes, "\n")}") }
     // Not where they are, or an agent would look there.
     let (hidden, marked) = ([range(c.at) for c in e.covers if c.kind is .Blur], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
-    out.push(if hidden.is_empty() { "Nothing is hidden." } else { "${hidden.len()} hidden parts: ${std.text.join(hidden, ", ")}." })
+    out.push(if hidden.is_empty() { "Nothing is hidden." } else { "Hidden parts: ${std.text.join(hidden, ", ")}." })
     if !marked.is_empty() { out.push("Lit up or enlarged: ${std.text.join(marked, ", ")}.") }
     out.push(looks(d))
     if !d.moments.is_empty() { out.push("Clicks: ${std.text.join([secs(m) for m in d.moments], ", ")}.") }
@@ -203,7 +203,7 @@ priv fn Server.cut(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, len
 
 priv fn cut_seconds(mut d: vial.desk.Desk, a: f64, b: f64) -> str fails { Refused } {
     let there = seen(d.edit, reel.Span { a, b })
-    if d.edit.cut(reel.Span { a, b }) { return "cut ${secs(a)}–${secs(b)} s" }
+    if d.edit.cut(reel.Span { a, b }) { return "cut ${secs(b - a)} s" }
     if there { fail Refused { why: "Something has to stay in the video." } }
     "that is cut already"
 }
@@ -270,7 +270,7 @@ priv fn Server.zoom(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
     if level > 1.0 && level < reel.MIN_LEVEL.to_f64() || level > reel.MAX_LEVEL.to_f64() || level < 0.0 { fail Refused { why: "“level” has to be 1.1 to 5, or 1 for no zoom." } }
     let text = s.change(k) { mut d =>
         let at = reel.Span { a, b }
-        if level <= 1.0 { let n = d.edit.unzoom(at); return if n == 0 { "there is no zoom at ${range(at)} s" } else { "took away the zoom at ${range(at)} s" } }
+        if level <= 1.0 { let n = d.edit.unzoom(at); return if n == 0 { "there is no zoom at ${range(at)} s" } else { "took away ${if n == 1 { "a zoom" } else { "$n zooms" }}" } }
         if !seen(d.edit, at) { fail Refused { why: "${range(at)} s is not in the video." } }
         let focus: reel.Focus = match where {
             (.Some(x), .Some(y), .Some(when)) => {
@@ -283,7 +283,7 @@ priv fn Server.zoom(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
         }
         let gone = d.edit.unzoom(at)
         d.edit.zoom_over(at, level.to_f32(), focus)
-        "zoomed ${secs(level)} times at ${range(at)} s${if gone > 0 { ", in place of ${if gone == 1 { "the zoom" } else { "$gone zooms" }} there" } else { "" }}"
+        "zoomed in ${secs(level)} times for ${secs(b - a)} s${if gone > 0 { ", in place of ${if gone == 1 { "the zoom" } else { "$gone zooms" }} there" } else { "" }}"
     }?
     if level <= 1.0 { return Answer { text } }
     s.with_picture(text, ((a + b) / 2.0 * 100.0).round() / 100.0)?
@@ -315,7 +315,7 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
         if x1 <= 0.0 || y1 <= 0.0 || x0 >= 1.0 || y0 >= 1.0 { fail Refused { why: "That box lies beside the screen, on the backdrop." } }
         let (l, t) = (std.num.max<f32>(x0, 0.0), std.num.max<f32>(y0, 0.0))
         d.edit.hide_over(reel.Span { a, b }, l, t, std.num.min<f32>(x1, 1.0) - l, std.num.min<f32>(y1, 1.0) - t)
-        "hid a part of the screen at ${secs(a)}–${secs(b)} s"
+        "hid a part of the screen for ${secs(b - a)} s"
     }?
     s.with_picture(text, when)?
 }

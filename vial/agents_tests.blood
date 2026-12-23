@@ -34,9 +34,9 @@ test "what an agent does is in the open editor at once, and goes with one undo" 
         let s = with_demo_open()?
         let before = s.desk[0].edit.clone()
         assert says(s.desk[0]) == ""
-        assert vial.agent.asks("cut", "{\"from\":2,\"to\":4}") == "Cut 2–4 s. “Demo” is now 8 s of video."
+        assert vial.agent.asks("cut", "{\"from\":2,\"to\":4}") == "Cut 2 s. “Demo” is now 8 s of video."
         turn(mut s)
-        assert s.desk[0].edit.clips.len() == 2 && says(s.desk[0]) == "Claude cut 2–4 s. Undo"
+        assert s.desk[0].edit.clips.len() == 2 && says(s.desk[0]) == "Claude cut 2 s. Undo"
         // Nothing comes twice.
         s.desk[0].note = .None
         turn(mut s)
@@ -46,7 +46,7 @@ test "what an agent does is in the open editor at once, and goes with one undo" 
         assert s.desk[0].edit == before
         turn(mut s)
         assert vial.load(DEMO)?.edit == before && says(s.desk[0]) == ""
-        assert vial.agent.asks("undo", "{}") == "The person had taken this back already: cut 2–4 s."
+        assert vial.agent.asks("undo", "{}") == "The person had taken this back already: cut 2 s."
     }
 }
 
@@ -74,7 +74,7 @@ test "a change waits until the hand lets go, and then both are there" {
         // Now both write in the same turn.
         s.desk[0].keep()
         turn(mut s)
-        assert s.desk[0].edit.clips.len() == 2 && s.desk[0].edit.look.pad == 0.2 && says(s.desk[0]) == "Claude cut 2–4 s. Undo"
+        assert s.desk[0].edit.clips.len() == 2 && s.desk[0].edit.look.pad == 0.2 && says(s.desk[0]) == "Claude cut 2 s. Undo"
         turn(mut s)
         assert vial.load(DEMO)?.edit == s.desk[0].edit
         // Undo takes back what the agent did, and only then what the person did.
@@ -96,7 +96,7 @@ test "where both change the same the person's stays, and both hear of it" {
         turn(mut s)
         assert vial.load(DEMO)?.edit == s.desk[0].edit
         let next = vial.agent.asks("cut", "{\"from\":2,\"to\":4}")
-        assert next == "Your change to the padding did not last: the person changed the same at that moment.\nCut 2–4 s. “Demo” is now 8 s of video."
+        assert next == "Your change to the padding did not last: the person changed the same at that moment.\nCut 2 s. “Demo” is now 8 s of video."
         assert !std.text.contains(vial.agent.asks("cut", "{\"from\":5,\"to\":6}"), "did not last")
     }
 }
@@ -104,7 +104,7 @@ test "where both change the same the person's stays, and both hear of it" {
 test "what either of them hides stays hidden" {
     provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
         let s = with_demo_open()?
-        assert vial.agent.asks("hide", "{\"x\":0.3,\"y\":0.3,\"w\":0.2,\"h\":0.1,\"seen_at\":1}").starts_with("Hid a part of the screen at 0–10 s.")
+        assert vial.agent.asks("hide", "{\"x\":0.3,\"y\":0.3,\"w\":0.2,\"h\":0.1,\"seen_at\":1}").starts_with("Hid a part of the screen for 10 s.")
         s.desk[0].begin()
         s.desk[0].edit.hide_over(reel.Span { a: 3.0, b: 5.0 }, 0.7, 0.7, 0.1, 0.1)
         s.desk[0].keep()

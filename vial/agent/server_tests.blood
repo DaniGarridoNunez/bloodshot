@@ -57,7 +57,7 @@ test "what is wrong with a message or a call is said, and the server goes on" {
         ])
         assert std.text.contains(all[0], "-32700") && std.text.contains(all[1], "-32601") && std.text.contains(all[2], "-32602")
         assert all[3] == "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"cut knows no “start”. It takes recording, from, to, words, every.\"}],\"isError\":true}}"
-        assert std.text.contains(all[4], "Cut 1–2 s.") && all[4].ends_with("\"isError\":false}}")
+        assert std.text.contains(all[4], "Cut 1 s.") && all[4].ends_with("\"isError\":false}}")
     }
 }
 
@@ -122,7 +122,7 @@ test "undo takes back the agent's last change and leaves the person's, also when
         let mine = edited()?
         let _ = mine.cut(reel.Span { a: 6.0, b: 7.0 })
         vial.keep("/u/Movies/Vial/Demo.vial", mine)?
-        assert asks("undo", "{}") == "“Cut 2–4 s.” cannot be taken back: the person has changed the cuts since. Change what is wrong instead."
+        assert asks("undo", "{}") == "“Cut 2 s.” cannot be taken back: the person has changed the cuts since. Change what is wrong instead."
         assert edited()? == mine
     }
 }
