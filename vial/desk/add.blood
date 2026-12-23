@@ -111,7 +111,7 @@ pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], 
     d.adding = .None
     d.take = take.clone()
     d.events = std.slice.to_vec(events)
-    d.clicks = [ev.t for ev in events if ev.kind == reel.DOWN]
+    d.moments = [ev.t for ev in events if ev.kind == reel.DOWN || ev.kind == reel.MARK]
     d.shortcuts = reel.labels(events)
     lens.Host.open(d.dir, take.scale, take.cam_start, take.system, take.mic)
     for image in d.strip.images { if !image.is_none() { d.spent.push(image) } }
@@ -187,8 +187,7 @@ fn draw_add(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         let x = std.num.clamp<f32>(line.x + at.x + at.w - ADD_W, EDGE, d.w - EDGE - ADD_W)
         vial.kit.at(mut v, "box", 0, ui.Rect.new(x, line.y + at.y - 8.0 - h, ADD_W, h)) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style {
-                radius: 14.0, squircle: true, bg: .Some(ui.Color.srgb(46, 46, 51, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.16)), pad: ui.Insets.all(ADD_PAD)
-                shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter)
+                radius: 14.0, pad: ui.Insets.all(ADD_PAD), shadow_blur: 24.0, shadow_dy: 8.0, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter), ..vial.kit.floating()
             }) }) { mut v =>
                 line_of(mut v, "record", ADD_H, "Record more", .Record) { mut v => words(mut v, "record.circle", "Record more") }
                 rule(mut v, "r0")

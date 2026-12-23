@@ -139,3 +139,14 @@ test "a recording that can't come in says why, and one made for this is not lost
         assert line(d) == "What you recorded is kept on its own." && d.adding is .None
     }
 }
+
+test "what goes by the pointer is offered once a part of the video has one" {
+    provide { lens.Host.Memory } {
+        let phone = reel.Take { source: .Phone, w: 1206, h: 2622, scale: 3.0, ..take_of() }
+        let d = vial.desk.Desk.open("/t.vial", phone, [], reel.Edit.fresh(phone, []))
+        assert !column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
+        let all = longer(d)
+        d.renew(all.take, all.events, all.edit, .None)
+        assert column(d, false).any({ g => g.1.any({ k => k.0 == "Cut the pauses" }) })
+    }
+}

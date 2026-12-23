@@ -12,7 +12,11 @@ priv fn column(d: vial.desk.Desk, right: bool) -> Vec<(str, Vec<(str, str)>)> {
     let see: Vec<(str, str)> = [("Closer, further", "⌘+  ⌘−"), ("Show everything", "F")]
     let file: Vec<(str, str)> = [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), ("Export", "⌘E"), ("Copy video", "⇧⌘C"), ("Close", "⌘W")]
     if right { return [("Move", play), ("Timeline", see), ("Video", file)] }
-    let cut: Vec<(str, str)> = [("Cut the pauses", "T"), ("Split", "S"), ("Remove before, after", "X  ⇧X"), ("Add zoom", "Z")]
+    let cut: Vec<(str, str)> = []
+    if d.pointed() { cut.push(("Cut the pauses", "T")) }
+    cut.push(("Split", "S"))
+    cut.push(("Remove before, after", "X  ⇧X"))
+    cut.push(("Add zoom", "Z"))
     if d.take.cam_w > 0 { cut.push(("Add camera scene", "C")) }
     cut.push(("Hide a part of the picture", "H"))
     cut.push(("Add a recording", "A"))
@@ -39,8 +43,7 @@ fn draw_keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         let (w, h) = (COL_W * 2.0 + MARGIN_W * 3.0, std.num.max<f32>(tall(column(d, false)), tall(column(d, true))) + MARGIN_W * 1.5)
         vial.kit.at(mut v, "panel", 0, ui.Rect.new((v.width() - w) / 2.0, (d.h - h) / 2.0, w, h)) { mut v =>
             v.row("p", ui.Box { w: .Fill, h: .Fill, gap: MARGIN_W, style: v.style(ui.Style {
-                radius: 20.0, squircle: true, bg: .Some(ui.Color.srgb(36, 36, 40, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.14)), shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.55
-                pad: ui.Insets { left: MARGIN_W, top: MARGIN_W * 0.5, right: MARGIN_W, bottom: MARGIN_W }
+                radius: 20.0, pad: ui.Insets { left: MARGIN_W, top: MARGIN_W * 0.5, right: MARGIN_W, bottom: MARGIN_W }, ..vial.kit.floating()
             }) }) { mut v =>
                 for side in 0..2 {
                     v.col_ix(side, ui.Box { w: .Fixed { pt: COL_W }, h: .Fill }) { mut v =>

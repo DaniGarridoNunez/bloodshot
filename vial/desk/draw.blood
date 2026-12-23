@@ -4,6 +4,7 @@ namespace vial.desk
 pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if !d.ship.open && d.typing is .None && !d.keys { keys(d, mut v) }
     v.stack("desk", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.room()) }) }) { mut v =>
+        glow(d, mut v)
         draw_stage(d, mut v)
         draw_note(d, mut v)
         draw_line(d, mut v)
@@ -17,13 +18,28 @@ pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
 }
 
+/// The backdrop of the video shines into the room, and through the glass of the panels. A bright one
+/// shines less, so that the ink on the panels reads the same on all of them.
+priv fn glow(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    let backdrop = d.edit.look.backdrop
+    let much = std.num.min<f32>(GLOW, SHINE / std.num.max<f32>(d.light(backdrop), 0.001))
+    v.stack("glow", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: much }) }) { mut v =>
+        v.decorative()
+        let whole = ui.Size { w: v.width(), h: d.h }
+        shine(d, mut v, backdrop, whole, true)
+    }
+}
+priv const GLOW: f32 = 0.3
+/// The most light that the glow adds to the room, of 1 for white.
+priv const SHINE: f32 = 0.025
+
 /// The shortcuts. While Export is open it declares them, because nothing behind a panel hears a key.
 fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let none = ui.Mods {}
     let shift = ui.Mods { shift: true }
     let cmd = ui.Mods { cmd: true }
     stroke(mut v, .Space, none, .Play)
-    stroke(mut v, .Char { ch: 't' }, none, .Tighten)
+    if d.pointed() { stroke(mut v, .Char { ch: 't' }, none, .Tighten) }
     stroke(mut v, .Char { ch: 's' }, none, .Split)
     stroke(mut v, .Char { ch: 'x' }, none, .Shear(.Start))
     stroke(mut v, .Char { ch: 'x' }, shift, .Shear(.End))

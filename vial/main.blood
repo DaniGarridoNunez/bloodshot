@@ -108,33 +108,39 @@ pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
-    provide { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, lens.Mac, lens.Host.Live } {
-        lens.Host.boot()
-        let kept = vial.load_settings()
-        let s = vial.App { deck: vial.deck.Deck.new(kept.deck) }
-        let found = vial.rescue(kept)
-        if found is .Some(dir) { s.deck.offer(dir) }
-        let r = ui.app.Runner.open<vial.Win, vial.Msg>()
-        defer r.close()
-        r.set_quit_policy(.Explicit)
-        let script = vial.Script.load()?
-        let glass: Vec<(vial.Win, f32)> = []
-        let tray: (u32, u32) = (lens.TRAY_PAUSED, 0)
-        let marking = false
-        let start = std.sys.Clock.now()
-        while r.next(mut s, vial.shell, vial.draw, { mut s, move m, mut c => vial.update(mut s, move m, mut c) }) {
-            s.now = (std.sys.Clock.now() - start).to_f64() / 1e9
-            // First, because a window cannot be photographed once `grant` has changed a picture in it.
-            script.play(mut r, mut s, kept)
-            vial.dress(mut r, s, mut glass)
-            for d in s.desk { let _ = r.with_window(vial.Win.Desk) { mut w => let _ = w.set_cursor(d.cursor()) } }
-            vial.lend_mark_key(mut r, s, mut marking)
-            vial.assist(mut r, mut s)
-            vial.bind(mut r, mut s)
-            vial.menubar(mut r, mut s, mut tray)
-            vial.grant(mut r, mut s, mut kept)
-        }
-        try { vial.save_settings(kept)? } catch { _ => {} }
+    provide { ui.WindowHost, ui.MacUnsafeHost, lens.Mac, lens.Host.Live } {
+        // A script opens no panel, and leaves the clipboard and the Finder of whoever owns this Mac alone.
+        if std.sys.Env.var_non_empty("VIAL_DRIVE") is .Some(_) { provide { ui.desktop.Host.Memory } { run()? } }
+        else { provide { ui.desktop.DesktopSys, ui.desktop.Host.Live } { run()? } }
     }
     0u8
+}
+
+priv fn run() needs { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.Host, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    lens.Host.boot()
+    let kept = vial.load_settings()
+    let s = vial.App { deck: vial.deck.Deck.new(kept.deck) }
+    let found = vial.rescue(kept)
+    if found is .Some(dir) { s.deck.offer(dir) }
+    let r = ui.app.Runner.open<vial.Win, vial.Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    let script = vial.Script.load()?
+    let glass: Vec<(vial.Win, f32)> = []
+    let tray: (u32, u32) = (lens.TRAY_PAUSED, 0)
+    let marking = false
+    let start = std.sys.Clock.now()
+    while r.next(mut s, vial.shell, vial.draw, { mut s, move m, mut c => vial.update(mut s, move m, mut c) }) {
+        s.now = (std.sys.Clock.now() - start).to_f64() / 1e9
+        // First, because a window cannot be photographed once `grant` has changed a picture in it.
+        script.play(mut r, mut s, kept)
+        vial.dress(mut r, s, mut glass)
+        for d in s.desk { let _ = r.with_window(vial.Win.Desk) { mut w => let _ = w.set_cursor(d.cursor()) } }
+        vial.lend_mark_key(mut r, s, mut marking)
+        vial.assist(mut r, mut s)
+        vial.bind(mut r, mut s)
+        vial.menubar(mut r, mut s, mut tray)
+        vial.grant(mut r, mut s, mut kept)
+    }
+    try { vial.save_settings(kept)? } catch { _ => {} }
 }

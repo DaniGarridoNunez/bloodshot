@@ -126,6 +126,7 @@ pub enum Choice {
     Mesh(u32)
     Color(u32)
     Aspect(reel.Aspect)
+    Bezel(reel.Bezel)
     ShowPointer(bool)
     Click(reel.ClickFx)
     HideIdle(bool)
@@ -152,6 +153,8 @@ pub enum Choice {
     Rezoom
     /// Follow the pointer, or hold the middle of the picture.
     Follow(bool)
+    /// Every zoom comes as close as the selected one.
+    AllZooms
     Shot(reel.Shot)
     Cover(reel.CoverKind)
     /// The selected cover stays from the first second to the last.
@@ -169,6 +172,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
     match c {
         .Mesh(n) => d.edit.look.backdrop = .Mesh { index: n }
         .Color(rgb) => d.edit.look.backdrop = .Color { rgb }
+        .Bezel(b) => d.edit.look.bezel = b
         .Aspect(a) => d.edit.look.aspect = a
         .ShowPointer(on) => d.edit.pointer.show = on
         .Click(fx) => d.edit.pointer.click = fx
@@ -194,6 +198,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
             let z = d.edit.zooms[i]
             d.edit.set_zoom(i, z.level, if on { .Follow } else { d.gaze(z) })
         }
+        .AllZooms => { let level = d.edit.zooms[i].level; for k in 0..d.edit.zooms.len() { d.edit.zooms[k].level = level } }
         .Shot(s) => d.edit.set_scene(i, s)
         .Cover(k) => { d.edit.covers[i].kind = k; if !(k is .Blur) { d.edit.covers[i].found = false } }
         .Throughout => {

@@ -213,7 +213,7 @@ pub enum Does {
     Without, Use(u64)
     /// Goes on waiting for a device that is not connected.
     Wait
-    Notes, Browse, Recent(u64), Quiet, Hide, Quit }
+    Notes, Browse, Recent(u64), Quiet, Bare, Hide, Quit }
 
 fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let what = match of {
@@ -222,6 +222,7 @@ fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
             out.push(vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O", does: .Browse })
             out.push(vial.deck.Row { symbol: "text.alignleft", label: "Speaker Notes", keys: "N", apart: true, does: .Notes })
             out.push(vial.deck.Row { symbol: "bell.slash", label: "Hide Notifications", keys: if d.prefs.quiet { "On" } else { "Off" }, does: .Quiet })
+            out.push(vial.deck.Row { symbol: "square.grid.2x2", label: "Hide Desktop Icons", keys: if d.prefs.bare { "On" } else { "Off" }, does: .Bare })
             out.push(vial.deck.Row { symbol: "eye.slash", label: "Hide This Bar", keys: "esc", apart: true, does: .Hide })
             out.push(vial.deck.Row { symbol: "power", label: "Quit Vial", keys: "⌘Q", does: .Quit })
             return out

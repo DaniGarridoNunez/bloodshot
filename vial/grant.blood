@@ -86,7 +86,10 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     .None => {}
                 }
                 .Reveal(path) => try { ui.desktop.reveal_file(path)? } catch { _ => {} }
-                .Copy(path) => try { ui.desktop.clipboard_write_files([path])? } catch { _ => {} }
+                .Copy(path) => {
+                    let ok = try { ui.desktop.clipboard_write_files([path])?; true } catch { _ => false }
+                    tell(mut r, mut s, .Desk(.Ship(.Copied(ok))))
+                }
                 .Share(path) => lens.Host.share(path)
                 .Others => {
                     let all = [vial.desk.Other { dir: p.dir.clone(), name: p.name.clone(), length: p.length, face: p.face.clone(), w: p.w } for p in vial.recent() if p.dir != dir]
