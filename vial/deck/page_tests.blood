@@ -1,0 +1,140 @@
+namespace vial.deck
+
+/// A page where every letter is ten points wide, as if it had been measured.
+priv fn a_page(text: str, room: f32) -> Page {
+    let p = Page.new(text, 20.0, room)
+    ten(mut p)
+    p
+}
+
+priv fn ten(mut p: Page) {
+    let asked = p.unknown()
+    let widths: Vec<f32> = []
+    for a in asked { widths.push(std.text.char_count(a).to_f32() * 10.0) }
+    p.learn(asked, widths)
+}
+
+priv fn rows(p: Page) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in p.lines { out.push(p.text[l.from..l.to].clone()) }
+    out
+}
+
+test "a line breaks between words, and the space hangs over the edge" {
+    assert rows(a_page("one two three", 70.0)) == ["one two ", "three"]
+    assert rows(a_page("one two three", 80.0)) == ["one two ", "three"]
+    assert rows(a_page("one two three", 60.0)) == ["one ", "two ", "three"]
+}
+
+test "a word longer than the line is cut, and Return always starts a line" {
+    assert rows(a_page("abcdefgh", 50.0)) == ["abcde", "fgh"]
+    assert rows(a_page("a\n\nb\n", 50.0)) == ["a", "", "b", ""]
+    assert rows(a_page("", 50.0)) == [""]
+}
+
+test "Chinese breaks between any two letters" {
+    assert rows(a_page("今天天气", 25.0)) == ["今天", "天气"]
+}
+
+test "type takes the place of what is selected" {
+    let p = a_page("Hello there", 500.0)
+    p.stroke(.Back { by: .Word, pick: true })
+    p.write("world")
+    assert p.words() == "Hello world"
+    assert (p.anchor, p.caret) == (11, 11)
+}
+
+test "arrows go by letters, words, lines and all the way" {
+    let p = a_page("one two three", 70.0)
+    p.stroke(.Back { by: .Word, pick: false })
+    assert p.caret == 8
+    p.stroke(.Back { by: .Word, pick: false })
+    assert p.caret == 4
+    p.stroke(.Fore { by: .Line, pick: false })
+    // Not after the space: that is where the next line starts.
+    assert p.caret == 7
+    p.stroke(.Fore { by: .All, pick: true })
+    assert p.picked() == (7, 13)
+    // Without Shift an arrow leaves the selection at its near end.
+    p.stroke(.Back { by: .Letter, pick: false })
+    assert p.picked() == (7, 7)
+}
+
+test "Down keeps its column over a short line" {
+    let p = a_page("abcdef\nab\nabcdef", 500.0)
+    p.place(5, false)
+    p.stroke(.Rows { by: 1, pick: false })
+    assert p.caret == 9
+    p.stroke(.Rows { by: 1, pick: false })
+    assert p.caret == 15
+    p.stroke(.Rows { by: 1, pick: false })
+    assert p.caret == 16
+    p.stroke(.Rows { by: -9, pick: false })
+    assert p.caret == 0
+}
+
+test "a letter of many bytes goes in one piece" {
+    let p = a_page("a👨‍👩‍👧é", 500.0)
+    p.stroke(.Rub(.Letter))
+    assert p.words() == "a👨‍👩‍👧"
+    p.stroke(.Rub(.Letter))
+    assert p.words() == "a"
+}
+
+test "undo takes back a word at a time, and what was deleted in one go" {
+    let p = a_page("", 500.0)
+    for c in ["o", "n", "e", " ", "t", "w", "o"] { p.write(c) }
+    p.stroke(.Undo)
+    assert p.words() == "one "
+    p.stroke(.Undo)
+    assert p.words() == ""
+    p.stroke(.Redo)
+    p.stroke(.Redo)
+    assert p.words() == "one two"
+    p.stroke(.Rub(.Letter))
+    p.stroke(.Rub(.Letter))
+    p.stroke(.Undo)
+    assert p.words() == "one two"
+    p.stroke(.Clear(.Letter))
+    assert p.words() == "one two"
+}
+
+test "what is being composed shows, but it is not written yet" {
+    let p = a_page("caf", 500.0)
+    p.compose("´")
+    assert p.text == "caf´"
+    assert p.words() == "caf"
+    p.compose("")
+    p.write("é")
+    assert p.words() == "café"
+    p.compose("´")
+    p.stroke(.Back { by: .Letter, pick: false })
+    assert (p.text.clone(), p.caret) == ("café", 3)
+}
+
+test "a press finds the nearest place between two letters" {
+    let p = a_page("abc def", 40.0)
+    assert p.offset_at(0, -5.0) == 0
+    assert p.offset_at(0, 14.0) == 1
+    assert p.offset_at(0, 16.0) == 2
+    assert p.offset_at(0, 400.0) == 3
+    assert p.offset_at(1, 400.0) == 7
+    assert p.x_of(6) == 20.0
+}
+
+test "two presses take the word and three the paragraph" {
+    let p = a_page("It's fine.\nReally", 500.0)
+    p.grab(1, false)
+    assert p.picked() == (0, 4)
+    p.grab(7, true)
+    assert p.picked() == (0, 10)
+}
+
+test "a letter leans on the one after it" {
+    let p = Page.new("AV", 20.0, 500.0)
+    assert p.unknown() == ["A", "AV", "V"]
+    p.learn(["A", "AV", "V"], [10.0, 18.0, 10.0])
+    assert p.x_of(1) == 8.0
+    assert p.x_of(2) == 18.0
+    assert p.unknown().len() == 0
+}

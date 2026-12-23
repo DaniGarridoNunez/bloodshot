@@ -26,14 +26,49 @@ pub fn dress(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut done: Ve
     done.retain({ d => r.is_open(d.0) })
 }
 
+/// Takes the key for marks when a recording begins and gives it back to the Mac after. `taken` says
+/// whether Vial has it.
+pub fn lend_mark_key(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, mut taken: bool) needs { ui.WindowHost } {
+    let want = s.deck.stage is .Tape { .. }
+    if want == taken { return }
+    let done = r.with_window(vial.Win.Deck(.Bar)) { mut w =>
+        let _ = if want { w.register_hotkey(vial.MARK_KEY, vial.MARK_CODE, ui.Mods { cmd: true, shift: true }) } else { w.unregister_hotkey(vial.MARK_KEY) }
+    }
+    // Without the bar's window the editor is open, and the key went with the window.
+    if done || !want { taken = want }
+}
+
+/// Does for the speaker notes what `ui` does for its own fields: it measures their letters, tells
+/// input methods where the caret is, and changes the pointer.
+pub fn assist(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost } {
+    let (asked, size) = s.deck.unmeasured()
+    if asked.len() > 0 {
+        let widths: Vec<f32> = []
+        let done = r.with_window(vial.Win.Deck(.Bar)) { mut w => for a in asked { widths.push(w.measure_text(a, size, ui.FACE_MEDIUM, "")) } }
+        if done { s.deck.measured(asked, widths); r.invalidate_all() }
+    }
+    for win in [vial.deck.Win.Notes, vial.deck.Win.Prompter] {
+        let _ = r.with_window(vial.Win.Deck(win)) { mut w =>
+            let _ = w.set_cursor(s.deck.cursor())
+            if s.deck.caret() is .Some(c) { let _ = w.set_ime_cursor(ui.ImeCursor { x: c.x, y: c.y, w: c.w, h: c.h, active: 1, ..ui.ImeCursor.inactive() }) }
+        }
+    }
+}
+
 /// Hands the host's newest pictures to the windows that show them.
-pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host } {
+pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host, std.sys.Fs } {
     for t in s.deck.textures() { show(mut r, vial.Win.Deck(t.win), t.slot, t.buffer) }
+    let menu = vial.Win.Deck(.Menu)
+    if r.is_open(menu) { for up in s.deck.uploads() {
+        let _ = r.with_window(menu) { mut w => s.deck.uploaded(up.index, w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
+        r.invalidate(menu)
+    } }
     // The desk hands each picture over once, so not before there is a window to take it.
     if !r.is_open(vial.Win.Desk) { return }
     for i in 0..s.desk.len() {
         for t in s.desk[i].textures() { show(mut r, vial.Win.Desk, t.slot, t.buffer) }
         for up in s.desk[i].uploads() {
+            if s.desk[i].is_face(up) { vial.keep_face(s.desk[i].dir, up.rgba) }
             let image: Vec<ui.ImageId> = []
             let _ = r.with_window(vial.Win.Desk) { mut w => image.push(w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
             for id in image { s.desk[i].uploaded(up.index, id) }

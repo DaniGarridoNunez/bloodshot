@@ -78,6 +78,8 @@ priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
             out.push(point(at + 0.04 + long, win, ui.engine.EV_UP, x1, y1))
         }
         "type" => for ch in std.bytes.of_str(word(w, 3)?) { out.push(vial.Cue { at, win: word(w, 2)?, act: .Event { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: ch.to_i32() } }) }
+        // A locked Mac gives no window the keys, but the window can be told that it has them.
+        "focus" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Event { kind: ui.engine.EV_FOCUS, mods: 0, a: 0, b: 0 } })
         "scroll" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Event { kind: ui.engine.EV_SCROLL, mods: if w.len() > 5 { number(w, 5)?.to_u32() } else { 0 }, a: sixteenths(number(w, 3)?), b: sixteenths(number(w, 4)?) } })
         "key" => {
             let mods = if w.len() > 4 { number(w, 4)?.to_u32() } else { 0 }

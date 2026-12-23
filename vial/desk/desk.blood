@@ -395,6 +395,9 @@ pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) {
 /// `Upload.index` of the first backdrop. The filmstrip counts from 0.
 priv const SWATCH: u32 = 1000u32
 
+/// Whether this one can stand for the whole recording: it is from its middle.
+pub fn Desk.is_face(d: vial.desk.Desk, up: vial.desk.Upload) -> bool { up.index.to_u64() == d.strip.images.len() / 2 }
+
 pub struct Upload {
     pub index: u32
     pub rgba: Vec<u8>

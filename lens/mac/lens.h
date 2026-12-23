@@ -15,6 +15,7 @@ void lens_ask(uint32_t what);
 size_t lens_screens(Screen *out, size_t cap);
 void lens_pointer(float *out, size_t n);
 uint64_t lens_space(void);
+bool lens_trash(Bytes path, size_t n);
 
 void lens_scan(void);
 uint64_t lens_scan_gen(void);
@@ -27,6 +28,7 @@ uint64_t lens_cam_frame(const Bubble *b);
 void lens_mic_open(Bytes id, size_t n);
 void lens_mic_close(void);
 float lens_mic_level(void);
+uint32_t lens_state(uint32_t what);
 
 void lens_rec_start(const Capture *c, Bytes dir, size_t n);
 void lens_rec_pause(bool on);
