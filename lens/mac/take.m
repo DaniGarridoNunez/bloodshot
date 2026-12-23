@@ -129,7 +129,7 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
     NSMutableArray *inputs = [NSMutableArray array];
     const Cut *cuts = plan->cuts.bytes;
     size_t n = plan->cuts.length / sizeof *cuts;
-    bool over = laid_overs(plan).count;
+    bool over = plan->overs.length;
     for (int t = 0; t < 2; t++) {
         AVAssetTrack *from = track_for(plan, take, t);
         if (!from) continue;

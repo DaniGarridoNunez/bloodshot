@@ -108,6 +108,18 @@ static void spoken_over(void) {
     check(mic[353] < -60 && mic[553] < -60 && fabs(change(mic, mic_was, 1.5)) < 0.2 && fabs(change(mic, mic_was, 7.5)) < 0.2, @"the microphone is at %.0f dB under it, and %.1f dB louder after it", fmax(mic[353], mic[553]), change(mic, mic_was, 7.5));
     free(mac), free(mic), free(was), free(mic_was);
 
+    // The edit may say more than there is, because of a crash. What the voice took the place of does not come back.
+    lay_over((Over) { .at = 2, .from = 0, .length = 6.5, .level = 1, .n = 1 });
+    export_to(in_folder(@"short.mov"), exact(), &j);
+    mic = tone_in(in_folder(@"short.mov"), 440, &m), mic_was = tone_in(in_folder(@"before.mov"), 440, &m);
+    check(mic[753] < -60 && mic_was[753] > -30 && fabs(change(mic, mic_was, 9.5)) < 0.2, @"where a voice of 6.5 s has only 4.5 the microphone is at %.0f dB, not at %.0f", mic[753], mic_was[753]);
+    free(mic);
+    lay_over((Over) { .at = 2, .from = 4.6, .length = 1.8, .level = 1, .n = 1 });
+    export_to(in_folder(@"none.mov"), exact(), &j);
+    mic = tone_in(in_folder(@"none.mov"), 440, &m);
+    check(j.phase == DONE && mic[353] < -60, @"and where it has nothing at %.0f dB", mic[353]);
+    free(mic), free(mic_was);
+
     lens_overs(NULL, 0);
     export_to(in_folder(@"after.mov"), exact(), &j);
     // Two exports of one thing differ in some samples too: of 13, eleven by 0.00063. The decoder of the Mac does that.
