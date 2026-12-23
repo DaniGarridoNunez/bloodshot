@@ -364,6 +364,75 @@ test "an aimed zoom is played on request, and is there to be aimed again after i
     }
 }
 
+test "a tall video begins with the picture as high as it is, the others with all of it, and a choice stays" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        assert !reel.narrow(d.take, d.edit.look)
+        send(mut d, .Choose(.Aspect(.Tall)))
+        assert reel.narrow(d.take, d.edit.look) && d.edit.look.fit == .Fill
+        send(mut d, .Choose(.Aspect(.Square)))
+        assert d.edit.look.fit == .Whole
+        send(mut d, .Choose(.Fit(.Fill)))
+        send(mut d, .Choose(.Aspect(.Classic)))
+        assert d.edit.look.fit == .Fill
+        send(mut d, .Choose(.Fit(.Whole)))
+        send(mut d, .Choose(.Aspect(.Tall)))
+        assert d.edit.look.fit == .Whole
+        // A step back is a step back in all of it.
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        assert d.edit.look.aspect == .Square && d.edit.look.fit == .Whole && !d.edit.look.fit_chosen
+        // The shape that an older recording has already is no news.
+        send(mut d, .Choose(.Aspect(.Tall)))
+        d.edit.look.fit = .Whole
+        send(mut d, .Choose(.Aspect(.Tall)))
+        assert d.edit.look.fit == .Whole
+    }
+}
+
+test "a look keeps how the picture fits, and is worn by whoever chose the same" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Aspect(.Tall)))
+        send(mut d, .Choose(.Fit(.Whole)))
+        let p = d.edit.preset("Mine")
+        send(mut d, .Choose(.Fit(.Fill)))
+        d.edit.apply(p)
+        assert d.edit.look.fit == .Whole && d.edit.look.fit_chosen
+        d.edit.look.fit_chosen = false
+        assert wears(d.edit, p, true)
+    }
+}
+
+test "a zoom of a picture that fills the video is aimed on all of the picture, and shows what the frame framed" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Choose(.Aspect(.Tall)))
+        click(mut d, .Zooms, 12.0)
+        send(mut d, .Choose(.Follow(false)))
+        d.tick(1.1)
+        let c = d.card()
+        assert d.aiming() && c.x > 0.0 && c.x + c.w < 1.0 && d.window() == c
+        // Near the left end, where the picture alone would not reach.
+        for to in [0.12f32, 0.45, 0.9] {
+            send(mut d, .Stage { touch: .Down, x: 0.5, y: 0.5 })
+            send(mut d, .Stage { touch: .Move, x: c.x + to * c.w, y: 0.5 })
+            send(mut d, .Stage { touch: .Up, x: c.x + to * c.w, y: 0.5 })
+            let .Some((x, y, half)) = d.view() else { assert false; return }
+            // The same places of the picture that the video shows between its edges, a second into the zoom.
+            let z = d.edit.zooms[0]
+            let f = reel.bake(d.take, d.events, d.edit, 60)[((z.at.b - 1.0) * 60.0).to_u64()]
+            let full = reel.style(d.take, d.edit).card.to_array()
+            for (side, u) in [(-half, 0.0f32), (half, 1.0)] {
+                assert close(((x + side - c.x) / c.w).to_f64(), (((u - 0.5) / f.zoom + f.cx - full[0]) / full[2]).to_f64())
+            }
+            assert close(((y - half - c.y) / c.h).to_f64(), (((0.0 - 0.5) / f.zoom + f.cy - full[1]) / full[3]).to_f64())
+        }
+    }
+}
+
 test "a change to the camera is shown where the camera can be seen" {
     provide { lens.Host.Memory } {
         let d = desk()

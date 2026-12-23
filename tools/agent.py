@@ -52,10 +52,23 @@ def clock(path, where=APP):
     where nobody can read it."""
     out = subprocess.check_output([sys.executable, "tools/stage/read.py", path, *map(str, where)], text=True)
     return [(float(t), None if c == "-" else float(c)) for t, c in (l.split() for l in out.splitlines())]
-def red(path, x, y):
-    """Whether a picture is red there."""
-    r, g, b = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-vf", f"crop=2:2:{x}*iw:{y}*ih,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+def red(path, x, y, at=0):
+    """Whether a picture is red there, or a video at that second."""
+    r, g, b = subprocess.check_output(["ffmpeg", "-v", "error", *(["-ss", str(at)] if at else []), "-i", path, "-frames:v", "1", "-vf", f"crop=2:2:{x}*iw:{y}*ih,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
     return r > 180 and g < 90 and b < 90
+def middle(path):
+    """The (frame time, clock) pairs of a 9:16 video or picture that the recording fills without a border and without a
+    pointer to follow, so that its middle shows. Ten of the clock's twenty bits are in sight, which tell 32 ms apart."""
+    w, h = map(int, subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", path], text=True).split(","))
+    wide = 3456 / 2234 * h / w
+    at = [int(w * (0.5 + wide * (APP[0] + APP[2] * (b + 0.5) / 20 - 0.5))) for b in range(5, 15)]
+    row = int((APP[1] + APP[3] * (1 - 12 / 600)) * h) & ~1
+    line = subprocess.check_output(["ffmpeg", "-v", "fatal", "-i", path, "-vf", f"crop={w}:2:0:{row},format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
+    out = []
+    for i in range(len(line) // (2 * w)):
+        bits = [line[i * 2 * w + x] for x in at]
+        out.append((i / 30, sum((v > 127) << (14 - b) for b, v in enumerate(bits)) / 1000 if all(v < 60 or v > 195 for v in bits) else None))
+    return w, h, out
 def edit(): return json.load(open(f"{dir}/edit.json"))
 def until(done, seconds=5):
     """How long it took."""
@@ -91,6 +104,18 @@ def alone():
     check(red(a.picture, 0.325, 0.309) and "\"Look\\nhere\"" in a.call("look"), "an arrow points where it was told to")
     a.call("annotate", remove=True, **{"from": 0, "to": 2})
     check(edit() == first, "and both go again")
+    told = a.call("style", shape="9:16")
+    check("shape 9:16, fit fill" in told, "a tall video begins with a picture as high as it is")
+    a.call("annotate", words="Here", colour="#FF0000", x=0.3, y=0.3, size=8, seen_at=1, **{"from": 0, "to": 2})
+    a.call("export", size=720, fps=30, to=f"{home}/tall.mp4")
+    w, h, read = middle(f"{home}/tall.mp4")
+    right = [c for t, c in read if c is not None and -0.005 <= t - c < 0.07]
+    check((w, h) == (720, 1280) and len(right) == len(read) == 240, f"{len(right)} of the {len(read)} frames of a {w} x {h} file show the middle of the clock at its time")
+    check(red(a.picture, 0.3, 0.27) and red(f"{home}/tall.mp4", 0.3, 0.27, at=1), "and words stand where the frame showed the place")
+    told = a.call("style", shape="16:9", fit="fill")
+    check(a.wrong and "is for a video that is narrower" in told, f"16:9: {told}")
+    a.call("undo"), a.call("undo")
+    check(edit() == first, "undo makes it wide again")
     start = time.time()
     told = a.call("hide", word="budget")
     check(told.startswith("Hid “budget” in ") and len(edit()["covers"]) > 0, f"{told} It took {time.time() - start:.1f} s")

@@ -3,7 +3,7 @@ namespace reel
 /// The furthest that anything on screen is off between two frames, as a share of the canvas.
 priv fn apart(a: reel.Frame, b: reel.Frame) -> f64 {
     let pairs: Vec<(f32, f32)> = [(a.src.to_f32(), b.src.to_f32()), (a.zoom, b.zoom), (a.cx, b.cx), (a.cy, b.cy), (a.cur_x, b.cur_x), (a.cur_y, b.cur_y), (a.cur_scale, b.cur_scale), (a.cur_alpha, b.cur_alpha)]
-    for p in [(a.ring_t, b.ring_t), (a.cam_x, b.cam_x), (a.cam_y, b.cam_y), (a.cam_w, b.cam_w), (a.cam_h, b.cam_h), (a.cam_r, b.cam_r), (a.cam_alpha, b.cam_alpha)] { pairs.push(p) }
+    for p in [(a.ring_t, b.ring_t), (a.cam_x, b.cam_x), (a.cam_y, b.cam_y), (a.cam_w, b.cam_w), (a.cam_h, b.cam_h), (a.cam_r, b.cam_r), (a.cam_alpha, b.cam_alpha), (a.cut_l, b.cut_l), (a.cut_r, b.cut_r)] { pairs.push(p) }
     let most: f64 = 0.0
     for p in pairs { most = std.f64.max(most, (p.0 - p.1).abs().to_f64()) }
     most
@@ -14,6 +14,7 @@ test "what a hand sees while it drags is what the whole bake gives" (seed: u64) 
     let take = take_of(150.0)
     let events = work_events(take.duration, mut r)
     let e = reel.Edit.fresh(take, events)
+    if seed % 2 == 1 { e.look.aspect = .Tall; e.look.fit = .Fill }
     // Where the camera stands is planned over the whole video, so it alone may differ.
     e.camera.dodge = false
     let frames = reel.bake(take, events, e, 60)

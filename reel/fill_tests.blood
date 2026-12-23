@@ -1,0 +1,148 @@
+namespace reel
+
+/// A video from top to bottom that a recorded display fills.
+priv fn filled(take: reel.Take, events: [reel.Event], aspect: reel.Aspect = .Tall) -> reel.Edit {
+    let e = reel.Edit.fresh(take, events)
+    e.look.aspect = aspect
+    e.look.fit = .Fill
+    e
+}
+
+/// Where the picture point `x` is on the canvas.
+priv fn drawn_at(take: reel.Take, e: reel.Edit, f: reel.Frame, x: f32) -> f64 {
+    let c = card_of(take, e.look)
+    (c.x + x.to_f64() * c.w - f.cx.to_f64()) * f.zoom.to_f64() + 0.5
+}
+
+/// The left and the right edge of what shows of the picture, 0..1 of the canvas.
+priv fn sides_of(take: reel.Take, e: reel.Edit, f: reel.Frame) -> (f64, f64) { (drawn_at(take, e, f, f.cut_l), drawn_at(take, e, f, 1.0 - f.cut_r)) }
+
+test "a narrow video is filled from padding to padding, and a wide one stays as it was" {
+    let take = filmed(4.0)
+    for aspect in [reel.Aspect.Tall, .Square, .Classic] {
+        for pad in [0.0f32, 0.07, 0.2] {
+            let e = filled(take, [], aspect)
+            e.look.pad = pad
+            let wide = reel.aspect(take, e.look).to_f64()
+            let margin = pad.to_f64() * std.f64.min(wide, 1.0)
+            let (c, f) = (card_of(take, e.look), reel.bake(take, [], e, 60)[60])
+            assert reel.narrow(take, e.look)
+            assert (c.y - margin).abs() < 1e-6 && (c.h - 1.0 + 2.0 * margin).abs() < 1e-6
+            let (left, right) = sides_of(take, e, f)
+            assert (left - margin / wide).abs() < 1e-5 && (right - 1.0 + margin / wide).abs() < 1e-5
+            assert (reel.shows(take, e) - (1.0 - (f.cut_l + f.cut_r).to_f64())).abs() < 1e-5
+        }
+    }
+    let phone = reel.Take { w: 1206, h: 2622, source: .Phone, ..take.clone() }
+    for (take, aspect) in [(take.clone(), reel.Aspect.Auto), (take, .Wide), (phone.clone(), .Tall), (phone, .Square)] {
+        let events = work_events(4.0, mut std.rand.seeded(3))
+        let e = filled(take, events, aspect)
+        let whole = e.clone()
+        whole.look.fit = .Whole
+        assert !reel.narrow(take, e.look)
+        assert reel.bake(take, events, e, 60) == reel.bake(take, events, whole, 60) && reel.style(take, e).card.to_array() == reel.style(take, whole).card.to_array()
+    }
+}
+
+test "an edit from before there was a choice shows all of the picture" {
+    let take = take_of(20.0)
+    let events = work_events(20.0, mut std.rand.seeded(5))
+    let e = reel.Edit.fresh(take, events)
+    e.look.aspect = .Tall
+    let old = std.text.replace(std.text.replace(e.encode(), "\"fit\":\"Whole\",", ""), "\"fit_chosen\":false,", "")
+    assert !old.contains("fit")
+    let read = reel.Edit.decode(old)?
+    assert read == e && read.look.fit == .Whole
+    assert reel.bake(take, events, read, 60).all({ f => f.cut_l == 0.0 && f.cut_r == 0.0 })
+}
+
+test "the view stands still while the pointer works in one place, goes on a short trip or rests while somebody types" {
+    let take = take_of(40.0)
+    let events: Vec<reel.Event> = []
+    let r = std.rand.seeded(9)
+    for i in 0..4600 {
+        let t = i.to_f64() / 120.0
+        let trip: f32 = if t > 20.0 && t < 21.0 { 0.2 } else { 0.0 }
+        if t < 30.0 { events.push(event(t, reel.MOVE, 0.3 + trip + 0.05 * std.f32.sin(t.to_f32() * 1.7) + r.range_f32(-0.003, 0.003), 0.5)) }
+        if i % 400 == 0 { events.push(event(t, if t < 30.0 { reel.DOWN } else { reel.KEY }, 0.3, 0.5)); events.push(event(t, reel.UP, 0.3, 0.5)) }
+    }
+    let e = filled(take, events)
+    e.zooms = []
+    let frames = reel.bake(take, events, e, 60)
+    let most: f64 = 0.0
+    for f in frames { most = std.f64.max(most, (f.cx - frames[0].cx).abs().to_f64()) }
+    assert most < 1e-4
+}
+
+test "the left of the recording shows when the pointer works there, and then the right" {
+    let take = take_of(20.0)
+    let events: Vec<reel.Event> = []
+    for i in 0..2300 { let t = i.to_f64() / 120.0; events.push(event(t, reel.MOVE, 0.04 + 0.92 * move_from(t, 9.0, 0.7).to_f32(), 0.5)) }
+    let e = filled(take, events)
+    e.zooms = []
+    let frames = reel.bake(take, events, e, 60)
+    assert frames[0].cut_l < 0.02 && frames[500].cut_l < 0.02 && frames[700].cut_r < 0.02
+    // One glide, all of it in the same direction.
+    for i in 1..frames.len() { assert frames[i].cx >= frames[i - 1].cx - 1e-5 }
+}
+
+test "whatever the pointer does, no side of the recording is passed and a click is in sight before it happens" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(60.0)
+    let events = work_events(take.duration, mut r)
+    let e = filled(take, events, [reel.Aspect.Tall, .Square, .Classic][r.below(3)])
+    e.look.pad = r.range_f32(0.0, 0.15)
+    e.motion.pace = [reel.Pace.Calm, .Smooth, .Quick][r.below(3)]
+    if r.below(2) == 0 { e.zooms = [] }
+    let frames = reel.bake(take, events, e, 60)
+    let wide = reel.aspect(take, e.look).to_f64()
+    let margin = (e.look.pad.to_f64() * std.f64.min(wide, 1.0) / wide)
+    for i in 0..frames.len() {
+        let f = frames[i]
+        let (left, right) = sides_of(take, e, f)
+        let bad = if left <= margin + 1e-4 && right >= 1.0 - margin - 1e-4 && f.zoom >= 1.0 { "" } else { "frame $i shows $left..$right" }
+        assert bad == ""
+    }
+    let clicks = [ev for ev in events if ev.kind == reel.DOWN]
+    for k in 0..clicks.len() {
+        let ev = clicks[k]
+        // Nobody can be calm and in two places within a second.
+        if k + 1 < clicks.len() && clicks[k + 1].t < ev.t + 1.5 { continue }
+        for before in [0.0f64, 0.15] {
+            // A zoom shows so little that it comes along with the pointer.
+            if before > 0.0 && !e.zooms.is_empty() { continue }
+            let f = frames[std.num.min(((ev.t - before) * 60.0).to_u64(), frames.len() - 1)]
+            let x = drawn_at(take, e, f, ev.x)
+            let bad = if x >= 0.0 && x <= 1.0 { "" } else { "the click at ${ev.t} is at $x of the video $before s before" }
+            assert bad == ""
+        }
+    }
+}
+
+test "a zoom comes on top, holds its spot, and the camera is as large as it was" {
+    let take = filmed(20.0)
+    let e = filled(take, [])
+    e.camera.dodge = false
+    e.zooms = [reel.Zoom { at: span(8.0, 14.0), level: 2.0, focus: .At { x: 0.2, y: 0.4 } }]
+    let whole = e.clone()
+    whole.look.fit = .Whole
+    let (fill, all) = (reel.bake(take, [], e, 60), reel.bake(take, [], whole, 60))
+    // Nobody pointed at anything, so the middle shows.
+    assert (fill[60].cx - 0.5).abs() < 1e-4 && (fill[60].cut_l - fill[60].cut_r).abs() < 1e-4
+    assert (fill[720].zoom - 2.0).abs() < 1e-3 && (drawn_at(take, e, fill[720], 0.2) - 0.5).abs() < 1e-3
+    for i in 0..fill.len() { assert fill[i].cam_w == all[i].cam_w && fill[i].cam_h == all[i].cam_h && fill[i].cam_x == all[i].cam_x && fill[i].cam_y == all[i].cam_y }
+}
+
+test "beside the camera a tall video gives half of its height to each, and takes the picture back" {
+    let take = filmed(20.0)
+    let e = filled(take, [])
+    e.scenes = [reel.Scene { at: span(5.0, 12.0), shot: .Side }]
+    let frames = reel.bake(take, [], e, 60)
+    let f = frames[600]
+    let c = card_of(take, e.look)
+    let (top, bottom) = ((c.y - f.cy.to_f64()) * f.zoom.to_f64() + 0.5, (c.y + c.h - f.cy.to_f64()) * f.zoom.to_f64() + 0.5)
+    assert ((bottom - top) - f.cam_h.to_f64()).abs() < 0.01 && bottom < f.cam_y.to_f64() - f.cam_h.to_f64() / 2.0
+    let (left, right) = sides_of(take, e, f)
+    assert ((right - left) - f.cam_w.to_f64()).abs() < 0.01
+    assert (frames[1100].cx - frames[60].cx).abs() < 1e-3 && (frames[1100].cut_l - frames[60].cut_l).abs() < 1e-3
+}

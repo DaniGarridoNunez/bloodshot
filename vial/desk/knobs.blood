@@ -151,6 +151,7 @@ pub enum Choice {
     Mesh(u32)
     Color(u32)
     Aspect(reel.Aspect)
+    Fit(reel.Fit)
     Bezel(reel.Bezel)
     ShowPointer(bool)
     Click(reel.ClickFx)
@@ -206,7 +207,12 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
         .Mesh(n) => d.edit.look.backdrop = .Mesh { index: n }
         .Color(rgb) => d.edit.look.backdrop = .Color { rgb }
         .Bezel(b) => d.edit.look.bezel = b
-        .Aspect(a) => d.edit.look.aspect = a
+        .Aspect(a) => {
+            // On a phone a whole display is too small to read. In a wider video it is not.
+            if a != d.edit.look.aspect && !d.edit.look.fit_chosen { d.edit.look.fit = if a == .Tall { .Fill } else { .Whole } }
+            d.edit.look.aspect = a
+        }
+        .Fit(f) => { d.edit.look.fit = f; d.edit.look.fit_chosen = true }
         .ShowPointer(on) => d.edit.pointer.show = on
         .Click(fx) => d.edit.pointer.click = fx
         .ClickSound(on) => d.edit.pointer.sound = on
