@@ -208,11 +208,12 @@ that looks 5 ms ahead keeps the peaks under -1 dB. The gain listens to the speec
 seconds, so it does not pump, and a pause keeps the gain of the words around it, so silence stays silent.
 An export of the microphone alone comes out at -16 LUFS.
 
-## Secrets
+## Secrets and faces
 
-`lens.Host.search` reads the text on the screen and `reel.hide_secrets` makes covers for what nobody
-should see: mail addresses, phone and card numbers, keys, tokens and passwords. The editor adds them with
-`Edit.add_covers`, one step to undo. What was read stays in memory and is never written down.
+`lens.Host.search` reads the text on the screen, finds the faces in it, and `reel.hide_secrets` makes covers for
+what nobody should see: mail addresses, phone and card numbers, keys, tokens and passwords, and faces. The editor
+adds the ones that were asked for with `Edit.add_covers`, one step to undo. What was read stays in memory and is
+never written down.
 
 - The host goes through the film once and reads only the rows that changed, up to ten times a second. It
   uses Vision's fast reader. The accurate one needs the neural engine.
@@ -225,10 +226,29 @@ should see: mail addresses, phone and card numbers, keys, tokens and passwords. 
 - Lines that are on the screen only once say how far the page went. Rows of a list look alike, and after
   a flick each of them seems to have gone a few rows.
 - A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
-- What was found has `Cover.found`. In the timeline all of it is one bar, "16 secrets hidden", with dashes where
-  something is hidden. A click takes the one at that moment, shows each in the lane, and the panel goes from one to
-  the next. Deleting one goes on to the next as well.
+- What was found has `Cover.found`. In the timeline all of it is one bar, "12 secrets and 3 faces hidden", with
+  dashes where something is hidden. A click takes the one at that moment, shows each in the lane, and the panel goes
+  from one to the next. Deleting one goes on to the next as well.
 - Text that is there for less than a tenth of a second can be missed.
+
+A face goes through the same rules as a line of text. It is a `Row` without letters.
+
+- Vision sees a face only when it is a twentieth as wide as the picture it is given. So `lens/mac/crowd.m` cuts out
+  of the screen whatever has the colours of a photo, and puts many cuttings onto one sheet. Each cutting is as
+  bright as the others there, or dark faces are found less often than light ones.
+- Vision overlooks a face now and then. So one that was found stays while its pixels do, and one that is found
+  late has been there since its pixels last changed. `Row.from` is that millisecond.
+- A face that is overlooked keeps its cover for three seconds. A cover that flickers is worse than one that is too
+  long.
+- A face has a number, `Cover.face`, that all its covers share. Deleting one of them lets that person go wherever
+  the page scrolls.
+- The cover of a profile picture hides all of the picture. In a larger one it hides the head with its hair.
+- One pass finds both. Whoever asks for faces after secrets has the answer at once.
+- `test_secrets.sh` draws its people, from a profile picture of 24 points to a video call. On a display
+  with one pixel to a point a look misses half of those of 24 points, which the next looks make up for. It misses
+  hardly any at 40 points or on a Retina screen, and most people that are drawn with a few flat shapes. Photos in
+  black and white are not looked at. Nobody has tried this on a real face.
+- Looking for faces as well takes about a tenth to a fifth longer.
 - A minute of a Retina screen at 60 pictures a second takes 11 s when somebody types and 18 s when much
   scrolls (M4 Pro).
 
@@ -349,9 +369,10 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
 - A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. H starts
   one, and doing anything else ends the wait for it.
-- "Find secrets" stands beside the hint that H shows, and in the inspector of a cover, because the lane
-  for covers is not there before the first one. What it finds are covers like any other, added in one
-  step. It can miss something, so it asks to watch the video once.
+- "Find secrets" and "Find faces" stand beside the hint that H shows, and in the inspector of a cover, because the
+  lane for covers is not there before the first one. They are two answers and not one with a switch: somebody who
+  hides an address may want the people to be seen. What they find are covers like any other, added in one step. The
+  answer says what was looked for and that something can be missed, also when nothing was found.
 - Covers overlap in their lane. The selected one lies on top, then the later one. The others are taken
   on the picture.
 - The page of the text is the transcript itself. A click on a word goes to its time, a selection and

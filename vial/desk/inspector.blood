@@ -382,7 +382,7 @@ priv fn about_cover(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     hint(mut v, what)
     let all = d.secrets()
     if d.edit.covers[i].found && all.len() > 1 {
-        let k = all.index_of(i) ?? 0
+        let k = step(d.edit.covers, i)
         vial.kit.heading(mut v, "step", "Found by the search")
         v.row("steps", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), pad: ui.Insets.xy(3.0, 0.0) }) }) { mut v =>
             vial.kit.tool(mut v, "before", vial.kit.Tool { symbol: "chevron.left", label: "The one before", side: 28.0, pt: 11.0, off: k == 0 }, .Take(vial.desk.Pick { lane: .Covers, i: all[if k == 0 { 0 } else { k - 1 }] }))
@@ -394,5 +394,6 @@ priv fn about_cover(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     }
     let span = d.edit.covers[i].at
     if span.a > 0.0 || span.b < d.take.duration { deed(mut v, "all", "arrow.left.and.right", "For the whole video", .Choose(.Throughout)) }
-    if at == 0 { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking for secrets" }, .Find) }
+    if at == 0 { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking" }, .Find) }
+    if at == 0 && d.finding is .None { deed(mut v, "faces", "person.crop.circle", "Find faces", .FindFaces) }
 }

@@ -27,7 +27,7 @@ pub fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
 fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
     if d.marking && d.grip is .None { return .Some(vial.desk.Note { text: "Drag over what nobody should see.", offer: if d.finding is .None { .Find } else { .None }, until: 0.0 }) }
     if d.note is .Some(_) { return d.note.clone() }
-    if d.finding is .Some(p) { return .Some(vial.desk.Note { text: "Looking for secrets, ${(p * 100.0).to_u32()}%", offer: .Stop, until: 0.0 }) }
+    if d.finding is .Some(p) { return .Some(vial.desk.Note { text: "Looking for ${if d.for_faces { "faces" } else { vial.desk.WANTED }}, ${(p * 100.0).to_u32()}%", offer: .Stop, until: 0.0 }) }
     if d.adding is .Some(p) { return .Some(vial.desk.Note { text: "Adding the recording, ${(p * 100.0).to_u32()}%", offer: .Alone, until: 0.0 }) }
     .None
 }
@@ -44,22 +44,25 @@ fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                 v.text("t", n.text, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
                 match n.offer {
                     .None => {}
-                    .Undo => answer(mut v, "Undo", .Undo)
-                    .Look => answer(mut v, "Undo", .Look(.Undrop))
-                    .Find => answer(mut v, "Find secrets", .Find)
-                    .Stop => answer(mut v, "Stop", .Find)
-                    .Alone => answer(mut v, "Stop", .Add(.Stop))
-                    .Leave => answer(mut v, if d.quitting { "Quit anyway" } else { "Close anyway" }, .CloseAnyway)
-                    .Reveal => answer(mut v, "Show in Finder", .Ship(.Reveal))
+                    .Undo => answer(mut v, "do", "Undo", .Undo)
+                    .Look => answer(mut v, "do", "Undo", .Look(.Undrop))
+                    .Find => {
+                        answer(mut v, "do", "Find secrets", .Find)
+                        answer(mut v, "faces", "Find faces", .FindFaces)
+                    }
+                    .Stop => answer(mut v, "do", "Stop", .Find)
+                    .Alone => answer(mut v, "do", "Stop", .Add(.Stop))
+                    .Leave => answer(mut v, "do", if d.quitting { "Quit anyway" } else { "Close anyway" }, .CloseAnyway)
+                    .Reveal => answer(mut v, "do", "Show in Finder", .Ship(.Reveal))
                 }
             }
         }
     }
 }
 
-priv fn answer(mut v: ui.View<vial.desk.Msg>, label: str, move msg: vial.desk.Msg) {
-    v.row("do", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style {
-        corners: .Capsule, pad: ui.Insets.xy(12.0, 0.0), bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.2)), focus_for: v.scope_id().child("do")
+priv fn answer(mut v: ui.View<vial.desk.Msg>, key: str, label: str, move msg: vial.desk.Msg) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style {
+        corners: .Capsule, pad: ui.Insets.xy(12.0, 0.0), bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.2)), focus_for: v.scope_id().child(key)
     }) }) { mut v =>
         v.on_click(move msg)
         v.describe(0u8, label)

@@ -59,6 +59,8 @@ pub enum Msg {
     Mark
     /// Looks for secrets on the screen, to hide them all. While it looks, it stops.
     Find
+    /// The same for faces.
+    FindFaces
     Delete
     Undo
     Redo
@@ -218,6 +220,10 @@ pub struct Desk {
     marking: bool = false
     /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
     finding: Option<f32> = .None
+    /// It is faces that were asked for.
+    for_faces: bool = false
+    /// The host has been through the recording. It keeps what it read, so the other question is answered at once.
+    searched: bool = false
     /// When that search began.
     find_at: f64 = 0.0
     /// How much of the lane for covers is there, 0 to 1.
@@ -400,11 +406,12 @@ fn Desk.delete(mut d: vial.desk.Desk) {
         .Clips => { let _ = d.edit.remove_clip(p.i) }
         .Zooms => d.edit.remove_zoom(p.i)
         .Scenes => d.edit.remove_scene(p.i)
-        .Covers => d.edit.remove_cover(p.i)
+        // A face goes free wherever it goes.
+        .Covers => { let c = d.edit.covers[p.i]; if c.found && c.face > 0 { d.edit.covers.retain { o => !o.found || o.face != c.face } } else { d.edit.remove_cover(p.i) } }
     }
     d.slide_from(d.old.clone())
-    // Whoever goes through the secrets goes on with the next one.
-    let next: Option<u64> = if p.lane is .Covers && d.old.covers[p.i].found { d.secrets().find({ i => i >= p.i }) } else { .None }
+    // Whoever goes through what was found goes on with the next one.
+    let next: Option<u64> = if p.lane is .Covers && d.old.covers[p.i].found { d.secrets().get_cloned(step(d.old.covers, p.i)) } else { .None }
     d.pick = next.map({ move i => vial.desk.Pick { lane: .Covers, i } })
     if d.pick is .Some(p) { d.glance(p) }
     d.keep()
@@ -516,7 +523,7 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
-    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
+    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
     match move m {
         .Stroke(b) => {
             let m = b.get()
@@ -553,7 +560,8 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if !d.on_screen() { d.say("The camera covers the screen here. Go where the screen shows.", .None) }
             else { d.marking = !d.marking && d.grip is .None }
         }
-        .Find => d.find()
+        .Find => d.find(false)
+        .FindFaces => d.find(true)
         .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
         .Undo => d.travel(true)
         .Redo => d.travel(false)
