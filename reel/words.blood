@@ -123,8 +123,11 @@ pub fn cut_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u
         if c.at.b - b >= reel.MIN_SPAN { kept.push(reel.Clip { at: reel.Span { a: b, b: c.at.b }, speed: c.speed }) }
     }
     if !hit || kept.is_empty() { return false }
-    e.clips = kept
-    true
+    let was = std.mem.replace(mut e.clips, kept)
+    // A word across two clips may have left a little of itself in each.
+    let still = said(e, words[first..last + 1]).contains(true)
+    if still { e.clips = was }
+    !still
 }
 
 /// Brings the words `first..=last` back, with what lies between them. False when nothing changes.
