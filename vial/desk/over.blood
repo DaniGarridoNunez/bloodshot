@@ -45,6 +45,8 @@ struct Voice {
     kept: f64 = 0.0
     /// What to say when it is over.
     sorry: str = ""
+    /// The microphone has given nothing but silence.
+    mum: bool = false
     /// The editor closes then.
     leaves: bool = false
     /// The playhead and the selection before, for whoever thinks better of it.
@@ -116,6 +118,7 @@ fn Desk.speak_from(mut d: vial.desk.Desk, t: f64, again: Option<u64>) needs { le
     d.voice.back = d.at
     d.voice.was = d.pick
     d.voice.sorry = ""
+    d.voice.mum = false
     d.pick = .None
     d.hover = vial.desk.Hover {}
     d.voice.now = .Asks
@@ -182,14 +185,14 @@ priv fn Desk.take_down(mut d: vial.desk.Desk) needs { lens.Host } {
     if s.phase == lens.ROLLING {
         if s.seconds >= d.voice.kept + 1.0 { d.voice.kept = s.seconds; d.wishes.push(.Keep(d.edit.clone())) }
         let health = lens.Host.state(lens.MIC)
-        if d.voice.now is .Speaks && (health == lens.DEAD || health == lens.MUTE) { d.voice.sorry = d.voice.no_sound(); d.fall_silent() }
+        if d.voice.now is .Speaks && (health == lens.DEAD || health == lens.MUTE) { d.voice.mum = health == lens.MUTE; d.voice.sorry = d.voice.no_sound(); d.fall_silent() }
         return
     }
     if s.phase == lens.FINISHING { return }
     lens.Host.mic_close()
     if s.phase == lens.FAILED { d.voice.sorry = reason() }
     d.voice.now = .Silent
-    let said = d.voice.i.filter({ i => s.seconds >= SLIP })
+    let said = d.voice.i.filter({ i => s.seconds >= SLIP && !d.voice.mum })
     if said is .Some(i) {
         d.pick = .Some(vial.desk.Pick { lane: .Overs, i })
         d.keep()
@@ -248,12 +251,20 @@ fn draw_count(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.picture()
     let side: f32 = 168.0
     vial.kit.at(mut v, "count", 0, ui.Rect.new(r.x + (r.w - side) / 2.0, r.y + (r.h - side) / 2.0, side, side)) { mut v =>
-        v.stack("disc", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.shade(0.7)), fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
+        v.stack("disc", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.black(0.78)), fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
             vial.kit.count(mut v, side, d.now - since)
             v.rect("skip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle }) })
             v.on_click(.Speak(.Skip))
             v.describe(0u8, "Skip the countdown")
         }
+    }
+}
+
+/// Dims the panel, which does nothing while somebody speaks.
+fn draw_hush(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    if !d.speaking() { return }
+    vial.kit.at(mut v, "hush", 0, d.room().side) { mut v =>
+        v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 16.0, squircle: true, bg: .Some(ui.Color { a: 0.62, ..vial.kit.room() }), fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter) }) })
     }
 }
 

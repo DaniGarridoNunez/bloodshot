@@ -74,7 +74,7 @@ out, spoken = sound(work + "/out.mp4"), sound(take + "/over-1.m4a")
 start = voice["at"] - clip["at"]["a"]
 end = start + voice["part"]["b"] - voice["part"]["a"]
 def beeps(v, a, b):
-    """The seconds at which a beep of 1000 Hz begins: where it is as loud as half of the loudest."""
+    """The seconds at which a beep begins. In a millisecond the two tones of the recording come to nothing."""
     n, first, list = 48, int(a * 48000), []
     level = [math.hypot(sum(v[i + k] * math.cos(2 * math.pi * k / 48) for k in range(n)), sum(v[i + k] * math.sin(2 * math.pi * k / 48) for k in range(n))) for i in range(first, int(b * 48000) - n, 24)]
     on = False

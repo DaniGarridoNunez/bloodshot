@@ -176,6 +176,20 @@ test "a microphone that goes away ends it, and what was said until then stays" {
     }
 }
 
+test "a microphone that is switched off leaves no empty voice" {
+    provide { lens.Host.Memory } {
+        let d = stage()
+        let before = d.edit.clone()
+        send(mut d, .Speak(.Toggle))
+        d.tick(d.now + COUNT + 0.01)
+        heard_to(mut d, 0.9)
+        lens.Fake.world({ mut w => w.mic_state = lens.MUTE })
+        d.tick(d.now + 0.1)
+        d.tick(d.now + 0.1)
+        assert !d.speaking() && d.edit == before && d.note is .Some(n) && n.text == "No sound from own microphone."
+    }
+}
+
 test "said again, the new one takes the place of the old one only once it is there" {
     provide { lens.Host.Memory } {
         let d = stage()
