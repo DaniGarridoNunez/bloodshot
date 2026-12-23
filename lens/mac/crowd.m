@@ -8,6 +8,8 @@
 enum {
     SHEET = 1200, // Pixels. Vision finds fewer faces on a smaller one.
     STEP = 3,
+    SAME = 24, // As much as the search lets the encoder change.
+    SEARCHES = 4, // As many as one look has time for.
 };
 
 typedef struct {
@@ -16,13 +18,21 @@ typedef struct {
     bool profile;   // All of a small photo, not a part of one.
 } Clipping;
 
+// A face that is not found any more, and the last millisecond at which it was. Its picture may still be there: a head
+// that turns away looks like a wall to Vision. `astray` when most of it changed and it is not known where it went.
+typedef struct { CGRect at; uint32_t seen; bool astray; } Missed;
+
 @implementation Crowd {
     VNDetectFaceRectanglesRequest *find;
     CVPixelBufferRef sheet;
     NSMutableData *clippings[3]; // Profile pictures, larger photos, and those that need a sheet for themselves.
     NSMutableData *faces; // All that are on the screen.
-    // Every `STEP`th pixel of the luma of the look before, and since which millisecond it is like that.
-    uint8_t *before;
+    NSMutableData *missed;
+    uint8_t *photo; // Which blocks of the picture are part of a photo.
+    int block;      // Pixels.
+    uint32_t looked; // The millisecond of the look before.
+    // Every `STEP`th pixel of the luma, since which millisecond it is like that, and what it was at the look before.
+    uint8_t *grid, *before;
     uint32_t *since;
 }
 
@@ -35,11 +45,11 @@ static const struct { int kind, across; } LOOKS[] = { { 0, 6 }, { 0, 4 }, { 1, 2
     find = face_request();
     CVPixelBufferCreate(NULL, SHEET, SHEET, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }, &sheet);
     for (int i = 0; i < 3; i++) clippings[i] = NSMutableData.new;
-    faces = NSMutableData.new;
+    faces = NSMutableData.new, missed = NSMutableData.new;
     return self;
 }
 
-- (void)dealloc { CVPixelBufferRelease(sheet), free(before), free(since); }
+- (void)dealloc { CVPixelBufferRelease(sheet), free(grid), free(before), free(since), free(photo); }
 
 // Whether the pixel whose colours are at `c` can be part of a photo: it has a colour, and the pixels beside it another.
 // Letters have none, and the colour of a button stays the same.
@@ -101,20 +111,21 @@ static int bare(const uint8_t *c, int n, ptrdiff_t along, ptrdiff_t next, int mo
     size_t row = CVPixelBufferGetBytesPerRowOfPlane(screen, 1);
     const uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(screen, 0);
     ptrdiff_t line = CVPixelBufferGetBytesPerRowOfPlane(screen, 0);
-    bool *photo = malloc(w * h);
+    block = size;
+    if (!photo) photo = malloc(w * h);
     for (int i = 0; i < w * h; i++) photo[i] = is_photo(colour + i / w * size / 2 * row + i % w * size, row, size);
     int *todo = malloc(w * h * sizeof *todo);
     for (int first = 0; first < w * h; first++) {
-        if (!photo[first]) continue;
+        if (photo[first] != 1) continue;
         int n = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
         bool here = false;
-        photo[first] = false;
+        photo[first] = 2;
         for (todo[n++] = first; n;) {
             int i = todo[--n], x = i % w, y = i / w;
             x0 = MIN(x0, x), y0 = MIN(y0, y), x1 = MAX(x1, x + 1), y1 = MAX(y1, y + 1);
             here = here || changed[y * size / BAND];
             for (int v = MAX(y - 1, 0); v <= MIN(y + 1, h - 1); v++) for (int u = MAX(x - 1, 0); u <= MIN(x + 1, w - 1); u++) {
-                if (photo[v * w + u]) photo[v * w + u] = false, todo[n++] = v * w + u;
+                if (photo[v * w + u] == 1) photo[v * w + u] = 2, todo[n++] = v * w + u;
             }
         }
         if (!here || x1 - x0 < 2 || y1 - y0 < 2) continue;
@@ -126,7 +137,7 @@ static int bare(const uint8_t *c, int n, ptrdiff_t along, ptrdiff_t next, int mo
         int top = bare(c, wide, 1, line, 2 * size), bottom = bare(c + (high - 1) * line, wide, 1, -line, 2 * size);
         [self clip:x0 + left :y0 + top :wide - left - right :high - top - bottom of:screen block:size];
     }
-    free(todo), free(photo);
+    free(todo);
 }
 
 static void clear(CVPixelBufferRef p) {
@@ -179,13 +190,14 @@ static void add(NSMutableData *faces, CGRect f) {
 // Notes what changed in the picture since the look before.
 - (void)compare:(CVPixelBufferRef)screen at:(uint32_t)ms {
     size_t w = (CVPixelBufferGetWidth(screen) + STEP - 1) / STEP, h = (CVPixelBufferGetHeight(screen) + STEP - 1) / STEP, row = CVPixelBufferGetBytesPerRowOfPlane(screen, 0);
-    const uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(screen, 0);
-    if (!before) before = calloc(w * h, 1), since = calloc(w * h, sizeof *since);
+    const uint8_t *from = CVPixelBufferGetBaseAddressOfPlane(screen, 0);
+    if (!grid) grid = calloc(w * h, 1), before = calloc(w * h, 1), since = calloc(w * h, sizeof *since);
+    uint8_t *old = before;
+    before = grid, grid = old;
     for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
-        uint8_t now = luma[y * STEP * row + x * STEP], *was = &before[y * w + x];
-        // As much as the search lets the encoder change.
-        if (abs(now - *was) > 24) since[y * w + x] = ms;
-        *was = now;
+        size_t i = y * w + x;
+        grid[i] = from[y * STEP * row + x * STEP];
+        if (abs(grid[i] - before[i]) > SAME) since[i] = ms;
     }
 }
 
@@ -197,18 +209,102 @@ static void add(NSMutableData *faces, CGRect f) {
     return last;
 }
 
+static int by_size(const void *a, const void *b) { uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return (x > y) - (x < y); }
+
+// Since when half of the picture in `r` is what it is now. Around somebody who talks that is when they came: the wall
+// behind them stands still.
+- (uint32_t)half:(CGRect)r in:(CVPixelBufferRef)screen {
+    enum { N = 24 };
+    int w = ((int)CVPixelBufferGetWidth(screen) + STEP - 1) / STEP, h = ((int)CVPixelBufferGetHeight(screen) + STEP - 1) / STEP, n = 0;
+    uint32_t all[N * N];
+    for (int i = 0; i < N * N; i++) {
+        int x = (int)((r.origin.x + (i % N + 0.5) / N * r.size.width) / STEP), y = (int)((r.origin.y + (i / N + 0.5) / N * r.size.height) / STEP);
+        if (x >= 0 && y >= 0 && x < w && y < h) all[n++] = since[y * w + x];
+    }
+    qsort(all, n, sizeof *all, by_size);
+    return all[n / 2];
+}
+
 // What a cover for `face` would hide.
 static CGRect around(CGRect face) {
     return CGRectMake(face.origin.x - face.size.width * 0.3, face.origin.y - face.size.height * 0.5, face.size.width * 1.6, face.size.height * 1.75);
 }
 
-// Whether most of the picture in `r` changed at `ms`. Not a fifth does around somebody who talks, and more than half when
-// a photo or a page goes away.
-- (bool)turned:(CGRect)r at:(uint32_t)ms in:(CVPixelBufferRef)screen {
+// Whether most of the picture in `r` changed from `ms` on. At one look not a fifth does around somebody who talks, and
+// more than half when a photo or a page goes away.
+- (bool)turned:(CGRect)r since:(uint32_t)ms in:(CVPixelBufferRef)screen {
     int width = ((int)CVPixelBufferGetWidth(screen) + STEP - 1) / STEP, height = ((int)CVPixelBufferGetHeight(screen) + STEP - 1) / STEP;
     int n = 0, changed = 0;
-    for (int y = MAX(0, r.origin.y) / STEP; y < MIN(height, CGRectGetMaxY(r) / STEP); y++) for (int x = MAX(0, r.origin.x) / STEP; x < MIN(width, CGRectGetMaxX(r) / STEP); x++) n++, changed += since[y * width + x] == ms;
+    for (int y = MAX(0, r.origin.y) / STEP; y < MIN(height, CGRectGetMaxY(r) / STEP); y++) for (int x = MAX(0, r.origin.x) / STEP; x < MIN(width, CGRectGetMaxX(r) / STEP); x++) n++, changed += since[y * width + x] >= ms;
     return changed * 2 > n;
+}
+
+// Two boxes that can be around the same face. `same_face` in reel/hide.blood says the same, or it would wait for a face
+// that this one has found.
+static bool same_face(CGRect a, CGRect b) {
+    double w = fmin(a.size.width, b.size.width), h = fmin(a.size.height, b.size.height);
+    return w * 1.6 > fmax(a.size.width, b.size.width) && fabs(CGRectGetMidX(a) - CGRectGetMidX(b)) < w * 0.6 && fabs(CGRectGetMidY(a) - CGRectGetMidY(b)) < h * 0.6;
+}
+
+- (bool)finds:(CGRect)f {
+    const CGRect *all = faces.bytes;
+    for (size_t i = 0; i < faces.length / sizeof *all; i++) if (same_face(all[i], f)) return true;
+    return false;
+}
+
+// Whether there is hardly a photo in `r` but those of the faces that were found.
+- (bool)bare:(CGRect)r in:(CVPixelBufferRef)screen {
+    int w = (int)CVPixelBufferGetWidth(screen) / block, h = (int)CVPixelBufferGetHeight(screen) / block, all = 0, n = 0;
+    const CGRect *f = faces.bytes;
+    for (int y = MAX(0, r.origin.y) / block; y < MIN(h, CGRectGetMaxY(r) / block); y++) for (int x = MAX(0, r.origin.x) / block; x < MIN(w, CGRectGetMaxX(r) / block); x++) {
+        bool other = photo[y * w + x];
+        for (size_t i = 0; other && i < faces.length / sizeof *f; i++) other = !CGRectContainsPoint(around(f[i]), CGPointMake((x + 0.5) * block, (y + 0.5) * block));
+        all++, n += other;
+    }
+    return n * 10 < all;
+}
+
+// A place in the picture and what it was at the look before.
+typedef struct { int x, y, was; } Probe;
+enum { PROBES = 144 };
+
+// How many of them are another `dx, dy` away, counted up to one more than `most`.
+static int differ(const Probe *p, const uint8_t *grid, int w, int h, int dx, int dy, int most) {
+    int n = 0;
+    for (int i = 0; i < PROBES && n <= most; i++) {
+        int x = p[i].x + dx, y = p[i].y + dy;
+        n += x < 0 || y < 0 || x >= w || y >= h || abs(grid[y * w + x] - p[i].was) > SAME;
+    }
+    return n;
+}
+
+// Finds where the picture that was in `r` at the look before is now, and how far it went, in steps. `hint` is how far
+// another one went, for they mostly go together. False when it is nowhere, or cannot be told from others.
+- (bool)follow:(CGRect)r from:(simd_int2)hint left:(int *)searches by:(simd_int2 *)way in:(CVPixelBufferRef)screen {
+    enum { N = 12, MOST = PROBES / 5 };
+    int w = ((int)CVPixelBufferGetWidth(screen) + STEP - 1) / STEP, h = ((int)CVPixelBufferGetHeight(screen) + STEP - 1) / STEP;
+    CGRect in = CGRectIntersection(CGRectMake(r.origin.x / STEP, r.origin.y / STEP, r.size.width / STEP, r.size.height / STEP), CGRectMake(0, 0, w, h));
+    Probe p[PROBES];
+    double sum = 0, squares = 0;
+    for (int i = 0; i < PROBES; i++) {
+        // In an order that sees all of it soon.
+        int k = i * 55 % PROBES, x = (int)(in.origin.x + (k % N + 0.5) / N * in.size.width), y = (int)(in.origin.y + (k / N + 0.5) / N * in.size.height);
+        p[i] = (Probe){ x, y, before[y * w + x] };
+        sum += p[i].was, squares += p[i].was * p[i].was;
+    }
+    *way = simd_make_int2(0, 0);
+    if (differ(p, grid, w, h, 0, 0, MOST) <= MOST) return true;
+    // One colour is everywhere.
+    if (squares / PROBES - sum / PROBES * sum / PROBES < 200) return false;
+    *way = hint;
+    if (differ(p, grid, w, h, hint.x, hint.y, MOST) <= MOST) return true;
+    if (--*searches < 0) return false;
+    int best = MOST + 1;
+    for (int dy = -h / 2; dy <= h / 2; dy++) for (int dx = -w / 4; dx <= w / 4; dx++) {
+        int n = differ(p, grid, w, h, dx, dy, best - 1);
+        if (n < best) best = n, *way = simd_make_int2(dx, dy);
+    }
+    return best <= MOST;
 }
 
 - (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed since:(double)a error:(NSError **)error {
@@ -253,14 +349,43 @@ static CGRect around(CGRect face) {
     for (int i = 0; i < 3; i++) clippings[i].length = 0;
 
     float w = CVPixelBufferGetWidth(screen), h = CVPixelBufferGetHeight(screen);
-    NSMutableData *out = NSMutableData.new;
+    NSMutableData *out = NSMutableData.new, *still = NSMutableData.new;
     void (^put)(CGRect, uint32_t) = ^(CGRect f, uint32_t from) {
         Row r = { .x = f.origin.x / w, .y = f.origin.y / h, .w = f.size.width / w, .h = f.size.height / h, .from = from };
         [out appendBytes:&r length:sizeof r];
     };
+    __block simd_int2 last = {};
+    __block int searches = SEARCHES;
+    void (^ask)(CGRect, uint32_t, bool) = ^(CGRect at, uint32_t seen, bool astray) {
+        CGRect all = around(at);
+        bool turned = [self turned:all since:ms in:screen];
+        if (turned) put(at, LEFT);
+        if ([self finds:at]) return;
+        simd_int2 way;
+        if (!astray && [self follow:all from:last left:&searches by:&way in:screen] && (way.x || way.y)) {
+            last = way;
+            CGRect to = CGRectOffset(at, way.x * STEP, way.y * STEP);
+            if (![self finds:to]) [faces appendBytes:&to length:sizeof to];
+            const CGRect *f = faces.bytes;
+            for (size_t i = 0; i < faces.length / sizeof *f; i++) if (same_face(f[i], to)) {
+                put(at, WENT);
+                Row *r = (Row *)((char *)out.mutableBytes + out.length) - 1;
+                r->w = f[i].origin.x / w, r->h = f[i].origin.y / h;
+                break;
+            }
+            return;
+        }
+        // `Search` passes on only what lies in rows that changed.
+        if (changed[(int)CGRectGetMidY(at) / BAND] && [self turned:all since:seen + 1 in:screen] && [self bare:all in:screen]) put(at, BARE);
+        else [still appendBytes:&(Missed){ at, seen, astray || turned } length:sizeof(Missed)];
+    };
+    for (size_t i = 0; i < known.length / sizeof *old; i++) ask(old[i], looked, false);
+    const Missed *m = missed.bytes;
+    for (size_t i = 0; i < missed.length / sizeof *m; i++) ask(m[i].at, m[i].seen, m[i].astray);
+    missed = still;
+    looked = ms;
     const CGRect *all = faces.bytes;
-    for (size_t i = 0; i < faces.length / sizeof *all; i++) put(all[i], [self since:all[i] in:screen]);
-    for (size_t i = 0; i < known.length / sizeof *old; i++) if ([self turned:around(old[i]) at:ms in:screen]) put(old[i], UINT32_MAX);
+    for (size_t i = 0; i < faces.length / sizeof *all; i++) put(all[i], [self half:around(all[i]) in:screen]);
     return out;
 }
 

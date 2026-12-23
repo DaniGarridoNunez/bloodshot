@@ -180,10 +180,30 @@ pub fn Edit.shift_cover(mut e: reel.Edit, i: u64, x: f32, y: f32) {
     e.covers[i].y = std.f32.clamp(y, 0.0, 1.0 - e.covers[i].h)
 }
 
-/// Adds covers that were found, as one change to undo. One that is there already is not added again.
+/// Adds covers that were found, as one change to undo. One that is there already is not added again. Each search
+/// counts its faces from 1 on. Here they get numbers that no other face has, or whoever lets one free would let
+/// another go with it. A face that is there already keeps its number.
 pub fn Edit.add_covers(mut e: reel.Edit, covers: [reel.Cover]) {
-    for c in covers { if !e.covers.contains(c) { let _ = insert(mut e.covers, c) { x => x.at } } }
+    let numbers: std.Map<u32, u32> = std.Map.new()
+    let last: u32 = 0
+    for c in e.covers {
+        last = std.num.max<u32>(last, c.face)
+        if c.face > 0 { for o in covers { if o.face > 0 && same_hidden(o, c) { numbers.insert(o.face, c.face) } } }
+    }
+    for c in covers {
+        if c.face > 0 && numbers.get_cloned(c.face) is .None {
+            last += 1
+            numbers.insert(c.face, last)
+        }
+        if !e.covers.any({ o => (o.face > 0) == (c.face > 0) && same_hidden(o, c) }) { let _ = insert(mut e.covers, reel.Cover { face: numbers.get_cloned(c.face).unwrap_or(0), ..c }) { x => x.at } }
+    }
     e.part()
+}
+
+/// Hides the same at the same time. Behind another recording its times are sums, which are rounded.
+priv fn same_hidden(a: reel.Cover, b: reel.Cover) -> bool {
+    a.kind == b.kind && a.found == b.found && (a.at.a - b.at.a).abs() < 0.002 && (a.at.b - b.at.b).abs() < 0.002
+        && (a.x - b.x).abs() < 1e-4 && (a.y - b.y).abs() < 1e-4 && (a.w - b.w).abs() < 1e-4 && (a.h - b.h).abs() < 1e-4
 }
 
 pub fn Edit.remove_cover(mut e: reel.Edit, i: u64) { let _ = e.covers.try_remove(i) }

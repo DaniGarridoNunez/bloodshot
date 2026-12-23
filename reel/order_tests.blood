@@ -120,3 +120,39 @@ test "captions go where their words go" {
     assert reel.keep_words(mut e, take_of(60.0), words, 4, 4)
     assert e == was
 }
+
+test "each picture that was hidden stays hidden, whatever is cut, sped up, turned round, cropped and joined" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let take = take_of(20.0)
+    let events = work_events(20.0, mut r)
+    let secrets: Vec<reel.Cover> = []
+    for i in 0..8 {
+        let a = r.unit() * 19.0
+        secrets.push(reel.Cover { at: span(a, std.f64.min(a + 0.1 + r.unit() * 4.0, 20.0)), kind: .Blur, x: 0.1 * i.to_f32(), y: 0.1, w: 0.05, h: 0.1, found: true, face: i.to_u32() + 1 })
+    }
+    let e = reel.Edit.fresh(take, events)
+    e.add_covers(secrets)
+    for _ in 0..30 {
+        let (i, s) = (r.below(e.clips.len()), r.unit() * 20.0)
+        match r.below(7) {
+            0 | 1 => { let _ = e.split(r.unit() * e.duration()) }
+            2 => { if e.clips.len() > 1 { e.remove_clip(i) } }
+            3 => e.trim(take, i, if r.below(2) == 0 { .Start } else { .End }, s)
+            4 => e.set_speed(i, r.unit() * 17.0)
+            5 => e.recrop(take, events, reel.Crop.between(take, r.unit_f32(), r.unit_f32(), r.unit_f32(), r.unit_f32()))
+            _ => e.move_clip(i, r.below(e.clips.len()))
+        }
+    }
+    // Which recording it is comes first when it is asked for behind another one, which was cropped.
+    let all = reel.join(take, events, e, take, events, e)
+    let next = take.next_at()
+    for (edit, whole) in [(e, take), (all.edit, all.take)] {
+        for f in reel.bake(whole, [], edit, 60) {
+            let own = if f.src > 20.0 { f.src - next } else { f.src }
+            for c in secrets {
+                if own < c.at.a || own > c.at.b { continue }
+                assert edit.covers.any { o => o.at.a <= f.src + 1e-6 && o.at.b >= f.src - 1e-6 && (o.x - c.x).abs() < 1e-5 && (o.w - c.w).abs() < 1e-5 && o.y <= c.y + 1e-5 && o.y + o.h >= c.y + c.h - 1e-5 }
+            }
+        }
+    }
+}

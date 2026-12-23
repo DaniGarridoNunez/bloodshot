@@ -125,7 +125,8 @@ static unsigned char plain(unichar c) {
         look->first += more;
         for (size_t i = 0; i < faces.length / sizeof *f; i++) {
             float middle = f[i].y + f[i].h / 2;
-            if (middle < look->top || middle > look->bottom) continue;
+            // Where one went may be told with the rows that it left or with those that it came to.
+            if (f[i].from != WENT && (middle < look->top || middle > look->bottom)) continue;
             [rows replaceBytesInRange:NSMakeRange((look->first + look->n) * sizeof *f, 0) withBytes:&f[i] length:sizeof *f];
             look->n++, more++;
         }

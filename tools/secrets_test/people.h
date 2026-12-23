@@ -1,5 +1,5 @@
 // The second film: people on the screen. A chat with profile pictures of 24, 40 and 64 points, a video call, a
-// photo that is dragged, and a page without anybody. Nobody in it is real. They are the drawn person of the
+// photo that is dragged, and a page without anybody. In the third one somebody in a call turns away. Nobody in it is real. They are the drawn person of the
 // stand-in camera, in other light and with other skin.
 #import <CoreImage/CoreImage.h>
 #import "person.h"
@@ -49,7 +49,7 @@ static void profile(int who, double x, double y, double side) {
 static void initials(NSString *s, double x, double y, double side, double size) {
     [[NSColor colorWithRed:0.35 green:0.42 blue:0.75 alpha:1] set];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x, y, side, side)] fill];
-    NSDictionary *look = @{ NSFontAttributeName: [NSFont systemFontOfSize:size weight:NSFontWeightMedium], NSForegroundColorAttributeName: grey(1) };
+    NSDictionary *look = @{ NSFontAttributeName: font(size, NSFontWeightMedium, false), NSForegroundColorAttributeName: grey(1) };
     NSSize t = [s sizeWithAttributes:look];
     [s drawAtPoint:NSMakePoint(x + (side - t.width) / 2, y + (side - t.height) / 2) withAttributes:look];
 }
@@ -111,9 +111,9 @@ static void call(double t, NSDictionary *light) {
 }
 
 static void people(double t, NSDictionary *mono, NSDictionary *sans) {
-    NSDictionary *bold = @{ NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: grey(0.1) };
+    NSDictionary *bold = @{ NSFontAttributeName: font(13, NSFontWeightSemibold, false), NSForegroundColorAttributeName: grey(0.1) };
     if (t < 6) chat(t, sans, bold);
-    else if (t < 9.5) call(t - 6, @{ NSFontAttributeName: [NSFont systemFontOfSize:13], NSForegroundColorAttributeName: grey(1) });
+    else if (t < 9.5) call(t - 6, @{ NSFontAttributeName: font(13, NSFontWeightRegular, false), NSForegroundColorAttributeName: grey(1) });
     else {
         box(0, 0, W, H, grey(0.93));
         for (int i = 0; i < 30; i++) line(@"The quick brown fox jumps over the lazy dog, again and again, and nobody minds.", nil, 80 + i % 3 * 30, 60 + i * 34, sans);
@@ -133,4 +133,25 @@ static void people(double t, NSDictionary *mono, NSDictionary *sans) {
             [[[NSGradient alloc] initWithStartingColor:[NSColor colorWithRed:0.95 green:0.7 blue:0.5 alpha:1] endingColor:[NSColor colorWithRed:0.5 green:0.3 blue:0.6 alpha:1]] drawInRect:NSMakeRect(1200, 780, 400, 240) angle:60];
         }
     }
+}
+
+// One person in a call beside a page that goes on. They look away from second 1.5 to 6 and from 7 on. Their window is
+// dragged from 8 to 8.6 and closes at 10.5, before a colourful desktop.
+static void turning(double t, NSDictionary *sans) {
+    static const CGRect whole = { { 0, 0 }, { 1920, 1080 } };
+    static CGImageRef live;
+    [[[NSGradient alloc] initWithStartingColor:[NSColor colorWithRed:0.95 green:0.7 blue:0.5 alpha:1] endingColor:[NSColor colorWithRed:0.3 green:0.3 blue:0.7 alpha:1]] drawInRect:NSMakeRect(0, 0, W, H) angle:60];
+    if (t < 10.5) {
+        CGRect r = CGRectMake(120 + 260 * along(t, 8, 8.6), 120 + 300 * along(t, 8, 8.6), 800, 450);
+        if (frame % 2 == 0) CGImageRelease(live), live = filmed(1, 60 + (int64_t)(t * PERSON_FPS), whole);
+        person(live, whole, 0, r, false);
+        double k = r.size.width / whole.size.width;
+        if ((t > 1.5 && t < 6) || t > 7) for (int i = 0; i < 12; i++) {
+            // The back of a head, with hair that moves a little.
+            [[NSColor colorWithRed:0.24 + 0.02 * (i % 3) green:0.15 + 0.01 * (i % 4) blue:0.1 alpha:1] set];
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(r.origin.x + (790 + i * 14 + 6 * sin(t * 3 + i)) * k, r.origin.y + (320 + i * 6) * k, (370 - i * 28) * k, (440 - i * 20) * k)] fill];
+        }
+    }
+    box(1240, 100, 420, 900, grey(1));
+    for (int i = 0; i < 30; i++) line([NSString stringWithFormat:@"Line %d of what is said", i + (int)(t * 3)], nil, 1260, 120 + i * 28, sans);
 }

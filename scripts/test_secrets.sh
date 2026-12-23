@@ -1,8 +1,8 @@
 #!/bin/sh
 # Checks finding secrets and faces from pixels to covers. Draws recordings of a screen, from a display with two
 # pixels to a point and from one with one. In the first film made-up keys, addresses and passwords are typed,
-# scrolled, flicked past and dragged, in the second one drawn people are in a chat, a call and a photo. Then it
-# searches them and looks at every picture.
+# scrolled, flicked past and dragged, in the second one drawn people are in a chat, a call and a photo, and in the
+# third one somebody in a call looks away for seconds. Then it searches them and looks at every picture.
 #   scripts/test_secrets.sh
 #   scripts/test_secrets.sh <folder.vial> <seconds>   prints what to cover in a real recording
 set -eu
@@ -25,7 +25,7 @@ wait $all
 check() {
     folder="$work/$1$2"
     mkdir "$folder"
-    "$work/screen" "$folder" $2 $1
+    "$work/screen" "$folder" $2 $1 $3
     build/secrets "$folder" $3 > "$folder/covers.txt"
     python3 - "$folder" $1 $2 $3 <<'P'
 import sys
@@ -54,6 +54,12 @@ if film == "secrets":
     check(max(still) < 0.04, f"covers hide at most {max(still):.1%} of the picture while nothing moves")
     check(share(13.5) == 0, "the page without secrets has no cover")
     check(len(covers) < 50 and faces == {0}, f"{len(covers)} covers for {SECONDS} seconds, none for a face")
+elif film == "turns":
+    check(len(seen) > 600 and not bare, shown)
+    wide = max(share(t) for t in (1, 4, 6.5, 7.5, 9.5))
+    check(wide < 0.12, f"covers hide at most {wide:.1%} of the picture around one head")
+    check(share(11.3) == 0, "no cover is left where the window closed")
+    check(len(covers) < 20 and len(faces) == 1, f"{len(covers)} covers for {len(faces)} face in {SECONDS} seconds")
 else:
     # Vision overlooks some faces of 24 pixels.
     check(len(seen) > 11000 and len(bare) < len(seen) * (0.001 if scale == "2" else 0.02), shown)
@@ -65,7 +71,7 @@ sys.exit(bad > 0)
 P
 }
 # Two at a time: the larger film of one kind beside the smaller one of the other.
-( bad=0; check secrets 2 15 || bad=1; check faces 1 13 || bad=1; exit $bad ) > "$work/one.txt" 2>&1 & one=$!
+( bad=0; check secrets 2 15 || bad=1; check faces 1 13 || bad=1; check turns 1 12 || bad=1; exit $bad ) > "$work/one.txt" 2>&1 & one=$!
 ( bad=0; check faces 2 13 || bad=1; check secrets 1 15 || bad=1; exit $bad ) > "$work/two.txt" 2>&1 & two=$!
 bad=0
 wait $one || bad=1

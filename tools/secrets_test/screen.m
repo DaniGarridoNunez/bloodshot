@@ -1,7 +1,7 @@
 // Draws a recording of a screen with secrets on it: typed, scrolled past, in a field, in a window that is
 // dragged. All of them are made up. Beside it goes `truth.txt`: picture, x0, y0, x1, y1 for each part of a
-// secret that can be seen, 0..1 of the picture. With `faces` it draws people and notes where their faces are.
-//   screen <folder.vial> <pixels per point> <secrets or faces>
+// secret that can be seen, 0..1 of the picture. With `faces` and `turns` it draws people and notes where their faces are.
+//   screen <folder.vial> <pixels per point> <secrets, faces or turns> <seconds>
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 
@@ -12,6 +12,14 @@ static int frame;
 static CGRect view; // What scrolls ends here.
 
 static NSColor *grey(double w) { return [NSColor colorWithWhite:w alpha:1]; }
+
+// Once in some ten thousand times macOS has no font, and has it when it is asked again.
+static NSFont *font(double size, NSFontWeight weight, bool mono) {
+    NSFont *f = nil;
+    while (!f) f = mono ? [NSFont monospacedSystemFontOfSize:size weight:weight] : [NSFont systemFontOfSize:size weight:weight];
+    return f;
+}
+
 static void box(double x, double y, double w, double h, NSColor *c) { [c set]; NSRectFill(NSMakeRect(x, y, w, h)); }
 
 static void note(CGRect at) {
@@ -61,11 +69,12 @@ static void code(double up, NSDictionary *mono, NSString *typed) {
 
 #include "people.h"
 
-static void picture(double t, bool faces) {
-    NSDictionary *mono = @{ NSFontAttributeName: [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular], NSForegroundColorAttributeName: grey(0.85) };
-    NSDictionary *sans = @{ NSFontAttributeName: [NSFont systemFontOfSize:13], NSForegroundColorAttributeName: grey(0.1) };
+static void picture(double t, char film) {
+    NSDictionary *mono = @{ NSFontAttributeName: font(12, NSFontWeightRegular, true), NSForegroundColorAttributeName: grey(0.85) };
+    NSDictionary *sans = @{ NSFontAttributeName: font(13, NSFontWeightRegular, false), NSForegroundColorAttributeName: grey(0.1) };
     view = CGRectMake(0, 24, W, H - 24);
-    if (faces) people(t, mono, sans);
+    if (film == 'f') people(t, mono, sans);
+    else if (film == 't') turning(t, sans);
     else if (t < 8.5) {
         NSString *typed = [key substringToIndex:(NSUInteger)(key.length * along(t, 1, 3.5))];
         // Reads down the file, waits, and flicks back up.
@@ -94,8 +103,7 @@ static void picture(double t, bool faces) {
 int main(int n, char **argv) { @autoreleasepool {
     NSString *folder = @(argv[1]);
     double scale = atof(argv[2]);
-    bool faces = !strcmp(argv[3], "faces");
-    int seconds = faces ? 13 : 15;
+    int seconds = atoi(argv[4]);
     int w = W * scale, h = (int)(H * scale) / 2 * 2;
     truth = fopen([folder stringByAppendingPathComponent:@"truth.txt"].fileSystemRepresentation, "w");
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:@"screen.mov"]] fileType:AVFileTypeQuickTimeMovie error:NULL];
@@ -117,7 +125,7 @@ int main(int n, char **argv) { @autoreleasepool {
         CGContextTranslateCTM(c, 0, h);
         CGContextScaleCTM(c, scale, -scale);
         NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:c flipped:YES];
-        picture(frame / (double)FPS, faces);
+        picture(frame / (double)FPS, *argv[3]);
         CGContextRelease(c);
         CVPixelBufferUnlockBaseAddress(p, 0);
         [to appendPixelBuffer:p withPresentationTime:CMTimeMake(frame, FPS)];
