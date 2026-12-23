@@ -76,8 +76,8 @@ at 4x does not make the zoom four times as fast. Pointer smoothing is done in so
 
 - Zoom level eases in log space, so 1x to 2x feels like 2x to 4x.
 - While following, the view holds still until the pointer leaves the middle 40 percent of it.
-- The view never shows anything outside the canvas. Magnified and at rest it shows only the picture, or
-  has it in the middle when the picture is smaller than the view.
+- The view never shows anything outside the canvas. Magnified and at rest it shows only the picture and
+  its bezel, or has them in the middle when they are smaller than the view.
 - Side by side the view is less than 1x, which makes the picture smaller and moves it over. The
   backdrop stays as it is.
 - When a cut skips content the view snaps to where it was going. The cut hides it.

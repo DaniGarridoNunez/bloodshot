@@ -483,6 +483,15 @@ test "the camera steps beside a phone, on the side it was on, and stays put wher
     assert e.camera == before
 }
 
+test "a zoom on the top of a phone shows its bezel whole" {
+    let take = reel.Take { w: 1206, h: 2622, scale: 3.0, source: .Phone, ..take_of(6.0) }
+    let e = reel.Edit.fresh(take, [])
+    e.zooms = [reel.Zoom { at: span(1.0, 6.0), level: 2.6, focus: .At { x: 0.2, y: 0.02 } }]
+    let f = reel.bake(take, [], e, 60)[300]
+    let s = reel.style(take, e)
+    assert (f.cy - 0.5 / f.zoom - (s.card.to_array()[1] - s.bezel)).abs() < 1e-5 && (f.cx - 0.5).abs() < 1e-5
+}
+
 test "a scene fills the canvas with the camera, or hides it, without a jump" {
     let take = filmed(20.0)
     let e = reel.Edit.fresh(take, [])

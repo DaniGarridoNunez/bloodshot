@@ -29,6 +29,13 @@ priv fn card_of(take: reel.Take, look: reel.Look) -> Rect {
     Rect { x: (1.0 - w) / 2.0, y: (1.0 - h) / 2.0, w, h }
 }
 
+/// The picture with its bezel around it.
+priv fn body_of(take: reel.Take, look: reel.Look) -> Rect {
+    let (card, wide) = (card_of(take, look), reel.aspect(take, look).to_f64())
+    let bezel = bezel_of(take, look).to_f64() * card.h
+    Rect { x: card.x - bezel / wide, y: card.y - bezel, w: card.w + 2.0 * bezel / wide, h: card.h + 2.0 * bezel }
+}
+
 /// One recorded point as a share of canvas height.
 priv fn point_of(take: reel.Take, look: reel.Look) -> f32 { card_of(take, look).h.to_f32() * take.scale / take.h.to_f32() }
 
