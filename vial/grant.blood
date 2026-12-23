@@ -189,6 +189,8 @@ priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs {
     d.looks = kept.looks.clone()
     d.prose.language = kept.language.clone()
     d.voice.mic = kept.deck.mic.clone()
+    // An edit that starts over knows of none of the voices that lie there.
+    d.voice.count = std.num.max<u32>(d.voice.count, vial.last_voice(d.dir))
     try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
     d.catch_up()
     title(mut d)

@@ -65,6 +65,11 @@ static float evened(Wave *w) {
 
 NSString *over_folder(void) { return opening.folder; }
 void forget_over(uint32_t n) { [known removeObjectForKey:@(n)]; }
+double sound_seconds(NSURL *file) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @YES }];
+    AVAssetTrack *track = heard(asset).firstObject;
+    return track ? CMTimeGetSeconds(CMTimeRangeGetEnd(track.timeRange)) : 0;
+}
 void forget_overs(void) {
     known = nil;
     forget_speech();
@@ -108,7 +113,9 @@ void make_room(Plan *plan, int which, float volume, NSData *dips, AVMutableAudio
     size_t cuts = dips.length / sizeof *dip;
     NSData *words = which == TRACK_SYSTEM ? talk(over_words(plan)) : nil;
     NSMutableData *blocks = [NSMutableData data], *bends = [NSMutableData data];
-    if (which == TRACK_MIC) each_over(plan, ^(Spoke *s, Over o) { [blocks appendBytes:&(Spell) { o.at, o.at + o.length } length:sizeof(Spell)]; });
+    // As long as the edit says, also where the file is shorter or gone: nobody wanted to hear this.
+    const Over *overs = plan->overs.bytes;
+    for (size_t i = 0; which == TRACK_MIC && i < plan->overs.length / sizeof *overs; i++) [blocks appendBytes:&(Spell) { overs[i].at, overs[i].at + overs[i].length } length:sizeof(Spell)];
     const Spell *block = blocks.bytes;
     size_t n = blocks.length / sizeof *block;
     double end = plan.duration;
@@ -140,6 +147,7 @@ void make_room(Plan *plan, int which, float volume, NSData *dips, AVMutableAudio
 }
 
 bool lay_overs(Plan *plan, AVMutableComposition *out, NSMutableArray *inputs, NSError **error) {
+    if (!laid_overs(plan).count) return true;
     // They never overlap, so one track holds them all.
     AVMutableCompositionTrack *track = [out addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
     AVMutableAudioMixInputParameters *input = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];

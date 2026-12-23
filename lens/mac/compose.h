@@ -329,6 +329,7 @@ NSData *over_words(Plan *plan);
 void make_room(Plan *plan, int track, float volume, NSData *dips, AVMutableAudioMixInputParameters *input);
 bool lay_overs(Plan *plan, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
 NSString *over_folder(void);
+double sound_seconds(NSURL *file);
 void forget_over(uint32_t n);
 void forget_overs(void);
 

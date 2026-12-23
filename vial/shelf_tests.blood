@@ -123,6 +123,24 @@ test "songs and voices that were tried and not kept are gone once the recording 
     }
 }
 
+test "the next voice gets a number of its own, also when the edit that has the others cannot be read" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let p = sample()
+        std.sys.Fs.make_dir_all(p.dir)?
+        vial.save(p)?
+        let s = vial.App { deck: vial.deck.Deck.new(vial.deck.Prefs {}) }
+        edit(mut s, vial.load(p.dir)?, vial.Settings {})
+        assert s.desk[0].voice.count == 0
+        for f in ["over-2.m4a", "over-11.m4a", "music-12.m4a", "over-what.m4a"] { std.sys.Fs.write_atomic("${p.dir}/$f", "x")? }
+        std.sys.Fs.write_atomic("${p.dir}/edit.json", "{ not json")?
+        edit(mut s, vial.load(p.dir)?, vial.Settings {})
+        assert s.desk[0].edit.overs.is_empty() && s.desk[0].voice.count == 11
+        // They wait for the edit that lies beside the new one.
+        vial.sweep(p.dir)
+        assert std.sys.Fs.exists("${p.dir}/over-11.m4a")?
+    }
+}
+
 test "a folder without a take is refused" {
     provide { std.sys.MemFs() } {
         std.sys.Fs.make_dir_all("/r/empty.vial")?

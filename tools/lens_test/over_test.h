@@ -2,6 +2,7 @@
 // whole second of the host clock, so it is known to which picture every beep belongs.
 
 enum { CAPTURING = 2 }; // `ROLLING` of the other half.
+void set_fakes(NSString *words);
 
 static bool said_so(uint32_t phase) { Spoken s; lens_spoken(&s); return s.phase == phase; }
 static void lay_over(Over o) { lens_overs(&o, 1); }
@@ -26,7 +27,7 @@ static double speak_over(uint32_t n, double at, double end, double seconds, Spok
         return !p.playing;
     });
     double played = clock_now() - before;
-    lens_hush();
+    if (played < end - at) lens_hush();
     spin(3, ^bool { return said_so(DONE) || said_so(FAILED); });
     lens_spoken(out);
     lens_mic_close();
@@ -107,6 +108,18 @@ static void spoken_over(void) {
     check(mic[353] < -60 && mic[553] < -60 && fabs(change(mic, mic_was, 1.5)) < 0.2 && fabs(change(mic, mic_was, 7.5)) < 0.2, @"the microphone is at %.0f dB under it, and %.1f dB louder after it", fmax(mic[353], mic[553]), change(mic, mic_was, 7.5));
     free(mac), free(mic), free(was), free(mic_was);
 
+    // The edit may say more than there is, because of a crash. What the voice took the place of does not come back.
+    lay_over((Over) { .at = 2, .from = 0, .length = 6.5, .level = 1, .n = 1 });
+    export_to(in_folder(@"short.mov"), exact(), &j);
+    mic = tone_in(in_folder(@"short.mov"), 440, &m), mic_was = tone_in(in_folder(@"before.mov"), 440, &m);
+    check(mic[753] < -60 && mic_was[753] > -30 && fabs(change(mic, mic_was, 9.5)) < 0.2, @"where a voice of 6.5 s has only 4.5 the microphone is at %.0f dB, not at %.0f", mic[753], mic_was[753]);
+    free(mic);
+    lay_over((Over) { .at = 2, .from = 4.6, .length = 1.8, .level = 1, .n = 1 });
+    export_to(in_folder(@"none.mov"), exact(), &j);
+    mic = tone_in(in_folder(@"none.mov"), 440, &m);
+    check(j.phase == DONE && mic[353] < -60, @"and where it has nothing at %.0f dB", mic[353]);
+    free(mic), free(mic_was);
+
     lens_overs(NULL, 0);
     export_to(in_folder(@"after.mov"), exact(), &j);
     // Two exports of one thing differ in some samples too: of 13, eleven by 0.00063. The decoder of the Mac does that.
@@ -114,6 +127,56 @@ static void spoken_over(void) {
     float off_by = then.length == now.length ? 0 : 1;
     for (size_t i = 0; i < then.length / 4 && off_by < 1; i++) off_by = fmaxf(off_by, fabsf(((const float *)then.bytes)[i] - ((const float *)now.bytes)[i]));
     check(off_by < 0.001f, @"without it all is as it was, %.5f apart at most", off_by);
+}
+
+// Whatever happens to its file, nobody is told that a voice is there when it is not.
+static void over_troubled(void) {
+    Cut whole = { 0, 12, 1 };
+    lay(&whole, 1, 30, 0, NULL);
+    lens_cut(&whole, 1, 1, 1);
+    Spoken said;
+    NSData *other = [@"somebody's voice" dataUsingEncoding:NSUTF8StringEncoding];
+    [other writeToFile:said_as(20) atomically:NO];
+    lens_speak(20, 2, 6);
+    spin(3, ^bool { return said_so(FAILED); });
+    lens_spoken(&said);
+    check(said.phase == FAILED && said.seconds == 0 && [[NSData dataWithContentsOfFile:said_as(20)] isEqual:other], @"a voice is never written over: “%@”", last_error());
+
+    lens_mic_open(bytes(@"fake:mic"), 8);
+    spin(5, ^bool { return lens_state(2) == 2; });
+    lens_speak(21, 2, 6);
+    spin(1.5, NULL);
+    [NSFileManager.defaultManager removeItemAtPath:said_as(21) error:NULL];
+    lens_hush();
+    spin(3, ^bool { return said_so(DONE) || said_so(FAILED); });
+    lens_spoken(&said);
+    check(said.phase == FAILED && said.seconds == 0, @"one that cannot be read when it is over has %.1f s: “%@”", said.seconds, last_error());
+    lens_mic_close();
+
+    set_fakes(@"1 busy=2-4");
+    double begun = speak_over(22, 2, 7, 9, &said);
+    NSArray *beeps = onsets(said_as(22), 0.05);
+    check(beeps.count == 5 && astray(beeps, begun + 2) < 0.004, @"after two seconds in which the disk took nothing all %zu beeps are there, at most %.1f ms off", (size_t)beeps.count, 1000 * astray(beeps, begun + 2));
+
+    set_fakes(@"1 busy=1-99");
+    lens_mic_open(bytes(@"fake:mic"), 8);
+    spin(5, ^bool { return lens_state(2) == 2; });
+    lens_speak(23, 0, 12);
+    double from = clock_now();
+    spin(14, ^bool { return said_so(FAILED); });
+    double took = clock_now() - from;
+    lens_spoken(&said);
+    double there = sound_of(said_as(23)).length / 4 / 48000.0;
+    check(said.phase == FAILED && took < 11.6 && there > 0.5 && fabs(said.seconds - there) < 0.1, @"a disk that takes nothing any more is given up after %.1f s, and the %.1f s it has are told as %.1f: “%@”", took, there, said.seconds, last_error());
+    lens_mic_close();
+
+    set_fakes(@"1 mute");
+    speak_over(24, 2, 7, 1.5, &said);
+    float wave[100], top = 0;
+    size_t n = lens_over_wave(24, wave, 100);
+    for (size_t i = 0; i < n; i++) top = fmaxf(top, wave[i]);
+    check(n >= 74 && top == 0, @"what a microphone gives that is switched off is %.0f for all its %zu numbers", top, n);
+    set_fakes(@"1");
 }
 
 // Real words over a song: spoken loudly, softly, and softly with sharp consonants.

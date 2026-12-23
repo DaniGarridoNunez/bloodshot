@@ -95,6 +95,26 @@ test "both ends of a voice are trimmed and pulled out again, and what is left st
     assert heard_at(e) == "1:10.0-13.0, 2:13.0-15.0"
 }
 
+test "a trim never changes whose turn it is, and the other end stands still" {
+    // The picture of the second is at output second 13, where the first is still heard.
+    let e = reel.Edit { clips: [clip(0.0, 12.0), clip(19.0, 40.0)], overs: [spoken(1, 10.0, 6.0), spoken(2, 20.0, 3.0)] }
+    assert heard_at(e) == "1:10.0-16.0, 2:16.0-19.0"
+    let _ = e.resize_over(0, .Start, 14.0)
+    let now = [s.at for s in e.voices()]
+    assert e.overs[e.voices()[0].i].n == 1 && same(now[0], 12.999, 16.0) && same(now[1], 16.0, 19.0)
+    // Also where voices wait for each other, one had its picture cut out, or a clip was moved.
+    for (a, b) in [(clip(0.0, 12.0), clip(19.0, 40.0)), (clip(0.0, 9.0), clip(21.0, 40.0)), (clip(19.0, 40.0), clip(0.0, 12.0))] {
+        let whole = reel.Edit { clips: [a, b], overs: [spoken(1, 8.0, 5.0), spoken(2, 10.0, 6.0), spoken(3, 15.0, 2.0), spoken(4, 20.0, 3.0), spoken(5, 21.0, 4.0)] }
+        for i in 0..5 { for k in 0..66 { for edge in [reel.Edge.Start, .End] {
+            let (e, old) = (whole.clone(), whole.voice(i).at)
+            let j = e.resize_over(i, edge, k.to_f64() / 2.0)
+            assert [e.overs[s.i].n for s in e.voices()] == [whole.overs[s.i].n for s in whole.voices()]
+            let new = e.voice(j).at
+            assert e.overs[j].n == whole.overs[i].n && if edge is .Start { close(new.b, old.b) } else { close(new.a, old.a) }
+        } } }
+    }
+}
+
 test "an edit remembers its voices, and one from before there were any is as it was" {
     let e = reel.Edit { clips: [clip(0.0, 30.0)], overs: [spoken(4, 10.0, 6.0), reel.Over { level: 1.5, ..spoken(2, 18.0, 2.0) }] }
     assert reel.Edit.decode(e.encode())? == e && e.next_over() == 5
