@@ -132,6 +132,7 @@ pub enum Choice {
     Bezel(reel.Bezel)
     ShowPointer(bool)
     Click(reel.ClickFx)
+    ClickSound(bool)
     HideIdle(bool)
     /// The shortcuts that were pressed, as keys on the video.
     ShowKeys(bool)
@@ -181,6 +182,7 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
         .Aspect(a) => d.edit.look.aspect = a
         .ShowPointer(on) => d.edit.pointer.show = on
         .Click(fx) => d.edit.pointer.click = fx
+        .ClickSound(on) => d.edit.pointer.sound = on
         .HideIdle(on) => d.edit.pointer.hide_idle = on
         .ShowKeys(on) => {
             d.edit.keys.show = on

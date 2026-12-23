@@ -141,6 +141,8 @@ pub struct Pointer {
     /// 0 is the raw path, 1 the calmest.
     pub smooth: f32 = 0.6
     pub click: reel.ClickFx = .Ripple
+    /// Let a mouse button be heard at each click.
+    pub sound: bool = false
     /// Fade the pointer out while it rests.
     pub hide_idle: bool = true
     /// End with the pointer where it began, for a video that repeats.

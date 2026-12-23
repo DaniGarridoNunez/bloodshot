@@ -178,6 +178,7 @@ priv fn pointer(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         vial.kit.switch(mut v, "idle", "Hide when still", FULL_W, p.hide_idle, .Choose(.HideIdle(!p.hide_idle)))
         vial.kit.heading(mut v, "click", "Clicks")
         choose(mut v, "fx", [seg("circle.slash", "None"), seg("arrow.down.right.and.arrow.up.left", "Press"), seg("dot.radiowaves.left.and.right", "Ripple")], match p.click { .None => 0, .Press => 1, .Ripple => 2 }, [.Click(.None), .Click(.Press), .Click(.Ripple)])
+        vial.kit.switch(mut v, "sound", "Click sound", FULL_W, p.sound, .Choose(.ClickSound(!p.sound)))
     }
     if d.shortcuts.len() > 0 {
         vial.kit.heading(mut v, "keys", "Keyboard")

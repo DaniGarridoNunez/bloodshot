@@ -1700,3 +1700,23 @@ test "a clip can have a speed that has no button" {
         let _ = w.step_with(d, mut sh, ui.OutlineText {}, { d, mut v => vial.desk.draw(d, mut v) })
     }
 }
+
+priv fn heard(mut d: vial.desk.Desk) -> Vec<f64> needs { lens.Host, lens.Fake } {
+    d.tick(1.1)
+    let at: Vec<f64> = []
+    lens.Fake.world({ mut w => at = w.clicks.clone() })
+    at
+}
+
+test "clicks are heard once somebody wants them, and never without the pointer" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        assert heard(mut d).is_empty()
+        send(mut d, .Choose(.ClickSound(true)))
+        assert heard(mut d) == [20.0]
+        send(mut d, .Choose(.ShowPointer(false)))
+        assert heard(mut d).is_empty()
+        send(mut d, .Undo)
+        assert heard(mut d) == [20.0]
+    }
+}

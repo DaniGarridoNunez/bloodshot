@@ -277,6 +277,12 @@ void lens_music(Bytes path, size_t n, float level) {
 
 void lens_song(Job *out) { *out = open_plan->song.job; }
 
+void lens_clicks(const double *at, size_t n) {
+    changed()->clicks = [NSData dataWithBytes:at length:n * sizeof *at];
+    sound_stale = true;
+    if (motion != STILL) rest = now(), begin();
+}
+
 void lens_clean(bool on) {
     if (on == open_plan->clean) return;
     changed()->clean = on;

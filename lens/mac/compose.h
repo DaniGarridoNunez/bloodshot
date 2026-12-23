@@ -246,6 +246,7 @@ typedef struct { double a, b; } Spell;
     bool clean;
     Song *song;              // Nil without one.
     float level;             // Of the song.
+    NSData *clicks;          // Source seconds, rising, of the clicks that are heard.
     Style style;
     Image *image;
     NSData *veils;
@@ -283,6 +284,11 @@ Wave *speaking(Plan *plan, Take *take);
 AVAssetTrack *song_for(Plan *plan, Take *take);
 // Lays it into `out`, and its loudness from the first to the last second into `inputs`.
 bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
+
+// click.m
+
+// Lays the sound of a mouse button where a click is seen.
+bool lay_clicks(Plan *plan, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
 
 // compose.m: the renderer.
 

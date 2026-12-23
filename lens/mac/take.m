@@ -50,6 +50,7 @@
     p->clean = clean;
     p->song = song;
     p->level = level;
+    p->clicks = clicks;
     p->style = style;
     p->image = image;
     p->veils = veils;
@@ -146,6 +147,7 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
         [inputs addObject:input];
     }
     if (song_for(plan, take) && !lay_song(plan, take, out, inputs, error)) return nil;
+    if (plan->clicks.length && !lay_clicks(plan, out, inputs, error)) return nil;
     if (inputs.count == 0) return nil;
     *mix = [AVMutableAudioMix audioMix];
     (*mix).inputParameters = inputs;

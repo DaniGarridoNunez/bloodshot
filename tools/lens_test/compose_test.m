@@ -1608,6 +1608,7 @@ static void unplugged(void) {
 #include "made_test.h"
 #include "join_test.h"
 #include "song_test.h"
+#include "click_test.h"
 
 typedef struct {
     NSString *name;
@@ -1624,7 +1625,7 @@ static const Group groups[] = {
     { @"rest", { gif, trouble } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
-    { @"song", { under_a_voice, over_and_over, no_song } },
+    { @"song", { under_a_voice, over_and_over, no_song, clicks_heard } },
     { @"person", { cut_out, nobody } },
     { @"face", { faces } },
     { @"tone", { looks } },

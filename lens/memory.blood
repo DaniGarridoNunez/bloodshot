@@ -40,6 +40,7 @@ pub struct World {
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `brought` and `song` answer.
     pub song: lens.Job = lens.Job { bytes: 0, phase: DONE, progress: 1.0 }
+    pub clicks: Vec<f64> = []
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
     /// `IDLE` until `search`, which sets it to `WORKING`. At `DONE` it hands over `reading`.
     pub search: u32 = IDLE
@@ -163,6 +164,9 @@ pub layer Host.Memory: Host, Fake {
     }
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.cuts = std.slice.to_vec(cuts) })
+    }
+    fn clicks(at: [f64]) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.clicks = std.slice.to_vec(at) })
     }
     fn clean(on: bool) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("clean $on"); w.cleaned.phase = if on { DONE } else { IDLE } })

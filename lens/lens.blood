@@ -377,6 +377,8 @@ pub service Host {
     fn close()
     /// Which spans play, in order, and the loudness of each track, 1 as recorded.
     fn cut(cuts: [lens.Cut], system: f32, mic: f32)
+    /// The source seconds, rising, at which a mouse button is heard.
+    fn clicks(at: [f64])
     /// Whether the microphone plays as `reel.Sound.clean` says: without the room behind the voice, and as loud
     /// everywhere. The first time makes `voice.m4a` in the take's folder, in the background. Until it is there
     /// the recorded sound plays. An export waits for it, and `wave` follows it.

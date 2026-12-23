@@ -698,6 +698,10 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             lens.Host.cut(cuts, e.sound.system, e.sound.mic)
         }
         if all || e.music != d.sent.music { d.hum(e) }
+        if audible(e) != (!all && audible(d.sent)) {
+            let at: Vec<f64> = if audible(e) { [ev.t for ev in d.events if ev.kind == reel.DOWN] } else { [] }
+            lens.Host.clicks(at)
+        }
         d.sent = move e
         d.sent_any = true
         d.awake = d.now + 1.0
@@ -711,6 +715,9 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
         d.awake = d.now + 1.0
     }
 }
+
+/// Whether clicks are heard. Never without the pointer that makes them.
+priv fn audible(e: reel.Edit) -> bool { e.pointer.show && e.pointer.sound }
 
 fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabelled || d.partly is .Some(_) || d.shown(d.aiming()) != d.sent }
 

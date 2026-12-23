@@ -47,6 +47,7 @@ void lens_brought(Job *out);
 void lens_music(Bytes path, size_t n, float level);
 void lens_song(Job *out);
 void lens_frames(const Frame *frames, size_t n, uint32_t fps);
+void lens_clicks(const double *at, size_t n);
 void lens_clean(bool on);
 void lens_cleaned(Job *out);
 void lens_matte(Job *out);
