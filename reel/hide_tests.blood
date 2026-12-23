@@ -1,5 +1,5 @@
 /// A screen of made-up text, read the way the host reads it: ten times a second while it changes, and only
-/// the rows that changed. Then every picture is checked for a secret that shows.
+/// the rows that changed, in a glance for each stretch of them. Then every picture is checked for a secret that shows.
 namespace reel
 
 /// A line of text at a place, 0..1 of the screen. A character is `WIDE` by `HIGH`. One that begins with `FACE` is a
@@ -11,6 +11,8 @@ priv const HIGH: f32 = 0.02
 priv const SKULL: f32 = 0.04
 priv const FACE: str = "face "
 priv const FPS: f64 = 60.0
+/// Rows that changed this far apart are read one after the other: five bands of 16 pixels on a display with two to a point.
+priv const APART: f32 = 0.036
 
 priv const MAIL: str = "jane.doe@example.com"
 priv const TOKEN: str = "sk-proj-Zk3vQ9xT7bLm2RwYc8HnJ4s"
@@ -59,6 +61,7 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
     let places: Vec<Shown> = []
     let since: Option<f64> = .None
     let last = -1.0
+    let look: u64 = 0
     for f in 0..film.len {
         let t = f.to_f64() / FPS
         let changed = news(film[f], known)
@@ -66,48 +69,54 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
         let quiet = f + 1 == film.len || news(film[f], film[f + 1]).len() == 0
         let .Some(a) = since else { continue }
         if t - last < 0.099 && !quiet { continue }
-        let (top, bottom): (f32, f32) = (2.0, -1.0)
+        let bands: Vec<(f32, f32)> = []
+        changed.sort_by { a, b => a.y.cmp(b.y) }
         for s in changed {
-            top = std.f32.min(top, s.y)
-            bottom = std.f32.max(bottom, s.y + high(s))
+            let n = bands.len()
+            if n > 0 && s.y - bands[n - 1].1 < APART { bands[n - 1].1 = std.f32.max(bands[n - 1].1, s.y + high(s)) } else { bands.push((s.y, s.y + high(s))) }
         }
-        let first = r.rows.len().to_u32()
         let found: Vec<Shown> = []
+        let told: Vec<reel.Row> = []
         for s in film[f] {
-            // Nobody can read half a line.
-            if s.y < 0.0 || s.y + high(s) > 1.0 || s.y + high(s) < top || s.y > bottom { continue }
-            let text = misread(r.glances.len(), s.text)
-            if text == "" { continue }
-            if s.text.starts_with(PHOTO) { continue }
-            if is_face(s) {
-                found.push(s.clone())
-                let then = f
-                while then > 0 && film[then - 1].any({ o => whose(o) == whose(s) && o.x == s.x && o.y == s.y }) { then -= 1 }
-                r.rows.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: (then.to_f64() / FPS * 1000.0).to_u32(), len: 0 })
-                continue
-            }
-            let from = texts.get_cloned(text).unwrap_or(r.text.len().to_u32())
-            if from.to_u64() == r.text.len() {
-                texts.insert(text.clone(), from)
-                for i in 0..text.len {
-                    r.text.push(text.byte(i))
-                    r.ends.push((i + 1).to_f32() / text.len.to_f32())
-                }
-            }
-            r.rows.push(reel.Row { x: s.x, y: s.y, w: WIDE * text.len.to_f32(), h: HIGH, from, len: text.len.to_u32() })
+            if !is_face(s) || s.y < 0.0 || s.y + SKULL > 1.0 || !(bands.any { b => s.y + SKULL >= b.0 && s.y <= b.1 }) || misread(look, s.text) == "" { continue }
+            found.push(s.clone())
+            let then = f
+            while then > 0 && film[then - 1].any({ o => whose(o) == whose(s) && o.x == s.x && o.y == s.y }) { then -= 1 }
+            told.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: (then.to_f64() / FPS * 1000.0).to_u32(), len: 0 })
         }
         // Whom it finds elsewhere is not here.
         let others = [s.clone() for s in film[f] if !found.any({ o => o.text == s.text && o.x == s.x && o.y == s.y })]
         let stay: Vec<Shown> = []
         for p in places {
             let row = reel.Row { x: p.x, y: p.y, w: SKULL, h: SKULL, from: reel.LEFT, len: 0 }
-            if photos_at(p, known) != photos_at(p, film[f]) { r.rows.push(row) }
+            if photos_at(p, known) != photos_at(p, film[f]) { told.push(row) }
             if found.any({ o => (o.x - p.x).abs() < SKULL * 0.6 && (o.y - p.y).abs() < SKULL * 0.6 }) { continue }
-            if photos_at(p, others).is_empty() { r.rows.push(reel.Row { from: reel.BARE, ..row }) } else { stay.push(p.clone()) }
+            if photos_at(p, others).is_empty() { told.push(reel.Row { from: reel.BARE, ..row }) } else { stay.push(p.clone()) }
         }
         places = move stay
         for s in found { places.push(s.clone()) }
-        r.glances.push(reel.Glance { a, t, top, bottom, first, n: r.rows.len().to_u32() - first })
+        for (top, bottom) in bands {
+            let first = r.rows.len().to_u32()
+            for s in film[f] {
+                // Nobody can read half a line.
+                if is_photo(s) || s.y < 0.0 || s.y + HIGH > 1.0 || s.y + HIGH < top || s.y > bottom { continue }
+                let text = misread(look, s.text)
+                if text == "" { continue }
+                let from = texts.get_cloned(text).unwrap_or(r.text.len().to_u32())
+                if from.to_u64() == r.text.len() {
+                    texts.insert(text.clone(), from)
+                    for i in 0..text.len {
+                        r.text.push(text.byte(i))
+                        r.ends.push((i + 1).to_f32() / text.len.to_f32())
+                    }
+                }
+                r.rows.push(reel.Row { x: s.x, y: s.y, w: WIDE * text.len.to_f32(), h: HIGH, from, len: text.len.to_u32() })
+            }
+            // What it says of a place goes with the first.
+            for row in told { if (if row.from < reel.WENT { row.y + SKULL / 2.0 >= top && row.y + SKULL / 2.0 <= bottom } else { top == bands[0].0 }) { r.rows.push(row) } }
+            r.glances.push(reel.Glance { a, t, top, bottom, first, n: r.rows.len().to_u32() - first })
+        }
+        look += 1
         known = film[f].clone()
         since = .None
         last = t
@@ -282,6 +291,18 @@ test "a window that is dragged takes its cover along" {
         [written("a window", 0.1 + d, 0.2 + d), written("password: hunter2!x", 0.1 + d, 0.25 + d), written("another line", 0.1 + d, 0.3 + d)]
     })
     assert leak(covers_for(f), "hunter2!x", f) == -1.0
+}
+
+test "what crosses an empty part of the screen between two looks is covered on its way" {
+    for face in [false, true] {
+        let f = film(4.0, { t => [written(if face { "${FACE}ana" } else { MAIL }, 0.3, 0.7 - 0.2 * moved_by(t, 1.0, 1.08))] })
+        let r = read_all(f, { _, s => s.clone() })
+        // Where it was and where it is now are read one after the other.
+        assert [n for n in 1..r.glances.len() if r.glances[n].t == r.glances[n - 1].t].len() > 0
+        let c = reel.hide_secrets(r, 4.0)
+        assert leak(c, MAIL, f) == -1.0 && seen(c, FACE, f) == -1.0
+        assert !(c.any { c => c.face > 1 })
+    }
 }
 
 test "a line that is misread now and then keeps its cover" {
@@ -543,6 +564,48 @@ test "a face at the same place of two recordings is another one" {
     r.cuts = [3.25]
     let c = reel.hide_secrets(r, 6.0)
     assert seen(c, "${FACE}ben", f) == -1.0 && !(c.any { c => c.face > 2 }) && c.any({ c => c.face == 1 && c.at.b >= 3.25 })
+}
+
+test "nobody in a recording has the number of somebody in the one before, wherever they are in the picture" {
+    // Between the upper and the lower ones nothing changes, so the host tells of them one after the other. All stand
+    // still around the cut, so there is one look right at it and none after.
+    let f = film(6.0, { t =>
+        let (up, down, t) = if t < 3.25 { ("ana", "ben", std.f64.min(t, 2.0)) } else { ("cleo", "dan", 4.0f64) }
+        [talking(up, 0.5, 0.1, t), talking(down, 0.5, 0.7, t)]
+    })
+    let r = read_all(f, { _, s => s.clone() })
+    assert r.glances[0].t == r.glances[1].t
+    // All of them are before the same wall.
+    for row in mut r.rows { if row.len == 0 && row.from < reel.WENT { row.from = 0 } }
+    // A film has its times in steps, so its first picture after a cut can be a hair before it.
+    for cut in [3.25f64, 3.25 + 1.0 / 60000.0] {
+        r.cuts = [cut]
+        let c = reel.hide_secrets(r, 6.0)
+        assert seen(c, FACE, f) == -1.0 && [c.at.a for c in c if c.face > 2].len() == 2
+        c.retain { c => c.face > 2 }
+        assert seen(c, "${FACE}cleo", f) == -1.0 && seen(c, "${FACE}dan", f) == -1.0 && seen(c, "${FACE}ana", f) == 0.0 && seen(c, "${FACE}ben", f) == 0.0
+    }
+}
+
+test "a window that is dragged after a cut does not bring back who was at its place before" {
+    // Ben looks away until his window has moved.
+    let f = film(6.0, { t => [if t < 3.25 { talking("ana", 0.5, 0.4, t) } else if t < 4.5 { talking("ben away", 0.5, 0.4, t) } else { talking("ben", 0.7, 0.6, t) }] })
+    let r = read_all(f, { _, s => if s.starts_with("${FACE}ben away") { "" } else { s.clone() } })
+    r.cuts = [3.25]
+    // The host does not know of the cut. It sees the picture at Ana's last place go.
+    let rows: Vec<reel.Row> = []
+    let moves = (r.glances.find { g => g.t >= 4.5 }).unwrap_or(r.glances[0]).t
+    for g in mut r.glances {
+        let first = rows.len().to_u32()
+        for row in r.rows[g.first.to_u64()..(g.first + g.n).to_u64()] { rows.push(row) }
+        if g.t == moves { rows.push(reel.Row { x: 0.5, y: 0.4, w: 0.7, h: 0.6, from: reel.WENT, len: 0 }) }
+        g.first = first
+        g.n = rows.len().to_u32() - first
+    }
+    r.rows = rows
+    let c = reel.hide_secrets(r, 6.0)
+    c.retain { c => c.face == 1 }
+    assert seen(c, "${FACE}ana", f) == -1.0 && c.all({ c => c.at.b < 3.4 })
 }
 
 test "a face that is found late was there since its picture was" {
