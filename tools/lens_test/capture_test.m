@@ -1104,6 +1104,54 @@ static void load(double w, double h, double seconds) {
     printf("steps between pictures in 1/120 s: 1:%d 2:%d 3:%d 4:%d more:%d\n", steps[1], steps[2], steps[3], steps[4], steps[5]);
 }
 
+// An alert in the process that also asks whether an app may go on seeing the screen. That question comes about once a
+// month, so this one stands in for it.
+static CFUserNotificationRef ask_something(void) {
+    SInt32 error = 0;
+    NSDictionary *words = @{ (id)kCFUserNotificationAlertHeaderKey : @"A test of Bloodshot", (id)kCFUserNotificationAlertMessageKey : @"This goes away by itself." };
+    return CFUserNotificationCreate(NULL, 8, kCFUserNotificationPlainAlertLevel | kCFUserNotificationNoDefaultButtonFlag, &error, (__bridge CFDictionaryRef)words);
+}
+static void take_back(CFUserNotificationRef alert) {
+    CFUserNotificationCancel(alert);
+    CFRelease(alert);
+}
+// Seconds until the host answers something else than `now`, or `limit`.
+static double while_it_says(uint32_t now, double limit) {
+    double t0 = host_now();
+    while (lens_knocked() == now && host_now() - t0 < limit) spin(0.01);
+    return host_now() - t0;
+}
+
+static void test_question(void) {
+    enum { CLEAR, UNSURE, ASKING };
+    printf("a question of macOS\n");
+    check(lens_knocked() == CLEAR, @"nothing is asked before a recording");
+    lens_knock();
+    uint32_t first = lens_knocked();
+    double quiet = while_it_says(UNSURE, 5);
+    check(first == UNSURE && lens_knocked() == CLEAR && quiet < 2.1, @"without a question it is through after %.2f s, before the countdown is", quiet);
+
+    lens_knock();
+    CFUserNotificationRef alert = ask_something();
+    double seen = while_it_says(UNSURE, 5);
+    check(lens_knocked() == ASKING, @"a question is noticed after %.2f s", seen);
+    spin(1);
+    check(lens_knocked() == ASKING, @"and stands there until it is answered");
+    lens_knock();
+    check(lens_knocked() == ASKING, @"also for a countdown that begins meanwhile");
+    take_back(alert);
+    double gone = while_it_says(ASKING, 3);
+    check(lens_knocked() == CLEAR, @"its answer is noticed after %.2f s", gone);
+
+    alert = ask_something();
+    spin(1);
+    lens_knock();
+    double held = while_it_says(UNSURE, 5);
+    check(lens_knocked() == CLEAR && held < 2.1, @"one that stood there before, of whomever, holds up nothing");
+    take_back(alert);
+    spin(0.5);
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -1137,7 +1185,7 @@ int main(int argc, char **argv) {
         static const struct { const char *name; void (*run)(void); } tests[] = {
             {"killed", test_killed}, {"everything", test_everything}, {"move", test_move}, {"area", test_area}, {"still", test_still},
             {"cancel", test_cancel}, {"ends", test_ends}, {"disk", test_full_disk}, {"pointer", test_pointer}, {"keys", test_keys}, {"locked", test_locked}, {"phone", test_phone}, {"tray", test_tray},
-            {"lists", test_lists}, {"states", test_states}, {"bubble", test_bubble}, {"sound", test_sound}, {"busy", test_busy}};
+            {"lists", test_lists}, {"states", test_states}, {"bubble", test_bubble}, {"sound", test_sound}, {"busy", test_busy}, {"question", test_question}};
         const char *only = getenv("ONLY");
         for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
             if (!only || strstr(only, tests[i].name)) tests[i].run();

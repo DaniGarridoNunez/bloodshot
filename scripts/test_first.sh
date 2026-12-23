@@ -1,6 +1,7 @@
 #!/bin/sh
 # The first start of the real app, by somebody who only clicks what stands out: Record, Stop, Export, Export, and the
-# answer of the save panel. Nothing is set before. The file has to be a finished video. Works on a locked Mac.
+# answer of the save panel. Nothing is set before. macOS has a question as soon as they click Record, and the countdown
+# begins anew once it is answered. The file has to be a finished video. Works on a locked Mac.
 #   scripts/test_first.sh [<program>]
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
@@ -16,16 +17,18 @@ printf '0 864 900 move\n1.4 864 900 move\n2.2 558 370 move\n2.4 558 370 down\n2.
 cat > "$work/drive" <<E
 0.8 shot Bar $work/bar.png
 1.0 click Bar 459 28
-8.0 click Bar -48 24
-9.6 shot Desk $work/desk.png
-9.8 click Desk 1300 26
-10.6 shot Desk $work/panel.png
-10.8 click Desk 1269 280
-11.2 target $work/out.mp4
+1.9 shot Bar $work/held.png
+1.9 shot Tip $work/tip.png
+9.2 click Bar -48 24
+10.8 shot Desk $work/desk.png
+11.0 click Desk 1300 26
+11.8 shot Desk $work/panel.png
+12.0 click Desk 1269 280
+12.4 target $work/out.mp4
 E
-HOME=$work BLOODSHOT_FAKE=1 BLOODSHOT_SCREEN=$PWD/build/clock.mov BLOODSHOT_POINTER=$work/pointer BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work BLOODSHOT_FAKE="1 question=1.2-2.2" BLOODSHOT_SCREEN=$PWD/build/clock.mov BLOODSHOT_POINTER=$work/pointer BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
-sleep 11
+sleep 12
 for i in $(seq 40); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
 kill -0 "$pid" 2>/dev/null || echo "FAIL Bloodshot died"
 python3 - "$work" <<'P'
@@ -43,7 +46,7 @@ take, edit = load("take"), load("edit")
 w, h = map(int, asked("v:0", "width,height"))
 length = float(asked("v:0", "duration")[0])
 check(h == 1080 and w > h, f"four clicks and Save make a video of {w}x{h}")
-check(abs(length - take["duration"]) < 0.03 and 3.5 < length < 5.5, f"of all that was recorded, {length:.1f} s")
+check(abs(length - take["duration"]) < 0.03 and 3.5 < length < 5.5, f"of all that was recorded once macOS had its answer, {length:.1f} s")
 check(len(edit["zooms"]) == 1, "with a zoom to the only click")
 def pixel(t, x, y):
     return tuple(subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(t), "-i", f"{work}/out.mp4", "-frames:v", "1", "-vf", f"crop=2:2:iw*{x}:ih*{y},scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]))

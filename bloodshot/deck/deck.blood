@@ -329,6 +329,8 @@ pub struct Deck {
     retry: [f64; 3] = [0.0, 0.0, 0.0]
     /// This recording goes without these, as the person said. By device, like `health`.
     waived: [bool; 3] = [false, false, false]
+    /// `lens.knocked`, while it counts down.
+    asks: u32 = lens.CLEAR
     /// The host still takes a discarded recording apart.
     dropping: bool = false
 
@@ -593,7 +595,8 @@ priv fn go(mut d: bloodshot.deck.Deck) needs { lens.Host } {
             d.prefs.area = .Some(bloodshot.deck.Kept { display: s.id, at: bloodshot.deck.Rect { x: at.x - s.x, y: at.y - s.y, ..at } })
             d.stage = .Count { shot: bloodshot.deck.Shot { source: .Area, id: s.id, at, home: bounds(s) }, since: .None }
         }
-        .Count { shot, .. } => fetch(mut d, shot)
+        // Not before it is known whether macOS has a question.
+        .Count { shot, since } => if since is .None || d.asks == lens.CLEAR { fetch(mut d, shot) } else { d.stage = .Count { shot, since: .Some(d.now - PATIENCE) } }
         .Tape { shot, ask: .Some(ask) } => {
             lens.Host.rec_cancel()
             d.dropping = true
@@ -776,8 +779,18 @@ pub fn Deck.tick(mut d: bloodshot.deck.Deck, now: f64) needs { lens.Host } {
         d.glance = now + 0.5
     }
     match d.stage {
-        .Count { shot, since: .None } => d.stage = .Count { shot, since: .Some(now) }
-        .Count { shot, since: .Some(t) } => if now - t >= 3.0 * STEP && (d.waits_for() is .None || now - t >= PATIENCE) { fetch(mut d, shot) }
+        .Count { shot, since: .None } => {
+            // macOS asks about the screen, and a phone is a camera to it.
+            if shot.source != .Phone { lens.Host.knock() }
+            d.asks = if shot.source == .Phone { lens.CLEAR } else { lens.UNSURE }
+            d.stage = .Count { shot, since: .Some(now) }
+        }
+        .Count { shot, since: .Some(t) } => {
+            if shot.source != .Phone { d.asks = lens.Host.knocked() }
+            // It counts anew once the question is answered. The person was looking elsewhere.
+            if d.asks == lens.ASKING { d.stage = .Count { shot, since: .Some(now) } }
+                else if d.asks == lens.CLEAR && now - t >= 3.0 * STEP && (d.waits_for() is .None || now - t >= PATIENCE) { fetch(mut d, shot) }
+        }
         .Tape { .. } | .Closing(_) => follow(mut d)
         .Opening(_) => watch(mut d)
         _ => {}

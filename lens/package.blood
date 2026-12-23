@@ -10,6 +10,7 @@ Package {
             c_sources: [
                 "mac/around.m"
                 "mac/host.m"
+                "mac/knock.m"
                 "mac/camera.m"
                 "mac/mic.m"
                 "mac/movie.m"

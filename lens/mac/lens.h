@@ -30,6 +30,8 @@ void lens_mic_close(void);
 float lens_mic_level(void);
 uint32_t lens_state(uint32_t what);
 
+void lens_knock(void);
+uint32_t lens_knocked(void);
 void lens_rec_start(const Capture *c, Bytes dir, size_t n);
 void lens_rec_pause(bool on);
 void lens_rec_stop(void);

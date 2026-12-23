@@ -18,6 +18,8 @@ pub struct World {
     pub cam_state: u32 = LIVE
     pub mic_state: u32 = LIVE
     pub level: f32 = 0.0
+    /// What `knocked` answers.
+    pub knocked: u32 = CLEAR
     pub rec: lens.Rec = lens.blank()
     /// What `rec_start` was last asked for.
     pub capture: Option<lens.Capture> = .None
@@ -158,6 +160,10 @@ pub layer Host.Memory: Host, Fake {
     }
     fn mic_level() -> f32 { std.sync.Shared.with_mutex<World, f32>(mac, { mut w => w.level }) }
     fn state(what: u32) -> u32 { std.sync.Shared.with_mutex<World, u32>(mac, { mut w => if what == CAMERA { w.cam_state } else { w.mic_state } }) }
+    fn knock() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("knock") })
+    }
+    fn knocked() -> u32 { std.sync.Shared.with_mutex<World, u32>(mac, { mut w => w.knocked }) }
     fn rec_start(c: lens.Capture, dir: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("rec_start ${c.kind} ${c.id} $dir"); w.capture = .Some(c); w.rec.phase = STARTING; w.rec.elapsed = 0.0 })
     }

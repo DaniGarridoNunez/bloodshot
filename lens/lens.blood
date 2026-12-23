@@ -417,6 +417,11 @@ pub const TRAY_PAUSED: u32 = 2u32
 pub const NOT_YET: i32 = -1
 pub const NO_MORE: i32 = -2
 
+/// What `knocked` answers: macOS has nothing to ask, or was answered. It is not known yet. Its question stands on the screen.
+pub const CLEAR: u32 = 0u32
+pub const UNSURE: u32 = 1u32
+pub const ASKING: u32 = 2u32
+
 /// What `tray_took` answers.
 pub const PICK_NONE: u32 = 0u32
 /// The icon was clicked.
@@ -470,6 +475,12 @@ pub service Host {
     fn mic_level() -> f32
     /// How the open `CAMERA` or `MIC` is doing.
     fn state(what: u32) -> u32
+
+    /// Now and then macOS asks again whether Bloodshot may see the screen, and it asks once a stream of pictures has
+    /// begun. This begins one that nobody sees, so that the question is not in the recording that comes next.
+    fn knock()
+    /// How far that is: `UNSURE` for some seconds at the most, `ASKING` for as long as the question stands there, then `CLEAR`.
+    fn knocked() -> u32
 
     /// Records into the folder `dir`, which exists and is empty: `screen.mov`, `camera.mov`,
     /// `cursor-<n>.png`, `cursors.txt` and `events.part`, the rows of `rec_events` so far. What is

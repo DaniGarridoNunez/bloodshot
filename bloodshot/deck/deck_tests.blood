@@ -126,6 +126,60 @@ test "a second Return skips the countdown and Escape calls it off" {
     }
 }
 
+priv fn macos(answer: u32) needs { lens.Fake } { lens.Fake.world({ mut w => w.knocked = answer }) }
+
+test "a question of macOS holds up the countdown, which begins anew once it is answered" {
+    for source in [reel.Source.Display, .Area] {
+        provide { lens.Host.Memory } {
+            let d = a_deck(Prefs {})
+            macos(lens.UNSURE)
+            if source == .Area { did(mut d, [.Source(.Area), .Go, .Press(0, Spot { x: 100.0, y: 100.0 }), .Haul(Spot { x: 500.0, y: 400.0 }), .Release]) }
+            did(mut d, [.Go])
+            d.tick(2.0)
+            assert calls().contains("knock") && wins(d).contains(.Count)
+            macos(lens.ASKING)
+            d.tick(2.1)
+            // Nothing of Bloodshot lies over the question.
+            assert d.asked() && wins(d) == [.Bar, .Tip]
+            d.tick(30.0)
+            assert d.wishes.len() == 0
+            macos(lens.CLEAR)
+            d.tick(30.1)
+            assert !d.asked() && wins(d).contains(.Count)
+            d.tick(32.0)
+            assert d.wishes.len() == 0
+            d.tick(32.2)
+            assert d.wishes.len() == 1 && d.wishes[0] is .Folder
+        }
+    }
+}
+
+test "who skips the countdown still waits until macOS has nothing to ask, and a phone never does" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        macos(lens.UNSURE)
+        did(mut d, [.Go])
+        d.tick(2.0)
+        did(mut d, [.Go])
+        d.tick(2.1)
+        assert d.stage is .Count { .. } && d.wishes.len() == 0
+        macos(lens.CLEAR)
+        d.tick(2.2)
+        assert d.wishes.len() == 1
+    }
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { source: .Display, phone: 9, phone_name: "Mia's iPhone" })
+        cable(true)
+        macos(lens.ASKING)
+        d.tick(2.0)
+        did(mut d, [.Go])
+        d.tick(2.1)
+        assert !calls().contains("knock") && !d.asked()
+        did(mut d, [.Go])
+        assert d.wishes.len() == 1
+    }
+}
+
 test "a window lights up under the pointer and a click records it" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs { source: .Window })

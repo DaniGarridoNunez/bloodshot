@@ -589,7 +589,7 @@ pub fn Deck.panes(d: bloodshot.deck.Deck) -> Vec<bloodshot.kit.Pane<bloodshot.de
     let choosing = match d.stage {
         .Away => return out
         .Screens(_) | .Windows(_) | .Area(_) => true
-        .Count { shot, .. } => shot.source == .Window || shot.source == .Area
+        .Count { shot, .. } => !d.asked() && (shot.source == .Window || shot.source == .Area)
         _ => false
     }
     // Below the bar, over the menu bar and the Dock.
@@ -603,7 +603,7 @@ pub fn Deck.panes(d: bloodshot.deck.Deck) -> Vec<bloodshot.kit.Pane<bloodshot.de
     if d.rolls() { bar = bloodshot.deck.Rect { x: bar.x + bar.w - std.f32.round(bar.w), w: std.f32.round(bar.w), ..bar } }
     out.push(d.glass(.Bar, bar, bar.h / 2.0, .NonActivating, !(d.stage is .Hidden)))
     if d.stage is .Ready(.Menu { of, .. }) { out.push(d.glass(.Menu, d.menu_rect(of), 16.0, .NoKey, true)) }
-    if d.stage is .Count { shot, .. } {
+    if d.stage is .Count { shot, .. } && !d.asked() {
         out.push(d.glass(.Count, bloodshot.deck.Rect.around(shot.at.clip(shot.home).middle(), DISC, DISC), DISC / 2.0, .NoKey, true))
     }
     if d.tipped() is .Some(t) {

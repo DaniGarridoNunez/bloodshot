@@ -24,7 +24,8 @@ sends nothing anywhere.
 drag Bloodshot into Applications. It needs macOS 26 on Apple silicon. Apple has checked it for malware, so it opens like
 any other app. It never looks for updates by itself. To update, download it again.
 
-macOS asks for screen recording once. It asks for the camera and the microphone when you turn them on.
+macOS asks for screen recording, and now and then whether that is still fine. Bloodshot waits for your answer before it
+counts down, so the question is not in your video. It asks for the camera and the microphone when you turn them on.
 
 Or build it yourself, with Xcode 26 or newer.
 

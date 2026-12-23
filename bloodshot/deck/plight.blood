@@ -45,6 +45,9 @@ fn Deck.waits_for(d: bloodshot.deck.Deck) -> Option<u32> {
     .None
 }
 
+/// A question of macOS stands on the screen and holds up the countdown. What Bloodshot has there would lie over it.
+fn Deck.asked(d: bloodshot.deck.Deck) -> bool { d.stage is .Count { .. } && d.asks == lens.ASKING }
+
 /// Asks the host how the devices are doing, and opens those again that failed.
 fn Deck.feel(mut d: bloodshot.deck.Deck) needs { lens.Host } {
     for what in [lens.CAMERA, lens.MIC] {
@@ -107,6 +110,7 @@ fn Deck.doubt(d: bloodshot.deck.Deck) -> bloodshot.deck.Notice {
 
 /// What the tip over the bar says, at how many points into the bar, and the key for it.
 fn Deck.tipped(d: bloodshot.deck.Deck) -> Option<(f32, str, str)> {
+    if d.asked() { return .Some((d.bar.at(d.now).w / 2.0, "Answer macOS first, then it counts down", "")) }
     if d.hinted() && d.hint is .Some(h) {
         let (say, keys) = d.hint_text(h.part)
         return .Some((d.bar.at(d.now).w + h.x, say, keys))

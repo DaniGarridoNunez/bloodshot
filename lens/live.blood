@@ -22,6 +22,8 @@ pub extern service Mac {
     fn mic_close() = "lens_mic_close"
     fn mic_level() -> f32 = "lens_mic_level"
     fn state(what: u32) -> u32 = "lens_state"
+    fn knock() = "lens_knock"
+    fn knocked() -> u32 = "lens_knocked"
     fn rec_start(c: lens.Capture, dir: [u8]) = "lens_rec_start"
     fn rec_pause(on: bool) = "lens_rec_pause"
     fn rec_stop() = "lens_rec_stop"
@@ -121,6 +123,8 @@ pub layer Host.Live: Host needs { Mac } {
     fn mic_close() { Mac.mic_close() }
     fn mic_level() -> f32 { Mac.mic_level() }
     fn state(what: u32) -> u32 { Mac.state(what) }
+    fn knock() { Mac.knock() }
+    fn knocked() -> u32 { Mac.knocked() }
     fn rec_start(c: lens.Capture, dir: str) { Mac.rec_start(c, dir) }
     fn rec_pause(on: bool) { Mac.rec_pause(on) }
     fn rec_stop() { Mac.rec_stop() }

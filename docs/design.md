@@ -404,6 +404,23 @@ not work is told when it happens, never only at the end:
 
 When the Mac is locked a recording pauses, so the lock screen is in no video. It goes on when it is asked to.
 
+## When macOS asks again
+
+Now and then macOS wants to know whether Bloodshot may go on seeing the screen without its own picker. It asks when a
+stream of pictures starts and lets the stream run meanwhile, so the question was in the first second of the recording.
+
+So a stream that nobody sees starts with the countdown (`lens/mac/knock.m`). 0.1 s later the question stands there if
+there is one, as a window of `UserNotificationCenter`. While it does, the countdown is put away, because it would lie
+over the button to press, and a line above the bar says what it waits for. After the answer it counts from three again.
+Without a question that is known 0.7 s after Record, and nobody notices. Return, which skips the countdown, waits for it.
+
+- A question that was there before is not taken for this one, whoever it is from.
+- When the stream does not start, the countdown goes on after 4 s, and the recording says what is wrong.
+- A phone has no part in this. To macOS it is a camera.
+
+The real question comes about once a month. `scripts/test_capture.sh` puts another alert of the same process in its
+place, and `scripts/test_first.sh` holds up the first recording of the real app.
+
 ## An iPhone or iPad
 
 macOS shows the screen of a device on the cable as a capture device, once a program sets
@@ -783,7 +800,7 @@ the screen could start it with a script and look through its eyes. The test buil
 
 | Variable | Effect |
 | --- | --- |
-| `BLOODSHOT_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `busy=3-6` lets no sound reach the disk in that time, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `BLOODSHOT_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
+| `BLOODSHOT_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `busy=3-6` lets no sound reach the disk in that time, `alone` leaves the real devices out of the lists, `question=3-6` has macOS ask whether Bloodshot may go on for that time, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `BLOODSHOT_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
 | `BLOODSHOT_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `BLOODSHOT_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `BLOODSHOT_CAMERA=<movie>` | Plays that movie over and over as `fake:camera`, from its start when the camera opens. `tools/demo` has one of a person who talks |
