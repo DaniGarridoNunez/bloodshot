@@ -2080,3 +2080,61 @@ test "moving the camera, or pulling at its corner, opens its page as a click doe
         }
     }
 }
+
+/// Everything that asks for the hand or covers what is under it, and is there now.
+priv fn in_hand(d: vial.desk.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    if d.marking is .Some(m) { out.push("$m") }
+    if d.crop.open { out.push("Crop") }
+    if d.pen is .Some(_) { out.push("Pen") }
+    if d.marks is .Some(_) { out.push("Marks") }
+    if d.plus { out.push("Plus") }
+    if d.menu is .Some(_) { out.push("Menu") }
+    if d.keys { out.push("Keys") }
+    if d.ship.open { out.push("Ship") }
+    if d.typing is .Some(_) { out.push("Typing") }
+    out
+}
+
+/// Takes tool `i` as a hand does, and says how `in_hand` calls it.
+priv fn take_up(mut d: vial.desk.Desk, i: u64) -> str needs { lens.Host } {
+    let name: [str; 14] = ["Mark.Blur", "Mark.Light", "Mark.Loupe", "Mark.Text", "Mark.Arrow", "Crop", "Pen", "Marks", "Plus", "Menu", "Menu", "Keys", "Ship", "Typing"]
+    match i {
+        0 => send(mut d, by_key(.Mark(.Blur)))
+        1 => send(mut d, by_key(.Mark(.Light)))
+        2 => send(mut d, by_key(.Mark(.Loupe)))
+        3 => send(mut d, by_key(.Mark(.Text)))
+        4 => send(mut d, by_key(.Mark(.Arrow)))
+        5 => send(mut d, by_key(.Crop(.Toggle)))
+        6 => { if d.marking != .Some(.Text) { send(mut d, by_key(.Mark(.Text))) }; swipe(mut d, (0.4, 0.4), (0.4, 0.4)) }
+        7 => send(mut d, .Marks(true))
+        8 => send(mut d, .Add(.Menu(true)))
+        9 => send(mut d, .Menu(.Some((d.axis.x(12.0), d.lane_y(.Zooms) + 5.0))))
+        10 => send(mut d, .AboutSong(100.0, 100.0))
+        11 => send(mut d, .Keys(true))
+        12 => send(mut d, .Ship(.Open(true)))
+        _ => send(mut d, .TypeOver(.Name, ui.Id.none()))
+    }
+    name[i].clone()
+}
+priv fn by_key(move m: vial.desk.Msg) -> vial.desk.Msg { .Stroke(std.Box.new(move m)) }
+
+test "of all the tools only the one taken last is in hand" {
+    provide { lens.Host.Memory } {
+        let both: Vec<str> = []
+        for a in 0..14u64 {
+            for b in 0..14u64 {
+                let d = desk()
+                let one = take_up(mut d, a)
+                if b == 0 && in_hand(d) != [one.clone()] { both.push("$one alone: ${in_hand(d)}") }
+                let two = take_up(mut d, b)
+                // The key of a tool also puts it away.
+                let now = in_hand(d)
+                // The list of shortcuts lies over a crop, which goes on after it.
+                if a == 5 && b == 11 { assert now == ["Crop", "Keys"]; continue }
+                if now != [two.clone()] && !(now.is_empty() && one == two) { both.push("$a,$b:${now.len()}") }
+            }
+        }
+        assert both.is_empty()
+    }
+}

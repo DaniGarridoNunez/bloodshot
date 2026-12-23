@@ -556,7 +556,7 @@ priv fn Desk.finish(mut d: vial.desk.Desk) needs { lens.Host } {
     d.type_end(true)
     d.put_down()
     // A press that went nowhere yet is no click.
-    if d.grip is .Some(g) { if g.moved || g.held is .Aim { d.release() } else { d.cancel() } }
+    if d.grip is .Some(g) { if g.moved { d.release() } else { d.cancel() } }
     if d.changing { d.keep() }
     if d.crop.open { d.crop_accept() }
 }
@@ -615,15 +615,33 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
     }
 }
 
+/// Whether a marking tool stays in hand through `m`: it marks, looks around for the place, or comes from the host.
+priv fn Msg.marks(m: vial.desk.Msg) -> bool {
+    m is .Stroke(_) | .Mark(_) | .Stage { .. } | .Line { .. } | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Escape | .Caret(_) | .Ship(.Copied(_)) | .Prose(.Read(_) | .Wrote(_))
+}
+
+/// Whether `m` lays something over the window or takes a tool in hand. There is one such thing at a time.
+priv fn Msg.opens(m: vial.desk.Msg) -> bool {
+    m is .Mark(_) | .Marks(true) | .Menu(.Some(_)) | .AboutSong(_, _) | .Add(.Menu(true)) | .Keys(true) | .Ship(.Open(true)) | .TypeOver(_, _) | .Crop(.Toggle)
+}
+
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
-    if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = .None }
+    if d.marking is .Some(_) && m.stays() && !m.marks() { d.marking = .None }
     if d.crop.open && !d.crop_stays(m) { d.crop_accept() }
     if d.pen is .Some(_) {
         // The press that put the words there is let go.
         if m is .Stage { touch: .Up | .Cancel, .. } { return }
         if m.leaves() { d.put_down() }
+    }
+    if m.opens() {
+        d.menu = .None
+        d.plus = false
+        d.keys = false
+        d.ship.open = false
+        if !(m is .TypeOver(.Hidden, _)) { d.marks = .None }
+        d.type_end(true)
     }
     match move m {
         .Stroke(b) => {
