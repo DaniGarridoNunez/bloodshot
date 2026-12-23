@@ -345,7 +345,10 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
   recording or the new one, each whole, and nothing is lost. The name and the path stay.
 - What was made from the first alone (`mask.mov`, `faces.bin`, `voice.m4a`) goes, and is made again when it is
   needed. The words of both are put together when both were written down in one language. Otherwise the old ones stay
-  on show until all of it was written down again.
+  on show until all of it was written down again, and in `words.json` with how far they go, so that the next launch
+  goes on when this one ends too early.
+- A film, a camera or an edit that cannot be read stops it, because a part that is missing or no longer hidden would
+  not be noticed. Once the folders have changed places nothing in Vial deletes the old one but the Trash.
 - The editor can be used meanwhile. It takes the new recording when no hand is on it and nothing plays, and undo
   takes the new part out again.
 - "Record more" goes to the bar as it was for this recording, with a way back. What is recorded there goes to the
