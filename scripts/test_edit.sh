@@ -69,8 +69,11 @@ outside = [(source(t), c) for t, c in read if not cover["a"] - 0.15 < source(t) 
 check(len(inside) > 60 and all(c is None for c in inside), f"nobody can read the clock in the {len(inside)} frames under the cover")
 seen = [(t, c) for t, c in outside if c is not None]
 check(len(seen) > 60 and len(seen) > 0.98 * len(outside), f"it is there in {len(seen)} of the {len(outside)} other frames")
-# The movie of the clock starts over after 8 seconds.
-off = max(abs((c - max((at, x) for at, x in film if at <= t + 0.009)[1] + 4) % 8 - 4) for t, c in seen)
-check(off < 0.018, f"each of them shows its own time, at most {1000 * off:.0f} ms off")
+def due(t):
+    """What the clock says in the last picture recorded by `t`."""
+    return max((at, c) for at, c in film if at <= t)[1]
+# The times are printed to 0.1 ms.
+wrong = [(round(t, 3), c, due(t)) for t, c in seen if c not in (due(max(t - 0.0005, 0)), due(t + 0.0005))]
+check(not wrong, f"each of them shows the very picture of its time {wrong[:5] or ''}")
 sys.exit(bad > 0)
 P
