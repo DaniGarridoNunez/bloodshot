@@ -186,6 +186,19 @@ pub struct Veil {
     pub zero: u32 = 0
 }
 
+/// A long straight line in the recorded picture, such as the side of a window. All in shares of the
+/// whole picture.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Edge {
+    /// How far from the left an upright one is, and how far from the top one that lies.
+    pub at: f32
+    /// Where along the other way it begins and ends.
+    pub from: f32
+    pub to: f32
+    /// 1 or 0.
+    pub upright: u32
+}
+
 /// `Text.kind`.
 pub const TEXT_CAPTION: u32 = 0u32
 /// Each character is drawn as a key of its own.
@@ -201,6 +214,56 @@ pub struct Text {
     pub len: u32
     pub kind: u32
     pub zero: u32 = 0
+}
+
+/// `Callout.kind`.
+/// Words with a thin edge around them, so that they can be read on anything.
+pub const CALL_TEXT: u32 = 0u32
+/// Words on a plate.
+pub const CALL_PLATE: u32 = 1u32
+pub const CALL_ARROW: u32 = 2u32
+
+/// A `reel.Callout` as the host draws it, over the picture and what covers it, and under the camera. It is all
+/// there from `a` to `b`, in source seconds, and comes and goes outside of them.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct Callout {
+    pub a: f64
+    pub b: f64
+    /// The middle of the words, or where an arrow starts, 0..1 inside the picture from its top left.
+    pub x: f32
+    pub y: f32
+    /// What an arrow points at.
+    pub to_x: f32
+    pub to_y: f32
+    /// Of the type, as a share of the picture's height. This is one em.
+    pub size: f32
+    /// Ems that a line may be long. `letters` has to be asked with the same.
+    pub wide: f32
+    /// The words, as in `Text`.
+    pub from: u32
+    pub len: u32
+    pub rgb: u32
+    pub kind: u32
+}
+
+/// How the words of a callout are set. Everything is in ems, and each line stands in the middle.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Block {
+    /// Its plate, which is there for words without one too.
+    pub w: f32
+    pub h: f32
+    /// From one line to the next.
+    pub step: f32
+    /// How many places there are for a caret.
+    pub carets: u32
+}
+
+/// A place for a caret: before byte `at` of the words, on line `row`, `x` ems right of the middle.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Caret {
+    pub at: u32
+    pub row: u32
+    pub x: f32
 }
 
 /// The state of the open take's player.
@@ -377,6 +440,8 @@ pub service Host {
     fn close()
     /// Which spans play, in order, and the loudness of each track, 1 as recorded.
     fn cut(cuts: [lens.Cut], system: f32, mic: f32)
+    /// The source seconds, rising, at which a mouse button is heard.
+    fn clicks(at: [f64])
     /// Whether the microphone plays as `reel.Sound.clean` says: without the room behind the voice, and as loud
     /// everywhere. The first time makes `voice.m4a` in the take's folder, in the background. Until it is there
     /// the recorded sound plays. An export waits for it, and `wave` follows it.
@@ -415,6 +480,11 @@ pub service Host {
     /// The text on the video, sorted by `a`. Two of one kind never show at once: the later one takes
     /// over.
     fn labels(list: [lens.Text], bytes: [u8])
+    /// Words and arrows on the picture. May overlap: later ones lie on top, and words on arrows.
+    fn callouts(list: [lens.Callout], bytes: [u8])
+    /// Sets `words` as `callouts` draws them, on lines of at most `wide` ems. Writes the places for a caret
+    /// in the order of the text, from before its first byte to after its last.
+    fn letters(words: str, wide: f32, mut carets: [lens.Caret]) -> lens.Block
 
     /// Playing past the end stops there.
     fn play(on: bool)
@@ -423,6 +493,13 @@ pub service Host {
     /// The composed picture at `w` by `h` pixels, opaque BGRA, or 0 when nothing changed since the
     /// last call. Valid until the second call after this one.
     fn preview(w: u32, h: u32) -> u64
+    /// The same for the whole recorded picture at the playhead, for choosing a crop: only what is hidden
+    /// by `veils`, which are in shares of it here, and nothing else of the edit. Follows `preview`, which
+    /// has to be asked first.
+    fn whole(w: u32, h: u32, veils: [lens.Veil]) -> u64
+    /// The long straight lines in that picture, the longest first. Returns how many were written: 0 at
+    /// first, because they are looked for in the background.
+    fn edges(mut out: [lens.Edge]) -> u64
 
     /// Starts making `n` pictures spread evenly over the whole take, each `w` by `h` pixels. Most come twice, the
     /// first time from a moment nearby.
@@ -498,8 +575,9 @@ pub fn text(bytes: [u8]) -> str {
 }
 
 /// Covers for all secrets and faces that `search` found, once it is `DONE`. Empty before that. Those for a face have
-/// `reel.Cover.face`. `duration` is that of the take. `reel.Edit.add_covers` puts them into the edit.
-pub fn secrets(duration: f64) -> Vec<reel.Cover> needs { lens.Host } {
+/// `reel.Cover.face`. With a `word` they are for that in place of the secrets.
+/// `reel.Edit.add_covers` puts them into the edit.
+pub fn secrets(take: reel.Take, word: str = "") -> Vec<reel.Cover> needs { lens.Host } {
     let f = lens.Found { phase: IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
     lens.Host.searched(mut f)
     let r = reel.Reading {
@@ -507,7 +585,8 @@ pub fn secrets(duration: f64) -> Vec<reel.Cover> needs { lens.Host } {
         rows: Vec.filled(f.rows.to_u64(), reel.Row { x: 0.0, y: 0.0, w: 0.0, h: 0.0, from: 0, len: 0 })
         text: Vec.filled(f.letters.to_u64(), 0u8)
         ends: Vec.filled(f.letters.to_u64(), 0.0f32)
+        cuts: [p.at.a for p in take.parts if p.at.a > 0.0]
     }
     if f.phase == DONE { lens.Host.search_take(mut r.glances, mut r.rows, mut r.text, mut r.ends) }
-    reel.hide_secrets(r, duration)
+    reel.hide_secrets(r, take.duration, word)
 }

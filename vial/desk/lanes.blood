@@ -48,6 +48,8 @@ pub enum Held {
     Corner { out_x: f32, out_y: f32 }
     /// A cover by its sides, -1 for the first, 1 for the last. By neither it is moved.
     Box { i: u64, x: f32, y: f32 }
+    /// Words or an arrow.
+    Callout { i: u64, by: vial.desk.Hook }
     Picture
 }
 
@@ -64,6 +66,8 @@ pub struct Grip {
     dy: f32 = 0.0
     /// The cover as it was.
     box: Option<reel.Cover> = .None
+    /// The words or the arrow as they were.
+    seat: Option<vial.desk.Seat> = .None
     moved: bool = false
     /// Goes on playing when let go.
     resume: bool = false
@@ -81,7 +85,7 @@ priv const GRAB: f32 = 14.0
 
 /// How many blocks a lane of `e` has.
 pub fn count(e: reel.Edit, lane: vial.desk.Lane) -> u64 {
-    match lane { .Clips => e.clips.len(), .Zooms => e.zooms.len(), .Scenes => e.scenes.len(), .Covers => e.covers.len() }
+    match lane { .Clips => e.clips.len(), .Zooms => e.zooms.len(), .Scenes => e.scenes.len(), .Covers => e.covers.len(), .Callouts => e.callouts.len() }
 }
 
 /// Where a block stands in `e`, in output seconds.
@@ -95,6 +99,7 @@ pub fn span(e: reel.Edit, p: vial.desk.Pick) -> reel.Span {
         .Zooms => e.out_span(e.zooms[p.i].at)
         .Scenes => e.out_span(e.scenes[p.i].at)
         .Covers => e.out_span(e.covers[p.i].at)
+        .Callouts => e.out_span(e.callouts[p.i].at)
     }
 }
 
@@ -119,41 +124,51 @@ fn Desk.sides(d: vial.desk.Desk, p: vial.desk.Pick) -> (f32, f32) {
 ///
 /// Covers may overlap. One that begins later or ends sooner lies higher, so that something of each can be taken.
 /// The selected one comes up for its ends to be free, but not over what lies all inside it.
-fn Desk.layers(d: vial.desk.Desk, lane: vial.desk.Lane) -> Vec<Option<u64>> {
+fn Desk.layers(d: vial.desk.Desk, lane: vial.desk.Lane) -> Vec<Option<vial.desk.Pick>> {
     if !(lane is .Covers) {
         // The clip in the hand lies on the others.
         let held: Option<u64> = if lane is .Clips { d.slide.held.map({ move h => h.0 }) } else { .None }
-        let all: Vec<Option<u64>> = [.Some(i) for i in 0..count(d.edit, lane) if held != .Some(i)]
-        if held is .Some(_) { all.push(held) }
+        let all: Vec<Option<vial.desk.Pick>> = [.Some(vial.desk.Pick { lane, i }) for i in 0..count(d.edit, lane) if held != .Some(i)]
+        if held is .Some(i) { all.push(.Some(vial.desk.Pick { lane, i })) }
         return all
     }
     let folded = d.folded()
-    let all = [i for i in 0..d.edit.covers.len() if !(folded && d.edit.covers[i].found)]
+    let all = [p for p in d.laid() if !(folded && p.lane is .Covers && d.edit.covers[p.i].found)]
     all.sort_by { p, q =>
-        let (x, y) = (d.edit.covers[p].at, d.edit.covers[q].at)
-        if x.a != y.a { x.a.cmp(y.a) } else if x.b != y.b { y.b.cmp(x.b) } else { p.cmp(q) }
+        let (x, y) = (d.taken(p), d.taken(q))
+        if x.a != y.a { x.a.cmp(y.a) } else if x.b != y.b { y.b.cmp(x.b) } else if p.lane != q.lane { if p.lane is .Covers { .Less } else { .Greater } } else { p.i.cmp(q.i) }
     }
-    if d.pick is .Some(p) && p.lane is .Covers {
-        let own = d.edit.covers[p.i].at
-        let inside = [i for i in all if d.edit.covers[i].at.a > own.a && d.edit.covers[i].at.b < own.b]
-        let rest = [i for i in all if i != p.i && !inside.contains(i)]
-        rest.push(p.i)
-        for i in inside { rest.push(i) }
+    if d.pick is .Some(p) && p.lane is .Covers | .Callouts {
+        let own = d.taken(p)
+        let inside = [q for q in all if d.taken(q).a > own.a && d.taken(q).b < own.b]
+        let rest = [q for q in all if q != p && !inside.contains(q)]
+        rest.push(p)
+        for q in inside { rest.push(q) }
         all = move rest
     }
-    if !folded { return [.Some(i) for i in all] }
+    if !folded { return [.Some(p) for p in all] }
     // The bar lies over whatever is longer.
     let (bar, under): (reel.Span, u64) = (d.secret_span(), 0)
-    for k in 0..all.len() { if d.edit.covers[all[k]].at.a <= bar.a && d.edit.covers[all[k]].at.b >= bar.b { under = k + 1 } }
-    let out: Vec<Option<u64>> = [.Some(i) for i in all[0..under]]
+    for k in 0..all.len() { if d.taken(all[k]).a <= bar.a && d.taken(all[k]).b >= bar.b { under = k + 1 } }
+    let out: Vec<Option<vial.desk.Pick>> = [.Some(p) for p in all[0..under]]
     out.push(.None)
-    for i in all[under..] { out.push(.Some(i)) }
+    for p in all[under..] { out.push(.Some(p)) }
     out
 }
+/// All that lies in the lane of the covers: they, words and arrows.
+priv fn Desk.laid(d: vial.desk.Desk) -> Vec<vial.desk.Pick> {
+    let out = [vial.desk.Pick { lane: .Covers, i } for i in 0..d.edit.covers.len()]
+    for i in 0..d.edit.callouts.len() { out.push(vial.desk.Pick { lane: .Callouts, i }) }
+    out
+}
+/// When such a one is there, in seconds of the take.
+priv fn Desk.taken(d: vial.desk.Desk, p: vial.desk.Pick) -> reel.Span { if p.lane is .Covers { d.edit.covers[p.i].at } else { d.edit.callouts[p.i].at } }
+/// It and all that lie under or over it, from end to end.
+fn Desk.pile(d: vial.desk.Desk, p: vial.desk.Pick) -> Vec<vial.desk.Pick> { [q for q in d.laid() if d.taken(q) == d.taken(p)] }
 
 /// The widest part of `a` to `b` on which nothing of `over` lies.
-fn Desk.bare(d: vial.desk.Desk, over: [Option<u64>], a: f32, b: f32) -> (f32, f32) {
-    let ends: Vec<(f32, f32)> = [if o is .Some(i) { d.sides(vial.desk.Pick { lane: .Covers, i }) } else { d.bar() } for o in over]
+fn Desk.bare(d: vial.desk.Desk, over: [Option<vial.desk.Pick>], a: f32, b: f32) -> (f32, f32) {
+    let ends: Vec<(f32, f32)> = [if o is .Some(p) { d.sides(p) } else { d.bar() } for o in over]
     ends.push((b, b))
     ends.sort_by { p, q => p.0.cmp(q.0) }
     let (from, to, edge) = (a, a, a)
@@ -173,20 +188,19 @@ fn Desk.hit(d: vial.desk.Desk, x: f32, y: f32) -> vial.desk.Over {
         let near: vial.desk.Over = .Lane(lane)
         let (n, all) = (count(d.edit, lane), d.layers(lane))
         for back in 0..all.len() {
-            let .Some(i) = all[all.len() - 1 - back] else {
+            let .Some(pick) = all[all.len() - 1 - back] else {
                 let (a, b) = d.bar()
                 if near is .Lane(_) && x >= a && x < b { return .Secrets(d.secret_at(d.axis.t(x))) }
                 continue
             }
-            let pick = vial.desk.Pick { lane, i }
             let .Some((a, b)) = d.ends(pick) else { continue }
             // Half of a narrow block stays free to be moved.
             let grab = std.num.min<f32>(EDGE_IN, (b - a) / 4.0)
             if x >= a && x < b {
                 return .Block { pick, part: if x < a + grab { .Start } else if x >= b - grab { .End } else { .Body } }
             }
-            if x < a && x >= a - if lane is .Clips && i == 0 { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .Start } }
-            if x >= b && x < b + if lane is .Clips && i + 1 == n { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .End } }
+            if x < a && x >= a - if lane is .Clips && pick.i == 0 { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .Start } }
+            if x >= b && x < b + if lane is .Clips && pick.i + 1 == n { GRAB } else { EDGE_OUT } { near = .Block { pick, part: .End } }
         }
         return near
     }
@@ -263,6 +277,7 @@ fn Desk.crowding(d: vial.desk.Desk) -> f32 {
 
 /// The shape of the pointer, which says what it would do.
 pub fn Desk.cursor(d: vial.desk.Desk) -> ui.PointerCursor {
+    if d.crop.open && !d.hover.on { return d.crop_cursor() }
     let part: vial.desk.Part = if d.grip is .Some(g) {
         if g.held is .Block { part, .. } { part } else { .Body }
     } else if d.hover.over is .Block { part, .. } { part } else { .Body }
@@ -270,6 +285,7 @@ pub fn Desk.cursor(d: vial.desk.Desk) -> ui.PointerCursor {
         if x != 0.0 && y == 0.0 { return .ResizeEW }
         if y != 0.0 && x == 0.0 { return .ResizeNS }
     }
+    if d.marking is .Some(.Text) && d.near is .Some(_) || d.pen is .Some(vial.desk.Pen { over: true, .. }) { return .Text }
     if part is .Body { .Default } else { .ResizeEW }
 }
 
@@ -281,7 +297,7 @@ fn Desk.carry(mut d: vial.desk.Desk, pick: vial.desk.Pick, part: vial.desk.Part,
     let was = d.old.clone()
     d.edit = was.clone()
     let side: reel.Edge = if part is .End { .End } else { .Start }
-    let s = if part is .Body { was.to_src(t) } else { was.along(match pick.lane { .Clips => was.clips[pick.i].at, .Zooms => was.zooms[pick.i].at, .Scenes => was.scenes[pick.i].at, .Covers => was.covers[pick.i].at }, t) }
+    let s = if part is .Body { was.to_src(t) } else { was.along(match pick.lane { .Clips => was.clips[pick.i].at, .Zooms => was.zooms[pick.i].at, .Scenes => was.scenes[pick.i].at, .Covers => was.covers[pick.i].at, .Callouts => was.callouts[pick.i].at }, t) }
     // How far a clip whose start is trimmed stands from where the video will have it.
     let gap: f64 = 0.0
     let i = match pick.lane {
@@ -302,6 +318,7 @@ fn Desk.carry(mut d: vial.desk.Desk, pick: vial.desk.Pick, part: vial.desk.Part,
         .Zooms => if part is .Body { d.edit.move_zoom(d.take, pick.i, s) } else { d.edit.resize_zoom(d.take, pick.i, side, s) }
         .Scenes => if part is .Body { d.edit.move_scene(d.take, pick.i, s) } else { d.edit.resize_scene(d.take, pick.i, side, s) }
         .Covers => if part is .Body { d.edit.move_cover(d.take, pick.i, s) } else { d.edit.resize_cover(d.take, pick.i, side, s) }
+        .Callouts => if part is .Body { d.edit.move_callout(d.take, pick.i, s) } else { d.edit.resize_callout(d.take, pick.i, side, s) }
     }
     d.pick = .Some(vial.desk.Pick { lane: pick.lane, i })
     // A neighbour may have stopped the edge before it got there.
@@ -345,7 +362,9 @@ priv fn Desk.magnet(d: vial.desk.Desk, pick: vial.desk.Pick, part: vial.desk.Par
 priv fn Desk.marks(d: vial.desk.Desk, but: vial.desk.Pick) -> Vec<f64> {
     let out = [d.old.to_out(s) for s in d.moments]
     out.push(d.old_at)
-    for lane in d.lanes() {
+    let lanes = d.lanes()
+    lanes.push(.Callouts)
+    for lane in lanes {
         for i in 0..count(d.old, lane) {
             let p = vial.desk.Pick { lane, i }
             if p == but || lane is .Covers && d.old.covers[i].found && d.folded() { continue }
@@ -372,6 +391,7 @@ fn Desk.release(mut d: vial.desk.Desk) needs { lens.Host } {
         .Camera => if !g.moved { d.page = .Camera; d.pick = .None }
         .Picture => if !g.moved { d.play(!g.resume) }
         .Box { i, .. } => if d.marking is .Some(_) && !g.moved { d.plump(i) }
+        .Callout { i, .. } => { d.guides = vial.desk.Guides {}; if d.marking is .Some(_) { d.stretch(i) }; d.like(i) }
         .Aim | .Corner { .. } => {}
     }
     d.marking = .None
@@ -390,6 +410,7 @@ fn Desk.cancel(mut d: vial.desk.Desk) {
     }
     d.grip = .None
     d.snap = .None
+    d.guides = vial.desk.Guides {}
 }
 
 priv fn Desk.click(mut d: vial.desk.Desk, over: vial.desk.Over, x: f32) {
@@ -415,8 +436,8 @@ fn Desk.show(mut d: vial.desk.Desk, pick: vial.desk.Pick, t: f64) {
 fn Desk.glance(mut d: vial.desk.Desk, pick: vial.desk.Pick) {
     let s = vial.desk.span(d.edit, pick)
     let settled = vial.desk.settled(s)
-    if pick.lane is .Covers {
-        if d.best_look(pick.i) is .Some(t) { settled = t }
+    if pick.lane is .Covers | .Callouts {
+        if d.best_look(pick) is .Some(t) { settled = t }
         if d.at >= s.a && d.at < s.b { return }
     }
     if d.at < settled || d.at >= s.b { d.seek(settled) }
@@ -442,7 +463,7 @@ priv fn put_in(mut e: reel.Edit, take: reel.Take, lane: vial.desk.Lane, t: f64) 
     if t < 0.0 || t >= e.duration() { return .None }
     let s = e.to_src(t)
     match lane {
-        .Clips => .None
+        .Clips | .Callouts => .None
         .Zooms => e.add_zoom(take, s)
         .Scenes => e.add_scene(take, s, .Full)
         .Covers => e.add_cover(take, s, .Blur)

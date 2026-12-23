@@ -19,6 +19,7 @@ typedef struct {
     simd_float3x3 to_srgb; // From those primaries, in linear light.
     simd_float2 size;      // Texels.
     simd_float2 chroma;    // Where the first chroma sample sits, in luma texels.
+    simd_float4 part;      // The texels that may be read: the first, and the one after the last. The first is even.
     unsigned planar;       // 1 for luma and chroma planes, 0 for RGB, 2 for linear sRGB with premultiplied alpha.
 } Source;
 
@@ -104,6 +105,24 @@ typedef struct {
     float later;           // Share of the second one.
     float alpha;
 } Sheet;
+
+// Words or an arrow on the picture. Places are on the unzoomed canvas, in output pixels.
+typedef struct {
+    simd_float2 size;      // Of the canvas.
+    simd_float2 was_center; // As in `Pose`.
+    simd_float2 now_center;
+    float was_zoom;
+    float now_zoom;
+    simd_float4 at;        // Middle and half size of all of it with its shadow.
+    simd_float2 curve[3];  // The line of an arrow: its ends, and in the middle what it bends to.
+    simd_float2 barbs[2];  // From its end to here go the two strokes of its head.
+    simd_float4 ink;
+    simd_float4 rim;
+    float tail;            // Half its width at the start,
+    float tip;             // and at the end and in the head.
+    float edge;            // Width of the rim around it.
+    float alpha;
+} Mark;
 
 typedef struct {
     simd_float4 rgb[5];

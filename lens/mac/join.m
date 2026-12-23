@@ -33,7 +33,8 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
     AVAssetReader *reader;
     AVAssetReaderTrackOutput *output;
     double shift, from;
-    bool begun, over, broken;
+    bool begun, over;
+    _Atomic bool broken;       // The encoder says so on a thread of its own.
     // For pictures of another size.
     VTCompressionSessionRef encoder;
     VTPixelTransferSessionRef fit;
@@ -61,7 +62,7 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
     encoded = [NSMutableArray array];
     VTPixelTransferSessionCreate(NULL, &fit);
     VTSessionSetProperty(fit, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_Letterbox);
-    broken |= VTCompressionSessionCreate(NULL, size.width, size.height, kCMVideoCodecType_HEVC, NULL,
+    broken = broken || VTCompressionSessionCreate(NULL, size.width, size.height, kCMVideoCodecType_HEVC, NULL,
         (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange), (id)kCVPixelBufferIOSurfacePropertiesKey: @{} },
         NULL, NULL, NULL, &encoder) != noErr;
     if (broken) return;
@@ -114,7 +115,7 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
     if (CMTIME_IS_VALID(t.decodeTimeStamp)) t.decodeTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t.presentationTimeStamp) - late, SCALE);
     t.duration = kCMTimeInvalid;
     CMSampleBufferRef moved = NULL;
-    broken |= CMSampleBufferCreateCopyWithNewTiming(NULL, s, 1, &t, &moved) != noErr;
+    if (CMSampleBufferCreateCopyWithNewTiming(NULL, s, 1, &t, &moved) != noErr) broken = true;
     CFRelease(s);
     return moved;
 }
@@ -132,17 +133,19 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
         CMSampleBufferRef s = [output copyNextSampleBuffer];
         if (!s) {
             over = true;
-            broken = self.failed || VTCompressionSessionCompleteFrames(encoder, kCMTimeInvalid) != noErr;
+            if (self.failed || VTCompressionSessionCompleteFrames(encoder, kCMTimeInvalid) != noErr) broken = true;
             continue;
         }
         CVPixelBufferRef from_film = CMSampleBufferGetImageBuffer(s), canvas = NULL;
         if (from_film) {
             NSMutableArray *into = encoded;
             CVPixelBufferPoolCreatePixelBuffer(NULL, VTCompressionSessionGetPixelBufferPool(encoder), &canvas);
-            broken = !canvas || VTPixelTransferSessionTransferImage(fit, from_film, canvas) != noErr ||
+            bool refused = !canvas || VTPixelTransferSessionTransferImage(fit, from_film, canvas) != noErr ||
                 VTCompressionSessionEncodeFrameWithOutputHandler(encoder, canvas, [self place:CMSampleBufferGetPresentationTimeStamp(s)], kCMTimeInvalid, NULL, NULL, ^(OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef out) {
-                    if (out) @synchronized (into) { [into addObject:(__bridge id)out]; }
+                    if (status != noErr || !out || !CMSampleBufferDataIsReady(out)) self->broken = true;
+                    else @synchronized (into) { [into addObject:(__bridge id)out]; }
                 }) != noErr;
+            if (refused) broken = true;
             CVPixelBufferRelease(canvas);
         }
         CFRelease(s);
@@ -200,6 +203,7 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
 @interface Joining : NSObject {
 @public
     NSString *first, *second, *into;
+    NSString *room;            // The folder that `into` was made in.
     Join where;
     _Atomic uint32_t phase;
     _Atomic double done, whole; // Seconds of film, dear ones counted more.
@@ -209,7 +213,9 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
 
 @implementation Joining
 
+// Nil when the film is there and cannot be read. Nothing of it may be left out without a word.
 static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
+    if (![NSFileManager.defaultManager fileExistsAtPath:path]) return @[];
     dispatch_semaphore_t loaded = dispatch_semaphore_create(0);
     __block NSArray<AVAssetTrack *> *all;
     // Exact, or a film that was cut short by a crash would be measured by its first piece.
@@ -229,9 +235,10 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     NSString *folders[2] = { first, second };
     double bytes = 0;
     for (int i = 0; i < 2; i++) {
+        NSArray<AVAssetTrack *> *filmed = tracks_of(of(folders[i], @"camera.mov"), AVMediaTypeVideo);
         screen[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeVideo).firstObject;
-        camera[i] = tracks_of(of(folders[i], @"camera.mov"), AVMediaTypeVideo).firstObject;
-        if (!screen[i]) return torn(folders[i]);
+        camera[i] = filmed.firstObject;
+        if (!screen[i] || !filmed) return torn(folders[i]);
         for (AVAssetTrack *t in @[ screen[i], camera[i] ?: NSNull.null ]) {
             if (t == (id)NSNull.null) continue;
             AVAssetTrack *like = t == camera[i] ? camera[0] ?: t : screen[0];
@@ -247,9 +254,9 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
 
     // On the disk of the first, and the system empties it after a crash.
     NSError *error;
-    NSURL *room = [files URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:first] create:YES error:&error];
+    room = [files URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:first] create:YES error:&error].path;
     if (!room) return error;
-    into = of(room.path, first.lastPathComponent);
+    into = of(room, first.lastPathComponent);
     if (![files createDirectoryAtPath:into withIntermediateDirectories:NO attributes:nil error:&error]) return error;
 
     NSSet *left = [NSSet setWithObjects:anew count:sizeof anew / sizeof *anew];
@@ -261,7 +268,7 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     NSMutableArray<Voices *> *sound = [NSMutableArray array];
     bool has[2][2] = { { where.system_a, where.mic_a }, { where.system_b, where.mic_b } };
     NSArray<AVAssetTrack *> *heard[2];
-    for (int i = 0; i < 2; i++) heard[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeAudio);
+    for (int i = 0; i < 2; i++) if (!(heard[i] = tracks_of(of(folders[i], @"screen.mov"), AVMediaTypeAudio))) return torn(folders[i]);
     for (int kind = TRACK_SYSTEM; kind <= TRACK_MIC; kind++) {
         if (!has[0][kind] && !has[1][kind]) continue;
         Voices *v = [Voices new];
@@ -334,6 +341,8 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
 
     // The writer holds one track back until the others have caught up, so each is fed by itself.
     dispatch_group_t fed = dispatch_group_create();
+    __block _Atomic bool quit = false;
+    NSMutableArray<dispatch_queue_t> *queues = [NSMutableArray array];
     for (NSUInteger i = 0; i < inputs.count; i++) {
         AVAssetWriterInput *input = inputs[i];
         Voices *voice = i ? sound[i - 1] : nil;
@@ -349,8 +358,9 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
         };
         dispatch_group_enter(fed);
         __block bool over = false;
-        [input requestMediaDataWhenReadyOnQueue:dispatch_queue_create("vial.join", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)) usingBlock:^{
-            while (!over && input.readyForMoreMediaData) @autoreleasepool {
+        [queues addObject:dispatch_queue_create("vial.join", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))];
+        [input requestMediaDataWhenReadyOnQueue:queues.lastObject usingBlock:^{
+            while (!over && !quit && input.readyForMoreMediaData) @autoreleasepool {
                 CMSampleBufferRef s = self->stop ? NULL : next();
                 if (s && !voice) {
                     double at = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s));
@@ -365,7 +375,10 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
             }
         }];
     }
-    dispatch_group_wait(fed, DISPATCH_TIME_FOREVER);
+    // A writer that has failed, on a full disk for one, asks for nothing more.
+    while (dispatch_group_wait(fed, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC)) && !stop && writer.status == AVAssetWriterStatusWriting) {}
+    quit = true;
+    for (dispatch_queue_t q in queues) dispatch_sync(q, ^{});
     for (NSUInteger i = 0; i < pictures.count; i++) if (pictures[i].failed) error = torn(pictures.count > 1 && !i ? first : second);
     for (Voices *v in sound) for (int i = 0; i < 2; i++) if (v->tap[i] && v->tap[i]->torn) error = torn(i ? second : first);
     if (error || stop || writer.status != AVAssetWriterStatusWriting) {
@@ -380,7 +393,11 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     return writer.status == AVAssetWriterStatusCompleted ? nil : writer.error;
 }
 
-- (void)clear { if (into) [NSFileManager.defaultManager removeItemAtPath:into.stringByDeletingLastPathComponent error:NULL]; }
+- (void)clear {
+    if (into) [NSFileManager.defaultManager removeItemAtPath:room error:NULL];
+    // Nobody but the owner throws away a recording that was swapped in there.
+    else if (room) rmdir(room.fileSystemRepresentation);
+}
 
 @end
 
@@ -420,18 +437,29 @@ size_t lens_join_dir(uint8_t *out, size_t cap) {
     return path.length;
 }
 
+// Whether what lies at `path` is on the disk. `through` for its own memory too, which empties everything before.
+static bool settled(NSString *path, bool through) {
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    bool ok = (through && !fcntl(fd, F_FULLFSYNC)) || !fsync(fd) || errno == ENOTSUP || errno == EINVAL;
+    int why = errno;
+    close(fd);
+    errno = why;
+    return ok;
+}
+
 bool lens_swap(Bytes made, size_t n, Bytes dir, size_t m) {
     NSString *from = text(made, n), *to = text(dir, m);
+    NSError *error;
     // On the disk itself before the old one goes, should the power fail.
-    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:from error:NULL]) {
-        int fd = open([from stringByAppendingPathComponent:name].fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
-        fsync(fd);
-        close(fd);
+    NSArray<NSString *> *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:from error:&error];
+    bool ok = names != nil;
+    for (NSString *name in names) ok = ok && settled([from stringByAppendingPathComponent:name], false);
+    if (ok && settled(from, true) && !renamex_np(from.fileSystemRepresentation, to.fileSystemRepresentation, RENAME_SWAP)) {
+        if ([joining->into isEqual:from]) joining->into = nil;
+        return true;
     }
-    int fd = open(from.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
-    fcntl(fd, F_FULLFSYNC);
-    close(fd);
-    if (!renamex_np(from.fileSystemRepresentation, to.fileSystemRepresentation, RENAME_SWAP)) return true;
-    lens_fail([NSString stringWithFormat:@"The recording can't be replaced. %s.", strerror(errno)].UTF8String);
+    NSString *why = error ? error.localizedDescription : [NSString stringWithFormat:@"%s.", strerror(errno)];
+    lens_fail([@"The recording can't be replaced. " stringByAppendingString:why].UTF8String);
     return false;
 }

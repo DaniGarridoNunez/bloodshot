@@ -57,7 +57,7 @@ one second at most. An edit never changes the recording.
 
     blood test                    # the rules about time, zoom, pointer and both windows
     scripts/test_app.sh           # records a clock with the real app and reads every exported frame
-    scripts/test_edit.sh          # cuts and covers, read back from the finished file
+    scripts/test_edit.sh          # cuts, covers and a crop, read back from the finished file
     scripts/test_join.sh          # records more, moves it to the front, read back from the finished file
     scripts/test_safety.sh        # quits and kills it while it records
     scripts/test_compose.sh       # picture, sound, preview and export

@@ -302,7 +302,7 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
             s.desk[0].searched = true
         }
         // The host has read all of it, so this is over at once.
-        return Answer { text: s.change(k) { mut d => d.find(what == "faces"); d.found(); noted(d) }? }
+        return Answer { text: s.change(k) { mut d => d.find(if what == "faces" { .Faces } else { .Secrets }); d.found(); noted(d) }? }
     }
     let (.Some(x), .Some(y), .Some(w), .Some(h), .Some(when)) = (g.number("x"), g.number("y"), g.number("w"), g.number("h"), g.number("seen_at")) else {
         fail Refused { why: "Give a box with “x”, “y”, “w”, “h” and “seen_at”, or “find”." }

@@ -1,6 +1,6 @@
 /// Every way the document can change. Each call leaves zooms and scenes sorted, disjoint,
 /// at least `MIN_SPAN` long and inside the take, whatever it is asked for. Covers are the same but
-/// may overlap, and clips are but may be in any order.
+/// may overlap, and so may callouts, whose changes are in callout.blood. Clips do not overlap but may be in any order.
 ///
 /// Zooms, scenes and covers are blocks. A block is dragged through kept time, which is source time with the
 /// cuts closed up, so it keeps its length when it crosses a cut. A block that lies in a cut can't be
@@ -109,7 +109,7 @@ pub fn Edit.remove_zoom(mut e: reel.Edit, i: u64) { let _ = e.zooms.try_remove(i
 /// one would overlap them.
 pub fn Edit.rezoom(mut e: reel.Edit, take: reel.Take, events: [reel.Event]) {
     e.zooms.retain { z => !z.auto }
-    for z in reel.auto_zooms(take, events) {
+    for z in zooms_through(take, events, e.crop) {
         if !e.zooms.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
     }
     e.part()
@@ -195,7 +195,7 @@ priv fn put<T: std.Copy>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64
     insert(mut list, x, at)
 }
 
-priv fn insert<T: std.Copy>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64 {
+fn insert<T>(mut list: Vec<T>, move x: T, at: T -> reel.Span) -> u64 {
     let i = list.count { o => at(o).a <= at(x).a }
     list.push(x)
     list.sort_by { p, q => at(p).a.cmp(at(q).a) }
@@ -255,7 +255,7 @@ priv fn fresh_block(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, s: f6
     span_within(e, free, from, to)
 }
 
-priv fn moved(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, s: f64) -> Option<reel.Span> {
+fn moved(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, s: f64) -> Option<reel.Span> {
     let there = stretch_of(e, reel.Span { a: s, b: s })
     // Its neighbours stop it. In another stretch those are the ones that are there.
     let k = if there.first == stretch_of(e, blocks[i]).first { i } else { blocks.count { b => b.a <= s } }
@@ -265,7 +265,7 @@ priv fn moved(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, s: 
     span_within(e, free, from, from + len)
 }
 
-priv fn resized(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, edge: reel.Edge, s: f64) -> Option<reel.Span> {
+fn resized(e: reel.Edit, take: reel.Take, blocks: Vec<reel.Span>, i: u64, edge: reel.Edge, s: f64) -> Option<reel.Span> {
     let free = room(e, take, stretch_of(e, blocks[i]), blocks, i, i + 1)
     let (from, to) = (kept(e, blocks[i].a), kept(e, blocks[i].b))
     match edge {

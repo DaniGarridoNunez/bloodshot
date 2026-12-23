@@ -55,10 +55,21 @@ test "what was said in both is there at once, and otherwise nothing claims to be
     provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
         let s = with_one_open()?
         std.sys.Fs.write_atomic("/r/One.vial/words.json", "{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"One\"}]}")?
+        s.desk[0].learn(std.sys.Fs.read_text("/r/One.vial/words.json")?)
         add(mut s, vial.load("/r/Two.vial")?, false)
         films_made()?
         settle(mut s)
-        assert !std.sys.Fs.exists("/tmp/x/One.vial/words.json")?
+        // What was said in the first is not lost, and says how far it goes.
+        let half = std.sys.Fs.read_text("/tmp/x/One.vial/words.json")?
+        assert reel.Transcript.decode(half)?.words.len() == 1 && reel.Transcript.decode(half)?.until == 4.0
+        lens.Fake.world({ mut w => { assert w.calls.any({ c => c.starts_with("hear /r/One.vial en-US") }); w.calls.clear() } })
+        // Opened again before the rest was heard, it goes on. A third one does not make it whole either.
+        let p = vial.load("/tmp/x/One.vial")?
+        let d = vial.desk.Desk.open(p.dir, p.take, p.events, p.edit)
+        d.learn(half)
+        d.catch_up()
+        lens.Fake.world({ mut w => assert w.calls.any({ c => c.starts_with("hear /tmp/x/One.vial en-US") }) })
+        assert both_told(p, vial.load("/r/Two.vial")?) is .None
         let s = with_one_open()?
         std.sys.Fs.write_atomic("/r/Two.vial/words.json", "{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"two\"}]}")?
         add(mut s, vial.load("/r/Two.vial")?, false)
@@ -100,5 +111,17 @@ test "what an agent did in the last moment before a join is in the joined record
         vial.keep("/r/One.vial", e)?
         settle(mut s)
         assert vial.load("/tmp/x/One.vial")?.edit.clips.len() == 3 && s.desk[0].edit.clips.len() == 3
+    }
+}
+
+test "a recording whose edit nobody can read does not come in with what it hid" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        std.sys.Fs.write_atomic("/r/Two.vial/edit.json", "{ not json")?
+        let _ = asked()
+        for _ in 0..2 {
+            bring(mut s, vial.load("/r/Two.vial")?)
+            assert asked().is_empty() && s.desk[0].adding is .None && s.desk[0].note is .Some(_)
+        }
     }
 }

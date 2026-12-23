@@ -40,7 +40,7 @@ id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot 
         if (v->kind == VEIL_HIDE) {
             // Large enough that the corners of what was asked for are under the round ones, and that no
             // filter reaches from beside it to what is under it.
-            float texel = 2 * card.y / screen->source.size.y;
+            float texel = 2 * card.y / (shot->screen.part.w - shot->screen.part.y);
             reach += 0.3f * radius + 2 * fmaxf(1, texel) / fminf(1, shot->now.zoom);
         }
         Box b = { .at = simd_make_float4(middle, reach), .radius = radius, .alpha = alpha };
@@ -59,7 +59,7 @@ id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot 
     id<MTLBuffer> boxes = [gpu() newBufferWithBytes:kinds[VEIL_HIDE].bytes length:kinds[VEIL_HIDE].length options:MTLResourceStorageModeShared];
     if (shot->hidden == 0) return boxes;
 
-    Loom loom = { .screen = screen->source, .card = card, .hidden = shot->hidden };
+    Loom loom = { .screen = shot->screen, .card = card, .hidden = shot->hidden };
     *weave = [gpu() newBufferWithLength:shot->hidden * WEAVE * WEAVE * sizeof(simd_float4) options:MTLResourceStorageModePrivate];
     id<MTLComputeCommandEncoder> c = [work computeCommandEncoder];
     [c setComputePipelineState:kernel_state(@"weave")];

@@ -148,7 +148,7 @@ fn Server.picture(mut s: Server, t: f64, long: u32) -> str needs { Line, lens.Ho
     s.wait { mut d => if d.seeking_face() && d.now < until { .Some(("Finding the face", d.face.share)) } else { .None } }?
     let d = s.desk[0]
     let wide = d.aspect()
-    let (w, h) = reel.canvas(d.take, d.edit.look, if wide > 1.0 { (long.to_f32() / wide).round().to_u32() } else { long })
+    let (w, h) = reel.canvas(d.take.through(d.edit.crop), d.edit.look, if wide > 1.0 { (long.to_f32() / wide).round().to_u32() } else { long })
     let path = "${std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"}/vial-${std.sys.Clock.now()}.jpg"
     if !lens.Host.still(t, w, h, path) { fail Refused { why: vial.desk.reason() } }
     let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }

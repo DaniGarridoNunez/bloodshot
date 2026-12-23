@@ -1,18 +1,6 @@
 #import "movie.h"
+#import "encode.h"
 #import <VideoToolbox/VideoToolbox.h>
-
-// A Mac encodes only so many videos at once in hardware, those of other programs too. The next one is made in
-// software, for which AVFoundation throws on being told to hurry.
-AVAssetWriterInput *video_input(NSDictionary *settings) {
-    @try {
-        return [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:settings];
-    } @catch (NSException *e) {
-        NSMutableDictionary *slower = [settings mutableCopy], *how = [settings[AVVideoCompressionPropertiesKey] mutableCopy];
-        [how removeObjectForKey:(id)kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality];
-        slower[AVVideoCompressionPropertiesKey] = how;
-        return [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:slower];
-    }
-}
 
 @implementation Sound {
 @public
@@ -112,11 +100,13 @@ static CMTime at(double t) { return CMTimeMakeWithSeconds(t, 60000); }
     if (screen) settings[AVVideoColorPropertiesKey] = @{
         AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB,
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2};
-    video = video_input(settings);
+    NSError *error;
+    video = picture_input(settings, &error);
+    refused = error;
+    if (!video) return self;
     video.expectsMediaDataInRealTime = YES;
     video.mediaTimeScale = 60000;
     pictures = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:nil];
-    NSError *error;
     writer = [AVAssetWriter assetWriterWithURL:file fileType:AVFileTypeQuickTimeMovie error:&error];
     refused = error;
     writer.movieFragmentInterval = CMTimeMake(1, 1); // what is on disk plays even if Vial dies

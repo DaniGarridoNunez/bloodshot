@@ -6,6 +6,7 @@ namespace reel
 /// One `Frame` for each output frame at `fps`. Same input, same bytes. `faces` are where the face is in the
 /// camera picture, oldest first, as far as that is known.
 pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, faces: Vec<reel.Face> = []) -> Vec<reel.Frame> {
+    if !e.crop.whole() { return reel.bake(take.through(e.crop), events_through(events, e.crop), e.through(take), fps, faces) }
     let runs = lay_out(e, fps)
     for r in mut runs { fill_pointer(take, events, e.pointer, mut r) }
     if e.pointer.loop { fill_return(mut runs) }

@@ -40,22 +40,33 @@ pub fn shapes(events: [reel.Event]) -> u32 {
     n + 1
 }
 
-/// The first keeps its edit as it is, and its name and size. Of the second's edit its clips, zooms, scenes, covers
-/// and corrected words come along. Its look does not.
+/// The first keeps its edit as it is, and its name and size. Of the second's edit its clips, zooms, scenes, covers,
+/// callouts and corrected words come along. Its look does not, nor its crop: that of the first goes over both.
 pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.Take, next_events: [reel.Event], next_edit: reel.Edit) -> reel.Joined {
     let at = take.next_at()
     let f = fit_of(take, next)
     let e = edit.clone()
-    for c in next_edit.clips { e.clips.push(reel.Clip { at: later(c.at, at), speed: c.speed }) }
-    for z in next_edit.zooms {
+    let own = next_edit.clone()
+    if !edit.crop.whole() || !own.crop.whole() {
+        // Its automatic zooms are for what will show of it. This may lie past its edges, where it has black beside it.
+        let c = edit.crop
+        own.recrop(next, next_events, reel.Crop { x: (c.x - f.x) / f.w, y: (c.y - f.y) / f.h, w: c.w / f.w, h: c.h / f.h })
+    }
+    for c in own.clips { e.clips.push(reel.Clip { at: later(c.at, at), speed: c.speed }) }
+    for z in own.zooms {
         let focus: reel.Focus = match z.focus { .Follow => .Follow, .At { x, y } => .At { x: f.x + x * f.w, y: f.y + y * f.h } }
         e.zooms.push(reel.Zoom { at: later(z.at, at), focus, ..z })
     }
-    for c in next_edit.scenes { e.scenes.push(reel.Scene { at: later(c.at, at), shot: c.shot }) }
-    for c in next_edit.covers {
-        e.covers.push(reel.Cover { at: later(c.at, at), kind: c.kind, x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h })
+    for c in own.scenes { e.scenes.push(reel.Scene { at: later(c.at, at), shot: c.shot }) }
+    // The numbers of the faces of the second go on behind those of the first.
+    let faces: u32 = 0
+    for c in edit.covers { faces = std.num.max<u32>(faces, c.face) }
+    for c in own.covers {
+        let face = if c.face == 0 { 0 } else { c.face + faces }
+        e.covers.push(reel.Cover { at: later(c.at, at), x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h, face, ..c })
     }
-    for w in next_edit.fixes { e.fixes.push(reel.Fix { at: w.at + at, text: w.text.clone() }) }
+    for c in own.callouts { e.callouts.push(reel.Callout { at: later(c.at, at), says: said_in(c.says, f), rgb: c.rgb }) }
+    for w in own.fixes { e.fixes.push(reel.Fix { at: w.at + at, text: w.text.clone() }) }
     reel.Joined { take: take.with(next), events: events_of(take, events, next_events, at, f), edit: e }
 }
 
@@ -88,6 +99,14 @@ priv fn fit_of(into: reel.Take, next: reel.Take) -> Fit {
 
 /// A place in the second. Outside its picture stays outside, also where the first has black beside it.
 priv fn moved_in(at: f32, from: f32, size: f32) -> f32 { if at < 0.0 || at > 1.0 { at } else { from + at * size } }
+
+/// What the second says about its picture. In a smaller picture the words are smaller, but can still be read.
+priv fn said_in(says: reel.Remark, f: Fit) -> reel.Remark {
+    match says {
+        .Text(p) => .Text(reel.Phrase { x: f.x + p.x * f.w, y: f.y + p.y * f.h, size: std.f32.max(p.size * f.h, reel.MIN_TYPE), ..p.clone() })
+        .Arrow(a) => .Arrow(reel.Arrow { x: f.x + a.x * f.w, y: f.y + a.y * f.h, to_x: f.x + a.to_x * f.w, to_y: f.y + a.to_y * f.h })
+    }
+}
 
 priv fn events_of(take: reel.Take, events: [reel.Event], next: [reel.Event], at: f64, f: Fit) -> Vec<reel.Event> {
     let out = events.to_vec()

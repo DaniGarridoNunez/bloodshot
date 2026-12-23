@@ -141,6 +141,8 @@ pub struct Pointer {
     /// 0 is the raw path, 1 the calmest.
     pub smooth: f32 = 0.6
     pub click: reel.ClickFx = .Ripple
+    /// Let a mouse button be heard at each click.
+    pub sound: bool = false
     /// Fade the pointer out while it rests.
     pub hide_idle: bool = true
     /// End with the pointer where it began, for a video that repeats.
@@ -249,6 +251,8 @@ pub struct Edit {
     pub scenes: Vec<reel.Scene> = []
     /// Sorted by start. `bake` leaves them to the host, which draws them by source time.
     pub covers: Vec<reel.Cover> = []
+    /// The same for words and arrows.
+    pub callouts: Vec<reel.Callout> = []
     pub look: reel.Look = reel.Look {}
     pub pointer: reel.Pointer = reel.Pointer {}
     pub camera: reel.Camera = reel.Camera {}
@@ -262,4 +266,6 @@ pub struct Edit {
     pub language: str = ""
     /// Words the speech engine misheard. Sorted, one for each word.
     pub fixes: Vec<reel.Fix> = []
+    /// The part of the recorded picture that shows. Belongs to this recording: no preset carries it.
+    pub crop: reel.Crop = reel.Crop {}
 }

@@ -60,3 +60,22 @@ test "where both change the same thing the first one stays, and it is said" {
     let clash: Vec<str> = []
     assert reel.merge(base, mine, theirs, mut clash).zooms == mine.zooms && clash == ["zooms"]
 }
+
+test "words and a crop from two hands are all there, and undo of one leaves the other" {
+    let base = minute()
+    let (mine, theirs) = (base.clone(), base.clone())
+    let words = reel.Callout { at: s(5.0, 8.0), rgb: 0xFFFFFF, says: .Text(reel.Phrase { x: 0.5, y: 0.5, size: 0.05, words: "Here" }) }
+    let arrow = reel.Callout { at: s(1.0, 4.0), rgb: 0xFF453A, says: .Arrow(reel.Arrow { x: 0.1, y: 0.1, to_x: 0.4, to_y: 0.4 }) }
+    let _ = mine.add_callout(words.clone())
+    let _ = theirs.add_callout(arrow.clone())
+    theirs.crop = reel.Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0 }
+    let clash: Vec<str> = []
+    let both = reel.merge(base, mine, theirs, mut clash)
+    assert clash.is_empty() && both.callouts == [arrow, words.clone()] && both.crop == theirs.crop
+    let back = reel.merge(theirs, both, base, mut clash)
+    assert clash.is_empty() && back.callouts == [words] && back.crop.whole()
+    // Moved by one and taken away by the other.
+    let moved = theirs.clone()
+    moved.callouts[0].at = s(2.0, 4.0)
+    assert reel.merge(theirs, moved, base, mut clash).callouts == moved.callouts && clash == ["words and arrows"]
+}

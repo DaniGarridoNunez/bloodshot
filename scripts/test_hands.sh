@@ -10,8 +10,8 @@ cd "$(dirname "$0")/.."
 app=${1:-build/Vial.app/Contents/MacOS/Vial}
 seed=${SEED:-1}
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
-[ -f build/stage.mov ] || build/stage build/stage.mov 5
-[ -f build/phone-wide.mov ] || build/stage phone build/phone 10
+[ build/stage.mov -nt tools/stage/main.swift ] || build/stage build/stage.mov 5
+[ build/phone-wide.mov -nt tools/stage/main.swift ] || build/stage phone build/phone 10
 work=$(mktemp -d)
 trap 'for p in $(jobs -p); do kill -9 $p 2>/dev/null || true; done; [ -n "${WORK:-}" ] && cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
 python3 - "$work/words.json" <<'P'

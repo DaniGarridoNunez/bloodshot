@@ -65,6 +65,8 @@ pub fn merge(base: reel.Edit, mine: reel.Edit, theirs: reel.Edit, mut clash: Vec
         zooms: either(base.zooms, mine.zooms, theirs.zooms, "zooms", mut clash)
         scenes: either(base.scenes, mine.scenes, theirs.scenes, "camera scenes", mut clash)
         covers: if mine.covers == base.covers { theirs.covers.clone() } else { covers }
+        callouts: callouts(base.callouts, mine.callouts, theirs.callouts, mut clash)
+        crop: either(base.crop, mine.crop, theirs.crop, "crop", mut clash)
         look: reel.Look {
             backdrop: either(b.backdrop, m.backdrop, t.backdrop, "backdrop", mut clash)
             blur: either(b.blur, m.blur, t.blur, "blur of the backdrop", mut clash)
@@ -93,4 +95,14 @@ priv fn either<T: std.Eq + std.Clone>(base: T, mine: T, theirs: T, what: str, mu
     if mine == base || mine == theirs { return theirs.clone() }
     if theirs != base { clash.push(what.clone()) }
     mine.clone()
+}
+
+/// What either of the two put there or took away. One that both changed would be there twice.
+priv fn callouts(base: Vec<reel.Callout>, mine: Vec<reel.Callout>, theirs: Vec<reel.Callout>, mut clash: Vec<str>) -> Vec<reel.Callout> {
+    if mine == base || mine == theirs { return theirs.clone() }
+    let gone = [c.clone() for c in base if !theirs.contains(c)]
+    if gone.any({ c => !mine.contains(c) }) { clash.push("words and arrows"); return mine.clone() }
+    let out = [c.clone() for c in mine if !gone.contains(c)]
+    for c in theirs { if !base.contains(c) && !out.contains(c) { let _ = insert(mut out, c.clone()) { x => x.at } } }
+    out
 }

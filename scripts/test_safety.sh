@@ -10,7 +10,7 @@ set -eu
 cd "$(dirname "$0")/.."
 app=${1:-build/Vial.app/Contents/MacOS/Vial}
 [ -x build/stage ] || swiftc -O tools/stage/main.swift -o build/stage
-[ -f build/stage.mov ] || build/stage build/stage.mov 5
+[ build/stage.mov -nt tools/stage/main.swift ] || build/stage build/stage.mov 5
 work=$(mktemp -d)
 pids=
 trap 'for p in $pids; do kill -9 $p 2>/dev/null || true; done; [ -n "${WORK:-}" ] && cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
