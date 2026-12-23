@@ -133,6 +133,8 @@ pub fn cut_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u
 /// inside them: what comes back plays at the speed of the clip before it, and behind it.
 pub fn keep_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u64, last: u64) -> bool {
     let back = with_air(take, words, first, last)
+    let own = take.part_at(words[first].a)
+    back = reel.Span { a: std.f64.max(back.a, own.a), b: std.f64.min(back.b, std.f64.max(own.b, words[last].b)) }
     let old = recorded(e)
     // With the place of each in the video. What comes back alone gets one between two others.
     let clips: Vec<(f64, reel.Clip)> = []

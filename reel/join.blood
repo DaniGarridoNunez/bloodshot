@@ -17,6 +17,22 @@ pub struct Joined {
 /// The source second at which another recording begins behind this one.
 pub fn Take.next_at(t: reel.Take) -> f64 { t.duration + SEAM }
 
+/// Both recordings as one, `next` behind this one.
+pub fn Take.with(t: reel.Take, next: reel.Take) -> reel.Take {
+    let at = t.next_at()
+    let filmed = t.cam_w > 0
+    let own = t.clone()
+    let parts = made_of(t)
+    for p in made_of(next) { parts.push(reel.Recorded { at: later(p.at, at), source: p.source }) }
+    reel.Take {
+        duration: at + next.duration
+        cam_w: if filmed { t.cam_w } else { next.cam_w }, cam_h: if filmed { t.cam_h } else { next.cam_h }
+        cam_start: if filmed || next.cam_w == 0 { t.cam_start } else { at + next.cam_start }
+        system: t.system || next.system, mic: t.mic || next.mic, parts
+        ..own
+    }
+}
+
 /// Added to the numbers of the second's pointer pictures: one more than any event of the first has.
 pub fn shapes(events: [reel.Event]) -> u32 {
     let n: u32 = 0
@@ -28,15 +44,6 @@ pub fn shapes(events: [reel.Event]) -> u32 {
 /// and corrected words come along. Its look does not.
 pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.Take, next_events: [reel.Event], next_edit: reel.Edit) -> reel.Joined {
     let at = take.next_at()
-    let filmed = take.cam_w > 0
-    let own = take.clone()
-    let whole = reel.Take {
-        duration: at + next.duration
-        cam_w: if filmed { take.cam_w } else { next.cam_w }, cam_h: if filmed { take.cam_h } else { next.cam_h }
-        cam_start: if filmed || next.cam_w == 0 { take.cam_start } else { at + next.cam_start }
-        system: take.system || next.system, mic: take.mic || next.mic
-        ..own
-    }
     let f = fit_of(take, next)
     let e = edit.clone()
     for c in next_edit.clips { e.clips.push(reel.Clip { at: later(c.at, at), speed: c.speed }) }
@@ -49,7 +56,7 @@ pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.T
         e.covers.push(reel.Cover { at: later(c.at, at), kind: c.kind, x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h })
     }
     for w in next_edit.fixes { e.fixes.push(reel.Fix { at: w.at + at, text: w.text.clone() }) }
-    reel.Joined { take: whole, events: events_of(take, events, next_events, at, f), edit: e }
+    reel.Joined { take: take.with(next), events: events_of(take, events, next_events, at, f), edit: e }
 }
 
 /// What was said in both, when that is known of both and in one language.

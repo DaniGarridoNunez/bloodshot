@@ -41,19 +41,19 @@ pub fn Edit.remove_clip(mut e: reel.Edit, i: u64) -> bool {
     e.clips.len() > 1 && e.clips.try_remove(i).is_some()
 }
 
-/// Drags one end of clip `i` to source second `s`, stopping at what other clips show and at the take's ends.
+/// Drags one end of clip `i` to source second `s`, stopping at what other clips show and at the ends of the recording.
 /// The timeline moves under a trim, so find `s` from where the drag began: the edge's source second
 /// then, plus the pointer's travel in output seconds times the clip's speed.
 pub fn Edit.trim(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) {
     let at = e.clips[i].at
     match edge {
         .Start => {
-            let lo: f64 = 0.0
+            let lo = take.part_at(at.a).a
             for c in e.clips { if c.at.b <= at.a { lo = std.f64.max(lo, c.at.b) } }
             e.clips[i].at.a = std.f64.max(std.f64.min(s, at.b - LEAST), lo)
         }
         .End => {
-            let hi = take.duration
+            let hi = take.part_at(at.a).b
             for c in e.clips { if c.at.a >= at.b { hi = std.f64.min(hi, c.at.a) } }
             e.clips[i].at.b = std.f64.min(std.f64.max(s, at.a + LEAST), hi)
         }

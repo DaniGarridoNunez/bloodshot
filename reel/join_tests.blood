@@ -103,3 +103,25 @@ test "words of both are known when both were in one language" {
     b.language = "de-DE"
     assert reel.join_words(a, b, 10.6).is_none()
 }
+
+test "no clip shows what lies between two recordings, and what a phone shows is no pause" {
+    let mac = reel.Take { mic: true, ..take_of(20.0) }
+    let phone = reel.Take { source: .Phone, w: 1206, h: 2622, ..take_of(30.0) }
+    let events = [event(1.0, reel.DOWN, 0.5, 0.5), event(1.1, reel.UP, 0.5, 0.5)]
+    let all = reel.join(mac, events, reel.Edit.fresh(mac, events), phone, [], reel.Edit.fresh(phone, []))
+    let at = mac.next_at()
+    assert all.take.source == .Display && all.take.duration == at + 30.0
+    all.edit.trim(all.take, 0, .End, 99.0)
+    all.edit.trim(all.take, 1, .Start, 0.0)
+    assert all.edit.clips == [clip(0.0, 20.0), clip(at, at + 30.0)]
+    // The last word of the first comes back with no more than its recording has.
+    let words = [reel.Word { a: 19.5, b: 19.95, text: "Now." }, reel.Word { a: at + 1.0, b: at + 1.5, text: "Look." }]
+    assert reel.cut_words(mut all.edit, all.take, words, 0, 0) && reel.keep_words(mut all.edit, all.take, words, 0, 0)
+    assert all.edit.clips == [clip(0.0, 20.0), clip(at, at + 30.0)]
+    assert reel.tighten(mut all.edit, all.take, all.events, [], 0.0) == 1
+    assert all.edit.clips[1] == clip(at, at + 30.0) && all.edit.clips[0].at.b < 10.0
+    // A third keeps the two apart as well.
+    let more = reel.join(all.take, all.events, all.edit, mac, events, reel.Edit.fresh(mac, events))
+    assert [p.source for p in more.take.parts] == [reel.Source.Display, .Phone, .Display]
+    assert more.take.part_at(at + 5.0) == span(at, at + 30.0) && reel.Take.decode(more.take.encode())? == more.take
+}
