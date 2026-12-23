@@ -84,6 +84,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Share(path) => lens.Host.share(path)
                 .Close => {
                     lens.Host.close()
+                    try { vial.leave(dir, s.desk[i].at, s.desk[i].edit.duration())? } catch { _ => {} }
                     // Not earlier, because the host reads the movies from the folder.
                     if s.desk[i].renamed { try { vial.follow(dir, s.desk[i].take)? } catch { _ => {} } }
                     s.desk.clear()
@@ -125,6 +126,8 @@ priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs {
     d.prose.language = kept.language.clone()
     try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
     title(mut d)
+    let at = vial.left(d.dir)
+    if at > 0.0 { d.update(.Go(at), mut ui.Cmds.new<vial.desk.Msg>()) }
     s.desk.push(move d)
 }
 

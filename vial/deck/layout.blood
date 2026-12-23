@@ -231,11 +231,12 @@ fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
         .Mic => lens.MIC
     }
     let all = if of == .Camera { d.cameras } else { d.mics }
+    if d.gen == 0 { return [a_choice(if of == .Camera { "Looking for cameras…" } else { "Looking for microphones…" }, false, .Wait)] }
     let none = if of == .Camera { if all.len() == 0 { "Connect a camera to use it here" } else { "No Camera" } } else if all.len() == 0 { "Connect a microphone to use it here" } else { "No Microphone" }
     let out: Vec<vial.deck.Row> = []
     out.push(a_choice(none, d.picked(what) == "" && all.len() > 0, .Without))
     for i in 0..all.len() { out.push(a_choice(lens.text(all[i].name), d.device(what) == .Some(i), .Use(i))) }
-    if d.picked(what) != "" && d.device(what) is .None && d.gen != 0 { out.push(a_choice(if d.called_so(what) == "" { if what == lens.CAMERA { "Camera" } else { "Microphone" } } else { d.called_so(what) }, true, .Wait)) }
+    if d.picked(what) != "" && d.device(what) is .None { out.push(a_choice(if d.called_so(what) == "" { if what == lens.CAMERA { "Camera" } else { "Microphone" } } else { d.called_so(what) }, true, .Wait)) }
     for r in mut out { if r.on && d.plight(what) is .Some(p) { r.keys = match p { .Barred => "Not allowed", .Mute => "Muted", .Lost => if r.does == .Wait { "Not connected" } else { "Not working" } } } }
     out
 }
