@@ -45,7 +45,7 @@ priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
         // The voices of the second get numbers that none of the first ever had, also none that undo may bring back.
         let ahead = s.desk[i].voice.count
         let theirs = next.edit.clone()
-        for k in 0..theirs.overs.len() { theirs.overs[k].n += ahead + 1 - old.edit.next_over() }
+        for o in mut theirs.overs { o.n += ahead + 1 - old.edit.next_over() }
         let all = reel.join(old.take, old.events, old.edit, next.take, next.events, theirs)
         let words = both_told(old, next)
         let whole = try {

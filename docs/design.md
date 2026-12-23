@@ -43,6 +43,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `draft.json` | Vial | `vial.Draft`, while recording |
 | `voice.m4a` | `lens` | The microphone cleaned and evened out, once somebody asked for it |
 | `music-<n>.*` | `lens` | A copy of the song under the video, as it came. `Edit.music` says which. The others are deleted when the editor closes |
+| `over-<n>.m4a` | `lens` | What somebody said over the finished video. `Edit.overs` says which are heard. The others are deleted when the editor closes |
 | `mask.mov` | `lens` | Where the person is in each picture of `camera.mov`, light on dark, once the background was blurred or removed |
 | `faces.bin` | `lens` | Where the face is in `camera.mov`, five `reel.Face` a second |
 | `QuickLook/Thumbnail.jpg`, `QuickLook/Preview.jpg` | `lens` | A moment of the finished video, for the Finder and its space bar. Made each time the editor closes |
@@ -237,6 +238,40 @@ it. `lay_song` builds it for preview and export alike.
 - When it is shorter than the video it begins again over its own last 30 ms. It starts within 0.8 s and fades out over the last 2.5 s.
 - A song that cannot be read is said on the page and in a note, plays nowhere, and stops an export with sound.
 - `AVMutableAudioMixInputParameters` takes as long for a ramp as it has ramps already, so a glide is one ramp.
+
+## Voice-overs
+
+V, or the microphone among the tools of the timeline, counts down and plays the video from the playhead, and what is
+said becomes a voice in a lane of its own. `Edit.overs` holds them: the number of the file, the part of it that is
+heard, a volume, and one second of the recording.
+
+- That second is the picture that showed at the first word. It is a second of the recording and not of the finished
+  video, because no cut, speed or new order moves it. So a voice goes wherever its picture goes. A second for the end
+  as well would have to stretch or cut words when the picture under them gets shorter, so there is none: from its
+  first word on a voice runs as it was spoken.
+- When the video gets so short that two voices would meet, the later one waits for the earlier one and is in step
+  again after the next pause. A voice whose picture was cut out is heard where the cut is. Nothing but the end of the
+  video ends a voice early. The block then has an amber end, its page says how many seconds are lost, and the change
+  that did it is told in a note with Undo.
+- "Cut the pauses" and the speed for long typing leave the picture under a voice alone, for somebody speaks there.
+- While somebody speaks the video is silent and nothing else can be changed. It ends with Space, Return, Esc or Stop,
+  at the end of the video or where the next voice begins. Less than 0.3 s, or a microphone that gave only silence,
+  leaves nothing behind. All of it is one step for Undo.
+- "Say it again" keeps the old voice until the new one has begun, and its volume after that. No number is used twice
+  as long as the editor is open, so Undo always finds the file it needs.
+- The file grows on the disk every second, as `screen.mov` does, and `edit.json` hears of it as often. A crash costs a
+  second at most.
+- `lay_overs` builds them for preview and export alike. Each is brought to -16 LUFS by one gain for the whole file. The microphone of the recording is silent under a voice, the Mac's sound goes down by
+  20 dB and a song gives way as it does to the microphone, and all come back after it. An export of a video whose
+  voice cannot be read stops and says so.
+- "Clean voice" does not work on them yet. `Voice` in `voice.m` reads the microphone's track of a take, and would have
+  to take a file as well and keep a clean copy beside each.
+- They are not in the captions. For that `hear` has to listen to each file, `words.json` has to keep the words by the
+  number of the file, and `reel.captions` has to take their times from `Edit.voices` and leave out what the
+  microphone says under them. Cutting the video by those words means shortening the voice and not the video.
+
+`scripts/test_over.sh` speaks over a video in the real app and finds each beep of the test microphone in the exported
+file at the picture it was heard at.
 
 ## Click sound
 
@@ -567,6 +602,7 @@ icon, asks for no permission and ends when the agent's program does. Nothing of 
   opened it in the app.
 - `server/discover` and the version from 2026-07-28 are answered as well as `initialize` and the four versions
   before it.
+- It is told where the person speaks over the video, and cannot change that.
 - It cannot record. That needs the screen permission of the program that runs it, and a person who knows.
 
 The app and the server are two processes that write the same `edit.json`. Both take `recordings.lock` beside the

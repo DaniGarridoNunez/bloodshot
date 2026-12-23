@@ -433,7 +433,7 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
             let pps = d.axis.pps
             vial.kit.glider(mut v, "scale", "Timeline scale", 104.0, at.to_f32(), { k => vial.desk.Msg.Scale { by: whole * std.f64.exp(k.to_f64() * most) / pps, x } })
             vial.kit.tool(mut v, "fit", vial.kit.Tool { symbol: "arrow.left.and.right", label: "Show everything", keys: "F", off: d.whole, lean: .Right, rested }, .Fit)
-            vial.kit.tool(mut v, "keys", vial.kit.Tool { symbol: "questionmark", label: "Shortcuts", keys: "?", pt: 13.0, on: d.keys, lean: .Right, rested }, .Keys(!d.keys))
+            vial.kit.tool(mut v, "keys", vial.kit.Tool { symbol: "questionmark", label: "Shortcuts", keys: "?", pt: 13.0, off, on: d.keys, lean: .Right, rested }, .Keys(!d.keys))
         }
     }
 }

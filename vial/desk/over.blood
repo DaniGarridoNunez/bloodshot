@@ -86,7 +86,7 @@ fn Desk.speaking(d: vial.desk.Desk) -> bool { !(d.voice.now is .Silent) }
 fn Desk.voice_depth(d: vial.desk.Desk) -> f64 { if d.edit.overs.is_empty() && !d.speaking() { 0.0 } else { 1.0 } }
 
 /// Whether it goes through while somebody speaks. All else would pull the video away from under the words.
-fn Msg.hushed(m: vial.desk.Msg) -> bool { m is .Stroke(_) | .Speak(_) | .Escape | .Play | .Kept(_) | .Sized { .. } | .Close | .Quit | .CloseAnyway | .Pan(_) | .Scale { .. } | .Fit | .Prose(.Read(_)) | .Prose(.Wrote(_)) }
+fn Msg.hushed(m: vial.desk.Msg) -> bool { m is .Stroke(_) | .PictureCopied(_) | .Speak(_) | .Escape | .Play | .Kept(_) | .Sized { .. } | .Close | .Quit | .CloseAnyway | .Pan(_) | .Scale { .. } | .Fit | .Prose(.Read(_)) | .Prose(.Wrote(_)) }
 
 fn Desk.speak(mut d: vial.desk.Desk, m: vial.desk.SpeakMsg) needs { lens.Host } {
     match m {
@@ -169,6 +169,7 @@ priv fn Desk.begin_to_speak(mut d: vial.desk.Desk) needs { lens.Host } {
     lens.Host.speak(d.voice.count, d.voice.room.a, d.voice.room.b)
     d.trial = .None
     d.playing = true
+    d.rate = 1.0
     d.follow = true
 }
 
@@ -192,7 +193,7 @@ priv fn Desk.take_down(mut d: vial.desk.Desk) needs { lens.Host } {
     lens.Host.mic_close()
     if s.phase == lens.FAILED { d.voice.sorry = reason() }
     d.voice.now = .Silent
-    let said = d.voice.i.filter({ i => s.seconds >= SLIP && !d.voice.mum })
+    let said = d.voice.i.filter({ _ => s.seconds >= SLIP && !d.voice.mum })
     if said is .Some(i) {
         d.pick = .Some(vial.desk.Pick { lane: .Overs, i })
         d.keep()
@@ -330,7 +331,7 @@ priv fn murmur_bars(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, wave: Vec<
 fn about_voice(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
     knob(d, mut v, .Voice)
     let lost = d.edit.voice(i).lost
-    if lost > 0.05 { hint(mut v, "The video is over ${tenths(lost)} before this voice is. Move it, or make the video longer.") }
+    if lost > 0.05 { hint(mut v, "The video ends ${tenths(lost)} before this voice does. Move it, or make the video longer.") }
     deed(mut v, "again", "mic", "Say it again", .Speak(.Again))
     deed(mut v, "drop", "trash", "Delete", .Delete)
     if d.take.mic { hint(mut v, "The microphone of the recording is silent here.", "quiet") }

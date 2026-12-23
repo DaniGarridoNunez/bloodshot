@@ -66,6 +66,22 @@ test "speaking counts down, goes on from the playhead and ends in one step with 
     }
 }
 
+test "a look at another part of the timeline does not stop the video under a voice, however fast it played before" {
+    provide { lens.Host.Memory } {
+        let d = stage()
+        send(mut d, .Wind(1.0))
+        send(mut d, .Wind(1.0))
+        send(mut d, .Speak(.Toggle))
+        d.tick(d.now + COUNT + 0.01)
+        let _ = calls()
+        send(mut d, .Scale { by: 2.0, x: 100.0 })
+        send(mut d, .Pan(50.0))
+        send(mut d, .Fit)
+        send(mut d, .Wind(1.0))
+        assert d.playing && d.speaking() && !calls().any({ c => c.starts_with("play") || c == "hush" })
+    }
+}
+
 test "the disk hears of what is said every second" {
     provide { lens.Host.Memory } {
         let d = stage()
