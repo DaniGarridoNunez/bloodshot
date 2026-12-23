@@ -146,6 +146,9 @@ pub struct Desk {
     sent: reel.Edit
     sent_any: bool = false
     frames: Vec<reel.Frame> = []
+    /// Only the frames around the playhead are what `sent` says, since then. All of half an hour takes
+    /// longer to bake than a hand that drags can wait.
+    partly: Option<f64> = .None
 
     w: f32 = 1360.0
     h: f32 = 860.0
@@ -514,15 +517,26 @@ priv fn Desk.lines(d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
     lens.Host.labels(list, bytes)
 }
 
+/// Seconds a hand has to hold still before all of the video follows it.
+priv const RESTS: f64 = 0.25
+
+priv fn Desk.bake(mut d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    d.frames = reel.bake(d.take, d.events, e, FPS)
+    d.partly = .None
+    lens.Host.frames(d.frames, FPS)
+}
+priv fn Desk.bake_near(mut d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    reel.bake_near(d.take, d.events, e, FPS, d.at, mut d.frames)
+    d.partly = .Some(d.now)
+    lens.Host.frames(d.frames, FPS)
+}
+
 /// Hands the host whatever changed since the last time.
 fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
     let all = !d.sent_any
     let e = d.shown(flat)
     if all || e != d.sent {
-        if all || moves(e) != moves(d.sent) {
-            d.frames = reel.bake(d.take, d.events, e, FPS)
-            lens.Host.frames(d.frames, FPS)
-        }
+        if all { d.bake(e) } else if moves(e) != moves(d.sent) { if d.changing { d.bake_near(e) } else { d.bake(e) } }
         if all || e.look != d.sent.look || e.pointer != d.sent.pointer || e.camera != d.sent.camera || e.motion != d.sent.motion {
             if all || e.look.backdrop != d.sent.look.backdrop {
                 lens.Host.backdrop(if e.look.backdrop is .Image(path) { path.clone() } else { "" })
@@ -548,6 +562,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
         d.sent_any = true
         d.awake = d.now + 1.0
     }
+    if d.partly is .Some(since) { if !d.changing || d.now > since + RESTS { d.bake(d.sent) } else if d.sought { d.bake_near(d.sent) } }
     // The captions of an hour take 3 ms, which a drag cannot spare.
     if d.unlabelled && !d.changing { d.lines(d.edit); d.unlabelled = false }
     if d.sought {
@@ -557,7 +572,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
     }
 }
 
-fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabelled || d.shown(d.aiming()) != d.sent }
+fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabelled || d.partly is .Some(_) || d.shown(d.aiming()) != d.sent }
 
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {

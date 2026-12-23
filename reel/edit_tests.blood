@@ -44,7 +44,7 @@ priv fn edit_fault(e: reel.Edit, duration: f64) -> str {
 }
 
 /// One random thing a user might do, with wild numbers.
-priv fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand.Rng) {
+fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand.Rng) {
     let s = r.unit() * (take.duration + 10.0) - 5.0
     let edge: reel.Edge = if r.below(2) == 0 { .Start } else { .End }
     let clip = r.below(e.clips.len())

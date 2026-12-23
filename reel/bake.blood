@@ -23,9 +23,11 @@ priv struct Reel {
     breaks: Vec<u64>
 }
 
+priv fn count(e: reel.Edit, rate: f64) -> u64 { std.f64.ceil(e.duration() * rate - 1e-6).to_u64() }
+
 priv fn lay_out(e: reel.Edit, fps: u32) -> Reel {
     let rate = fps.to_f64()
-    let n = std.f64.ceil(e.duration() * rate - 1e-6).to_u64()
+    let n = count(e, rate)
     let frames: Vec<reel.Frame> = Vec.with_capacity(n)
     let breaks: Vec<u64> = []
     let start: f64 = 0.0
