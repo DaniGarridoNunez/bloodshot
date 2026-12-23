@@ -9,6 +9,7 @@
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
 //   compose_test odd TAKE        high speed, loud sound, closing during an export, a take as recorded
 //   compose_test voice TAKE      the microphone cleaned up. Speech is read from build/speech.wav
+//   compose_test song TAKE       music under the video
 //   compose_test person TAKE     the camera's background blurred and removed. SHOW=<folder> keeps the pictures
 //   compose_test face TAKE       the face found in the camera, and kept in the middle. SHOW as well
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
@@ -1065,17 +1066,17 @@ static void preview(void) {
     free(p.at);
 }
 
-// Catches the player the lens makes, to compare its clock with the lens's.
+// Catches the player the lens makes, to compare its clock with the lens's. It never makes a sound: these run
+// while somebody sleeps beside the Mac.
 static AVPlayer *caught;
 static void (*set_rate)(id, SEL, float, CMTime, CMTime);
 static void catch_rate(AVPlayer *p, SEL s, float rate, CMTime t, CMTime host) {
     caught = p;
+    p.muted = YES;
     set_rate(p, s, rate, t, host);
 }
 
 static void playing(void) {
-    Method m = class_getInstanceMethod(AVPlayer.class, @selector(setRate:time:atHostTime:));
-    set_rate = (void *)method_setImplementation(m, (IMP)catch_rate);
     Style s = bare();
     lens_style(&s);
     lay(edited, 3, 60, 0, NULL);
@@ -1115,7 +1116,6 @@ static void playing(void) {
     check(shown > 0.95 * 60 * wall && wrong == 0, @"%d pictures in %.1f s, %d of them wrong, longest gap %.0f ms", shown, wall, wrong, longest * 1000);
     check(caught && worst < 0.03, @"sound and picture stay within %.0f ms", worst * 1000);
     check(slowest < 0.008, @"no preview call holds the main thread for more than %.1f ms", slowest * 1000);
-    method_setImplementation(m, (IMP)set_rate);
 }
 
 static double nearest(NSArray<NSNumber *> *list, double t) {
@@ -1535,6 +1535,7 @@ static void unplugged(void) {
 }
 
 #include "made_test.h"
+#include "song_test.h"
 
 typedef struct {
     NSString *name;
@@ -1551,6 +1552,7 @@ static const Group groups[] = {
     { @"rest", { gif, trouble } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
+    { @"song", { under_a_voice, over_and_over, no_song } },
     { @"person", { cut_out, nobody } },
     { @"face", { faces } },
     { @"tone", { looks } },
@@ -1567,6 +1569,7 @@ int main(int argc, char **argv) {
         // For the drawn person, whom only this makes a person.
         if (argc > 1 && !strcmp(argv[1], "person")) setenv("VIAL_FAKE", "1", 1);
         lens_boot();
+        set_rate = (void *)method_setImplementation(class_getInstanceMethod(AVPlayer.class, @selector(setRate:time:atHostTime:)), (IMP)catch_rate);
         NSString *mode = argc > 1 ? @(argv[1]) : @"", *where = argc > 2 ? @(argv[2]) : folder;
         take_folder = where;
         if ([mode isEqual:@"make"]) write_take(12);

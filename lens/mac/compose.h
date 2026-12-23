@@ -2,6 +2,7 @@
 #pragma once
 #define Style MacStyle // MacTypes.h has a `Style` of its own
 #import <AVFoundation/AVFoundation.h>
+#import <Accelerate/Accelerate.h>
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <VideoToolbox/VideoToolbox.h>
@@ -92,6 +93,40 @@ typedef struct {
 - (void)wait:(_Atomic bool *)stop;
 @end
 
+// A track as it plays, at 48 kHz: from second 0, with silence where nothing was recorded.
+@interface Tap : NSObject {
+@public
+    bool torn;               // It could not be read to its end.
+}
+- (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)n;
+// The next `n` samples of every channel, side by side, silent after the last.
+- (void)pour:(float *)out count:(size_t)n;
+@end
+
+// The sound tracks of a file. Blocks.
+NSArray<AVAssetTrack *> *heard(AVAsset *asset);
+// The two filters of ITU-R BS.1770 for sound at 48 kHz.
+vDSP_biquad_Setup weighting(void);
+// Loudness in LUFS of a mean square after them, and the integrated loudness of `beats` hundredths of a second.
+double lufs(double power);
+double integrated(const float *power, size_t beats);
+
+// song.m
+
+// A song to lie under the video. It is listened to once, in the background.
+@interface Song : NSObject
+@property (readonly) NSString *path;
+@property (atomic, readonly) Job job;
+- (instancetype)initWithFile:(NSString *)path;
+// Copies the song at `from` there first. Nothing is left at `path` when that fails or it has no sound.
+- (instancetype)initWithFile:(NSString *)path from:(NSString *)from;
+// Waits until it was listened to or cannot be, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
+// The one that was brought there last, or one of its own.
+Song *song_at(NSString *path);
+
 // matte.m
 
 // Where the person is in every picture of a camera film.
@@ -168,6 +203,19 @@ typedef struct {
 @property (atomic) id<MTLTexture> texture;
 @end
 
+// Seconds.
+typedef struct { double a, b; } Spell;
+
+// How loud a track is all through the take, and where somebody speaks in it. Worked out once, in the background.
+@interface Wave : NSObject
+@property (atomic, readonly) NSData *peaks; // Of each hundredth of a second, 0..1. Nil until all here is known.
+@property (readonly) NSData *spoken;        // A `Spell` for each run of words, in source seconds.
+@property (readonly) double voice;          // LUFS of those as they play from both speakers.
++ (instancetype)of:(AVAssetTrack *)track in:(Take *)take;
+// Waits until it is known, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
 // The edit as it is now. A new one is made for every change, so an export keeps the one it began with.
 @interface Plan : NSObject <NSCopying> {
 @public
@@ -176,6 +224,8 @@ typedef struct {
     NSData *cuts;
     float volume[2];
     bool clean;
+    Song *song;              // Nil without one.
+    float level;             // Of the song.
     Style style;
     Image *image;
     NSData *veils;
@@ -202,6 +252,17 @@ AVAssetTrack *track_for(Plan *plan, Take *take, int track);
 // The take's sound cut and stretched as the plan says, and the mix that sets its loudness. Nil when
 // there is none, or with an error when it cannot be read.
 AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix, NSError **error);
+
+// song.m
+
+// The track that speaks over the song: the microphone, or without one the Mac's sound. Nil when neither is heard.
+AVAssetTrack *speaker(Plan *plan, Take *take);
+// How it speaks. While that is not known of the clean voice it is that of the voice as recorded.
+Wave *speaking(Plan *plan, Take *take);
+// The song's track once it can be laid under the video: it was listened to, and so was who speaks over it.
+AVAssetTrack *song_for(Plan *plan, Take *take);
+// Lays it into `out`, and its loudness from the first to the last second into `inputs`.
+bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray *inputs, NSError **error);
 
 // compose.m: the renderer.
 

@@ -23,6 +23,7 @@ Package {
                 "mac/film.m"
                 "mac/take.m"
                 "mac/voice.m"
+                "mac/song.m"
                 "mac/matte.m"
                 "mac/face.m"
                 "mac/compose.m"
