@@ -117,6 +117,8 @@ pub enum Wish {
     Reveal(str)
     /// Put the file on the clipboard.
     Copy(str)
+    /// Open the share sheet for the file.
+    Share(str)
     /// Close the editor and bring the bar back.
     Close
 }

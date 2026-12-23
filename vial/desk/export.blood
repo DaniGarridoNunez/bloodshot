@@ -13,7 +13,7 @@ fn draw_export(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let tall: f32 = match d.ship.phase {
         .Ready => if d.ship.format is .Mp4 { 302.0 } else { 260.0 }
         .Working => 142.0
-        .Done { .. } => 218.0
+        .Done { .. } => 260.0
         // A line of these words is about 40 letters.
         .Failed(why) => 124.0 + 18.0 * (why.len() / 40 + 1).to_f32()
     }
@@ -133,8 +133,9 @@ priv fn done(mut v: ui.View<vial.desk.Msg>, path: str, bytes: u64, copied: bool,
     }
     v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
         wide(mut v, "copy", if copied { "Copied" } else { "Copy" }, false, .Ship(.Copy))
-        wide(mut v, "show", "Show in Finder", true, .Ship(.Reveal))
+        wide(mut v, "share", "Share", false, .Ship(.Share))
     }
+    wide(mut v, "show", "Show in Finder", true, .Ship(.Reveal))
 }
 
 priv fn failed(mut v: ui.View<vial.desk.Msg>, why: str) {

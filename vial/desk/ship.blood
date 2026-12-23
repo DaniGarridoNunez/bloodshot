@@ -40,6 +40,7 @@ pub enum ShipMsg {
     Cancel
     Reveal
     Copy
+    Share
     /// Back to the choices after an export ended.
     Again
 }
@@ -129,6 +130,7 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
             d.wishes.push(.Copy(path.clone()))
             d.ship.phase = .Done { path: path.clone(), bytes, copied: true }
         }
+        .Share => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Share(path.clone())) }
         .Again => d.ship.phase = .Ready
     }
 }

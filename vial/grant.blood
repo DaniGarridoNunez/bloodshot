@@ -83,6 +83,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 }
                 .Reveal(path) => try { ui.desktop.reveal_file(path)? } catch { _ => {} }
                 .Copy(path) => try { ui.desktop.clipboard_write_files([path])? } catch { _ => {} }
+                .Share(path) => lens.Host.share(path)
                 .Close => {
                     lens.Host.close()
                     // Not earlier, because the host reads the movies from the folder.

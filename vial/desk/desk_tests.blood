@@ -377,6 +377,8 @@ test "an export runs while editing goes on, and ends with the file" {
         assert d.ship.open
         send(mut d, .Ship(.Copy))
         assert d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
+        send(mut d, .Ship(.Share))
+        assert d.wishes[d.wishes.len() - 1] is .Share(p) && p == "/out/Demo.mp4"
     }
 }
 
