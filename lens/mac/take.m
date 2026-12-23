@@ -58,6 +58,8 @@
     p->song = song;
     p->level = level;
     p->clicks = clicks;
+    p->overs = overs;
+    p->spokes = spokes;
     p->style = style;
     p->image = image;
     p->veils = veils;
@@ -127,6 +129,7 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
     NSMutableArray *inputs = [NSMutableArray array];
     const Cut *cuts = plan->cuts.bytes;
     size_t n = plan->cuts.length / sizeof *cuts;
+    bool over = laid_overs(plan).count;
     for (int t = 0; t < 2; t++) {
         AVAssetTrack *from = track_for(plan, take, t);
         if (!from) continue;
@@ -135,7 +138,8 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
         AVMutableAudioMixInputParameters *input = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
         input.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
         float volume = plan->volume[t];
-        [input setVolume:volume atTime:kCMTimeZero];
+        if (!over) [input setVolume:volume atTime:kCMTimeZero];
+        NSMutableData *dips = [NSMutableData data];
         double at = 0;
         for (size_t i = 0; i < n; i++) {
             double stop = fmin(cuts[i].b, end);
@@ -147,7 +151,8 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
                 if (cuts[i].speed != 1)
                     [track scaleTimeRange:CMTimeRangeMake(start, span.duration) toDuration:CMTimeSubtract(CMTimeMakeWithSeconds(at + (stop - cuts[i].a) / cuts[i].speed, scale), start)];
                 // Sound that jumps clicks, so it dips on each side of a cut.
-                if (i > 0 && fabs(cuts[i].a - cuts[i - 1].b) > 1e-3) {
+                if (i > 0 && fabs(cuts[i].a - cuts[i - 1].b) > 1e-3 && over) [dips appendBytes:&at length:sizeof at];
+                else if (i > 0 && fabs(cuts[i].a - cuts[i - 1].b) > 1e-3) {
                     CMTime dip = CMTimeMakeWithSeconds(fade, scale);
                     [input setVolumeRampFromStartVolume:volume toEndVolume:0 timeRange:CMTimeRangeMake(CMTimeSubtract(start, dip), dip)];
                     [input setVolumeRampFromStartVolume:0 toEndVolume:volume timeRange:CMTimeRangeMake(start, dip)];
@@ -155,8 +160,10 @@ AVMutableComposition *cut_sound(Plan *plan, Take *take, AVMutableAudioMix **mix,
             }
             at = next;
         }
+        if (over) make_room(plan, t, volume, dips, input);
         [inputs addObject:input];
     }
+    if (over && !lay_overs(plan, out, inputs, error)) return nil;
     if (song_for(plan, take) && !lay_song(plan, take, out, inputs, error)) return nil;
     if (plan->clicks.length && !lay_clicks(plan, out, inputs, error)) return nil;
     if (inputs.count == 0) return nil;

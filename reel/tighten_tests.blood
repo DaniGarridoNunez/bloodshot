@@ -197,7 +197,7 @@ test "cutting pauses and speeding up typing leave a sound edit, and a second tim
 }
 
 test "the silences of a take are told, the longest first, whatever the hands do in them" {
-    let list = reel.silences(take_of(20.0), voice(20.0, 0.02, 0.6, [(0.5, 4.0), (6.0, 11.0), (17.0, 19.6)]), 50.0)
+    let list = reel.silences(reel.Edit.fresh(take_of(20.0), []), take_of(20.0), voice(20.0, 0.02, 0.6, [(0.5, 4.0), (6.0, 11.0), (17.0, 19.6)]), 50.0)
     assert [(q.a.round(), q.b.round()) for q in list] == [(11.0, 17.0), (4.0, 6.0)]
-    assert reel.silences(take_of(20.0), [], 50.0).is_empty()
+    assert reel.silences(reel.Edit.fresh(take_of(20.0), []), take_of(20.0), [], 50.0).is_empty()
 }

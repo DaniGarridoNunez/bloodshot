@@ -125,6 +125,7 @@ test "whatever one of two changes is there for both" {
     all.motion.blur = 0.1
     all.sound.mic = 0.5
     all.music = .Some(reel.Music { file: "music-1.mp3", name: "Song" })
+    let _ = all.add_over(reel.Over { n: 1, at: 3.0, length: 2.0, part: s(0.0, 2.0) })
     all.keys.show = true
     all.captions = true
     all.lettering = reel.LETTERING

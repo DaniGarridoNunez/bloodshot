@@ -80,6 +80,7 @@ one second at most.
     scripts/test_safety.sh        # quits and kills it while it records
     scripts/test_compose.sh       # picture, sound, preview and export
     scripts/test_music.sh         # a song under the voice, read back from the finished file
+    scripts/test_over.sh          # speaking over the finished video, read back from the finished file
     scripts/test_hands.sh         # presses anything, anywhere
     scripts/test_words.sh         # captions
     scripts/test_text.sh          # words and arrows, read back from the finished file

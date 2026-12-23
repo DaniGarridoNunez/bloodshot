@@ -105,6 +105,7 @@ pub fn merge(base: reel.Edit, mine: reel.Edit, theirs: reel.Edit, mut clash: Vec
         sound: either(base.sound, mine.sound, theirs.sound, "sound", mut clash)
         music: either(base.music, mine.music, theirs.music, "music", mut clash)
         keys: either(base.keys, mine.keys, theirs.keys, "shortcuts", mut clash)
+        overs: either(base.overs, mine.overs, theirs.overs, "voices", mut clash)
         captions: either(base.captions, mine.captions, theirs.captions, "captions", mut clash)
         lettering: either(base.lettering, mine.lettering, theirs.lettering, "look of the captions", mut clash)
         language: either(base.language, mine.language, theirs.language, "language", mut clash)

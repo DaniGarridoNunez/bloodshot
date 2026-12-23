@@ -228,6 +228,28 @@ pub struct Beat {
     pub zero: u32 = 0
 }
 
+/// Where in the video a voice-over plays, all in seconds: output second `at`, and `length` of its file
+/// `over-<n>.m4a` in the take's folder from second `from` on.
+@repr(C, nopad) @derive(abi.C, Copy, Eq)
+pub struct Over {
+    pub at: f64
+    pub from: f64
+    pub length: f64
+    /// `reel.Over.level`.
+    pub level: f32
+    pub n: u32
+}
+
+/// How far somebody is who speaks over the video.
+@repr(C, nopad) @derive(abi.C, Copy, Eq)
+pub struct Spoken {
+    /// Seconds of the file so far.
+    pub seconds: f64
+    /// `ROLLING`, then `FINISHING` and `DONE`, or `FAILED`. `IDLE` before anybody spoke.
+    pub phase: u32
+    pub zero: u32 = 0
+}
+
 /// `Callout.kind`.
 /// Words with a thin edge around them, so that they can be read on anything.
 pub const CALL_TEXT: u32 = 0u32
@@ -491,6 +513,19 @@ pub service Host {
     fn song(mut out: lens.Job)
     /// Seconds the song lasts before it begins again. 0 until it was listened to.
     fn song_seconds() -> f64
+    /// Lays voice-overs over the video, in order and apart. Each plays as loud as a voice should be, however it was
+    /// spoken. Under them the microphone is silent, and the Mac's sound and the song go down for as long as
+    /// something is said. The preview has them once they were listened to, and an export waits for that.
+    fn overs(list: [lens.Over])
+    /// Plays the video from output second `at` until `end`, without its sound, and writes what the open microphone
+    /// hears meanwhile into `over-<n>.m4a`. What is written plays, but for the last second, even if the app dies.
+    fn speak(n: u32, at: f64, end: f64)
+    /// Stops both. The file is there once `spoken` says `DONE`.
+    fn hush()
+    fn spoken(mut out: lens.Spoken)
+    /// Loudness 0..1 of a voice-over, 50 numbers for each second of its file. Returns how many are known by now,
+    /// 0 while it is listened to. Of the one that is being spoken there are more each time.
+    fn over_wave(n: u32, mut out: [f32]) -> u64
     /// The baked frames. Frame `i` is shown at output second `i / fps`.
     fn frames(frames: [reel.Frame], fps: u32)
     fn style(s: reel.Style)

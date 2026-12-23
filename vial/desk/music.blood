@@ -17,7 +17,7 @@ struct Tune {
 }
 
 /// How the name of every song in a recording's folder begins.
-pub const SONG: str = "music-"
+const SONG: str = "music-"
 
 fn Tune.start(e: reel.Edit) -> vial.desk.Tune {
     let .Some(m) = e.music else { return vial.desk.Tune {} }
@@ -105,7 +105,7 @@ fn music(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             _ => .Pass
         } })
     }
-    if d.take.mic || d.take.system { hint(mut v, "Gets quieter while somebody speaks.") }
+    if d.take.mic || d.take.system || !d.edit.overs.is_empty() { hint(mut v, "Gets quieter while somebody speaks.") }
     if d.song_repeats() { hint(mut v, "Starts again when it ends.", "again") }
 }
 

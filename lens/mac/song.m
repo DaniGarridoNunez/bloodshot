@@ -126,7 +126,32 @@ AVAssetTrack *song_for(Plan *plan, Take *take) {
     return w && !w.peaks ? nil : track;
 }
 
-// When somebody speaks in the finished video, with the pauses that are too short to come back in filled up.
+NSData *talk(NSData *words) {
+    const Spell *all = words.bytes;
+    NSMutableData *out = [NSMutableData data];
+    for (size_t i = 0; i < words.length / sizeof *all; i++) {
+        Spell *last = out.length ? (Spell *)((char *)out.mutableBytes + out.length) - 1 : NULL;
+        if (last && all[i].a - last->b < PAUSE) last->b = fmax(last->b, all[i].b);
+        else [out appendBytes:&all[i] length:sizeof all[i]];
+    }
+    return out;
+}
+
+double way(NSData *talk, double t) {
+    const Spell *words = talk.bytes;
+    double low = 0;
+    for (size_t i = 0; i < talk.length / sizeof *words; i++) low = fmax(low, fmin(fmin((t - words[i].a + FALL) / FALL, (words[i].b + HOLD + RISE - t) / RISE), 1));
+    return low;
+}
+
+void way_bends(NSData *talk, void (^bend)(double)) {
+    const Spell *words = talk.bytes;
+    for (size_t i = 0; i < talk.length / sizeof *words; i++) bend(words[i].a - FALL), bend(words[i].a), bend(words[i].b + HOLD), bend(words[i].b + HOLD + RISE);
+}
+
+static int by_size(const void *a, const void *b) { return (*(double *)a > *(double *)b) - (*(double *)a < *(double *)b); }
+
+// When somebody speaks in the finished video, in the take or over it.
 static NSData *said(Plan *plan, Wave *wave) {
     const Cut *cuts = plan->cuts.bytes;
     const Spell *words = wave.spoken.bytes;
@@ -137,17 +162,14 @@ static NSData *said(Plan *plan, Wave *wave) {
         for (size_t k = 0; k < wave.spoken.length / sizeof *words; k++) {
             double a = fmax(words[k].a, c.a), b = fmin(words[k].b, c.b);
             if (a >= b) continue;
-            Spell s = { at + (a - c.a) / c.speed, at + (b - c.a) / c.speed };
-            Spell *last = out.length ? (Spell *)((char *)out.mutableBytes + out.length) - 1 : NULL;
-            if (last && s.a - last->b < PAUSE) last->b = s.b;
-            else [out appendBytes:&s length:sizeof s];
+            [out appendBytes:&(Spell) { at + (a - c.a) / c.speed, at + (b - c.a) / c.speed } length:sizeof(Spell)];
         }
         at += (c.b - c.a) / c.speed;
     }
-    return out;
+    [out appendData:over_words(plan)];
+    qsort(out.mutableBytes, out.length / sizeof(Spell), sizeof(Spell), by_size);
+    return talk(out);
 }
-
-static int by_size(const void *a, const void *b) { return (*(double *)a > *(double *)b) - (*(double *)a < *(double *)b); }
 
 bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray *inputs, NSError **error) {
     Song *song = plan->song;
@@ -156,7 +178,7 @@ bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray 
     const Spell *words = list.bytes;
     size_t n = list.length / sizeof *words;
     double end = plan.duration, soft = fmin(SOFT, end / 4), away = fmin(OUT, end / 2);
-    double rest = wave.spoken.length ? wave.voice - BESIDE : ALONE;
+    double rest = wave.spoken.length ? wave.voice - BESIDE : n ? ALONE - BESIDE : ALONE;
     double gain = fmin(pow(10, (rest - song->loud) / 20), 1 / song->peak) * plan->level, given = 1 - pow(10, (BESIDE - UNDER) / 20);
 
     // Two tracks take turns, so that each time the song begins again it does so over its own end.
@@ -168,7 +190,7 @@ bool lay_song(Plan *plan, Take *take, AVMutableComposition *out, NSMutableArray 
         NSMutableData *bends = [NSMutableData data];
         void (^bend)(double) = ^(double t) { if (t > 0 && t < end) [bends appendBytes:&t length:sizeof t]; };
         bend(soft), bend(end - away);
-        for (size_t i = 0; i < n; i++) bend(words[i].a - FALL), bend(words[i].a), bend(words[i].b + HOLD), bend(words[i].b + HOLD + RISE);
+        way_bends(list, bend);
         for (int k = turn; k * step < end; k += 2) {
             double start = k * step, stop = fmin(start + length, end);
             CMTimeRange part = CMTimeRangeFromTimeToTime(CMTimeMakeWithSeconds(song->sounds.a, RATE), CMTimeMakeWithSeconds(song->sounds.a + stop - start, RATE));

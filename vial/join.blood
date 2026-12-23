@@ -69,7 +69,11 @@ priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
             return
         }
         let old = vial.Project { dir: s.desk[i].dir.clone(), take: s.desk[i].take.clone(), events: s.desk[i].events.clone(), edit: s.desk[i].edit.clone() }
-        let all = reel.join(old.take, old.events, old.edit, next.take, next.events, next.edit)
+        // The voices of the second get numbers that none of the first ever had, also none that undo may bring back.
+        let ahead = s.desk[i].voice.count
+        let theirs = next.edit.clone()
+        for o in mut theirs.overs { o.n += ahead + 1 - old.edit.next_over() }
+        let all = reel.join(old.take, old.events, old.edit, next.take, next.events, theirs)
         let words = both_told(old, next)
         let whole = try {
             if (if words is .None { heard_so_far(old) } else { words.clone() }) is .Some(json) { std.sys.Fs.write_atomic("$made/words.json", json)? }
@@ -78,7 +82,8 @@ priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
             if !t.steps.is_empty() { t.lost.push("Another recording was put behind this one. What you changed before that cannot be taken back any more.") }
             vial.agent.Trail { lost: t.lost.clone() }.keep(made)?
             // Undo may come back to one that was tried before.
-            for f in std.sys.Fs.list(old.dir)? { if f.name.starts_with(vial.desk.SONG) { let _ = std.sys.Fs.copy_file("${old.dir}/${f.name}", "$made/${f.name}")? } }
+            for f in std.sys.Fs.list(old.dir)? { if vial.desk.is_ours(f.name) { let _ = std.sys.Fs.copy_file("${old.dir}/${f.name}", "$made/${f.name}")? } }
+            for o in next.edit.overs { let _ = std.sys.Fs.copy_file("${next.dir}/${vial.desk.voice_file(o.n)}", "$made/${vial.desk.voice_file(o.n + ahead)}")? }
             vial.save(vial.Project { dir: made.clone(), take: all.take.clone(), events: all.events.clone(), edit: all.edit.clone() })?
             true
         } catch { std.sys.IoError { .. } => false }

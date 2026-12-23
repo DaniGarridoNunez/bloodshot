@@ -1,12 +1,12 @@
 /// Draws the timeline: tools, ruler, lanes, and the lines that run through them.
 namespace vial.desk
 
-priv const ROUND: f32 = 7.0
+const ROUND: f32 = 7.0
 /// Between two clips that touch.
 priv const SEAM: f32 = 2.0
 /// One bar of the waveform and the space after it.
-priv const BAR: f32 = 2.0
-priv const BAR_STEP: f32 = 3.5
+const BAR: f32 = 2.0
+const BAR_STEP: f32 = 3.5
 /// Width of the time flag.
 priv const FLAG: f32 = 52.0
 /// Width of the handles at the film's start and end.
@@ -93,7 +93,8 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
     if !(lane is .Clips) {
         vial.kit.mark(mut v, "bed", top.to_u64(), ui.Rect.new(from, top, to - from, h), vial.kit.white(0.04), ROUND)
         let waits = if d.hover.ghost is .Some(g) { g.lane == lane } else { false }
-        if d.layers(lane).is_empty() && !waits { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
+        // Only the voice has somewhere to go while somebody speaks, and only then.
+        if d.layers(lane).is_empty() && !waits && lane is .Overs == d.speaking() { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
     }
     if d.hover.ghost is .Some(g) && g.lane == lane {
         let (a, b) = (d.x(g.at.a), d.x(g.at.b, true))
@@ -103,7 +104,7 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
                 bg: .Some(if lane is .Zooms { vial.kit.blood(0.10) } else { vial.kit.white(0.07) }), border: .Some(if lane is .Zooms { vial.kit.blood(0.6) } else { vial.kit.white(0.35) })
             }) }) { mut v =>
                 v.decorative()
-                if b - a > 24.0 { v.system_symbol("s", "plus", 14.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: if lane is .Zooms { vial.kit.blood(1.0) } else { vial.kit.white(0.8) } }) }
+                if b - a > 24.0 { v.system_symbol("s", if lane is .Overs { "mic" } else { "plus" }, 14.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: if lane is .Zooms { vial.kit.blood(1.0) } else { vial.kit.white(0.8) } }) }
             }
         }
     }
@@ -118,6 +119,7 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
         let over = d.over(p)
         let r = ui.Rect.new(lo, top, hi - lo, h)
         match p.lane {
+            .Overs => voice_block(d, mut v, i, r, a, picked, over)
             .Clips => clip(d, mut v, i, r, a, b, picked, over)
             .Zooms => {
                 let z = d.edit.zooms[i]
@@ -152,6 +154,7 @@ priv fn empty(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.desk.
             let (symbol, says) = match lane {
                 .Zooms => ("plus.magnifyingglass", "Click to zoom in")
                 .Scenes => ("person.crop.square", "Click to fill the picture with the camera")
+                .Overs => ("mic", "Your voice goes here")
                 _ => ("pencil.and.outline", "Click to write, point or hide")
             }
             v.system_symbol("s", symbol, 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(vial.kit.HALF) })
@@ -211,7 +214,7 @@ priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f
 /// A zoom, a camera scene, a cover, words or an arrow. Its name stands between the two `bare` ends, where no other lies on it.
 priv fn block(mut v: ui.View<vial.desk.Msg>, p: vial.desk.Pick, r: ui.Rect, bare: (f32, f32), picked: bool, over: bool, symbol: str, name: str, label: str) {
     let hot = p.lane is .Zooms
-    vial.kit.at(mut v, match p.lane { .Clips => "clip", .Zooms => "zoom", .Scenes => "scene", .Covers => "cover", .Callouts => "callout" }, p.i, r) { mut v =>
+    vial.kit.at(mut v, match p.lane { .Clips => "clip", .Zooms => "zoom", .Scenes => "scene", .Covers => "cover", .Callouts => "callout", .Overs => "voice" }, p.i, r) { mut v =>
         let fill = if hot { vial.kit.blood(if picked { 1.0 } else if over { 0.74 } else { 0.62 }) } else { vial.kit.white(if picked { 0.34 } else if over { 0.26 } else { 0.2 }) }
         v.button_box("b", label, .Fill, .Fill, v.style(ui.Style {
             focus_for: v.scope_id().child("b"), radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill)
@@ -231,7 +234,7 @@ priv fn block(mut v: ui.View<vial.desk.Msg>, p: vial.desk.Pick, r: ui.Rect, bare
 }
 
 /// Short bars that say the ends can be pulled. The shade keeps them apart from a bright picture.
-priv fn handles(mut v: ui.View<vial.desk.Msg>, r: ui.Rect, start: bool, end: bool) {
+fn handles(mut v: ui.View<vial.desk.Msg>, r: ui.Rect, start: bool, end: bool) {
     if r.w <= 26.0 { return }
     let h = r.h * 0.4
     for (there, x) in [(start, 4.0f32), (end, r.w - 6.0)] {
@@ -411,19 +414,21 @@ fn mark_x(d: vial.desk.Desk) -> f32 { 8.0 + 34.0 * (2.0 + if d.pointed() { 1.0 }
 
 priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
     let len = d.edit.duration()
+    let off = d.speaking()
     v.stack("tools", ui.Box { w: .Fill, h: .Fixed { pt: TOOLS }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
         let rested = vial.kit.rested(mut v)
         v.row("left", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
-            if d.pointed() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "waveform.badge.minus", label: "Cut the pauses", keys: "T", lean: .Left, rested }, .Tighten) }
-            vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S", rested }, .Split)
-            vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z", rested }, .AddZoom)
-            if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C", rested }, .AddScene) }
-            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "pencil.and.outline", label: "Write, point, hide or magnify", on: d.marks is .Some(_) || d.marking is .Some(_), rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(d.marks is .None) })
-            vial.kit.tool(mut v, "drop", vial.kit.Tool { symbol: "trash", label: "Delete", keys: "⌫", off: !d.droppable(), rested }, .Delete)
+            if d.pointed() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "waveform.badge.minus", label: "Cut the pauses", keys: "T", off, lean: .Left, rested }, .Tighten) }
+            vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S", off, rested }, .Split)
+            vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z", off, rested }, .AddZoom)
+            if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C", off, rested }, .AddScene) }
+            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "pencil.and.outline", label: "Write, point, hide or magnify", on: d.marks is .Some(_) || d.marking is .Some(_), off, rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(d.marks is .None) })
+            vial.kit.tool(mut v, "speak", vial.kit.Tool { symbol: "mic", label: "Speak over it", keys: "V", on: off, rested }, .Speak(.Toggle))
+            vial.kit.tool(mut v, "drop", vial.kit.Tool { symbol: "trash", label: "Delete", keys: "⌫", off: off || !d.droppable(), rested }, .Delete)
         }
         v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
             v.text_box("at", clock(d.at, true), .Fixed { pt: 64.0 }, .Hug, v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(vial.kit.FULL)), text_align: .Some(.Right) }))
-            vial.kit.tool(mut v, "play", vial.kit.Tool { symbol: if d.playing { "pause.fill" } else { "play.fill" }, label: if d.playing { "Pause" } else { "Play" }, keys: "Space", side: 36.0, pt: 17.0, on: true }, .Play)
+            if off { stop(d, mut v) } else { vial.kit.tool(mut v, "play", vial.kit.Tool { symbol: if d.playing { "pause.fill" } else { "play.fill" }, label: if d.playing { "Pause" } else { "Play" }, keys: "Space", side: 36.0, pt: 17.0, on: true }, .Play) }
             // While it winds, how fast is worth more than how long it is.
             v.text_box("len", d.pace() ?? clock(len, true), .Fixed { pt: 64.0 }, .Hug, v.style(ui.Style { font: vial.kit.digits(13.0), color: .Some(vial.kit.white(if d.winding() { vial.kit.FULL } else { vial.kit.HALF })) }))
         }
@@ -437,7 +442,7 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
             let pps = d.axis.pps
             vial.kit.glider(mut v, "scale", "Timeline scale", 104.0, at.to_f32(), { k => vial.desk.Msg.Scale { by: whole * std.f64.exp(k.to_f64() * most) / pps, x } })
             vial.kit.tool(mut v, "fit", vial.kit.Tool { symbol: "arrow.left.and.right", label: "Show everything", keys: "F", off: d.whole, lean: .Right, rested }, .Fit)
-            vial.kit.tool(mut v, "keys", vial.kit.Tool { symbol: "questionmark", label: "Shortcuts", keys: "?", pt: 13.0, on: d.keys, lean: .Right, rested }, .Keys(!d.keys))
+            vial.kit.tool(mut v, "keys", vial.kit.Tool { symbol: "questionmark", label: "Shortcuts", keys: "?", pt: 13.0, off, on: d.keys, lean: .Right, rested }, .Keys(!d.keys))
         }
     }
 }

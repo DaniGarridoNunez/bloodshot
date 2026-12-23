@@ -1,0 +1,146 @@
+/// Voice-overs: what somebody said while the finished video played.
+///
+/// A voice belongs to the picture that showed when it began, so that is what is kept: a second of the take. Cuts,
+/// speeds and another order move it along with that picture. From there it runs as it was spoken, never faster and
+/// never cut, because half a word is worse than a word that comes late. So a video that gets shorter can leave
+/// less room than two voices need. Then the later one waits until the other is through, and is in step again
+/// after the next pause. A voice whose picture was cut out is heard where the cut is. Only the end of the video
+/// ends a voice, and `Said.lost` tells how much of it.
+namespace reel
+
+/// Its sound is `over-<n>.m4a` in the recording's folder.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Over {
+    pub n: u32
+    /// The source second at which it begins to be heard.
+    pub at: f64
+    /// Seconds of sound in the file.
+    pub length: f64
+    /// Which of them are heard.
+    pub part: reel.Span
+    /// 0..2. At 1 it is as loud as a voice should be, however softly it was spoken.
+    pub level: f32 = 1.0
+}
+
+/// Where a voice is heard.
+@derive(Copy, Eq, Show)
+pub struct Said {
+    /// Its place in `Edit.overs`.
+    pub i: u64
+    /// In output seconds.
+    pub at: reel.Span
+    /// Seconds at its end that nobody hears, because the video is over.
+    pub lost: f64
+}
+
+/// Seconds. The shortest room in which it is worth starting to speak.
+priv const BREATH: f64 = 0.5
+
+/// The voices in the order in which they are heard. They never overlap.
+pub fn Edit.voices(e: reel.Edit) -> Vec<reel.Said> {
+    let turns = [(e.to_out(e.overs[i].at), i) for i in 0..e.overs.len()]
+    turns.sort_by { p, q => if p.0 == q.0 { p.1.cmp(q.1) } else { p.0.cmp(q.0) } }
+    let (end, free) = (e.duration(), 0.0f64)
+    let out: Vec<reel.Said> = []
+    for (t, i) in turns {
+        let a = std.f64.min(std.f64.max(t, free), end)
+        let b = a + e.overs[i].part.b - e.overs[i].part.a
+        out.push(reel.Said { i, at: reel.Span { a, b: std.f64.min(b, end) }, lost: std.f64.max(b - end, 0.0) })
+        free = std.f64.min(b, end)
+    }
+    out
+}
+
+/// Where voice `i` is heard.
+pub fn Edit.voice(e: reel.Edit, i: u64) -> reel.Said {
+    let all = e.voices()
+    let k: u64 = 0
+    while all[k].i != i { k += 1 }
+    all[k]
+}
+
+/// Where somebody can speak who begins at output second `t`: from there, or from the end of the voice that is
+/// heard there, until the next voice or the end of the video. None when that is over in a breath.
+pub fn Edit.room_to_speak(e: reel.Edit, t: f64) -> Option<reel.Span> {
+    let room = reel.Span { a: std.f64.max(t, 0.0), b: e.duration() }
+    for s in e.voices() {
+        if s.at.b <= room.a + 1e-6 { continue }
+        if s.at.a <= room.a + 1e-6 { room.a = s.at.b } else { room.b = std.f64.min(room.b, s.at.a) }
+    }
+    if room.b - room.a < BREATH { .None } else { .Some(room) }
+}
+
+/// Adds a voice and returns its index.
+pub fn Edit.add_over(mut e: reel.Edit, o: reel.Over) -> u64 { insert(mut e.overs, o) { o => reel.Span { a: o.at, b: o.at } } }
+
+/// Moves voice `i` so that it begins at output second `t`, or as near to it as the others leave room for all of
+/// it. Returns its index.
+pub fn Edit.move_over(mut e: reel.Edit, i: u64, t: f64) -> u64 {
+    let o = e.overs[i]
+    let long = o.part.b - o.part.a
+    let others = e.clone()
+    others.overs.try_remove(i)
+    let best: Option<f64> = .None
+    let from: f64 = 0.0
+    let gaps = [s.at for s in others.voices()]
+    gaps.push(reel.Span { a: e.duration(), b: e.duration() })
+    for g in gaps {
+        if g.a - from >= long - 1e-9 {
+            let a = std.f64.max(std.f64.min(t, g.a - long), from)
+            if best is .None || (a - t).abs() < ((best ?? 0.0) - t).abs() { best = .Some(a) }
+        }
+        from = g.b
+    }
+    let .Some(a) = best else { return i }
+    e.overs = others.overs
+    e.add_over(reel.Over { at: e.to_src(a), ..o })
+}
+
+/// Drags one end of voice `i` to output second `t`: as far as it was spoken, and not over another. Returns its index.
+pub fn Edit.resize_over(mut e: reel.Edit, i: u64, edge: reel.Edge, t: f64) -> u64 {
+    let all = e.voices()
+    let k: u64 = 0
+    while all[k].i != i { k += 1 }
+    let at = all[k].at
+    let o = e.overs[i]
+    match edge {
+        .Start => {
+            let first = std.f64.max(if k > 0 { all[k - 1].at.b } else { 0.0 }, at.a - o.part.a)
+            let a = std.f64.max(std.f64.min(t, at.a + o.part.b - o.part.a - LEAST), first)
+            e.overs.try_remove(i)
+            e.add_over(reel.Over { at: e.to_src(a), part: reel.Span { a: std.f64.max(o.part.a + a - at.a, 0.0), b: o.part.b }, ..o })
+        }
+        .End => {
+            let last = std.f64.min(if k + 1 < all.len() { all[k + 1].at.a } else { e.duration() }, at.a + o.length - o.part.a)
+            let b = std.f64.min(std.f64.max(t, at.a + LEAST), last)
+            e.overs[i].part.b = std.f64.max(std.f64.min(o.part.a + b - at.a, o.length), o.part.a + LEAST)
+            i
+        }
+    }
+}
+
+pub fn Edit.remove_over(mut e: reel.Edit, i: u64) { let _ = e.overs.try_remove(i) }
+
+/// One more than the highest number that a voice of this edit has.
+pub fn Edit.next_over(e: reel.Edit) -> u32 {
+    let n: u32 = 0
+    for o in e.overs { n = std.num.max<u32>(n, o.n) }
+    n + 1
+}
+
+/// The seconds of the take that show while a voice is heard.
+fn Edit.spoken_over(e: reel.Edit) -> Vec<reel.Span> {
+    let out: Vec<reel.Span> = []
+    for s in e.voices() {
+        let from: f64 = 0.0
+        for c in e.clips {
+            let (a, b) = (std.f64.max(s.at.a, from), std.f64.min(s.at.b, from + c.length()))
+            if a < b { out.push(reel.Span { a: c.at.a + (a - from) * c.speed, b: c.at.a + (b - from) * c.speed }) }
+            from += c.length()
+        }
+    }
+    out
+}
+
+/// Whether it can be heard as it says.
+fn Over.sound(o: reel.Over) -> bool { o.at >= 0.0 && o.at.is_finite() && o.part.a >= 0.0 && o.part.b > o.part.a && o.part.b <= o.length + 1e-6 && o.length.is_finite() && o.level >= 0.0 && o.level <= 2.0 }

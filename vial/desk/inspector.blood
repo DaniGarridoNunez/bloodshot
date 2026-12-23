@@ -13,7 +13,7 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         v.col("panel", ui.Box { w: .Fill, h: .Fill, style: v.style(vial.kit.pane()) }) { mut v =>
             match d.pick {
                 .Some(p) => {
-                    let name = match p.lane { .Clips => "Clip", .Zooms => "Zoom", .Scenes => "Camera scene", .Covers => cover_look(d.edit.covers[p.i].kind).1, .Callouts => if d.is_text(p.i) { "Text" } else { "Arrow" } }
+                    let name = match p.lane { .Clips => "Clip", .Zooms => "Zoom", .Scenes => "Camera scene", .Covers => cover_look(d.edit.covers[p.i].kind).1, .Callouts => if d.is_text(p.i) { "Text" } else { "Arrow" }, .Overs => "Voice" }
                     back(mut v, name)
                     page(mut v, name, r.h - TABS) { mut v => match p.lane {
                         .Clips => about_clip(d, mut v, p.i)
@@ -21,6 +21,7 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                         .Scenes => about_scene(d, mut v, p.i)
                         .Covers => about_cover(d, mut v, p.i)
                         .Callouts => about_callout(d, mut v, p.i)
+                        .Overs => about_voice(d, mut v, p.i)
                     } }
                 }
                 .None => {
@@ -93,7 +94,7 @@ priv fn back(mut v: ui.View<vial.desk.Msg>, name: str) {
     }
 }
 
-priv fn knob(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, k: vial.desk.Knob) {
+fn knob(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, k: vial.desk.Knob) {
     let spec = k.spec()
     let x = k.get(d.edit, d.pick)
     // The display of a phone is rounder than any window.

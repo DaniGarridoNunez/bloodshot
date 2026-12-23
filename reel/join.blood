@@ -41,7 +41,7 @@ pub fn shapes(events: [reel.Event]) -> u32 {
 }
 
 /// The first keeps its edit as it is, and its name and size. Of the second's edit its clips, zooms, scenes, covers,
-/// callouts and corrected words come along. Its look does not, nor its crop: that of the first goes over both.
+/// callouts, voices and corrected words come along. Its look does not, nor its crop: that of the first goes over both.
 pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.Take, next_events: [reel.Event], next_edit: reel.Edit) -> reel.Joined {
     let at = take.next_at()
     let f = fit_of(take, next)
@@ -66,6 +66,8 @@ pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.T
         e.covers.push(reel.Cover { at: later(c.at, at), x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h, face, ..c })
     }
     for c in own.callouts { e.callouts.push(reel.Callout { at: later(c.at, at), says: said_in(c.says, f), rgb: c.rgb }) }
+    let last = edit.next_over() - 1
+    for o in own.overs { e.overs.push(reel.Over { n: o.n + last, at: o.at + at, ..o }) }
     for w in own.fixes { e.fixes.push(reel.Fix { at: w.at + at, text: w.text.clone() }) }
     reel.Joined { take: take.with(next), events: events_of(take, events, next_events, at, f), edit: e }
 }

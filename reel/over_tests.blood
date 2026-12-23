@@ -1,0 +1,135 @@
+namespace reel
+
+/// All of a file of `long` seconds, spoken to the picture at source second `at`.
+priv fn spoken(n: u32, at: f64, long: f64) -> reel.Over { reel.Over { n, at, length: long, part: span(0.0, long) } }
+
+/// Where each voice is heard, by the number of its file.
+priv fn heard_at(e: reel.Edit) -> str {
+    std.text.join([
+        "${e.overs[v.i].n}:${tenth(v.at.a)}-${tenth(v.at.b)}${if v.lost > 0.0 { " lost ${tenth(v.lost)}" } else { "" }}" for v in e.voices()
+    ], ", ")
+}
+
+test "a voice stays with the picture it was spoken to" {
+    let e = reel.Edit { clips: [clip(0.0, 30.0)], overs: [spoken(1, 12.0, 4.0)] }
+    assert heard_at(e) == "1:12.0-16.0"
+    // Something before it is cut out, and what is left of that plays twice as fast.
+    let cut = e.clone()
+    cut.clips = [clip(0.0, 4.0, 2.0), clip(9.0, 30.0)]
+    assert heard_at(cut) == "1:5.0-9.0"
+    // Its picture comes first now.
+    let moved = e.clone()
+    assert moved.split(10.0)
+    moved.move_clip(1, 0)
+    assert heard_at(moved) == "1:2.0-6.0"
+    // The picture under it is four times as fast. The voice is not.
+    let fast = e.clone()
+    fast.clips = [clip(0.0, 12.0), clip(12.0, 30.0, 4.0)]
+    assert heard_at(fast) == "1:12.0-16.0"
+}
+
+test "voices whose pictures come closer wait for each other, and nothing of them is lost" {
+    let e = reel.Edit { clips: [clip(0.0, 40.0)], overs: [spoken(1, 10.0, 6.0), spoken(2, 20.0, 3.0), spoken(3, 30.0, 3.0)] }
+    assert heard_at(e) == "1:10.0-16.0, 2:20.0-23.0, 3:30.0-33.0"
+    e.clips = [clip(0.0, 12.0), clip(19.0, 40.0)]
+    // The second is late by the 3 s that are missing. The third is on time again.
+    assert heard_at(e) == "1:10.0-16.0, 2:16.0-19.0, 3:23.0-26.0"
+    // The picture of the second is gone altogether. It is still heard where that was.
+    e.clips = [clip(0.0, 18.0), clip(28.0, 40.0)]
+    assert heard_at(e) == "1:10.0-16.0, 2:18.0-21.0, 3:21.0-24.0"
+    // Of what is over with the video it is said how much that is.
+    e.clips = [clip(0.0, 21.5)]
+    assert heard_at(e) == "1:10.0-16.0, 2:20.0-21.5 lost 1.5, 3:21.5-21.5 lost 3.0"
+    e.clips = [clip(0.0, 40.0)]
+    assert heard_at(e) == "1:10.0-16.0, 2:20.0-23.0, 3:30.0-33.0"
+}
+
+test "somebody speaks up to the next voice, or goes on after the one that is there" {
+    let e = reel.Edit { clips: [clip(0.0, 30.0)], overs: [spoken(1, 5.0, 3.0), spoken(2, 8.2, 4.0), spoken(3, 20.0, 9.8)] }
+    assert e.room_to_speak(0.0) == .Some(span(0.0, 5.0))
+    // Between the first two there is no room to say anything.
+    let after = e.room_to_speak(6.0)
+    assert after is .None
+    let next = e.room_to_speak(9.0)
+    assert next is .Some(r) && same(r, 12.2, 20.0)
+    assert e.room_to_speak(25.0) is .None && e.room_to_speak(29.9) is .None
+    assert reel.Edit { clips: [clip(0.0, 30.0)] }.room_to_speak(12.0) == .Some(span(12.0, 30.0))
+}
+
+test "a voice is dragged into the room that is nearest, and only where all of it fits" {
+    let e = reel.Edit { clips: [clip(0.0, 10.0), clip(20.0, 40.0, 2.0)], overs: [spoken(1, 2.0, 3.0), spoken(2, 8.0, 1.0), spoken(3, 28.0, 4.0)] }
+    assert heard_at(e) == "1:2.0-5.0, 2:8.0-9.0, 3:14.0-18.0"
+    let near_it = e.clone()
+    assert near_it.move_over(0, 7.0) == 0
+    assert heard_at(near_it) == "1:5.0-8.0, 2:8.0-9.0, 3:14.0-18.0"
+    // Over the next one it is once that is nearer.
+    let past = e.clone()
+    assert past.move_over(0, 8.5) == 1
+    assert heard_at(past) == "2:8.0-9.0, 1:9.0-12.0, 3:14.0-18.0"
+    // It belongs to the picture that it lies on now.
+    assert past.overs[1].at == 9.0
+    // A long one goes as near as it can.
+    let long = e.clone()
+    long.overs[2] = spoken(3, 28.0, 5.0)
+    long.move_over(2, 0.0)
+    assert heard_at(long) == "1:2.0-5.0, 2:8.0-9.0, 3:9.0-14.0"
+    let last = e.clone()
+    last.move_over(0, 99.0)
+    assert heard_at(last) == "2:8.0-9.0, 1:11.0-14.0, 3:14.0-18.0"
+}
+
+test "both ends of a voice are trimmed and pulled out again, and what is left stays in step" {
+    let e = reel.Edit { clips: [clip(0.0, 30.0)], overs: [spoken(1, 10.0, 6.0), spoken(2, 18.0, 2.0)] }
+    assert e.resize_over(0, .Start, 12.0) == 0
+    assert e.overs[0] == reel.Over { at: 12.0, part: span(2.0, 6.0), ..spoken(1, 0.0, 6.0) }
+    e.resize_over(0, .End, 14.5)
+    assert heard_at(e) == "1:12.0-14.5, 2:18.0-20.0" && same(e.overs[0].part, 2.0, 4.5)
+    // Nobody said more than that.
+    e.resize_over(0, .Start, 0.0)
+    e.resize_over(0, .End, 29.0)
+    assert e.overs[0] == spoken(1, 10.0, 6.0)
+    // Nor is one pulled over the next.
+    e.overs[1].at = 13.0
+    e.resize_over(0, .End, 11.0)
+    e.resize_over(0, .End, 15.0)
+    assert heard_at(e) == "1:10.0-13.0, 2:13.0-15.0"
+}
+
+test "an edit remembers its voices, and one from before there were any is as it was" {
+    let e = reel.Edit { clips: [clip(0.0, 30.0)], overs: [spoken(4, 10.0, 6.0), reel.Over { level: 1.5, ..spoken(2, 18.0, 2.0) }] }
+    assert reel.Edit.decode(e.encode())? == e && e.next_over() == 5
+    let old = reel.Edit.decode("{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}]}")?
+    assert old.overs.is_empty() && old.next_over() == 1
+    for bad in [spoken(1, -1.0, 2.0), spoken(1, 3.0, 0.0), reel.Over { part: span(1.0, 9.0), ..spoken(1, 3.0, 2.0) }, reel.Over { level: 3.0, ..spoken(1, 3.0, 2.0) }] {
+        e.overs = [bad]
+        assert (try reel.Edit.decode(e.encode())).is_err()
+    }
+}
+
+test "the picture under a voice is no pause, with or without a microphone in the recording" {
+    let take = take_of(40.0)
+    let events = clicks([(4.0, 0.3, 0.3), (30.0, 0.7, 0.6)])
+    for n in [0u64, 2000] {
+        let loud: Vec<f32> = [0.02 for _ in 0..n]
+        let e = reel.Edit.fresh(take, events)
+        e.overs = [spoken(1, 12.0, 5.0)]
+        assert reel.tighten(mut e, take, events, loud, 50.0) == 4
+        assert e.duration() < 20.0 && e.clips.any({ c => c.at.a <= 12.0 && c.at.b >= 17.0 })
+        // All of it is spoken over.
+        e = reel.Edit.fresh(take, events)
+        e.overs = [spoken(1, 0.0, 40.0)]
+        assert reel.tighten(mut e, take, events, loud, 50.0) == 0
+    }
+    // Twice as fast, and cut under the voice.
+    let e = reel.Edit { clips: [reel.Clip { at: span(0.0, 4.0) }, reel.Clip { at: span(6.0, 14.0), speed: 2.0 }], overs: [spoken(1, 3.0, 3.0)] }
+    assert e.spoken_over() == [span(3.0, 4.0), span(6.0, 10.0)]
+    let still: Vec<f32> = [0.02 for _ in 0..2000]
+    assert [(q.a, q.b) for q in reel.silences(e, take, still, 50.0)] == [(10.0, 40.0), (0.0, 3.0), (4.0, 6.0)]
+}
+
+test "typing that somebody speaks over plays as it was" {
+    let events = typed(10.0, 50.0)
+    let e = reel.Edit.fresh(take_of(60.0), events)
+    e.overs = [spoken(1, 0.0, 60.0)]
+    assert reel.hurry(mut e, events, [], 50.0) == 0
+}

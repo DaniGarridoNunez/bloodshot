@@ -74,6 +74,8 @@ fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     if !marked.is_empty() { out.push("Lit up or enlarged: ${std.text.join(marked, ", ")}.") }
     let notes = ["  ${range(c.at)}, ${match c.says { .Text(p) => std.json.encode(p.words), .Arrow(_) => "an arrow" }}" for c in e.callouts if seen(e, c.at)]
     if !notes.is_empty() { out.push("Words and arrows:\n${std.text.join(notes, "\n")}") }
+    let voices = [range(s.at) for s in e.voices()]
+    if !voices.is_empty() { out.push("The person speaks over it from second to second of the video: ${std.text.join(voices, ", ")}. Only the person can change that.") }
     let (w, h) = e.crop.pixels(t)
     if !e.crop.whole() { out.push("Only $w × $h of the recorded pixels show, which is ${percent(e.crop.w)} of the width from ${percent(e.crop.x)} on and ${percent(e.crop.h)} of the height from ${percent(e.crop.y)} on. frame shows only this part.") }
     out.push(looks(d))
@@ -222,7 +224,7 @@ priv fn Server.cut(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, len
 
 /// Why there is no pause to cut.
 priv fn silent(d: vial.desk.Desk) -> str {
-    let list = [q for q in reel.silences(d.take, d.strip.heard(d.edit.sound), vial.desk.RATE) if seen(d.edit, q)]
+    let list = [q for q in reel.silences(d.edit, d.take, d.strip.heard(d.edit.sound), vial.desk.RATE) if seen(d.edit, q)]
     if list.is_empty() { return "no pauses to cut" }
     list.truncate(3)
     list.sort_by { p, q => p.a.cmp(q.a) }

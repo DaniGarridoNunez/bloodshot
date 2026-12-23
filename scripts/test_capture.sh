@@ -7,11 +7,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
-cc -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Ilens/mac \
-    lens/mac/host.m lens/mac/camera.m lens/mac/mic.m lens/mac/movie.m lens/mac/person.m lens/mac/phone.m lens/mac/pointer.m lens/mac/record.m lens/mac/stand_in.m lens/mac/tray.m \
-    tools/lens_test/capture_test.m -o build/capture_test \
-    -framework AppKit -framework AVFoundation -framework Accelerate -framework Carbon -framework CoreMedia -framework CoreMediaIO -framework CoreVideo \
-    -framework Metal -framework QuartzCore -framework ScreenCaptureKit -framework VideoToolbox
+# All of it: the two halves share what makes films and voices.
+files=$(sed -n 's|^ *"\(mac/.*\.m\)"$|lens/\1|p' lens/package.blood)
+frameworks=$(sed -n 's/.*frameworks: \[\(.*\)\].*/\1/p' lens/package.blood | tr -d '",' | xargs -n1 printf ' -framework %s')
+cc -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations -Wno-missing-field-initializers -Ilens/mac \
+    $files tools/lens_test/capture_test.m -o build/capture_test $frameworks
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
 [ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
 [ build/phone-wide.mov -nt tools/stage/main.swift ] || build/stage phone build/phone 10

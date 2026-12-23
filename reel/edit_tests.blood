@@ -47,6 +47,17 @@ priv fn edit_fault(e: reel.Edit, duration: f64) -> str {
         if c.x < 0.0 || c.y < 0.0 || c.w < 0.009 || c.h < 0.009 || c.x + c.w > 1.0001 || c.y + c.h > 1.0001 { return "cover box $c" }
         start = c.at.a
     }
+    let quiet: f64 = 0.0
+    for v in e.voices() {
+        let o = e.overs[v.i]
+        if !o.sound() { return "voice $o" }
+        if v.at.a < quiet || v.at.b > e.duration() { return "voices overlap at ${v.at}" }
+        // All of it is heard, but for what is told.
+        if !near(v.at.b - v.at.a + v.lost, o.part.b - o.part.a) { return "voice $o is heard at ${v.at}" }
+        // At its picture, or as soon as the one before it is through.
+        if !near(v.at.a, e.to_out(o.at)) && (v.at.a < e.to_out(o.at) || !near(v.at.a, quiet)) { return "voice $o begins at ${v.at.a}" }
+        quiet = v.at.b
+    }
     let blocks = [z.at for z in e.zooms]
     for c in e.scenes { blocks.push(c.at) }
     for c in e.covers { blocks.push(c.at) }
@@ -63,7 +74,17 @@ fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand
     let clip = r.below(e.clips.len())
     let shots: [reel.Shot; 3] = [.Full, .Hidden, .Side]
     let shot = shots[r.below(3)]
-    match r.below(25) {
+    match r.below(29) {
+        25 => if e.room_to_speak(s) is .Some(room) { let _ = e.add_over(spoken(e.next_over(), e.to_src(room.a), std.f64.min(r.unit() * 8.0 + 0.5, room.b - room.a))) }
+        26 | 27 | 28 => {
+            if e.overs.len() == 0 { return }
+            let i = r.below(e.overs.len())
+            match r.below(5) {
+                0 | 1 => { let _ = e.move_over(i, s) }
+                2 | 3 => { let _ = e.resize_over(i, edge, s) }
+                _ => e.remove_over(i)
+            }
+        }
         24 => e.recrop(take, events, reel.Crop.between(take, r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2)))
         23 => e.move_clip(clip, r.below(e.clips.len()))
         0 | 1 => { let _ = e.split(s) }

@@ -275,6 +275,8 @@ pub struct Edit {
     pub motion: reel.Motion = reel.Motion {}
     pub sound: reel.Sound = reel.Sound {}
     pub music: Option<reel.Music> = .None
+    /// Sorted by `at`. `Edit.voices` says when each is heard.
+    pub overs: Vec<reel.Over> = []
     pub keys: reel.Keys = reel.Keys {}
     /// Show what is said. `reel.captions` says which words and when.
     pub captions: bool = false

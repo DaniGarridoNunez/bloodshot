@@ -104,6 +104,7 @@
 
 - (void)sound:(const float *)samples count:(size_t)n at:(double)at {
     rec_mic(samples, n, at);
+    speak_mic(samples, n, at);
     float rms;
     vDSP_rmsqv(samples, 1, &rms, n);
     last = host_now();
