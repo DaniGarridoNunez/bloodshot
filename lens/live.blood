@@ -38,6 +38,8 @@ pub extern service Mac {
     fn frames(frames: [reel.Frame], fps: u32) = "lens_frames"
     fn style(s: reel.Style) = "lens_style"
     fn matte(mut out: lens.Job) = "lens_matte"
+    fn faces(from: u64, mut out: [reel.Face]) -> u64 = "lens_faces"
+    fn faced(mut out: lens.Job) = "lens_faced"
     fn backdrop(path: [u8]) = "lens_backdrop"
     fn veils(list: [lens.Veil]) = "lens_veils"
     fn labels(list: [lens.Text], bytes: [u8]) = "lens_labels"
@@ -102,6 +104,8 @@ pub layer Host.Live: Host needs { Mac } {
     fn frames(frames: [reel.Frame], fps: u32) { Mac.frames(frames, fps) }
     fn style(s: reel.Style) { Mac.style(s) }
     fn matte(mut out: lens.Job) { Mac.matte(mut out) }
+    fn faces(from: u64, mut out: [reel.Face]) -> u64 { Mac.faces(from, mut out) }
+    fn faced(mut out: lens.Job) { Mac.faced(mut out) }
     fn backdrop(path: str) { Mac.backdrop(path) }
     fn veils(list: [lens.Veil]) { Mac.veils(list) }
     fn labels(list: [lens.Text], bytes: [u8]) { Mac.labels(list, bytes) }

@@ -46,6 +46,8 @@ void lens_frames(const Frame *frames, size_t n, uint32_t fps);
 void lens_clean(bool on);
 void lens_cleaned(Job *out);
 void lens_matte(Job *out);
+size_t lens_faces(uint64_t from, Face *out, size_t cap);
+void lens_faced(Job *out);
 void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
 void lens_veils(const Veil *list, size_t n);

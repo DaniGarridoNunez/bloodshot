@@ -9,7 +9,7 @@ static const char shader[] = {
 };
 
 typedef struct {
-    float breath, turn, nod, tilt, blink, open, wide;
+    float breath, turn, nod, tilt, blink, open, wide, lean;
     uint32_t clock;
 } Mood;
 
@@ -25,6 +25,9 @@ static Mood mood(int64_t frame) {
     double phrase = fmod(t, 5.2), said = ease(0.2, 0.45, phrase) * (1 - ease(3.7, 4.1, phrase));
     // Syllables come about five times a second and never quite evenly.
     double beat = sin(2 * M_PI * (2.45 * t + 0.35 * sin(1.7 * t)));
+    // Twice a minute they lean over for five seconds, once to each side.
+    double minute = fmod(t, 60);
+    double lean = ease(44, 45.4, minute) * (1 - ease(50, 51.4, minute)) - ease(20, 21.4, minute) * (1 - ease(26, 27.4, minute));
     double blink = fmin(fabs(fmod(t, 3.7) - 1.1), fabs(fmod(t, 6.1) - 4.3));
     return (Mood){
         .breath = sin(2 * M_PI * t / 4.1),
@@ -34,6 +37,7 @@ static Mood mood(int64_t frame) {
         .blink = 1 - ease(0.05, 0.12, blink),
         .open = said * (0.18 + 0.72 * beat * beat * (0.65 + 0.35 * sin(1.1 * t))),
         .wide = 0.5 * sin(3.1 * t) * said + 0.5 * (1 - said),
+        .lean = 210 * lean,
         .clock = (uint32_t)frame,
     };
 }

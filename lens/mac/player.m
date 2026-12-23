@@ -26,6 +26,7 @@ typedef struct {
 typedef struct {
     uint64_t edition;
     uint32_t frame, screen, camera, image, w, h;
+    simd_float2 slip;
 } Drawn;
 
 Plan *open_plan;
@@ -46,6 +47,14 @@ static double asked;       // When playing was asked for.
 static bool sound_stale;
 static AVAssetTrack *playing_mic; // The track the player was given for it.
 static double cut_at;      // When the cuts last changed, on the host clock.
+
+// When new frames show another part of the camera picture than the old ones did, as they do once more is known
+// about where the face is, the preview glides there. This is how far off it was at `since`, and how fast it
+// was closing in.
+static struct {
+    simd_float2 off, speed;
+    double since;
+} slip;
 
 enum { MOST_DRAWING = 3 };
 static CVPixelBufferPoolRef pool;
@@ -114,12 +123,6 @@ void lens_close(void) {
 static Plan *changed(void) {
     edition++;
     return open_plan = [open_plan copy];
-}
-
-void lens_frames(const Frame *frames, size_t n, uint32_t fps) {
-    Plan *p = changed();
-    p->frames = [NSData dataWithBytes:frames length:n * sizeof *frames];
-    p->fps = fps;
 }
 
 void lens_style(const Style *s) { changed()->style = *s; }
@@ -217,6 +220,7 @@ void lens_play(bool on) {
 }
 
 void lens_seek(double at) {
+    slip.off = slip.speed = 0;
     rest = fmin(fmax(at, 0), open_plan.duration);
     if (motion != STILL) begin();
 }
@@ -265,6 +269,37 @@ void lens_player(Play *out) {
 
 void lens_matte(Job *out) {
     *out = open_take() && open_plan->style.cam_back && take->matte ? take->matte.job : (Job) {};
+}
+
+size_t lens_faces(uint64_t from, Face *out, size_t cap) {
+    if (!open_take()) return 0;
+    [take->faces look];
+    return [take->faces rows:from into:out cap:cap];
+}
+
+void lens_faced(Job *out) { *out = open_take() && take->faces ? take->faces.job : (Job) {}; }
+
+static simd_float2 slipped(double clock, simd_float2 *speed) {
+    const double w = 2 * M_PI / 0.9;
+    float t = clock - slip.since, left = exp(-w * t);
+    simd_float2 push = slip.speed + (float)w * slip.off, at = (slip.off + push * t) * left;
+    *speed = (slip.speed - (float)w * push * t) * left;
+    // Less than a tenth of a pixel of a camera picture.
+    return simd_length(at) < 5e-5f ? 0 : at;
+}
+
+void lens_frames(const Frame *frames, size_t n, uint32_t fps) {
+    double clock = CACurrentMediaTime(), at = now();
+    Frame was = open_plan.count ? ((const Frame *)open_plan->frames.bytes)[[open_plan at:at]] : (Frame) {};
+    Plan *p = changed();
+    p->frames = [NSData dataWithBytes:frames length:n * sizeof *frames];
+    p->fps = fps;
+    if (!n) return;
+    Frame is = frames[[p at:at]];
+    simd_float2 speed, off = slipped(clock, &speed) + simd_make_float2(was.cam_dx - is.cam_dx, was.cam_dy - is.cam_dy);
+    // Another moment of the take is a cut, and a camera that was not there has nothing to glide from.
+    bool same = fabs(was.src - is.src) < 0.05 && was.cam_alpha > 0;
+    slip = (typeof(slip)) { same ? off : 0, same ? speed : 0, clock };
 }
 
 // The preview.
@@ -329,7 +364,9 @@ uint64_t lens_preview(uint32_t w, uint32_t h) {
     // This picture is handed over at the next call, about one display frame from now.
     if (motion == PLAYING) t += 1.0 / 60;
     if (drawings < MOST_DRAWING && pick(t)) {
-        Drawn d = { edition, [open_plan at:t], shown[0]->at, shown[1] ? shown[1]->at : 0, open_plan->image.texture != nil, w, h };
+        simd_float2 speed;
+        renderer->slip = slipped(CACurrentMediaTime(), &speed);
+        Drawn d = { edition, [open_plan at:t], shown[0]->at, shown[1] ? shown[1]->at : 0, open_plan->image.texture != nil, w, h, renderer->slip };
         if (memcmp(&d, &drawn, sizeof d)) {
             drawn = d;
             CVPixelBufferRef buffer = blank(w, h);
@@ -388,6 +425,7 @@ bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n) {
     }
     CVPixelBufferRef buffer = blank(w, h);
     id<MTLCommandBuffer> work = [renderer->queue commandBuffer];
+    renderer->slip = 0;
     [renderer draw:at every:1.0 / open_plan->fps plan:open_plan take:take screen:screen camera:camera into:plane_texture(buffer, 0, MTLPixelFormatBGRA8Unorm) on:work];
     [work commit];
     [work waitUntilCompleted];

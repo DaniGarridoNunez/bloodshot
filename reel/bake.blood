@@ -3,14 +3,18 @@
 /// look ahead to where the pointer will be.
 namespace reel
 
-/// One `Frame` for each output frame at `fps`. Same input, same bytes.
-pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32) -> Vec<reel.Frame> {
+/// One `Frame` for each output frame at `fps`. Same input, same bytes. `faces` are where the face is in the
+/// camera picture, oldest first, as far as that is known.
+pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, faces: Vec<reel.Face> = []) -> Vec<reel.Frame> {
     let r = lay_out(e, fps)
     fill_pointer(events, e.pointer, mut r)
     if e.pointer.loop { fill_return(mut r) }
     fill_clicks(events, e.pointer.click, mut r)
     fill_view(take, e, mut r)
-    if e.camera.show && take.cam_w > 0 { fill_camera(take, events, e, mut r) }
+    if e.camera.show && take.cam_w > 0 {
+        fill_camera(take, events, e, mut r)
+        if e.camera.follow { fill_follow(take, e, faces, mut r) }
+    }
     r.frames
 }
 

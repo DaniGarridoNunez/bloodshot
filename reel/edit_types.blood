@@ -141,6 +141,21 @@ pub enum CamBack {
     Remove
 }
 
+/// The colours of the camera picture. Each is -1..1, and 0 is as recorded. `reel.grades` has good ones.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Tone {
+    /// Darker or lighter. Never burns out what was not.
+    pub light: f32 = 0.0
+    /// Bluer or warmer.
+    pub warmth: f32 = 0.0
+    /// Greener or pinker.
+    pub tint: f32 = 0.0
+    /// Flatter or with more contrast.
+    pub punch: f32 = 0.0
+    /// Grey or more colourful.
+    pub color: f32 = 0.0
+}
+
 @derive(Copy, Eq, Show, std.Json)
 pub struct Camera {
     pub show: bool = true
@@ -155,6 +170,8 @@ pub struct Camera {
     pub round: f32 = 0.5
     /// Magnifies the face inside the shape, 1..3.
     pub crop: f32 = 1.0
+    /// Keep the face in the middle of the shape, as far as the camera picture goes. A new edit has it on.
+    pub follow: bool = false
     /// Border width in points at a 1080-point-high canvas, 0..12.
     pub border: f32 = 0.0
     pub border_rgb: u32 = 0xFFFFFF
@@ -166,6 +183,7 @@ pub struct Camera {
     /// With `Remove` the camera picture keeps its own aspect: `shape`, `round`, `border` and `shadow`
     /// say nothing.
     pub back: reel.CamBack = .Keep
+    pub tone: reel.Tone = reel.Tone {}
 }
 
 @derive(Copy, Eq, Show, std.Json)

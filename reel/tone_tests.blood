@@ -1,0 +1,19 @@
+namespace reel
+
+test "every look has a name of its own and colours of its own, and the first changes nothing" {
+    let all = reel.grades()
+    assert all[0].tone == reel.Tone {}
+    for i in 0..all.len() {
+        for j in 0..i { assert all[i].name != all[j].name && all[i].tone != all[j].tone }
+    }
+}
+
+test "the host hears of a look, and of none it hears nothing" {
+    let take = take_of(5.0)
+    let e = reel.Edit.fresh(take, [])
+    let plain = reel.style(take, e)
+    assert plain.cam_tone.to_array() == [0.0, 0.0, 0.0, 0.0] && plain.cam_color == 0.0
+    e.camera.tone = reel.Tone { light: 0.1, warmth: 0.2, tint: 0.3, punch: 0.4, color: 0.5 }
+    let s = reel.style(take, e)
+    assert s.cam_tone.to_array() == [0.1, 0.2, 0.3, 0.4] && s.cam_color == 0.5
+}

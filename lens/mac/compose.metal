@@ -116,6 +116,18 @@ static float4 cam_at(Film f, constant Source &s, float2 at, float r, bool sharp)
     return float4(sharp ? sharp_at(f, s, at, r) : quick_at(f, s, at), 1);
 }
 
+static float3 toned(float3 c, constant Tone &t) {
+    c *= t.gain;
+    float y = clamp(dot(c, float3(0.2126, 0.7152, 0.0722)), 1e-5, 0.99999);
+    float v = t.lift * pow(y, t.bend), to = v / (v + pow(1 - y, t.bend));
+    // Colour thins out towards white as it does on film. A face keeps its colour and never glows.
+    float3 off = (c - y) * t.rich * to * (1 - to) / (y * (1 - y));
+    // What would still leave the range moves towards the grey of its light. At the bright end it
+    // begins a little early, so that no channel goes flat across a lit forehead.
+    float over = max3(off.r, off.g, off.b) / (1 - to), least = min3(off.r, off.g, off.b);
+    return to + off * min(powr(1 + powr(over, 8), -0.125), to / max(-least, 1e-6));
+}
+
 static float round_box(float2 p, float2 size, float r) {
     float2 q = abs(p) - size + r;
     return length(max(q, 0)) + min(max(q.x, q.y), 0.0) - r;
@@ -311,6 +323,7 @@ struct Painter {
             if (in <= 0) continue;
             float2 at = s.cam_uv.xy * s.camera.size + (q / cam.zw * 0.5 + 0.5) * texels;
             float4 c = cam_at(f, s.camera, at, r, n == 1);
+            if (s.toned && c.a > 0) c.rgb = toned(c.rgb / c.a, s.tone) * c.a;
             if (s.cam_border > 0) c.rgb = mix(c.rgb, s.cam_border_rgba.rgb, s.cam_border_rgba.a * saturate(0.5 + edge + s.cam_border));
             sum += in * c;
         }

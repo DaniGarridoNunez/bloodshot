@@ -4,7 +4,7 @@ using namespace metal;
 // Somebody at home on a call, made of soft shapes. Units are the pixels of a 1920 by 1080 picture.
 
 struct Mood {
-    float breath, turn, nod, tilt, blink, open, wide;
+    float breath, turn, nod, tilt, blink, open, wide, lean;
     uint clock;
 };
 
@@ -161,6 +161,8 @@ static void room(thread Canvas &k, float2 p, constant Mood &m) {
 }
 
 static void person(thread Canvas &k, float2 p, constant Mood &m) {
+    // The seat stays where it is, and a head that goes to the side comes down a little.
+    p -= float2(m.lean, 0.2 * abs(m.lean)) * smoothstep(1240, 560, p.y);
     if (p.y < 170 || abs(p.x - 960) > 480) return;
     const float3 skin = ink(0xEFB491), tan = ink(0xCF8765), hair = ink(0x3B2622), shine = ink(0x754A39), wool = ink(0x2E6168), deep = ink(0x1D434B), lit = ink(0x4F8C90);
     float rise = 5 * m.breath;

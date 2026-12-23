@@ -35,7 +35,11 @@ pub struct Frame {
     /// Corner radius, a share of canvas height.
     pub cam_r: f32
     pub cam_alpha: f32
-    /// Keeps the struct 80 bytes with no hidden padding.
+    /// How far the middle of what the camera shows is from the middle of its picture, as shares of that
+    /// picture's width and height. Not mirrored.
+    pub cam_dx: f32 = 0.0
+    pub cam_dy: f32 = 0.0
+    /// Keeps the struct 88 bytes with no hidden padding.
     pub zero: u32 = 0
 }
 
@@ -67,6 +71,8 @@ pub struct Style {
     /// rect is filled from its middle, so a rect of another aspect trims this further.
     pub cam_uv: simd<f32, 4>
     pub ring_rgba: simd<f32, 4>
+    /// `Tone.light`, `warmth`, `tint` and `punch`.
+    pub cam_tone: simd<f32, 4>
     pub bg_kind: u32
     pub bg_seed: f32
     /// Backdrop image blur, 0..1.
@@ -88,4 +94,6 @@ pub struct Style {
     /// Canvas width divided by its height.
     pub aspect: f32
     pub cam_back: u32
+    /// `Tone.color`.
+    pub cam_color: f32
 }
