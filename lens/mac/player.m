@@ -34,6 +34,7 @@ static uint64_t edition;   // Counts changes to the plan.
 static Take *take;
 static Renderer *renderer;
 static Lane *lanes[2];
+static Masks *masks;       // Of the camera.
 
 // Output second while still. While playing it is the host clock less `began`.
 static double rest;
@@ -72,6 +73,7 @@ Take *open_take(void) {
         renderer = [Renderer new];
         lanes[0] = [[Lane alloc] initWithFilm:take->screen];
         lanes[1] = take->camera ? [[Lane alloc] initWithFilm:take->camera] : nil;
+        masks = take->matte ? [[Masks alloc] initWithMatte:take->matte] : nil;
         sound_stale = true;
         if (open_plan->clean) [take->voice make];
     }
@@ -94,7 +96,9 @@ void lens_close(void) {
     stop_strip();
     [lanes[0] stop];
     [lanes[1] stop];
+    [masks stop];
     lanes[0] = lanes[1] = nil;
+    masks = nil;
     shown[0] = shown[1] = nil;
     opening = nil;
     take = nil;
@@ -251,6 +255,10 @@ void lens_player(Play *out) {
     out->ready = take != nil;
 }
 
+void lens_matte(Job *out) {
+    *out = open_take() && open_plan->style.cam_back && take->matte ? take->matte.job : (Job) {};
+}
+
 // The preview.
 
 static CVPixelBufferRef blank(uint32_t w, uint32_t h) {
@@ -276,22 +284,31 @@ static bool pick(double t) {
     Film *films[] = { take->screen, take->camera };
     double shift[] = { 0, take->cam_start }, dt = 1.0 / open_plan->fps;
     bool still = motion == STILL;
+    const Frame *frame = (const Frame *)open_plan->frames.bytes + [open_plan at:t];
     for (int i = 0; i < 2; i++) {
         if (!lanes[i]) continue;
+        // A person who is to be cut out is not shown before there is a mask for it.
+        bool cut = i == 1 && open_plan->style.cam_back && frame->cam_alpha > 0;
         uint32_t list[16], n = still ? 3 : 16;
         n = coming(open_plan, films[i], shift[i], t, dt, 3 * n, list, n);
         // Behind a still playhead too: decoding passes them anyway, and a scrub may go back.
         if (still) for (uint32_t back = 1; back <= 4 && back <= list[0]; back++) list[n++] = list[0] - back;
         [lanes[i] want:list count:n];
+        if (cut) {
+            [take->matte make];
+            [masks want:list count:n from:lanes[1]];
+        }
         Still *p = [lanes[i] look:list[0]];
+        if (p && cut && ![masks put:p]) p = nil;
         if (!p && still) {
             const double close = 1.5;
             p = [lanes[i] nearest:list[0]];
-            if (shown[i] && (!p || gap(films[i], shown[i]->at, list[0]) < gap(films[i], p->at, list[0]))) p = shown[i];
+            if (p && cut && ![masks put:p]) p = nil;
+            if (shown[i] && (!cut || [masks put:shown[i]]) && (!p || gap(films[i], shown[i]->at, list[0]) < gap(films[i], p->at, list[0]))) p = shown[i];
             if (!p || gap(films[i], p->at, list[0]) > close) return false;
         }
         if (p) shown[i] = p;
-        else if (!shown[i]) return false;
+        else if (!shown[i] || (cut && ![masks put:shown[i]])) return false;
     }
     return true;
 }

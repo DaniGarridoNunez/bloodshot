@@ -42,6 +42,7 @@ void lens_cut(const Cut *cuts, size_t n, float system, float mic);
 void lens_frames(const Frame *frames, size_t n, uint32_t fps);
 void lens_clean(bool on);
 void lens_cleaned(Job *out);
+void lens_matte(Job *out);
 void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
 

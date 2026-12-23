@@ -6,6 +6,7 @@
 #import <CoreMedia/CoreMedia.h>
 #undef Style
 #include "lens.h"
+#import "person.h"
 
 enum { SCREEN, CAMERA, MIC };
 enum { UNKNOWN, DENIED, GRANTED };
@@ -15,8 +16,7 @@ enum { MOVE, DOWN, UP, SCROLL, KEY };
 
 #define RATE 48000
 
-// VIAL_FAKE, VIAL_POINTER and VIAL_SCREEN.
-extern bool fake_devices;
+// VIAL_POINTER and VIAL_SCREEN.
 extern NSString *pointer_script, *screen_movie;
 
 double host_now(void);
@@ -30,11 +30,6 @@ void put_text(uint8_t *out, size_t cap, NSString *s);
 void rec_camera(CVPixelBufferRef picture, double at);
 void rec_mic(const float *samples, size_t n, double at);
 bool mic_is_open(void);
-
-// Picture `frame` of the stand-in for a camera, into a 420v buffer of 1920 by 1080. Blocks for about a
-// millisecond. Sixteen lights on the clock behind the person show the last 16 bits of `frame`.
-enum { PERSON_FPS = 30 };
-void draw_person(CVPixelBufferRef into, int64_t frame);
 
 // The movie `screen_movie`, playing in place of the main display. `show` gets each picture and its host time.
 @interface StandIn : NSObject

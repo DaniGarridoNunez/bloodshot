@@ -14,6 +14,7 @@ enum { BG_COLOR, BG_MESH, BG_IMAGE };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
 enum { TRACK_SYSTEM, TRACK_MIC };
+enum { CAM_KEEP, CAM_BLUR, CAM_REMOVE };
 
 // film.m: moving pictures.
 
@@ -24,8 +25,12 @@ enum { TRACK_SYSTEM, TRACK_MIC };
     uint32_t at;             // Its place in presentation order.
     id<MTLTexture> plane[2]; // Luma and chroma, or RGB.
     Source source;
+    CVPixelBufferRef buffer; // What the textures read. NULL when they are all there is.
+    Still *mask;             // Of a camera picture, once somebody needs it: where the person is.
 }
 - (instancetype)initWithBuffer:(CVPixelBufferRef)buffer at:(uint32_t)at;
+// Of linear sRGB with premultiplied alpha.
+- (instancetype)initWithTexture:(id<MTLTexture>)texture;
 @end
 
 typedef struct {
@@ -83,6 +88,41 @@ typedef struct {
 - (void)wait:(_Atomic bool *)stop;
 @end
 
+// matte.m
+
+// Where the person is in every picture of a camera film.
+@interface Matte : NSObject {
+@public
+    Film *camera;
+}
+@property (atomic, readonly) Film *film; // The masks, one for each picture. Nil until they are all made.
+@property (atomic, readonly) Job job;
+// Blocks for a moment when the masks were made before.
+- (instancetype)initWithCamera:(Film *)camera folder:(NSString *)folder;
+// Starts making the film, the first time. It ends early when the matte is let go.
+- (void)make;
+// Waits until it is made or cannot be, or `*stop` is set.
+- (void)wait:(_Atomic bool *)stop;
+@end
+
+// The masks that one watcher of the camera needs: from the film, or made one by one until it is there.
+@interface Masks : NSObject
+- (instancetype)initWithMatte:(Matte *)matte;
+// The masks to have ready, most urgent first, for the pictures that `pictures` holds of these.
+- (void)want:(const uint32_t *)list count:(uint32_t)n from:(Lane *)pictures;
+// Puts its mask on a picture. False while there is none yet. Never waits.
+- (bool)put:(Still *)picture;
+// Waits for it.
+- (void)wait:(Still *)picture;
+- (void)stop;
+@end
+
+// Cuts the person out of the camera. Keeps the last result, for the screen moves more often.
+@interface Cutter : NSObject
+// `camera` has its mask. `back` is `CAM_BLUR` or `CAM_REMOVE`.
+- (Still *)cut:(Still *)camera how:(uint32_t)back on:(id<MTLCommandBuffer>)work;
+@end
+
 // A pointer picture.
 typedef struct {
     simd_float4 rect;        // From tip to top left, then size, in points.
@@ -98,6 +138,7 @@ typedef struct {
     double cam_start;
     AVAssetTrack *sound[2];  // By `TRACK_SYSTEM`, `TRACK_MIC`, as recorded. Nil without one.
     Voice *voice;            // Nil without a microphone.
+    Matte *matte;            // Nil without a camera.
     NSArray<id<MTLTexture>> *cursors;
     NSData *cursor_shapes;   // A `Cursor` for each.
 }
@@ -122,6 +163,8 @@ typedef struct {
 }
 - (uint32_t)count;
 - (double)duration;
+// Whether the person is cut out of the camera anywhere.
+- (bool)cuts_out;
 // How many pictures a file at `fps` has. The last may stand a little longer than the video, never shorter.
 - (int64_t)pictures:(uint32_t)fps;
 // The frame shown at output second `t`, held at both ends.

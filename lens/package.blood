@@ -23,6 +23,7 @@ Package {
                 "mac/film.m"
                 "mac/take.m"
                 "mac/voice.m"
+                "mac/matte.m"
                 "mac/compose.m"
                 "mac/player.m"
                 "mac/strip.m"
@@ -31,7 +32,7 @@ Package {
             ]
             include_dirs: ["mac"]
             c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
-            frameworks: ["AppKit", "AVFoundation", "Accelerate", "AudioToolbox", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox"]
+            frameworks: ["AppKit", "AVFoundation", "Accelerate", "AudioToolbox", "CoreGraphics", "CoreImage", "CoreMedia", "CoreML", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox", "Vision"]
         }
     }
 }

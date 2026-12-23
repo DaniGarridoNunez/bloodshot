@@ -158,7 +158,6 @@ static NSString *write_movie(Work *j, Take *take) {
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:attrs];
     [writer addInput:video];
 
-    if (j->plan->clean) [take->voice wait:&j->stop];
     AVMutableAudioMix *mix;
     error = nil;
     AVMutableComposition *sound = cut_sound(j->plan, take, &mix, &error);
@@ -286,6 +285,16 @@ static NSString *write_animation(Work *j, Take *take) {
 
 static bool busy(void) { return job && (job->phase == WORKING || job->phase == FINISHING); }
 
+// Waits for what is made from the recording in the background and seen or heard in this export.
+static NSString *made_ready(Work *j, Take *take) {
+    if (j->plan->clean && j->e.codec != GIF) [take->voice wait:&j->stop];
+    if (!take->matte || ![j->plan cuts_out]) return nil;
+    [take->matte make];
+    [take->matte wait:&j->stop];
+    // The room behind somebody must not get out because it could not be found.
+    return take->matte.job.phase == FAILED ? @"The background of the camera could not be found. Show the camera as it is, or hide it." : nil;
+}
+
 void lens_export(const Export *e, Bytes path, size_t n) {
     // One that was cancelled is gone in a moment.
     for (int i = 0; busy() && job->stop && i < 100; i++) usleep(10000);
@@ -303,6 +312,7 @@ void lens_export(const Export *e, Bytes path, size_t n) {
         dispatch_sync(loading(), ^{});
         NSString *why = !o.take || j->plan.count == 0 ? @"There is nothing to export." : refusal(j, j->plan.duration);
         if (!why && !j->folder) why = reason(error, j->path);
+        if (!why) why = made_ready(j, o.take);
         if (!why) why = j->e.codec == GIF ? write_animation(j, o.take) : write_movie(j, o.take);
         bool cancelled = j->stop && !why;
         if (!why && !cancelled && rename(j->file.fileSystemRepresentation, j->path.fileSystemRepresentation)) why = trouble(errno, j->path);
