@@ -58,6 +58,8 @@ fn type_field(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, label: str, w: f
         v.key(.Enter, ui.Mods {}, .TypeEnd(true))
         v.key(.Escape, ui.Mods {}, .TypeEnd(false))
         v.text_field("field", label, t.field, ui.FieldSpec { w: .Fill, h: .Fill, font: .Some(font), style: v.style(ui.Style {
+            // The name of the recording stands in the middle, also while it is typed.
+            text_align: if t.what is .Name { .Some(.Center) } else { .None }
             radius: 8.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), color: .Some(vial.kit.white(vial.kit.FULL)), bg: .Some(ui.Color.srgb(40, 40, 44, 1.0)), border_w: 1.0, border: .Some(vial.kit.white(0.24))
         }) }, { move c => vial.desk.Msg.Typed(std.Box.new(move c)) })
     }

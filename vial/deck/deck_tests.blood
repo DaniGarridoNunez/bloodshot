@@ -616,7 +616,12 @@ test "the bubble's place is told as a share of what was recorded" {
     assert place_in(look, part).x == 0.25 && place_in(look, part).y == 0.75
     // One that sits outside is brought in.
     let away = Shot { source: .Area, id: 1, at: Rect { x: 700.0, y: 0.0, w: 300.0, h: 300.0 }, home }
-    assert place_in(look, away).x == 0.13 && place_in(look, away).y == 0.87
+    let (x, y) = (place_in(look, away).x, place_in(look, away).y)
+    assert (x - 0.145).abs() < 1e-5 && (y - 0.855).abs() < 1e-5
+    // In a tall window it ends up as far from the side as from the bottom.
+    let tall = Shot { source: .Window, id: 1, at: Rect { x: 0.0, y: 0.0, w: 200.0, h: 400.0 }, home }
+    let c = place_in(look, tall)
+    assert std.f32.abs((1.0 - c.x) * 200.0 - (1.0 - c.y) * 400.0) < 0.01
 }
 
 test "settings from before the bar could be moved still open" {

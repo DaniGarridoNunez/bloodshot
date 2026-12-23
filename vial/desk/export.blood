@@ -126,7 +126,7 @@ priv fn choices(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         v.text("mb", "Up to ${weight(guess(o, d.edit.duration()))}", v.style(quiet))
     }
     v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        wide(mut v, "copy", "Copy video", false, .Ship(.Copy))
+        wide(mut v, "copy", if d.ship.format is .Gif { "Copy GIF" } else { "Copy video" }, false, .Ship(.Copy))
         wide(mut v, "go", "Export", true, .Ship(.Start))
     }
 }

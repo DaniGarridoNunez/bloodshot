@@ -42,3 +42,9 @@ test "the picture fits its room and keeps its shape" {
     assert r.w <= 1012.0 && r.h <= 560.0
     assert (r.w / r.h - 16.0 / 9.0).abs() < 0.01
 }
+
+test "the ruler names each second, and between them only the tenth" {
+    let said = [tick(k.to_f64() * 0.2) for k in 0..7]
+    assert said == ["0:00", ".2", ".4", ".6", ".8", "0:01", ".2"]
+    assert tick(60.0) == "1:00" && tick(2.5) == ".5"
+}

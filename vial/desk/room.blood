@@ -106,6 +106,12 @@ pub fn Axis.step(a: vial.desk.Axis) -> f64 {
     1800.0
 }
 
+/// What the ruler says at `t`: the time at each second, and between them only the tenth.
+pub fn tick(t: f64) -> str {
+    let tenth = (t * 10.0 + 0.5).to_u64() % 10
+    if tenth == 0 { clock(t, false) } else { ".$tenth" }
+}
+
 /// `1:02.3`. With `fine`, tenths are shown.
 pub fn clock(t: f64, fine: bool) -> str {
     let tenths = (std.num.max<f64>(t, 0.0) * 10.0 + if fine { 0.0001 } else { 5.0 }).to_u64()
