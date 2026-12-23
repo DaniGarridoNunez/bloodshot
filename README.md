@@ -2,23 +2,26 @@
 
 Vial records your Mac's screen and hands back a video that already looks finished. Press Record, do
 your thing, press Stop. The zooms are in, the pointer is steady, your camera sits in the corner.
-Change what you like, or nothing, and export.
+Change what you like, or nothing, and export. Or let Claude, Codex or another agent do the editing, because
+Vial is an [MCP server](#let-an-agent-edit) too.
 
 It is a native Mac app written in [Blood](https://blood-lang.org), with a thin layer of Objective-C
-and Metal for the parts that only Apple's frameworks can do. It needs no account and sends nothing
-anywhere.
+and Metal for the parts that only Apple's frameworks can do. It runs on macOS only. It needs no account and
+sends nothing anywhere.
 
 ![The bar, before and during a recording](docs/pictures/bars.webp)
 ![Three moments of an exported video. The view goes to the clicks by itself](docs/pictures/video.webp)
 ![The editor](docs/pictures/editor.webp)
 
-## Build it
+## Install it
 
 You need macOS 26 on Apple silicon, Xcode's command line tools and Blood 0.0.19 in
 `.toolchain/blood`.
 
-    scripts/bundle.sh
-    open build/Vial.app
+    scripts/install.sh
+
+That builds Vial and puts it into Applications. Press ⌘Space, type Vial, press ⏎. Run it again to update.
+`scripts/bundle.sh` only builds, into `build/Vial.app`.
 
 macOS asks for screen recording once. It asks for the camera and the microphone when you turn them on.
 
@@ -60,11 +63,33 @@ An edit never changes the recording.
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. It starts while you are still choosing the name. Then
 copy it, share it or show it in the Finder. ⌘C copies the picture you are looking at.
 
-**Let an agent do it.** `claude mcp add vial -- $PWD/build/Vial.app/Contents/MacOS/Vial mcp`, or the same with
-`codex`, lets it look at your recordings, edit and export them. You see each change arrive and can undo it.
-
 Recordings live in `~/Movies/Vial`. They are saved every second, so a crash or an empty battery costs
 one second at most.
+
+## Let an agent edit
+
+Vial speaks the [Model Context Protocol](https://modelcontextprotocol.io). Tell your agent about it once.
+
+    claude mcp add --scope user vial -- /Applications/Vial.app/Contents/MacOS/Vial mcp
+    codex mcp add vial -- /Applications/Vial.app/Contents/MacOS/Vial mcp
+
+Any other agent that starts MCP servers itself takes the same program with `mcp` behind it. Then ask for what
+you want.
+
+> Cut the pauses and the ums out of my last recording, add captions and hide every mail address.
+> Then export it for a phone.
+
+| | |
+| --- | --- |
+| `recordings`, `look`, `frame`, `transcribe` | Find a recording, read what happens in it, see any moment as a picture |
+| `cut`, `speed`, `zoom`, `crop` | Choose what is shown, how fast and how large |
+| `hide`, `annotate`, `style` | Hide what nobody should read, write and point, set the whole look |
+| `undo`, `export` | Take back its last change, make the MP4, GIF or ProRes |
+
+- When you have the recording open, you see each change arrive and can undo it. Yours are kept.
+- An agent never changes the recording itself, and cannot start one. That stays with you.
+- The pictures and the transcript that it asks for go to whoever runs its model. Hidden parts are hidden in the
+  pictures. The transcript has what is said in the video, without what is cut out.
 
 ## More
 
