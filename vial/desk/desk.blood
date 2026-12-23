@@ -9,7 +9,7 @@ pub const PREVIEW: u32 = 1u32
 pub const FPS: u32 = 60u32
 
 @derive(Copy, Eq, Show)
-pub enum Page { Backdrop, Pointer, Camera, Motion, Words }
+pub enum Page { Backdrop, Pointer, Camera, Sound, Words }
 
 /// What the answer to `Wish.SaveAs` is for.
 @derive(Copy, Eq)
@@ -190,6 +190,8 @@ pub struct Desk {
     marking: bool = false
     /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
     finding: Option<f32> = .None
+    /// When that search began.
+    find_at: f64 = 0.0
     /// How much of the lane for covers is there, 0 to 1.
     deep: vial.desk.Spring = vial.desk.Spring {}
     /// Where a block would snap, in output seconds.

@@ -90,10 +90,12 @@ priv fn pulled(a: f32, b: f32, side: f32, by: f32) -> (f32, f32) {
     if a < b { (a, b) } else { (b, a) }
 }
 
-/// Looks for secrets on the screen, or no longer.
+/// Looks for secrets on the screen, or no longer. Stop comes up where the button was, and the second
+/// half of a double click does not mean it.
 fn Desk.find(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.finding is .Some(_) && d.now < d.find_at + 0.5 { return }
     d.note = .None
-    if d.finding is .None { lens.Host.search(d.dir); d.finding = .Some(0.0) } else { lens.Host.search_stop(); d.finding = .None }
+    if d.finding is .None { lens.Host.search(d.dir); d.finding = .Some(0.0); d.find_at = d.now } else { lens.Host.search_stop(); d.finding = .None }
 }
 
 /// Hides what the search has found, as one step, and says what came of it.

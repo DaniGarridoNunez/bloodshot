@@ -673,10 +673,14 @@ test "Find secrets says when there are none and when the recording can't be read
         d.tick(2.1)
         assert d.finding is .None && d.note is .Some(n) && n.text.starts_with("The recording can't be read.")
 
+        // A double click starts it once.
         send(mut d, .Find)
+        send(mut d, .Find)
+        assert d.finding is .Some(_)
+        d.tick(2.7)
         send(mut d, .Find)
         lens.Fake.world({ mut w => assert w.search == lens.IDLE })
-        d.tick(2.2)
+        d.tick(2.8)
         assert d.finding is .None && d.note is .None && d.edit == before
 
         send(mut d, .Find)

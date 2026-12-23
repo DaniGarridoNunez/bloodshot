@@ -29,7 +29,7 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                         .Backdrop => backdrop(d, mut v)
                         .Pointer => pointer(d, mut v)
                         .Camera => camera(d, mut v)
-                        .Motion => motion(d, mut v)
+                        .Sound => sound(d, mut v)
                         .Words => ask_words(d, mut v)
                     } }
                 }
@@ -56,7 +56,9 @@ priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, h: f32, body: |mut ui.Vie
 }
 
 priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    let pages: Vec<vial.desk.Page> = if d.take.cam_w > 0 { [.Backdrop, .Pointer, .Camera, .Motion] } else { [.Backdrop, .Pointer, .Motion] }
+    let pages: Vec<vial.desk.Page> = [.Backdrop, .Pointer]
+    if d.take.cam_w > 0 { pages.push(.Camera) }
+    if d.take.system || d.take.mic { pages.push(.Sound) }
     if d.take.mic { pages.push(.Words) }
     let at: u64 = 0
     for i in 0..pages.len() { if pages[i] == d.page { at = i } }
@@ -69,9 +71,9 @@ priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 priv fn tab_look(p: vial.desk.Page) -> vial.kit.Seg {
     match p {
         .Backdrop => vial.kit.Seg { symbol: "photo", label: "", name: "Backdrop" }
-        .Pointer => vial.kit.Seg { symbol: "cursorarrow", label: "", name: "Pointer" }
+        .Pointer => vial.kit.Seg { symbol: "cursorarrow", label: "", name: "Pointer and zoom" }
         .Camera => vial.kit.Seg { symbol: "person.crop.square", label: "", name: "Camera" }
-        .Motion => vial.kit.Seg { symbol: "waveform", label: "", name: "Motion and sound" }
+        .Sound => vial.kit.Seg { symbol: "waveform", label: "", name: "Sound" }
         .Words => vial.kit.Seg { symbol: "text.bubble", label: "", name: "Captions and text" }
     }
 }
@@ -172,6 +174,12 @@ priv fn pointer(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         vial.kit.heading(mut v, "keys", "Keyboard")
         vial.kit.switch(mut v, "short", "Show shortcuts", FULL_W, d.edit.keys.show, .Choose(.ShowKeys(!d.edit.keys.show)))
     }
+    vial.kit.heading(mut v, "zoom", "Zoom")
+    choose(mut v, "p", [seg("", "Calm"), seg("", "Smooth"), seg("", "Quick")], match d.edit.motion.pace { .Calm => 0, .Smooth => 1, .Quick => 2 }, [.Pace(.Calm), .Pace(.Smooth), .Pace(.Quick)])
+    knob(d, mut v, .MotionBlur)
+    if d.clicks.len() > 0 {
+        deed(mut v, "auto", "wand.and.stars", "Choose zooms again", .Choose(.Rezoom))
+    }
 }
 
 priv fn camera(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
@@ -251,14 +259,7 @@ priv fn map(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     }
 }
 
-priv fn motion(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    vial.kit.heading(mut v, "pace", "Zoom pace")
-    choose(mut v, "p", [seg("", "Calm"), seg("", "Smooth"), seg("", "Quick")], match d.edit.motion.pace { .Calm => 0, .Smooth => 1, .Quick => 2 }, [.Pace(.Calm), .Pace(.Smooth), .Pace(.Quick)])
-    knob(d, mut v, .MotionBlur)
-    if d.clicks.len() > 0 {
-        deed(mut v, "auto", "wand.and.stars", "Choose zooms again", .Choose(.Rezoom))
-    }
-    if d.take.system || d.take.mic { vial.kit.heading(mut v, "sound", "Sound") }
+priv fn sound(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if d.take.system { knob(d, mut v, .System) }
     if d.take.mic {
         knob(d, mut v, .Mic)
