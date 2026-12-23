@@ -113,10 +113,7 @@ pub fn cut_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u
         let wants_right = after && !leads && last + 1 < words.len && holds(words[last + 1], b, c.at.b)
         if wants_left { a = c.at.a + LEAST }
         if wants_right { b = c.at.b - LEAST }
-        if (wants_left || wants_right) && (!gone(words[first], a, b) || !gone(words[last], a, b)) {
-            kept.push(c)
-            continue
-        }
+        if (wants_left || wants_right) && (!gone(words[first], a, b) || !gone(words[last], a, b)) { return false }
         hit = true
         if joins { kept[m - 1].at.b = a }
         if leads { start = .Some(b) }
