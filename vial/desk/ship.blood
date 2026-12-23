@@ -120,6 +120,7 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
         .Quality(q) => d.ship.quality = q
         .Start => {
             let kind = match d.ship.format { .Mp4 => "mp4", .Gif => "gif", .ProRes => "mov" }
+            d.asked = .Video
             d.wishes.push(.SaveAs("${d.file}.$kind"))
         }
         .Cancel => { lens.Host.export_cancel(); d.ship.phase = .Ready }
@@ -145,10 +146,15 @@ fn Desk.launch(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
 }
 
 priv fn Ship.failed(mut s: vial.desk.Ship) needs { lens.Host } {
+    s.phase = .Failed(reason())
+    s.open = true
+}
+
+/// Why the host could not do what it was asked last.
+fn reason() -> str needs { lens.Host } {
     let why: [u8; 512] = [0u8; 512]
     let n = lens.Host.error(mut why)
-    s.phase = .Failed(std.text.from_utf8_lossy(why[0..n]))
-    s.open = true
+    std.text.from_utf8_lossy(why[0..n])
 }
 
 fn Desk.watch(mut d: vial.desk.Desk) needs { lens.Host } {

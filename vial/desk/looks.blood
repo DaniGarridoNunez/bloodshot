@@ -62,7 +62,8 @@ fn Desk.dress(mut d: vial.desk.Desk, m: vial.desk.LookMsg) {
 }
 
 priv const ACROSS: u64 = 3
-priv const GAP: f32 = 8.0
+/// Between two things beside or above each other.
+const GAP: f32 = 8.0
 priv const CARD_W: f32 = (FULL_W - GAP * 2.0) / 3.0
 priv const CARD_H: f32 = 50.0
 

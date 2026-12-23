@@ -1,7 +1,9 @@
 /// Draws the panel on the right: the look of the whole video, or of the one block that is selected.
 namespace vial.desk
 
-priv const PAD: f32 = 14.0
+const PAD: f32 = 14.0
+/// The row at the top of the panel.
+const TABS: f32 = 60.0
 /// Width of every control in the panel.
 const FULL_W: f32 = SIDE - PAD * 2.0
 
@@ -22,11 +24,13 @@ fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                 }
                 .None => {
                     tabs(d, mut v)
+                    if d.page is .Words && d.prose.reads() { transcript(d, mut v); return }
                     page(mut v, "${d.page}") { mut v => match d.page {
                         .Backdrop => backdrop(d, mut v)
                         .Pointer => pointer(d, mut v)
                         .Camera => camera(d, mut v)
                         .Motion => motion(d, mut v)
+                        .Words => ask_words(d, mut v)
                     } }
                 }
             }
@@ -44,10 +48,11 @@ priv fn page(mut v: ui.View<vial.desk.Msg>, name: str, body: |mut ui.View<vial.d
 
 priv fn tabs(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let pages: Vec<vial.desk.Page> = if d.take.cam_w > 0 { [.Backdrop, .Pointer, .Camera, .Motion] } else { [.Backdrop, .Pointer, .Motion] }
+    if d.take.mic { pages.push(.Words) }
     let at: u64 = 0
     for i in 0..pages.len() { if pages[i] == d.page { at = i } }
     let items = [tab_look(p) for p in pages]
-    v.row("tabs", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, align: .Center, justify: .Center }) { mut v =>
+    v.row("tabs", ui.Box { w: .Fill, h: .Fixed { pt: TABS }, align: .Center, justify: .Center }) { mut v =>
         vial.kit.segments(mut v, "t", items, at, (FULL_W - 4.0) / items.len().to_f32(), 36.0, { i => vial.desk.Msg.Page(pages[i]) })
     }
 }
@@ -58,6 +63,7 @@ priv fn tab_look(p: vial.desk.Page) -> vial.kit.Seg {
         .Pointer => vial.kit.Seg { symbol: "cursorarrow", label: "", name: "Pointer" }
         .Camera => vial.kit.Seg { symbol: "person.crop.square", label: "", name: "Camera" }
         .Motion => vial.kit.Seg { symbol: "waveform", label: "", name: "Motion and sound" }
+        .Words => vial.kit.Seg { symbol: "text.bubble", label: "", name: "Captions and text" }
     }
 }
 
@@ -253,7 +259,7 @@ priv fn motion(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 }
 
 /// A button as wide as the panel that does one thing. `symbol` may be empty.
-priv fn deed(mut v: ui.View<vial.desk.Msg>, key: str, symbol: str, label: str, move msg: vial.desk.Msg) {
+fn deed(mut v: ui.View<vial.desk.Msg>, key: str, symbol: str, label: str, move msg: vial.desk.Msg) {
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(vial.kit.white(0.06)), hover_bg: .Some(vial.kit.white(0.1)), pressed_bg: .Some(vial.kit.white(0.16)), focus_for: v.scope_id().child(key) }) }) { mut v =>
         v.on_click(move msg)
         v.describe(0u8, label)
@@ -263,7 +269,7 @@ priv fn deed(mut v: ui.View<vial.desk.Msg>, key: str, symbol: str, label: str, m
     vial.kit.ringed(mut v)
 }
 
-priv fn hint(mut v: ui.View<vial.desk.Msg>, text: str) {
+fn hint(mut v: ui.View<vial.desk.Msg>, text: str) {
     v.text_box("hint", text, .Fixed { pt: FULL_W }, .Hug, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)), pad: ui.Insets.xy(2.0, 2.0) }))
 }
 

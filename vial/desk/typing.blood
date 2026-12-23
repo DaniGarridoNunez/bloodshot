@@ -8,6 +8,8 @@ pub enum Words {
     Name
     /// The name of a look, counted as `Looks` does.
     Look(u64)
+    /// A word that was said, to correct it.
+    Said(u64)
 }
 
 /// The words being typed.
@@ -21,7 +23,7 @@ priv const LONGEST: u64 = 120
 
 fn Desk.type_over(mut d: vial.desk.Desk, what: vial.desk.Words) {
     let field = ui.TextField {}
-    field.set(match what { .Name => d.name.clone(), .Look(i) => d.looks.kept[i - 1].name.clone() })
+    field.set(match what { .Name => d.name.clone(), .Look(i) => d.looks.kept[i - 1].name.clone(), .Said(i) => d.prose.shown[i].clone() })
     field.select_all()
     d.typing = .Some(vial.desk.Typing { what, field: move field })
 }
@@ -39,6 +41,7 @@ fn Desk.type_end(mut d: vial.desk.Desk, keep: bool) {
     let text = std.text.trim(t.field.value).clone()
     if text.len > LONGEST { text = std.text.from_utf8_lossy(std.bytes.of_str(text)[0..LONGEST]) }
     match t.what {
+        .Said(i) => if text != "" { d.begin(); d.edit.correct(d.prose.text.words[i], text); d.keep() }
         .Name => if text != d.name { d.take.name = move text; d.wishes.push(.Name) }
         .Look(i) => if text != "" { d.looks.kept[i - 1].name = move text; d.wishes.push(.Looks(d.looks.clone())) }
     }

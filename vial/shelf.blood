@@ -25,6 +25,8 @@ pub struct Settings {
     pub pointer: reel.Pointer = reel.Pointer {}
     pub motion: reel.Motion = reel.Motion {}
     pub looks: vial.desk.Looks = vial.desk.Looks {}
+    /// What people speak in recordings, empty for the Mac's own language.
+    pub language: str = ""
 }
 
 /// This folder does not hold a recording that can be opened.

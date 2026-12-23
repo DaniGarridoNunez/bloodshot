@@ -64,6 +64,12 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                     r.invalidate_all()
                 }
                 .Looks(l) => { kept.looks = move l; changed = true }
+                .Words => try { tell(mut r, mut s, .Desk(.Prose(.Read(std.sys.Fs.read_text("$dir/words.json")?)))) } catch { _ => {} }
+                .Language(code) => { kept.language = move code; changed = true }
+                .Write { path, text } => {
+                    let ok = try { std.sys.Fs.write_atomic(path, text)?; true } catch { _ => false }
+                    tell(mut r, mut s, .Desk(.Prose(.Wrote(ok))))
+                }
                 .SaveAs(name) => match (try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) })? } catch { _ => .None }) {
                     .Some(path) => tell(mut r, mut s, .Desk(.Target(path)))
                     .None => {}
@@ -106,11 +112,13 @@ pub fn browse(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs {
     if pick("Open", vial.movies(), ["vial"]) is .Some(dir) { tell(mut r, mut s, .Open(dir)) }
 }
 
-priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs { lens.Host, std.sys.Clock } {
+priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs { lens.Host, std.sys.Clock, std.sys.Fs } {
     s.deck.leave()
     s.desk.clear()
     let d = vial.desk.Desk.open(p.dir, p.take, p.events, p.edit)
     d.looks = kept.looks.clone()
+    d.prose.language = kept.language.clone()
+    try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
     title(mut d)
     s.desk.push(move d)
 }

@@ -5,14 +5,14 @@ priv fn take_of() -> reel.Take {
 }
 
 /// A minute with one click at 20 s, a zoom from 10 to 14 s, and everything on screen.
-priv fn desk() -> vial.desk.Desk needs { lens.Host } {
+fn desk() -> vial.desk.Desk needs { lens.Host } {
     let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }], zooms: [reel.Zoom { at: reel.Span { a: 10.0, b: 14.0 } }] }
     let d = vial.desk.Desk.open("/t.vial", take_of(), [reel.Event { t: 20.0, x: 0.5, y: 0.5, kind: reel.DOWN, arg: 0 }], e)
     d.tick(1.0)
     d
 }
 
-priv fn send(mut d: vial.desk.Desk, move m: vial.desk.Msg) needs { lens.Host } {
+fn send(mut d: vial.desk.Desk, move m: vial.desk.Msg) needs { lens.Host } {
     let c = ui.Cmds.new<vial.desk.Msg>()
     d.update(move m, mut c)
 }
@@ -668,7 +668,7 @@ test "shortcuts are offered only when some were pressed, and show on the video" 
 }
 
 /// Types `text` over what the open field holds.
-priv fn write(mut d: vial.desk.Desk, text: str) needs { lens.Host } {
+fn write(mut d: vial.desk.Desk, text: str) needs { lens.Host } {
     let had = if d.typing is .Some(t) { t.field.selection } else { ui.FieldSelection {} }
     send(mut d, .Typed(std.Box.new(ui.FieldChange { operation: .Type, selection: had, text: text.clone() })))
 }

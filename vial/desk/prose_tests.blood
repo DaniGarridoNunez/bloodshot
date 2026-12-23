@@ -1,0 +1,145 @@
+namespace vial.desk
+
+/// Eight words, half a second each and a second apart, from 2 s on. The fourth is an "um".
+priv const SAID: str = "{\"language\":\"en-US\",\"words\":[{\"a\":2,\"b\":2.5,\"text\":\"This\"},{\"a\":3,\"b\":3.5,\"text\":\"is\"},{\"a\":4,\"b\":4.5,\"text\":\"the\"},{\"a\":5,\"b\":5.5,\"text\":\"um\"},{\"a\":6,\"b\":6.5,\"text\":\"first\"},{\"a\":7,\"b\":7.5,\"text\":\"plan.\"},{\"a\":8,\"b\":8.5,\"text\":\"Of\"},{\"a\":9,\"b\":9.5,\"text\":\"two.\"}]}"
+
+/// The page with the text open.
+priv fn spoken_desk() -> vial.desk.Desk needs { lens.Host } {
+    let d = desk()
+    d.learn(SAID)
+    send(mut d, .Page(.Words))
+    d.tick(2.0)
+    d
+}
+
+/// Presses on one word and lets go on another.
+priv fn sweep(mut d: vial.desk.Desk, from: u64, to: u64) needs { lens.Host } {
+    let (a, b) = (d.prose.spots[from], d.prose.spots[to])
+    send(mut d, .Prose(.Hand { touch: .Down, x: a.x + 1.0, y: a.y + 5.0, far: false }))
+    send(mut d, .Prose(.Hand { touch: .Move, x: b.x + 1.0, y: b.y + 5.0, far: false }))
+    send(mut d, .Prose(.Hand { touch: .Up, x: b.x + 1.0, y: b.y + 5.0, far: false }))
+}
+
+test "asking for captions writes the words down and puts them on the video" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Page(.Words))
+        send(mut d, .Prose(.Language("es-ES")))
+        send(mut d, .Prose(.Write))
+        lens.Fake.world({ mut w => assert w.calls.contains("hear /t.vial es-ES") })
+        lens.Fake.world({ mut w => w.heard = lens.Heard { phase: lens.LISTENING, progress: 0.4 } })
+        d.tick(2.0)
+        assert d.prose.writing == .Listening(0.4)
+        lens.Fake.world({ mut w => w.heard.phase = lens.DONE })
+        d.tick(2.1)
+        assert d.wishes.any({ w => w is .Words })
+        send(mut d, .Prose(.Read(SAID)))
+        d.tick(2.2)
+        assert d.edit.captions && d.prose.shown.len() == 8
+        lens.Fake.world({ mut w => assert w.labels.len() > 0 && w.labels[0].kind == lens.TEXT_CAPTION })
+        // At a caption, or nobody would see that they are there.
+        assert d.at > 2.0
+        send(mut d, .Undo)
+        assert !d.edit.captions && d.prose.has()
+    }
+}
+
+test "why nobody could be understood stays to be read, and the text there was is kept" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        send(mut d, .Prose(.Write))
+        lens.Fake.world({ mut w => w.heard.phase = lens.FAILED })
+        d.tick(2.1)
+        d.tick(20.0)
+        assert d.prose.writing is .Failed(_) && !d.prose.reads()
+        send(mut d, .Prose(.Stop))
+        assert d.prose.reads()
+    }
+}
+
+test "words are cut by dragging over them and pressing Backspace, and a click brings them back" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        let before = d.edit.clone()
+        sweep(mut d, 1, 1)
+        assert close(d.at, 3.0) && d.prose.pick == .Some((1, 1))
+        sweep(mut d, 5, 4)
+        assert d.prose.pick == .Some((4, 5))
+        send(mut d, .Delete)
+        d.tick(2.1)
+        assert d.prose.left == [true, true, true, true, false, false, true, true]
+        assert d.edit.duration() < 59.0 && d.edit.zooms == before.zooms
+        // They are still there to be clicked, all at once.
+        sweep(mut d, 5, 5)
+        assert d.prose.pick == .Some((4, 5))
+        send(mut d, .Prose(.Back))
+        assert d.edit == before
+    }
+}
+
+test "Backspace is for the block on the timeline when that was clicked last" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        sweep(mut d, 1, 2)
+        send(mut d, .Take(vial.desk.Pick { lane: .Zooms, i: 0 }))
+        send(mut d, .Delete)
+        assert d.edit.zooms.is_empty() && d.edit.clips.len() == 1
+        // And the first Escape lets go of the words, not of the page.
+        send(mut d, .Escape)
+        assert d.prose.pick is .None && d.page == .Words
+    }
+}
+
+test "all ums go in one step" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        assert d.prose.ums == [3]
+        send(mut d, .Prose(.Ums))
+        d.tick(2.1)
+        assert d.prose.ums.is_empty() && !d.prose.left[3] && d.edit.duration() < 60.0
+        send(mut d, .Undo)
+        d.tick(2.2)
+        assert d.prose.ums == [3] && d.edit.duration() == 60.0
+    }
+}
+
+test "a word is corrected by typing over it, and typing nothing changes nothing" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        sweep(mut d, 5, 5)
+        send(mut d, .Prose(.Correct(ui.Id.none())))
+        write(mut d, "flan.")
+        send(mut d, .TypeEnd(true))
+        d.tick(2.1)
+        assert d.prose.shown[5] == "flan." && d.edit.fixes.len() == 1
+        send(mut d, .Prose(.Correct(ui.Id.none())))
+        write(mut d, " ")
+        send(mut d, .TypeEnd(true))
+        d.tick(2.2)
+        assert d.prose.shown[5] == "flan."
+    }
+}
+
+test "the text follows the voice until somebody scrolls, and follows again on Play" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        // Four words a second for the whole minute.
+        let words = [reel.Word { a: i.to_f64() / 4.0, b: i.to_f64() / 4.0 + 0.2, text: "word$i" } for i in 0..240]
+        d.learn(std.json.encode(reel.Transcript { language: "en-US", words }))
+        send(mut d, .Page(.Words))
+        send(mut d, .Go(50.0))
+        d.tick(2.0)
+        d.tick(2.05)
+        let y = d.prose.spots[200].y.to_f64()
+        assert d.prose.goal <= y && y < d.prose.goal + d.prose.room.to_f64()
+        for i in 0..40 { d.tick(2.1 + i.to_f64() * 0.05) }
+        assert d.prose.top.x == d.prose.goal
+
+        send(mut d, .Prose(.Wheel(-5000.0)))
+        d.tick(5.0)
+        assert d.prose.top.x == 0.0
+        send(mut d, .Play)
+        d.tick(5.05)
+        assert d.prose.goal > 0.0
+    }
+}
