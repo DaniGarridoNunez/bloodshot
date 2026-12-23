@@ -57,7 +57,7 @@ fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand
         5 => e.set_speed(clip, r.unit() * 20.0 - 1.0)
         6 | 7 => { let _ = e.add_zoom(take, s) }
         8 => { let _ = e.add_scene(take, s, shot) }
-        16 => { let _ = e.add_cover(take, s, if r.below(2) == 0 { .Blur } else { .Light }) }
+        16 => { let _ = e.add_cover(take, s, match r.below(3) { 0 => .Blur, 1 => .Light, _ => .Loupe }) }
         17 | 18 | 19 => {
             if e.covers.len() == 0 { return }
             let i = r.below(e.covers.len())

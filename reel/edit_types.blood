@@ -67,6 +67,8 @@ pub enum CoverKind {
     Blur
     /// Dims everything around it.
     Light
+    /// Holds a loupe over it: the same part of the picture, larger.
+    Loupe
 }
 
 /// A box over the picture for a while. Covers may overlap each other.
