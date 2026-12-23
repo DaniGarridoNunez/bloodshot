@@ -179,6 +179,7 @@ test "cutting and keeping words at random leaves a sound edit that says what was
         let i = r.below(words.len())
         let j = std.num.min(i + r.below(4), words.len() - 1)
         let before = reel.said(e, words)
+        let partly = [e.clips.any({ c => shared(w, c.at.a, c.at.b) > 0.0 }) for w in words]
         let cut = r.below(5) < 3
         let done = if cut { reel.cut_words(mut e, take, words, i, j) } else { reel.keep_words(mut e, take, words, i, j) }
         if r.below(20) == 0 { let _ = e.split(r.unit() * e.duration()) }
@@ -187,7 +188,9 @@ test "cutting and keeping words at random leaves a sound edit that says what was
         for k in 0..words.len() {
             if k >= i && k <= j { assert !done || after[k] == !cut }
             // A word hardly longer than the shortest clip can come or go with them.
-            else if words[k].b < words[i].a - 0.2 || words[k].a > words[j].b + 0.2 || words[k].b - words[k].a > 0.3 { assert after[k] == before[k] }
+            else if words[k].b < words[i].a - 0.2 || words[k].a > words[j].b + 0.2 { assert after[k] == before[k] }
+            // A longer one beside them only comes back when some of it was still there.
+            else if words[k].b - words[k].a > 0.3 { assert after[k] == before[k] || !cut && partly[k] }
         }
     }
     // Whatever else happens to the clips, nothing breaks.
