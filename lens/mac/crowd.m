@@ -197,6 +197,20 @@ static void add(NSMutableData *faces, CGRect f) {
     return last;
 }
 
+// What a cover for `face` would hide.
+static CGRect around(CGRect face) {
+    return CGRectMake(face.origin.x - face.size.width * 0.3, face.origin.y - face.size.height * 0.5, face.size.width * 1.6, face.size.height * 1.75);
+}
+
+// Whether most of the picture in `r` changed at `ms`. Not a fifth does around somebody who talks, and more than half when
+// a photo or a page goes away.
+- (bool)turned:(CGRect)r at:(uint32_t)ms in:(CVPixelBufferRef)screen {
+    int width = ((int)CVPixelBufferGetWidth(screen) + STEP - 1) / STEP, height = ((int)CVPixelBufferGetHeight(screen) + STEP - 1) / STEP;
+    int n = 0, changed = 0;
+    for (int y = MAX(0, r.origin.y) / STEP; y < MIN(height, CGRectGetMaxY(r) / STEP); y++) for (int x = MAX(0, r.origin.x) / STEP; x < MIN(width, CGRectGetMaxX(r) / STEP); x++) n++, changed += since[y * width + x] == ms;
+    return changed * 2 > n;
+}
+
 - (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed since:(double)a error:(NSError **)error {
     uint32_t ms = (uint32_t)(a * 1000);
     [self compare:screen at:ms];
@@ -240,11 +254,13 @@ static void add(NSMutableData *faces, CGRect f) {
 
     float w = CVPixelBufferGetWidth(screen), h = CVPixelBufferGetHeight(screen);
     NSMutableData *out = NSMutableData.new;
-    const CGRect *all = faces.bytes;
-    for (size_t i = 0; i < faces.length / sizeof *all; i++) {
-        Row r = { .x = all[i].origin.x / w, .y = all[i].origin.y / h, .w = all[i].size.width / w, .h = all[i].size.height / h, .from = [self since:all[i] in:screen] };
+    void (^put)(CGRect, uint32_t) = ^(CGRect f, uint32_t from) {
+        Row r = { .x = f.origin.x / w, .y = f.origin.y / h, .w = f.size.width / w, .h = f.size.height / h, .from = from };
         [out appendBytes:&r length:sizeof r];
-    }
+    };
+    const CGRect *all = faces.bytes;
+    for (size_t i = 0; i < faces.length / sizeof *all; i++) put(all[i], [self since:all[i] in:screen]);
+    for (size_t i = 0; i < known.length / sizeof *old; i++) if ([self turned:around(old[i]) at:ms in:screen]) put(old[i], UINT32_MAX);
     return out;
 }
 

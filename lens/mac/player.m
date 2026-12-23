@@ -107,6 +107,7 @@ void lens_open(Bytes dir, size_t n, float scale, double cam_start, bool system, 
         warm_up();
         o.take = [[Take alloc] initWithFolder:folder camStart:cam_start system:system mic:mic];
         if (!o.take) lens_fail([NSString stringWithFormat:@"“%@” has no video that can be read.", folder.lastPathComponent].UTF8String);
+        [Callouts warmUp];
         o.over = true;
     });
 }
@@ -148,6 +149,12 @@ void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes) {
     Plan *p = changed();
     p->labels = [NSData dataWithBytes:list length:n * sizeof *list];
     p->words = [NSData dataWithBytes:words length:bytes];
+}
+
+void lens_callouts(const Callout *list, size_t n, Bytes words, size_t bytes) {
+    Plan *p = changed();
+    p->callouts = [NSData dataWithBytes:list length:n * sizeof *list];
+    p->said = [NSData dataWithBytes:words length:bytes];
 }
 
 void lens_backdrop(Bytes path, size_t n) {
@@ -286,6 +293,12 @@ void lens_music(Bytes path, size_t n, float level) {
 }
 
 void lens_song(Job *out) { *out = open_plan->song.job; }
+
+void lens_clicks(const double *at, size_t n) {
+    changed()->clicks = [NSData dataWithBytes:at length:n * sizeof *at];
+    sound_stale = true;
+    if (motion != STILL) rest = now(), begin();
+}
 
 void lens_clean(bool on) {
     if (on == open_plan->clean) return;

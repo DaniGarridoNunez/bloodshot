@@ -21,12 +21,14 @@ fn draw_stage(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         v.stack("boxes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 10.0, squircle: true, clip_children: true }) }) { mut v =>
             v.decorative()
             draw_boxes(d, mut v)
+            draw_callouts(d, mut v)
         }
         if !d.aiming() { if d.bubble() is .Some(b) { hold(d, mut v, r, b) } }
         v.stack("hand", ui.Box { w: .Fill, h: .Fill }) { mut v => v.describe(0u8, "The video. Press to play.") }
         v.on_input { move ev =>
             let (x, y) = (ev.x / ev.rect.w, ev.y / ev.rect.h)
             match ev.kind {
+                .Down { button: .Left, clicks: 2 } => .Send(.Rewrite(.Some((x, y))))
                 .Down { button: .Left, .. } => .Send(.Stage { touch: .Down, x, y })
                 .Move => .Send(.Stage { touch: .Move, x, y })
                 .Up { .. } => .Send(.Stage { touch: .Up, x, y })

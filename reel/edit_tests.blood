@@ -33,6 +33,13 @@ priv fn edit_fault(e: reel.Edit, duration: f64) -> str {
     let zooms = fault("zooms", [z.at for z in e.zooms], duration)
     if zooms != "" { return zooms }
     let start: f64 = 0.0
+    let from: f64 = 0.0
+    for c in e.callouts {
+        if c.at.a < from { return "callouts out of order at ${c.at.a}" }
+        let alone = fault("callout", [c.at], duration)
+        if alone != "" { return alone }
+        from = c.at.a
+    }
     for c in e.covers {
         if c.at.a < start { return "covers out of order at ${c.at.a}" }
         let alone = fault("cover", [c.at], duration)
@@ -56,9 +63,9 @@ fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand
     let clip = r.below(e.clips.len())
     let shots: [reel.Shot; 3] = [.Full, .Hidden, .Side]
     let shot = shots[r.below(3)]
-    match r.below(22) {
-        21 => e.recrop(take, events, reel.Crop.between(take, r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2)))
-        20 => e.move_clip(clip, r.below(e.clips.len()))
+    match r.below(25) {
+        24 => e.recrop(take, events, reel.Crop.between(take, r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2), r.range_f32(-0.2, 1.2)))
+        23 => e.move_clip(clip, r.below(e.clips.len()))
         0 | 1 => { let _ = e.split(s) }
         2 => { let _ = e.remove_clip(clip) }
         3 | 4 => e.trim(take, clip, edge, s)
@@ -75,6 +82,16 @@ fn poke(mut e: reel.Edit, take: reel.Take, events: [reel.Event], mut r: std.rand
                 2 => e.set_cover(i, r.range_f32(-1.0, 2.0), r.range_f32(-1.0, 2.0), r.range_f32(-1.0, 2.0), r.range_f32(-1.0, 2.0))
                 3 => e.shift_cover(i, r.range_f32(-1.0, 2.0), r.range_f32(-1.0, 2.0))
                 _ => e.remove_cover(i)
+            }
+        }
+        20 => { let a = r.unit() * (take.duration - 1.0); let _ = e.add_callout(callout(a, a + 1.0, r.unit().to_f32())) }
+        21 | 22 => {
+            if e.callouts.len() == 0 { return }
+            let i = r.below(e.callouts.len())
+            match r.below(3) {
+                0 => { let _ = e.move_callout(take, i, s) }
+                1 => { let _ = e.resize_callout(take, i, edge, s) }
+                _ => e.remove_callout(i)
             }
         }
         n => {

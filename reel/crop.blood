@@ -38,6 +38,10 @@ priv fn even(v: f32) -> f32 { (std.f32.max(v, 0.0) / 2.0).round() * 2.0 }
 
 pub fn Crop.whole(c: reel.Crop) -> bool { c == reel.Crop {} }
 
+pub fn Crop.has(c: reel.Crop, x: f32, y: f32) -> bool { x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h }
+/// The nearest place in it.
+pub fn Crop.nearest(c: reel.Crop, x: f32, y: f32) -> (f32, f32) { (std.num.clamp<f32>(x, c.x, c.x + c.w), std.num.clamp<f32>(y, c.y, c.y + c.h)) }
+
 /// Width and height in recorded pixels.
 pub fn Crop.pixels(c: reel.Crop, take: reel.Take) -> (u32, u32) {
     ((c.w * take.w.to_f32()).round().to_u32(), (c.h * take.h.to_f32()).round().to_u32())
@@ -50,8 +54,8 @@ pub fn Take.through(t: reel.Take, c: reel.Crop) -> reel.Take {
 }
 
 /// The document for that recording. Covers that hide or light something may reach past its edges, a
-/// loupe takes only what is inside, and those that lie outside are left out. The bezel of a device goes
-/// around what shows, as if around a smaller device of the same make.
+/// loupe takes only what is inside, and those that lie outside are left out. So are callouts about something that
+/// does not show. The bezel of a device goes around what shows, as if around a smaller device of the same make.
 pub fn Edit.through(e: reel.Edit, take: reel.Take) -> reel.Edit {
     let c = e.crop
     let out = e.clone()
@@ -70,6 +74,16 @@ pub fn Edit.through(e: reel.Edit, take: reel.Take) -> reel.Edit {
         if x1 <= x0 || y1 <= y0 { continue }
         let k = if k.kind == .Loupe { reel.Cover { x: x0, y: y0, w: x1 - x0, h: y1 - y0, ..k } } else { k }
         out.covers.push(reel.Cover { x: (k.x - c.x) / c.w, y: (k.y - c.y) / c.h, w: k.w / c.w, h: k.h / c.h, ..k })
+    }
+    out.callouts = []
+    for k in e.callouts {
+        let (x, y) = k.about()
+        if !c.has(x, y) { continue }
+        let says: reel.Remark = match k.says {
+            .Text(p) => .Text(reel.Phrase { x: (p.x - c.x) / c.w, y: (p.y - c.y) / c.h, size: p.size / c.h, ..p.clone() })
+            .Arrow(a) => .Arrow(reel.Arrow { x: (a.x - c.x) / c.w, y: (a.y - c.y) / c.h, to_x: (a.to_x - c.x) / c.w, to_y: (a.to_y - c.y) / c.h })
+        }
+        out.callouts.push(reel.Callout { at: k.at, says, rgb: k.rgb })
     }
     out
 }

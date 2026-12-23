@@ -1,4 +1,5 @@
 #import "movie.h"
+#import "encode.h"
 #import <VideoToolbox/VideoToolbox.h>
 
 @implementation Sound {
@@ -99,11 +100,13 @@ static CMTime at(double t) { return CMTimeMakeWithSeconds(t, 60000); }
     if (screen) settings[AVVideoColorPropertiesKey] = @{
         AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB,
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2};
-    video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:settings];
+    NSError *error;
+    video = picture_input(settings, &error);
+    refused = error;
+    if (!video) return self;
     video.expectsMediaDataInRealTime = YES;
     video.mediaTimeScale = 60000;
     pictures = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:nil];
-    NSError *error;
     writer = [AVAssetWriter assetWriterWithURL:file fileType:AVFileTypeQuickTimeMovie error:&error];
     refused = error;
     writer.movieFragmentInterval = CMTimeMake(1, 1); // what is on disk plays even if Vial dies

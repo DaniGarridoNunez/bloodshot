@@ -44,7 +44,7 @@ test "a file the first version wrote opens as it was, with what is new at rest" 
     assert e.pointer == reel.Pointer { size: 3.0, r#loop: false }
     assert e.camera == reel.Camera { x: 0.87, shape: .Circle, dodge: true, back: .Keep }
     assert e.sound == reel.Sound { mic: 1.5, clean: false }
-    assert e.covers.is_empty() && !e.keys.show && !e.captions && e.fixes.is_empty() && e.music is .None && e.crop.whole()
+    assert e.covers.is_empty() && e.callouts.is_empty() && !e.keys.show && !e.captions && e.fixes.is_empty() && e.music is .None && e.crop.whole()
 }
 
 test "text that is not a document is unreadable" {
@@ -53,7 +53,9 @@ test "text that is not a document is unreadable" {
         "{\"clips\":[{\"at\":{\"a\":0,\"b\":5},\"speed\":0}]}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"zooms\":[{\"at\":{\"a\":1,\"b\":2},\"level\":0}]}"
         "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"covers\":[{\"at\":{\"a\":5,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":1,\"h\":1}]}"
         "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"covers\":[{\"at\":{\"a\":0,\"b\":1},\"kind\":\"Blur\",\"x\":0,\"y\":0,\"w\":9,\"h\":1}]}"
-        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"x\":0.5,\"w\":0.6}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"y\":-0.1,\"h\":0.5}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"w\":0}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"h\":1e999}}"]
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"x\":0.5,\"w\":0.6}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"y\":-0.1,\"h\":0.5}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"w\":0}}", "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"crop\":{\"h\":1e999}}"
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"callouts\":[{\"at\":{\"a\":0,\"b\":1},\"says\":{\"Arrow\":{\"x\":0,\"y\":0,\"to_x\":2,\"to_y\":1}},\"rgb\":0}]}"
+        "{\"clips\":[{\"at\":{\"a\":0,\"b\":5}}],\"callouts\":[{\"at\":{\"a\":0,\"b\":1},\"says\":{\"Text\":{\"x\":0,\"y\":0,\"size\":0,\"words\":\"\"}},\"rgb\":0}]}"]
     for text in spans { assert (try reel.Edit.decode(text)).is_err() }
     for text in ["", "{}", "{\"name\":\"x\",\"w\":0,\"h\":9,\"duration\":1}", "{\"name\":\"x\",\"w\":9,\"h\":9,\"duration\":-1}"] {
         assert (try reel.Take.decode(text)).is_err()

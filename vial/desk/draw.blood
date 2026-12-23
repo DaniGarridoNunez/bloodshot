@@ -2,13 +2,14 @@
 namespace vial.desk
 
 pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
-    if !d.ship.open && d.typing is .None && !d.keys && d.menu is .None && !d.marks && !d.plus { keys(d, mut v) }
+    if !d.ship.open && d.typing is .None && d.pen is .None && !d.keys && d.menu is .None && !d.marks && !d.plus { keys(d, mut v) }
     v.stack("desk", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.room()) }) }) { mut v =>
         glow(d, mut v)
         draw_stage(d, mut v)
+        draw_pen(d, mut v)
         draw_note(d, mut v)
         draw_line(d, mut v)
-        if d.typing is .Some(_) { type_guard(mut v) }
+        if d.typing is .Some(_) && !d.marks { type_guard(mut v) }
         draw_side(d, mut v)
         draw_top(d, mut v)
         draw_export(d, mut v)
@@ -52,6 +53,8 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     stroke(mut v, .Char { ch: 'x' }, shift, .Shear(.End))
     stroke(mut v, .Char { ch: 'z' }, none, .AddZoom)
     stroke(mut v, .Char { ch: 'c' }, none, .AddScene)
+    stroke(mut v, .Char { ch: 'w' }, none, .Mark(.Text))
+    stroke(mut v, .Char { ch: 'p' }, none, .Mark(.Arrow))
     stroke(mut v, .Char { ch: 'h' }, none, .Mark(.Blur))
     stroke(mut v, .Char { ch: 'l' }, none, .Mark(.Light))
     stroke(mut v, .Char { ch: 'm' }, none, .Mark(.Loupe))
@@ -71,7 +74,7 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if d.ship.open {
         stroke(mut v, .Enter, none, .Ship(d.next()))
         stroke(mut v, .Char { ch: 'c' }, cmd, .Ship(.Copy))
-    }
+    } else { stroke(mut v, .Enter, none, .Rewrite(.None)) }
     stroke(mut v, .Char { ch: 'w' }, cmd, .Close)
     stroke(mut v, .Escape, none, .Escape)
     stroke(mut v, .Char { ch: '?' }, none, .Keys(true))

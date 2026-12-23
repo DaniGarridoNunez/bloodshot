@@ -63,9 +63,9 @@ cannot be read out of a recording. ⇧ alone does not make a shortcut.
 ## Time
 
 Source seconds are positions in the take with pauses removed. Output seconds are positions in the
-finished video. Clips, zooms, scenes and covers are stored in source seconds, so trimming the start
+finished video. Clips, zooms, scenes, covers and callouts are stored in source seconds, so trimming the start
 never moves a zoom off the click it belongs to. `Edit.to_src` and `Edit.to_out` are the only
-conversions. Key labels are in source seconds too. The host draws covers and labels by `Frame.src`.
+conversions. Key labels are in source seconds too. The host draws covers, callouts and labels by `Frame.src`.
 
 ## Units on the canvas
 
@@ -85,6 +85,26 @@ before its span and goes back after it, always lies over the box it came from, a
 In the editor it is taken hold of where it is seen, not where it looks. What is hidden is hidden in it as
 well. A light does not dim it. The pointer is enlarged with the rest and passes under the rim. The camera
 and the captions lie on top.
+
+A callout is words or an arrow that somebody put on the picture (`Edit.callouts`, `lens/mac/callout.m`). Like a
+cover it is placed in shares of the recorded picture, so it stays on what it points at and grows with the zoom. It
+lies over the picture, the pointer and every cover, and under the camera and the captions. Words lie over arrows, so an
+arrow can start under them.
+
+- It is whole from its first second to its last, so what the playhead shows is what was made. Words spring up in the
+  0.42 s before it, an arrow draws itself from its tail to its head in the 0.35 s before it, and both fade in the
+  0.18 s after it. These are seconds of the video, whatever the speed of the clip.
+- The type is SF Pro semibold with the system's fonts for emoji and other scripts. Its size is a share of the
+  height of the picture. A line that would be wider than the picture breaks at a word, or in it when it is one long word.
+- With a plate the words are black or white, whichever reads better on it. Without one, and round an arrow, there is an
+  edge of the opposite lightness and a soft shadow. So any colour reads on any picture.
+- An arrow bends upwards whichever way it points, its line gets wider towards the head, and both shrink when it
+  is short.
+- The type is set once at 100 points and scaled, so a line breaks at the same letter in the window and in a 4K file.
+  Letters are printed at 1.5 times the pixels they cover at the zoom of the moment, and again when the zoom doubles.
+- They have a layer of their own that is drawn again only when something in it moved. A still frame at 3840x2160
+  takes 2.3 ms of the GPU, and 2.5 with words and an arrow on it. One that zooms takes 4.3 and 6.0. Without
+  callouts it costs what it did before there were any (M4 Pro, `tools/lens_test`).
 
 ## The crop
 
@@ -207,6 +227,12 @@ it. `lay_song` builds it for preview and export alike.
 - A song that cannot be read is said on the page and in a note, plays nowhere, and stops an export with sound.
 - `AVMutableAudioMixInputParameters` takes as long for a ramp as it has ramps already, so a glide is one ramp.
 
+## Click sound
+
+`Pointer.sound` lets a mouse button be heard at every click that is in the video, to the sample. The sound is
+computed, five of them in turn so that no two neighbours are the same, with its peak at -16 dB full scale. Nobody
+has judged it by ear yet, and it is off unless somebody turns it on. Preview and export get it from `lay_clicks`.
+
 ## Background of the camera
 
 Vision finds the person in every camera picture, on the GPU, for the neural engine can hang. What it
@@ -263,6 +289,9 @@ A face goes through the same rules as a line of text. It is a `Row` without lett
 - A face has a number, `Cover.face`, that all its covers share. Deleting one of them lets that person go wherever
   the page scrolls.
 - The cover of a profile picture hides all of the picture. In a larger one it hides the head with its hair.
+- A face that the last looks miss stays hidden to the end, unless most of the picture around it changed at once, as
+  when a photo is closed (`reel.LEFT`). Nothing is followed from
+  one recording into another that was added to it.
 - One pass finds both. Whoever asks for faces after secrets has the answer at once.
 - `test_secrets.sh` draws its people, from a profile picture of 24 points to a video call. On a display
   with one pixel to a point a look misses half of those of 24 points, which the next looks make up for. It misses
@@ -325,8 +354,8 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
 
 - The new one begins `reel.SEAM` after the end of the first, 1.25 s in which nothing was recorded. No clip shows
   them, and they keep a camera picture or a resting pointer of the one out of the other.
-- The edit of the first stays as it is. The new one brings its clips, zooms, scenes, covers and corrections, and
-  leaves its look and its crop behind.
+- The edit of the first stays as it is. The new one brings its clips, zooms, scenes, covers, callouts and
+  corrections, and leaves its look and its crop behind.
 - The crop of the first goes over both. The zooms that Vial chose for the new one are chosen again when either of
   them is cropped, for what will show of it.
 - `lens.Host.join` copies the pictures when both films have the same size and format. Otherwise it encodes the new
@@ -338,7 +367,10 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
   recording or the new one, each whole, and nothing is lost. The name and the path stay.
 - What was made from the first alone (`mask.mov`, `faces.bin`, `voice.m4a`) goes, and is made again when it is
   needed. The words of both are put together when both were written down in one language. Otherwise the old ones stay
-  on show until all of it was written down again.
+  on show until all of it was written down again, and in `words.json` with how far they go, so that the next launch
+  goes on when this one ends too early.
+- A film, a camera or an edit that cannot be read stops it, because a part that is missing or no longer hidden would
+  not be noticed. Once the folders have changed places nothing in Vial deletes the old one but the Trash.
 - The editor can be used meanwhile. It takes the new recording when no hand is on it and nothing plays, and undo
   takes the new part out again.
 - "Record more" goes to the bar as it was for this recording, with a way back. What is recorded there goes to the
@@ -396,12 +428,27 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
   are covers like any other, added in one step. The answer says what was looked for and that something can be missed,
   also when nothing was found.
+- "Find a word…" in the same menu hides a name wherever it stands, such as that of a client. Its row turns into the
+  field. `reel/named.blood` compares letters and digits only, and forgives one misread letter in a long word. The
+  reader knows Latin letters. Whoever types a second word has the answer at once.
 - Hide lasts the whole video, because what nobody should see is rarely there only once. Light up and
   Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other. When clips change
   places a Hide becomes one for each part of the video, and what is cut out stays covered for when it comes back. The
   recording that another one is added to keeps its Hide to itself.
 - Covers overlap in their lane. One that begins later or ends sooner lies higher, so that something of each can be
   taken. The selected one comes up, but not over what lies all inside it.
+- The same menu begins with Text (W, for write) and Arrow (P, for point). They share the lane and all the ways of a
+  cover, and last 3 s from the playhead on. A click with W opens a pen right where the words will stand, in the size
+  and look they will have, `vial/desk/pen.blood`. Return, Escape or a click elsewhere ends it, ⇧Return starts a
+  line, and what is empty goes without a trace. All that was typed is one step of undo.
+- What is written while the video is zoomed looks as large as what was written before, so it is smaller on the
+  picture. Words stay on the picture while they are typed and dragged, also when it was clicked near a side.
+- Words that are dragged snap to the middle of the picture and to the middles and sides of other words that
+  are there at the time, and a line shows to what.
+- Both have five colours and words a plate, and nothing else to choose. The next one starts with the last choice.
+  Until there is one, words stand on a white plate and an arrow is red.
+- A callout takes part in what happens to clips: it moves with its clip, is parted like a zoom when clips
+  change places, and comes along when a recording is joined to another, at the same height of type.
 - The page of the text is the transcript itself. A click on a word goes to its time, a selection and
   Delete cut it out of the video, and a cut word stays readable, so a click brings it back. What can be
   done with a selection stands right beside it. When no "ums" are found the page says that Macs often
@@ -488,7 +535,7 @@ they take the path a real click takes and never move the real pointer.
 | `drag <window> <x0> <y0> <x1> <y1> <seconds>` | Presses, moves at 60 Hz and releases |
 | `scroll <window> <dx> <dy> [<modifier bits>]` | Scrolls at the last place moved to |
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
-| `type <window> <word>` | Types plain letters |
+| `type <window> <word>` | Types plain letters. A space is `key <window> 32` |
 | `focus <window>` | Tells the window that the keys go to it, which a locked Mac never does |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them. One a turn, so a row of them shows what a person saw |
 | `open <folder.vial>` | Opens a recording in the editor |

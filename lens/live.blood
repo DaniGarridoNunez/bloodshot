@@ -33,6 +33,7 @@ pub extern service Mac {
     fn open(dir: [u8], scale: f32, cam_start: f64, system: bool, mic: bool) = "lens_open"
     fn close() = "lens_close"
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) = "lens_cut"
+    fn clicks(at: [f64]) = "lens_clicks"
     fn clean(on: bool) = "lens_clean"
     fn cleaned(mut out: lens.Job) = "lens_cleaned"
     fn bring(from: [u8], to: [u8]) = "lens_bring"
@@ -47,6 +48,8 @@ pub extern service Mac {
     fn backdrop(path: [u8]) = "lens_backdrop"
     fn veils(list: [lens.Veil]) = "lens_veils"
     fn labels(list: [lens.Text], bytes: [u8]) = "lens_labels"
+    fn callouts(list: [lens.Callout], bytes: [u8]) = "lens_callouts"
+    fn letters(words: [u8], wide: f32, mut carets: [lens.Caret], mut out: lens.Block) = "lens_letters"
     fn play(on: bool) = "lens_play"
     fn seek(at: f64) = "lens_seek"
     fn player(mut out: lens.Play) = "lens_player"
@@ -113,6 +116,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn open(dir: str, scale: f32, cam_start: f64, system: bool, mic: bool) { Mac.open(dir, scale, cam_start, system, mic) }
     fn close() { Mac.close() }
     fn cut(cuts: [lens.Cut], system: f32, mic: f32) { Mac.cut(cuts, system, mic) }
+    fn clicks(at: [f64]) { Mac.clicks(at) }
     fn clean(on: bool) { Mac.clean(on) }
     fn cleaned(mut out: lens.Job) { Mac.cleaned(mut out) }
     fn bring(from: str, to: str) { Mac.bring(from, to) }
@@ -127,6 +131,12 @@ pub layer Host.Live: Host needs { Mac } {
     fn backdrop(path: str) { Mac.backdrop(path) }
     fn veils(list: [lens.Veil]) { Mac.veils(list) }
     fn labels(list: [lens.Text], bytes: [u8]) { Mac.labels(list, bytes) }
+    fn callouts(list: [lens.Callout], bytes: [u8]) { Mac.callouts(list, bytes) }
+    fn letters(words: str, wide: f32, mut carets: [lens.Caret]) -> lens.Block {
+        let b = lens.Block { w: 0.0, h: 0.0, step: 0.0, carets: 0 }
+        Mac.letters(words, wide, mut carets, mut b)
+        b
+    }
     fn play(on: bool) { Mac.play(on) }
     fn seek(at: f64) { Mac.seek(at) }
     fn player(mut out: lens.Play) { Mac.player(mut out) }

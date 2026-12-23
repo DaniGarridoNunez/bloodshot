@@ -17,7 +17,7 @@ fn draw_line(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     vial.kit.at(mut v, "line", 0, r) { mut v =>
         v.stack("panel", ui.Box { w: .Fill, h: .Fill, style: v.style(vial.kit.pane()) }) { mut v =>
             ruler(d, mut v, r)
-            for lane in d.lanes() { draw_lane(d, mut v, lane, r.w) }
+            for lane in d.lanes() { if !(lane is .Covers) || d.deep.x > 0.0 { draw_lane(d, mut v, lane, r.w) } }
             for part in [vial.desk.Part.Start, .End] { film_end(d, mut v, part, r.w) }
             if d.note is .Some(n) { for i in 0..n.cuts.len() { cut_mark(d, mut v, i, n.cuts[i], r.w) } }
             lines(d, mut v, r)
@@ -92,7 +92,7 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
     let (from, to) = (std.num.max<f32>(d.axis.x(0.0), -ROUND), std.num.min<f32>(d.tail(), w + ROUND))
     if !(lane is .Clips) {
         vial.kit.mark(mut v, "bed", top.to_u64(), ui.Rect.new(from, top, to - from, h), vial.kit.white(0.04), ROUND)
-        if count(d.edit, lane) == 0 && d.hover.ghost is .None { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
+        if d.layers(lane).is_empty() && d.hover.ghost is .None { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
     }
     if d.hover.ghost is .Some(g) && g.lane == lane {
         let (a, b) = (d.x(g.at.a), d.x(g.at.b, true))
@@ -108,15 +108,15 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
     }
     let all = d.layers(lane)
     for k in 0..all.len() {
-        let .Some(i) = all[k] else { secrets(d, mut v, top, w, all[k + 1..]); continue }
-        let p = vial.desk.Pick { lane, i }
+        let .Some(p) = all[k] else { secrets(d, mut v, top, w, all[k + 1..]); continue }
+        let i = p.i
         let .Some((a, b)) = d.ends(p) else { continue }
         let (lo, hi) = (std.num.max<f32>(a, -20.0), std.num.min<f32>(if lane is .Clips { b - SEAM } else { b - 1.0 }, w + 20.0))
         if hi - lo < 1.0 { continue }
         let picked = d.pick == .Some(p)
         let over = d.over(p)
         let r = ui.Rect.new(lo, top, hi - lo, h)
-        match lane {
+        match p.lane {
             .Clips => clip(d, mut v, i, r, a, b, picked, over)
             .Zooms => {
                 let z = d.edit.zooms[i]
@@ -127,14 +127,16 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
                 let (symbol, name) = shot_look(d.edit.scenes[i].shot)
                 block(mut v, p, r, (0.0, r.w), picked, over, symbol, name, "Camera, $name")
             }
-            .Covers => {
-                let (symbol, name) = cover_look(d.edit.covers[i].kind)
+            .Covers | .Callouts => {
+                let cover = p.lane is .Covers
+                let (symbol, name) = if cover { cover_look(d.edit.covers[i].kind) } else { mark_look(if d.is_text(i) { .Text } else { .Arrow }) }
                 // What lies below must not shine through, and ends a little before it.
-                vial.kit.mark(mut v, "gap", i, ui.Rect.new(r.x - 1.5, top, r.w + 3.0, h), vial.kit.panel(), ROUND + 1.5)
+                vial.kit.mark(mut v, if cover { "gap" } else { "over_gap" }, i, ui.Rect.new(r.x - 1.5, top, r.w + 3.0, h), vial.kit.panel(), ROUND + 1.5)
                 // Many side by side say it only once.
-                let (from, to) = if d.edit.covers[i].found && !picked { (lo, lo) } else { d.bare(all[k + 1..], lo, hi) }
-                let pile = d.pile(i)
-                let says = if pile.len() == 1 { name } else if picked { "$name, ${(pile.index_of(i) ?? 0) + 1} of ${pile.len()}" } else { "$name and ${pile.len() - 1} more" }
+                let (from, to) = if cover && d.edit.covers[i].found && !picked { (lo, lo) } else { d.bare(all[k + 1..], lo, hi) }
+                if !cover { name = d.callout_name(i, to - from - 34.0) }
+                let pile = d.pile(p)
+                let says = if pile.len() == 1 { name } else if picked { "$name, ${(pile.index_of(p) ?? 0) + 1} of ${pile.len()}" } else { "$name and ${pile.len() - 1} more" }
                 block(mut v, p, r, (from - lo, to - lo), picked, over, symbol, says, "$says at ${clock(vial.desk.span(d.edit, p).a, true)}")
             }
         }
@@ -166,7 +168,7 @@ pub fn cover_look(k: reel.CoverKind) -> (str, str) {
 }
 
 /// What the search found, as one bar. Dashes along its foot say when something is hidden.
-priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f32, over: [Option<u64>]) {
+priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f32, over: [Option<vial.desk.Pick>]) {
     let (a, b) = d.bar()
     let (lo, hi) = (std.num.max<f32>(a, -20.0), std.num.min<f32>(b - 1.0, w + 20.0))
     if hi - lo < 1.0 { return }
@@ -200,10 +202,10 @@ priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f
     }
 }
 
-/// A zoom, a camera scene or a cover. Its name stands between the two `bare` ends, where no other lies on it.
+/// A zoom, a camera scene, a cover, words or an arrow. Its name stands between the two `bare` ends, where no other lies on it.
 priv fn block(mut v: ui.View<vial.desk.Msg>, p: vial.desk.Pick, r: ui.Rect, bare: (f32, f32), picked: bool, over: bool, symbol: str, name: str, label: str) {
     let hot = p.lane is .Zooms
-    vial.kit.at(mut v, match p.lane { .Clips => "clip", .Zooms => "zoom", .Scenes => "scene", .Covers => "cover" }, p.i, r) { mut v =>
+    vial.kit.at(mut v, match p.lane { .Clips => "clip", .Zooms => "zoom", .Scenes => "scene", .Covers => "cover", .Callouts => "callout" }, p.i, r) { mut v =>
         let fill = if hot { vial.kit.blood(if picked { 1.0 } else if over { 0.74 } else { 0.62 }) } else { vial.kit.white(if picked { 0.34 } else if over { 0.26 } else { 0.2 }) }
         v.button_box("b", label, .Fill, .Fill, v.style(ui.Style {
             focus_for: v.scope_id().child("b"), radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill)
@@ -410,7 +412,7 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
             vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S", rested }, .Split)
             vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z", rested }, .AddZoom)
             if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C", rested }, .AddScene) }
-            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "rectangle.dashed", label: "Hide, light up or magnify a part", on: d.marks || d.marking is .Some(_), rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(!d.marks) })
+            vial.kit.tool(mut v, "mark", vial.kit.Tool { symbol: "rectangle.dashed", label: "Write, point, hide or magnify", on: d.marks || d.marking is .Some(_), rested }, if d.marking is .Some(k) { .Mark(k) } else { .Marks(!d.marks) })
             vial.kit.tool(mut v, "drop", vial.kit.Tool { symbol: "trash", label: "Delete", keys: "⌫", off: !d.droppable(), rested }, .Delete)
         }
         v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center }) { mut v =>

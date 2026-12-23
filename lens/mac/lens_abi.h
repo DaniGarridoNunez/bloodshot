@@ -344,6 +344,58 @@ _Static_assert(offsetof(Edge, at) == 0, "Edge.at: offset");
 _Static_assert(offsetof(Edge, from) == 4, "Edge.from: offset");
 _Static_assert(offsetof(Edge, to) == 8, "Edge.to: offset");
 _Static_assert(offsetof(Edge, upright) == 12, "Edge.upright: offset");
+typedef struct Callout {
+    double a;
+    double b;
+    float x;
+    float y;
+    float to_x;
+    float to_y;
+    float size;
+    float wide;
+    uint32_t from;
+    uint32_t len;
+    uint32_t rgb;
+    uint32_t kind;
+} Callout;
+_Static_assert(sizeof(Callout) == 56, "Callout: size");
+_Static_assert(_Alignof(Callout) == 8, "Callout: align");
+_Static_assert(offsetof(Callout, a) == 0, "Callout.a: offset");
+_Static_assert(offsetof(Callout, b) == 8, "Callout.b: offset");
+_Static_assert(offsetof(Callout, x) == 16, "Callout.x: offset");
+_Static_assert(offsetof(Callout, y) == 20, "Callout.y: offset");
+_Static_assert(offsetof(Callout, to_x) == 24, "Callout.to_x: offset");
+_Static_assert(offsetof(Callout, to_y) == 28, "Callout.to_y: offset");
+_Static_assert(offsetof(Callout, size) == 32, "Callout.size: offset");
+_Static_assert(offsetof(Callout, wide) == 36, "Callout.wide: offset");
+_Static_assert(offsetof(Callout, from) == 40, "Callout.from: offset");
+_Static_assert(offsetof(Callout, len) == 44, "Callout.len: offset");
+_Static_assert(offsetof(Callout, rgb) == 48, "Callout.rgb: offset");
+_Static_assert(offsetof(Callout, kind) == 52, "Callout.kind: offset");
+
+typedef struct Block {
+    float w;
+    float h;
+    float step;
+    uint32_t carets;
+} Block;
+_Static_assert(sizeof(Block) == 16, "Block: size");
+_Static_assert(_Alignof(Block) == 4, "Block: align");
+_Static_assert(offsetof(Block, w) == 0, "Block.w: offset");
+_Static_assert(offsetof(Block, h) == 4, "Block.h: offset");
+_Static_assert(offsetof(Block, step) == 8, "Block.step: offset");
+_Static_assert(offsetof(Block, carets) == 12, "Block.carets: offset");
+
+typedef struct Caret {
+    uint32_t at;
+    uint32_t row;
+    float x;
+} Caret;
+_Static_assert(sizeof(Caret) == 12, "Caret: size");
+_Static_assert(_Alignof(Caret) == 4, "Caret: align");
+_Static_assert(offsetof(Caret, at) == 0, "Caret.at: offset");
+_Static_assert(offsetof(Caret, row) == 4, "Caret.row: offset");
+_Static_assert(offsetof(Caret, x) == 8, "Caret.x: offset");
 
 typedef struct Play {
     double at;

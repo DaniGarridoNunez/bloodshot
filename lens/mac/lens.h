@@ -47,6 +47,7 @@ void lens_brought(Job *out);
 void lens_music(Bytes path, size_t n, float level);
 void lens_song(Job *out);
 void lens_frames(const Frame *frames, size_t n, uint32_t fps);
+void lens_clicks(const double *at, size_t n);
 void lens_clean(bool on);
 void lens_cleaned(Job *out);
 void lens_matte(Job *out);
@@ -56,6 +57,8 @@ void lens_style(const Style *s);
 void lens_backdrop(Bytes path, size_t n);
 void lens_veils(const Veil *list, size_t n);
 void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes);
+void lens_callouts(const Callout *list, size_t n, Bytes words, size_t bytes);
+void lens_letters(Bytes words, size_t n, float wide, Caret *carets, size_t cap, Block *out);
 
 void lens_play(bool on);
 void lens_seek(double at);

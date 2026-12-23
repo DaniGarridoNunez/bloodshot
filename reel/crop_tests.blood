@@ -108,6 +108,23 @@ test "covers stay on what they cover" {
     }
 }
 
+test "words and arrows stay on what they are about, as large as it, and leave with it" {
+    let take = take_of(4.0)
+    let e = reel.Edit.fresh(take, [])
+    e.crop = reel.Crop.between(take, 0.5, 0.2, 1.0, 0.6)
+    let all = reel.Span { a: 0.0, b: 4.0 }
+    let _ = e.add_callout(reel.Callout { at: all, rgb: 1, says: .Text(reel.Phrase { x: 0.6, y: 0.5, size: 0.04, words: "in" }) })
+    let _ = e.add_callout(reel.Callout { at: all, rgb: 2, says: .Text(reel.Phrase { x: 0.4, y: 0.5, size: 0.04, words: "out" }) })
+    // One comes in from beside the crop, the other points out of it.
+    let _ = e.add_callout(reel.Callout { at: all, rgb: 3, says: .Arrow(reel.Arrow { x: 0.4, y: 0.7, to_x: 0.75, to_y: 0.3 }) })
+    let _ = e.add_callout(reel.Callout { at: all, rgb: 4, says: .Arrow(reel.Arrow { x: 0.75, y: 0.3, to_x: 0.4, to_y: 0.7 }) })
+    let seen = e.through(take).callouts
+    assert [c.rgb for c in seen] == [1u32, 3u32] && e.callouts.len() == 4
+    let (.Text(p), .Arrow(a)) = (seen[0].says.clone(), seen[1].says.clone()) else { assert false; return }
+    assert same_spot(spot_of(e.crop, p.x, p.y), (0.6, 0.5)) && (p.size * e.crop.h - 0.04).abs() < 1e-5 && p.words == "in"
+    assert same_spot(spot_of(e.crop, a.x, a.y), (0.4, 0.7)) && same_spot(spot_of(e.crop, a.to_x, a.to_y), (0.75, 0.3))
+}
+
 test "a new crop chooses the automatic zooms anew and leaves the others" {
     let take = take_of(60.0)
     let events = clicks([(5.0, 0.2, 0.2), (30.0, 0.8, 0.8)])

@@ -14,8 +14,10 @@ priv const PAST: f64 = 10.0
 pub fn bake_near(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, at: f64, mut frames: Vec<reel.Frame>, faces: Vec<reel.Face> = []) {
     let rate = fps.to_f64()
     let n = count(e, rate)
-    let back = e.to_src(at - LOOK_BACK)
-    let first = (e.out_span(reel.Span { a: begun(e, back), b: back }).a * rate).to_u64()
+    let from = std.f64.max(at - LOOK_BACK, 0.0)
+    let back = e.to_src(from)
+    // Clips in another order may show the beginning of a zoom only later.
+    let first = (std.f64.min(e.out_span(reel.Span { a: begun(e, back), b: back }).a, from) * rate).to_u64()
     let end = std.num.min(((at + LOOK_ON) * rate).to_u64(), n)
     if first >= end || frames.is_empty() || (e.pointer.loop && end == n) { frames = bake(take, events, e, fps, faces); return }
 
