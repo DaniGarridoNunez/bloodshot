@@ -10,3 +10,21 @@ test "the fake Mac records what it was asked and answers from its world" {
         lens.Fake.world({ mut w => assert w.calls[0] == "seek 1.5" })
     }
 }
+
+test "what was found on the screen becomes covers once the search is done" {
+    provide { lens.Host.Memory } {
+        lens.Host.search("/takes/one")
+        lens.Fake.world({ mut w =>
+            w.reading = reel.Reading {
+                glances: [reel.Glance { a: 1.0, t: 1.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }]
+                rows: [reel.Row { x: 0.1, y: 0.5, w: 0.2, h: 0.02, from: 0, len: 13 }]
+                text: std.bytes.of_str("jane@test.com")
+                ends: [(i + 1).to_f32() / 13.0 for i in 0..13]
+            }
+        })
+        assert lens.secrets(4.0).len() == 0
+        lens.Fake.world({ mut w => w.search = DONE })
+        let c = lens.secrets(4.0)
+        assert c.len() == 1 && (c[0].at.a - 1.0).abs() < 0.02 && c[0].at.b == 4.0 && c[0].x < 0.1 && c[0].x + c[0].w > 0.3
+    }
+}

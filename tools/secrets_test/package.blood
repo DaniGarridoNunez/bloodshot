@@ -1,0 +1,6 @@
+/// Prints what to cover in a recording. Run through `scripts/test_secrets.sh`.
+Package {
+    name: "tools.secrets_test"
+    entry: "tools.secrets_test.main"
+    deps: [Dep { name: "reel" }, Dep { name: "lens", allow_ffi: true }]
+}

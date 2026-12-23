@@ -56,6 +56,10 @@ pub extern service Mac {
     fn hear(dir: [u8], language: [u8]) = "lens_hear"
     fn hear_stop() = "lens_hear_stop"
     fn heard(mut out: lens.Heard) = "lens_heard"
+    fn search(dir: [u8]) = "lens_search"
+    fn search_stop() = "lens_search_stop"
+    fn searched(mut out: lens.Found) = "lens_searched"
+    fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32]) = "lens_search_take"
     fn share(path: [u8]) = "lens_share"
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
@@ -116,6 +120,10 @@ pub layer Host.Live: Host needs { Mac } {
     fn hear(dir: str, language: str) { Mac.hear(dir, language) }
     fn hear_stop() { Mac.hear_stop() }
     fn heard(mut out: lens.Heard) { Mac.heard(mut out) }
+    fn search(dir: str) { Mac.search(dir) }
+    fn search_stop() { Mac.search_stop() }
+    fn searched(mut out: lens.Found) { Mac.searched(mut out) }
+    fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32]) { Mac.search_take(mut glances, mut rows, mut letters, mut ends) }
     fn share(path: str) { Mac.share(path) }
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }

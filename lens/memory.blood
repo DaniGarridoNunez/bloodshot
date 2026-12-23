@@ -34,6 +34,9 @@ pub struct World {
     /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     pub heard: lens.Heard = lens.Heard { phase: IDLE, progress: 0.0 }
+    /// `IDLE` until `search`, which sets it to `WORKING`. At `DONE` it hands over `reading`.
+    pub search: u32 = IDLE
+    pub reading: reel.Reading = reel.Reading {}
     pub error: str = ""
     /// Every call that changes something, oldest first, as `name` or `name argument`.
     pub calls: Vec<str> = []
@@ -215,6 +218,26 @@ pub layer Host.Memory: Host, Fake {
     }
     fn heard(mut out: lens.Heard) {
         out = std.sync.Shared.with_mutex<World, lens.Heard>(mac, { mut w => w.heard })
+    }
+    fn search(dir: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("search $dir"); w.search = WORKING })
+    }
+    fn search_stop() {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("search_stop"); w.search = IDLE })
+    }
+    fn searched(mut out: lens.Found) {
+        out = std.sync.Shared.with_mutex<World, lens.Found>(mac, { mut w =>
+            let r = w.reading.clone()
+            if w.search == DONE { lens.Found { phase: DONE, progress: 1.0, glances: r.glances.len().to_u32(), rows: r.rows.len().to_u32(), letters: r.text.len().to_u32() } }
+            else { lens.Found { phase: w.search, progress: 0.0, glances: 0, rows: 0, letters: 0 } }
+        })
+    }
+    fn search_take(mut glances: [reel.Glance], mut rows: [reel.Row], mut letters: [u8], mut ends: [f32]) {
+        let r = std.sync.Shared.with_mutex<World, reel.Reading>(mac, { mut w => w.reading.clone() })
+        let _ = fill(r.glances, mut glances)
+        let _ = fill(r.rows, mut rows)
+        let _ = fill(r.text, mut letters)
+        let _ = fill(r.ends, mut ends)
     }
     fn share(path: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("share $path") })
