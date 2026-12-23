@@ -486,7 +486,8 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
 - The editor can be used meanwhile. It takes the new recording when no hand is on it and nothing plays, and undo
   takes the new part out again.
 - "Record more" goes to the bar as it was for this recording, with a way back. What is recorded there goes to the
-  Trash once it is in, and stays when something fails. One added from the list always stays.
+  Trash once it is in, and stays when something fails. One added from the list always stays. When the edit of this
+  recording cannot be read any more by then, the new one opens on its own and says so.
 - Two of ten minutes at 3456x2234 are one after 9 s. One of another size takes nearly as long as it plays: the
   hardware encoder does 70 to 120 pictures of that size a second (M4 Pro).
 
@@ -687,7 +688,8 @@ icon, asks for no permission and ends when the agent's program does. Nothing of 
 - The list of recordings gives their names, dates and lengths, and nothing of what is in them. A covered
   part is covered in every picture it gives, and `look` does not say where on the screen covers are. What the search
   finds under a cover, beside the crop or in a part that is cut out counts as not found, in the same words, or an
-  agent could ask for one word after the other. Then nothing changes at all, so it has to search again once more of
+  agent could ask for one word after the other. What counts is the box of the letters alone, `reel.bare_secrets`: a
+  gap between covers shows something when a square of an eighth of a line fits into it. Then nothing changes at all, so it has to search again once more of
   the screen shows. When some of it can be seen, the rest beside the crop is hidden along with it. A recording
   whose edit cannot be read is refused altogether, because what was hidden in it would show, until the person has
   opened it in the app.

@@ -61,9 +61,10 @@ pub struct Reading {
 @derive(Copy)
 priv struct Area { x0: f32, y0: f32, x1: f32, y1: f32 }
 
-/// A box that must be covered from `a` to `b`. `high` is the height of its text, `face` the number of a face.
+/// A box that must be covered from `a` to `b`, and in it `bare`, the box of the text or the face alone. `high` is the
+/// height of its text, `face` the number of a face.
 @derive(Copy)
-priv struct Patch { a: f64, b: f64, at: Area, high: f32, face: u32 }
+priv struct Patch { a: f64, b: f64, at: Area, bare: Area, high: f32, face: u32 }
 
 /// A line and the time it was on the screen.
 priv struct Seen {
@@ -100,7 +101,14 @@ priv struct Meaning { read: Vec<u8>, parts: Vec<reel.Part>, label: bool, field: 
 
 /// The covers that hide every secret and every face in a recording that is `duration` seconds long, in order. With a
 /// `word` they hide that and every face.
-pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.Cover> {
+pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.Cover> { covers_of(patches(r, duration, word), duration) }
+
+/// What `hide_secrets` hides, without the air around it: the text and the faces alone, on their way as well.
+pub fn bare_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.Cover> {
+    [reel.Cover { at: reel.Span { a: p.a, b: p.b }, kind: .Blur, x: p.bare.x0, y: p.bare.y0, w: p.bare.x1 - p.bare.x0, h: p.bare.y1 - p.bare.y0, face: p.face } for p in patches(r, duration, word)]
+}
+
+priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
     let known: std.Map<u32, Meaning> = std.Map.new()
     for row in r.rows { if row.len > 0 && known.get_view(row.from) is .None { known.insert(row.from, meaning(r.text[row.from.to_u64()..(row.from + row.len).to_u64()], word)) } }
 
@@ -177,7 +185,7 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
             }
         }
     }
-    covers_of(move out, duration)
+    out
 }
 
 priv fn stayed_at(all: [Seen], h: Held, b: f64) -> Patch {
@@ -603,10 +611,12 @@ priv fn patch(row: reel.Row, part: (f32, f32), a: f64, b: f64, from: (f32, f32),
     let face = row.len == 0
     // Vision's box ends at the forehead. People are known by their hair too.
     let (side, over, under) = if face { (row.w * 0.3, row.h * 0.5, row.h * 0.25) } else { (row.h * 0.4, row.h * 0.25, row.h * 0.25) }
-    Patch { a, b, high: row.h, face: if face { row.from } else { 0 }, at: Area {
-        x0: part.0 + std.f32.min(from.0, to.0) - side, y0: row.y + std.f32.min(from.1, to.1) - over
-        x1: part.1 + std.f32.max(from.0, to.0) + side, y1: row.y + std.f32.max(from.1, to.1) + row.h + under
-    } }
+    let bare = Area {
+        x0: part.0 + std.f32.min(from.0, to.0), y0: row.y + std.f32.min(from.1, to.1)
+        x1: part.1 + std.f32.max(from.0, to.0), y1: row.y + std.f32.max(from.1, to.1) + row.h
+    }
+    let at = Area { x0: bare.x0 - side, y0: bare.y0 - over, x1: bare.x1 + side, y1: bare.y1 + under }
+    Patch { a, b, high: row.h, face: if face { row.from } else { 0 }, at, bare }
 }
 
 /// The time in which a cover may hold all the places its text went to. It follows what scrolls in steps
@@ -676,10 +686,10 @@ priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
 }
 
 priv fn spanning(p: Patch, q: Patch) -> Patch {
-    Patch { a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b), high: std.f32.max(p.high, q.high), face: p.face, at: Area {
-        x0: std.f32.min(p.at.x0, q.at.x0), y0: std.f32.min(p.at.y0, q.at.y0)
-        x1: std.f32.max(p.at.x1, q.at.x1), y1: std.f32.max(p.at.y1, q.at.y1)
-    } }
+    Patch { a: std.f64.min(p.a, q.a), b: std.f64.max(p.b, q.b), high: std.f32.max(p.high, q.high), face: p.face, at: around(p.at, q.at), bare: around(p.bare, q.bare) }
+}
+priv fn around(p: Area, q: Area) -> Area {
+    Area { x0: std.f32.min(p.x0, q.x0), y0: std.f32.min(p.y0, q.y0), x1: std.f32.max(p.x1, q.x1), y1: std.f32.max(p.y1, q.y1) }
 }
 
 /// How much of the narrower one lies over or under the other, 0..1.

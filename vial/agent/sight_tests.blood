@@ -79,3 +79,53 @@ test "an agent sees one cover where a smaller one lies under it" {
         assert std.text.contains(asks("look", "{}"), "Hidden parts: 0–10, 5–6.")
     }
 }
+
+/// What the search has read: "Acme" there, from the first second to the last.
+priv fn acme_at(x: f32, y: f32) needs { lens.Fake } {
+    lens.Fake.world({ mut w =>
+        w.reading = reel.Reading {
+            glances: [reel.Glance { a: 0.0, t: 0.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }]
+            rows: [reel.Row { x, y, w: 0.1, h: 0.02, from: 0, len: 4 }]
+            text: std.bytes.of_str("Acme")
+            ends: [(i + 1).to_f32() / 4.0 for i in 0..4u64]
+        }
+        w.search = lens.DONE
+    })
+}
+
+test "an agent is told of a word when a letter of it shows between covers, and not when none does" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        // Where the word stands, and the covers in its line from one share of the width to another.
+        let cases: Vec<(f32, f32, Vec<(f32, f32)>, bool)> = [
+            // Drawn around the letters alone, at each edge of the picture and near it.
+            (0.0, 0.0, [(0.0, 0.1)], false)
+            (0.3, 0.015, [(0.3, 0.4)], false)
+            (0.9, 0.98, [(0.9, 1.0)], false)
+            // Side by side, or one over the other.
+            (0.3, 0.5, [(0.3, 0.35), (0.35, 0.4)], false)
+            (0.3, 0.5, [(0.3, 0.37), (0.33, 0.4)], false)
+            // A hair is no letter.
+            (0.3, 0.5, [(0.3, 0.35), (0.3505, 0.4)], false)
+            (0.3, 0.5, [(0.3, 0.354), (0.369, 0.4)], true)
+            (0.3, 0.5, [(0.3, 0.39)], true)
+            (0.3, 0.5, [(0.28, 0.3), (0.4, 0.5)], true)
+        ]
+        for (x, y, over, told) in cases {
+            put("Demo", 1)?
+            acme_at(x, y)
+            let e = edited()?
+            for (from, to) in over { e.hide_over(reel.Span { a: 0.0, b: 10.0 }, from, y, to - from, 0.02) }
+            vial.keep("/u/Movies/Vial/Demo.vial", e)?
+            assert hidden("{\"word\":\"Acme\"}")?.starts_with(if told { "Hid “Acme” in 1 place." } else { "Nothing changed. “Acme” was not found." })
+            assert edited()?.covers.len() == over.len() + if told { 1 } else { 0 }
+            std.sys.Fs.remove_tree("/u/Movies/Vial/Demo.vial")?
+        }
+        // Below the cover, under one half of the letters.
+        put("Demo", 1)?
+        acme_at(0.3, 0.5)
+        let e = edited()?
+        e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.2, 0.4, 0.4, 0.11)
+        vial.keep("/u/Movies/Vial/Demo.vial", e)?
+        assert hidden("{\"word\":\"Acme\"}")?.starts_with("Hid “Acme” in 1 place.")
+    }
+}
