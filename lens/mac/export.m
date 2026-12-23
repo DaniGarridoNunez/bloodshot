@@ -1,15 +1,19 @@
 // Export: decodes, draws, encodes and mixes at the same time. The writer pulls, so whichever part is
 // slowest sets the pace and nothing piles up.
 #import "compose.h"
+#include <copyfile.h>
 #include <sys/stat.h>
 
 // One export, from the call that asks for it until its file is in place.
 @interface Work : NSObject {
 @public
     Export e;
-    NSString *path;
-    NSString *folder;          // Everything is made in here. On the target's volume, and the system empties it after a crash.
+    NSString *bench;           // Where it is to be made.
+    NSString *folder;          // Where it is made.
     NSString *file;
+    NSString *path;            // Where the finished file goes. Read only after `placed`.
+    dispatch_semaphore_t placed;
+    NSString *refused;         // Why it cannot go there. Read only after `stop`.
     Plan *plan;
     _Atomic uint32_t phase;
     _Atomic float progress;
@@ -88,27 +92,43 @@ static NSString *const unreadable = @"The recording cannot be read.";
 
 static NSString *size_text(double bytes) { return [NSByteCountFormatter stringFromByteCount:bytes countStyle:NSByteCountFormatterCountStyleFile]; }
 
-static NSString *reason(NSError *e, NSString *path) {
-    if (e.code == AVErrorDiskFull || ([e.domain isEqual:NSPOSIXErrorDomain] && e.code == ENOSPC)) return @"The disk is full. Free some space or save somewhere else.";
-    return [NSString stringWithFormat:@"“%@” could not be written. %@", path.lastPathComponent, e.localizedDescription ?: @""];
+static NSString *reason(NSError *e) {
+    if (e.code == AVErrorDiskFull || ([e.domain isEqual:NSPOSIXErrorDomain] && e.code == ENOSPC) || ([e.domain isEqual:NSCocoaErrorDomain] && e.code == NSFileWriteOutOfSpaceError)) return @"The disk is full. Free some space or save somewhere else.";
+    return [NSString stringWithFormat:@"The video could not be written. %@", e.localizedDescription ?: @""];
 }
 
-static NSString *trouble(int code, NSString *path) { return reason([NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:nil], path); }
+static NSString *trouble(int code) { return reason([NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:nil]); }
 
-// Why `j` cannot be saved where it was asked to go, or nil.
-static NSString *refusal(Work *j, double seconds) {
+// Why the disk of `folder` has no room for the video, or nil.
+static NSString *crowded(Work *j, NSString *folder) {
+    // ProRes 422 HQ runs at about 3.5 bits a pixel. A GIF rarely passes one.
+    double seconds = j->plan.duration, pixels = (double)j->e.w * j->e.h * j->e.fps * seconds;
+    double need = j->e.codec == PRORES ? pixels * 3.5 / 8 : j->e.codec == GIF ? 0 : bit_rate(&j->e) * seconds / 8;
+    struct stat st;
+    // Once it is made, its size is known.
+    if (j->phase == FINISHING && !stat(j->file.fileSystemRepresentation, &st)) need = st.st_size;
+    NSNumber *room;
+    NSURL *disk = [NSURL fileURLWithPath:folder];
+    [disk getResourceValue:&room forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:NULL];
+    // Only the Mac's own disk can say what it would clear away.
+    if (room.doubleValue <= 0) [disk getResourceValue:&room forKey:NSURLVolumeAvailableCapacityKey error:NULL];
+    // Not every volume can say.
+    if (room.doubleValue > 0 && need > room.doubleValue) return [NSString stringWithFormat:@"This video needs about %@ and only %@ is free. Free some space or save somewhere else.", size_text(need), size_text(room.doubleValue)];
+    return nil;
+}
+
+static bool same_disk(NSString *a, NSString *b) {
+    struct stat x, y;
+    return !stat(a.fileSystemRepresentation, &x) && !stat(b.fileSystemRepresentation, &y) && x.st_dev == y.st_dev;
+}
+
+// Why the video made in `made` cannot go where it was asked to go, or nil.
+static NSString *refusal(Work *j, NSString *made) {
     NSString *folder = j->path.stringByDeletingLastPathComponent;
     struct stat st;
     if (stat(folder.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode)) return [NSString stringWithFormat:@"The folder “%@” does not exist any more.", folder.lastPathComponent];
     if (access(folder.fileSystemRepresentation, W_OK)) return [NSString stringWithFormat:@"Vial may not save in “%@”. Choose another folder.", folder.lastPathComponent];
-    // ProRes 422 HQ runs at about 3.5 bits a pixel. A GIF rarely passes one.
-    double pixels = (double)j->e.w * j->e.h * j->e.fps * seconds;
-    double need = j->e.codec == PRORES ? pixels * 3.5 / 8 : j->e.codec == GIF ? 0 : bit_rate(&j->e) * seconds / 8;
-    NSNumber *room;
-    [[NSURL fileURLWithPath:folder] getResourceValue:&room forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:NULL];
-    // Not every volume can say.
-    if (room.doubleValue > 0 && need > room.doubleValue) return [NSString stringWithFormat:@"This video needs about %@ and only %@ is free. Free some space or save somewhere else.", size_text(need), size_text(room.doubleValue)];
-    return nil;
+    return same_disk(folder, made) ? nil : crowded(j, folder);
 }
 
 // Runs one input of the writer on its own queue. `next` appends one piece and returns false after the
@@ -149,7 +169,7 @@ static NSString *write_movie(Work *j, Take *take) {
     Kind k = kind(e->codec);
     NSError *error;
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:[NSURL fileURLWithPath:j->file] fileType:k.file error:&error];
-    if (!writer) return reason(error, j->path);
+    if (!writer) return reason(error);
     writer.shouldOptimizeForNetworkUse = YES;
 
     AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:video_settings(e)];
@@ -175,7 +195,7 @@ static NSString *write_movie(Work *j, Take *take) {
         audio = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{ AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2, AVEncoderBitRateKey: @256000 }];
         [writer addInput:audio];
     }
-    if (![writer startWriting]) return reason(writer.error, j->path);
+    if (![writer startWriting]) return reason(writer.error);
     [writer startSessionAtSourceTime:kCMTimeZero];
 
     double dt = 1.0 / e->fps;
@@ -207,7 +227,7 @@ static NSString *write_movie(Work *j, Take *take) {
             CVPixelBufferRef buffer = NULL;
             // A writer that has failed, on a full disk for one, has no pool any more.
             if (!adaptor.pixelBufferPool || CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) != kCVReturnSuccess) {
-                failure = reason(writer.error, j->path);
+                failure = reason(writer.error);
                 return false;
             }
             CVBufferSetAttachments(buffer, (__bridge CFDictionaryRef)tags, kCVAttachmentMode_ShouldPropagate);
@@ -251,7 +271,7 @@ static NSString *write_movie(Work *j, Take *take) {
     while (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC)) && !j->stop && writer.status == AVAssetWriterStatusWriting) {}
     [feed stop];
     if (j->stop || failure || deaf || writer.status != AVAssetWriterStatusWriting) {
-        NSString *why = failure ?: deaf ?: writer.status == AVAssetWriterStatusFailed ? reason(writer.error, j->path) : nil;
+        NSString *why = failure ?: deaf ?: writer.status == AVAssetWriterStatusFailed ? reason(writer.error) : nil;
         // After this no piece is begun, and the one being made is waited for.
         j->stop = true;
         dispatch_sync(drawing, ^{});
@@ -268,7 +288,7 @@ static NSString *write_movie(Work *j, Take *take) {
     dispatch_semaphore_t closed = dispatch_semaphore_create(0);
     [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(closed); }];
     dispatch_semaphore_wait(closed, DISPATCH_TIME_FOREVER);
-    return writer.status == AVAssetWriterStatusCompleted ? nil : reason(writer.error, j->path);
+    return writer.status == AVAssetWriterStatusCompleted ? nil : reason(writer.error);
 }
 
 static NSString *write_animation(Work *j, Take *take) {
@@ -280,7 +300,7 @@ static NSString *write_animation(Work *j, Take *take) {
     int why = errno;
     [feed stop];
     if (file && fclose(file)) ok = false, why = errno;
-    return ok || j->stop ? nil : trouble(why, j->path);
+    return ok || j->stop ? nil : trouble(why);
 }
 
 static bool busy(void) { return job && (job->phase == WORKING || job->phase == FINISHING); }
@@ -305,7 +325,46 @@ static NSString *made_ready(Work *j, Take *take) {
     return take->matte.job.phase == FAILED ? @"The background of the camera could not be found. Show the camera as it is, or hide it." : nil;
 }
 
-bool lens_export(const Export *e, Bytes path, size_t n) {
+// Until it is known where the video goes, or nobody wants it any more.
+static void wait_for_place(Work *j) {
+    while (!j->stop && dispatch_semaphore_wait(j->placed, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC))) {}
+}
+
+// A folder on the disk of `path` that the system empties after a crash.
+static NSString *folder_beside(NSString *path, NSError **error) {
+    return [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:path] create:YES error:error].path;
+}
+
+static int copying(int what, int stage, copyfile_state_t state, const char *from, const char *to, void *work) {
+    Work *j = (__bridge Work *)work;
+    off_t done = 0;
+    struct stat st;
+    if (what == COPYFILE_COPY_DATA && !copyfile_state_get(state, COPYFILE_STATE_COPIED, &done) && !stat(from, &st) && st.st_size) j->progress = (float)done / st.st_size;
+    return j->stop ? COPYFILE_QUIT : COPYFILE_CONTINUE;
+}
+
+// Puts the finished video where it goes. What is there already is replaced in one step, by a whole video.
+static NSString *deliver(Work *j) {
+    NSString *why = refusal(j, j->folder), *there = nil, *file = j->file;
+    if (why) return why;
+    if (!same_disk(j->folder, j->path.stringByDeletingLastPathComponent)) {
+        NSError *error;
+        there = folder_beside(j->path, &error);
+        if (!there) return reason(error);
+        file = [there stringByAppendingPathComponent:j->file.lastPathComponent];
+        j->progress = 0;
+        copyfile_state_t state = copyfile_state_alloc();
+        copyfile_state_set(state, COPYFILE_STATE_STATUS_CB, copying);
+        copyfile_state_set(state, COPYFILE_STATE_STATUS_CTX, (__bridge void *)j);
+        if (copyfile(j->file.fileSystemRepresentation, file.fileSystemRepresentation, state, COPYFILE_DATA | COPYFILE_STAT) && !j->stop) why = trouble(errno);
+        copyfile_state_free(state);
+    }
+    if (!why && !j->stop && rename(file.fileSystemRepresentation, j->path.fileSystemRepresentation)) why = trouble(errno);
+    if (there) [NSFileManager.defaultManager removeItemAtPath:there error:NULL];
+    return why;
+}
+
+bool lens_export(const Export *e, Bytes bench, size_t n) {
     // One that was cancelled is gone in a moment.
     for (int i = 0; busy() && job->stop && i < 100; i++) usleep(10000);
     if (busy()) {
@@ -314,27 +373,57 @@ bool lens_export(const Export *e, Bytes path, size_t n) {
     }
     Work *j = job = [Work new];
     j->e = *e;
-    j->path = text(path, n);
     j->plan = open_plan;
+    j->placed = dispatch_semaphore_create(0);
+    j->bench = text(bench, n);
     j->phase = WORKING;
-    NSError *error;
-    j->folder = [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:[NSURL fileURLWithPath:j->path] create:YES error:&error].path;
-    j->file = [j->folder stringByAppendingPathComponent:j->path.lastPathComponent];
     Opening *o = opening;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         dispatch_sync(loading(), ^{});
-        NSString *why = !o.take || j->plan.count == 0 ? @"There is nothing to export." : refusal(j, j->plan.duration);
-        if (!why && !j->folder) why = reason(error, j->path);
-        if (!why) why = made_ready(j, o.take);
-        if (!why) why = j->e.codec == GIF ? write_animation(j, o.take) : write_movie(j, o.take);
+        NSFileManager *files = NSFileManager.defaultManager;
+        NSError *error;
+        NSString *why = !o.take || j->plan.count == 0 ? @"There is nothing to export." : nil;
+        if (!why) {
+            j->folder = [files createDirectoryAtPath:j->bench withIntermediateDirectories:YES attributes:nil error:&error] ? j->bench : nil;
+            if (!j->folder || crowded(j, j->folder)) {
+                // Then it is made on the disk it goes to, which has to be known first.
+                [files removeItemAtPath:j->bench error:NULL];
+                wait_for_place(j);
+                j->folder = j->stop ? nil : folder_beside(j->path, &error);
+                why = j->stop ? nil : j->folder ? crowded(j, j->folder) : refusal(j, j->bench) ?: reason(error);
+                dispatch_semaphore_signal(j->placed);
+            }
+        }
+        if (!why && !j->stop) why = made_ready(j, o.take);
+        if (!why && !j->stop) {
+            j->file = [j->folder stringByAppendingPathComponent:@"video"];
+            why = j->e.codec == GIF ? write_animation(j, o.take) : write_movie(j, o.take);
+        }
+        if (!why && !j->stop) {
+            j->phase = FINISHING;
+            wait_for_place(j);
+            if (!j->stop) why = deliver(j);
+        }
+        if (j->stop && !why) why = j->refused;
         bool cancelled = j->stop && !why;
-        if (!why && !cancelled && rename(j->file.fileSystemRepresentation, j->path.fileSystemRepresentation)) why = trouble(errno, j->path);
         // The writer keeps files of its own beside the one it was given, and drops them late.
-        if (j->folder) [NSFileManager.defaultManager removeItemAtPath:j->folder error:NULL];
+        if (j->folder) [files removeItemAtPath:j->folder error:NULL];
         if (why) lens_fail(why.UTF8String);
         j->phase = why ? FAILED : cancelled ? IDLE : DONE;
     });
     return true;
+}
+
+void lens_export_to(Bytes path, size_t n) {
+    Work *j = job;
+    if (!j) return;
+    NSString *to = text(path, n);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        j->path = to;
+        // Better now than after all of the work.
+        if (busy() && (j->refused = refusal(j, j->bench))) j->stop = true;
+        dispatch_semaphore_signal(j->placed);
+    });
 }
 
 void lens_export_cancel(void) {
@@ -347,6 +436,5 @@ void lens_job(Job *out) {
     struct stat st;
     out->phase = job->phase;
     out->progress = job->progress;
-    NSString *file = out->phase == DONE ? job->path : job->file;
-    if (!stat(file.fileSystemRepresentation, &st)) out->bytes = st.st_size;
+    if (out->phase == DONE && !stat(job->path.fileSystemRepresentation, &st)) out->bytes = st.st_size;
 }

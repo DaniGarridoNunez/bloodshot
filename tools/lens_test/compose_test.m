@@ -377,8 +377,16 @@ static void open_take(void) {
     lens_open(bytes(take_folder), strlen(take_folder.UTF8String), 2, CAM_START, true, true);
 }
 
+static NSString *bench_dir(void) { return [folder stringByAppendingString:@"-bench/.export"]; }
+static bool on_bench(void) { return [NSFileManager.defaultManager fileExistsAtPath:bench_dir()]; }
+
+static void begin_export(const Export *e, NSString *path) {
+    lens_export(e, bytes(bench_dir()), strlen(bench_dir().UTF8String));
+    if (path) lens_export_to(bytes(path), strlen(path.UTF8String));
+}
+
 static void export_to(NSString *path, Export e, Job *last) {
-    lens_export(&e, bytes(path), strlen(path.UTF8String));
+    begin_export(&e, path);
     __block float before = 0;
     __block bool forward = true;
     __block Job j;
@@ -1315,7 +1323,7 @@ static void trouble(void) {
     for (uint32_t codec = HEVC; codec <= GIF; codec += 3) {
         NSString *path = in_folder(@"cancelled.mp4");
         Export e = { 3840, 2160, 60, codec, 1 };
-        lens_export(&e, bytes(path), strlen(path.UTF8String));
+        begin_export(&e, path);
         spin(20, ^bool { Job j; lens_job(&j); return j.progress > 0.02; });
         // Vial may be killed at any moment, and nobody would find what it left.
         check([listing() isEqual:before], @"while it is being made nothing lies beside it");
@@ -1325,11 +1333,11 @@ static void trouble(void) {
         double took = clock_now() - t0;
         NSMutableArray *left = [listing() mutableCopy];
         [left removeObjectsInArray:before];
-        check(took < 0.5 && left.count == 0, @"a cancelled %s is gone in %.0f ms and leaves nothing%@", codec == GIF ? "GIF" : "film", took * 1000, [left componentsJoinedByString:@", "]);
+        check(took < 0.5 && left.count == 0 && !on_bench(), @"a cancelled %s is gone in %.0f ms and leaves nothing%@", codec == GIF ? "GIF" : "film", took * 1000, [left componentsJoinedByString:@", "]);
     }
     Job j;
     // The film is still being taken apart when the next one is asked for.
-    lens_export(&(Export) { 3840, 2160, 60, HEVC, 1 }, bytes(in_folder(@"cancelled.mp4")), strlen(in_folder(@"cancelled.mp4").UTF8String));
+    begin_export(&(Export) { 3840, 2160, 60, HEVC, 1 }, in_folder(@"cancelled.mp4"));
     spin(20, ^bool { Job k; lens_job(&k); return k.progress > 0.02; });
     lens_export_cancel();
     export_to(in_folder(@"again.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
@@ -1429,7 +1437,7 @@ static void edges(void) {
     // An export goes on when its take is closed and another one opened.
     [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
     lay(edited, 3, 60, 1, NULL);
-    lens_export(&small, bytes(path), strlen(path.UTF8String));
+    begin_export(&small, path);
     spin(10, ^bool { Job k; lens_job(&k); return k.progress > 0.1; });
     lens_close();
     open_take();
@@ -1443,7 +1451,7 @@ static void edges(void) {
 
     // The last moment to change one's mind is while the file is being closed.
     [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
-    lens_export(&(Export) { 1280, 800, 60, H264, 1 }, bytes(path), strlen(path.UTF8String));
+    begin_export(&(Export) { 1280, 800, 60, H264, 1 }, path);
     while (lens_job(&j), j.phase == WORKING) usleep(200);
     bool caught = j.phase == FINISHING;
     lens_export_cancel();
@@ -1608,6 +1616,7 @@ static void unplugged(void) {
 #include "made_test.h"
 #include "join_test.h"
 #include "song_test.h"
+#include "late_test.h"
 
 typedef struct {
     NSString *name;
@@ -1622,6 +1631,7 @@ static const Group groups[] = {
     { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
+    { @"late", { late, other_disk } },
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
     { @"song", { under_a_voice, over_and_over, no_song } },
@@ -1661,6 +1671,7 @@ int main(int argc, char **argv) {
             printf("%s: %s, %d of %d checks passed\n", failures ? "FAIL" : "PASS", argv[1], checks - failures, checks);
         }
         [NSFileManager.defaultManager removeItemAtPath:folder error:NULL];
+        [NSFileManager.defaultManager removeItemAtPath:bench_dir().stringByDeletingLastPathComponent error:NULL];
         return failures ? 1 : 0;
     }
 }

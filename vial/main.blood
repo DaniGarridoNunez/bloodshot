@@ -33,6 +33,8 @@ pub struct App {
     pub open: Option<str> = .None
     /// The recording that is on its way into the open one.
     next: Option<vial.Project> = .None
+    /// A script answers the panels.
+    pub scripted: bool = false
     /// Seconds, from the app's own steady clock.
     pub now: f64 = 0.0
 }
@@ -120,12 +122,14 @@ priv fn run() needs { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.Host, lens.Hos
     lens.Host.boot()
     let kept = vial.load_settings()
     let s = vial.App { deck: vial.deck.Deck.new(kept.deck) }
+    vial.clear_bench()
     let found = vial.rescue(kept)
     if found is .Some(dir) { s.deck.offer(dir) }
     let r = ui.app.Runner.open<vial.Win, vial.Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
     let script = vial.Script.load()?
+    s.scripted = std.sys.Env.var_non_empty("VIAL_DRIVE") is .Some(_)
     let glass: Vec<(vial.Win, f32)> = []
     let tray: (u32, u32) = (lens.TRAY_PAUSED, 0)
     let marking = false

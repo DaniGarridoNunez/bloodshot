@@ -233,14 +233,17 @@ pub layer Host.Memory: Host, Fake {
         !all.is_empty()
     }
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { false }
-    fn export(e: lens.Export, path: str) -> bool {
+    fn export(e: lens.Export, bench: str) -> bool {
         std.sync.Shared.with_mutex<World, bool>(mac, { mut w =>
             if w.job.phase == WORKING { w.error = "The last export is still being cancelled. Try again in a moment."; return false }
-            w.calls.push("export ${e.w}x${e.h}@${e.fps} $path")
+            w.calls.push("export ${e.w}x${e.h}@${e.fps} $bench")
             w.exported = w.words.clone()
             w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 }
             true
         })
+    }
+    fn export_to(path: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_to $path") })
     }
     fn export_cancel() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_cancel"); if !w.clings { w.job.phase = IDLE } })

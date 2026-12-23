@@ -13,7 +13,7 @@ pub enum Page { Backdrop, Pointer, Camera, Sound, Words }
 
 /// What the answer to `Wish.SaveAs` is for.
 @derive(Copy, Eq)
-enum Asked { Video, Srt }
+pub enum Asked { Video, Srt }
 
 /// A block on the timeline.
 @derive(Copy, Eq, Show)
@@ -30,7 +30,7 @@ pub enum Msg {
     /// A shortcut of the window. The control that was clicked last lets go of the keyboard, or the
     /// key would light it up.
     Stroke(std.Box<vial.desk.Msg>)
-    /// The answer to `Wish.SaveAs`.
+    /// The answer to `Wish.SaveAs`, empty for Cancel.
     Target(str)
     /// The answer to `Wish.Image`.
     Image(str)
@@ -123,7 +123,7 @@ pub enum Wish {
     /// Listen for this language from now on.
     Language(str)
     Write { path: str, text: str }
-    /// Choose where the export goes. The argument is the suggested file name. Answered with `Msg.Target`.
+    /// Choose where the file goes that is being made. The argument is the suggested name. Answered with `Msg.Target`.
     SaveAs(str)
     /// A place for a new file of this name, without asking anybody. Answered with `Msg.Target`.
     Place(str)
@@ -163,6 +163,8 @@ pub struct Desk {
     pub name: str
     /// What its files are called, without an ending.
     pub file: str
+    /// The folder in which an export is made before it goes to its place.
+    pub bench: str = ""
     /// It got another name, which its folder does not have yet.
     pub renamed: bool = false
     pub looks: vial.desk.Looks = vial.desk.Looks {}
@@ -233,7 +235,8 @@ pub struct Desk {
     /// When somebody clicked or set a mark.
     moments: Vec<f64>
     pub prose: vial.desk.Prose
-    asked: vial.desk.Asked = .Video
+    /// The panel that asks where a file goes is open.
+    pub asked: Option<vial.desk.Asked> = .None
     /// An .srt file is being written, and somebody waits to hear of it.
     subtitling: bool = false
     /// The text on the video is not what the edit says.
@@ -602,8 +605,10 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             d.prosing(move m)
         }
         .Add(m) => d.extend(move m)
-        .Target(path) => if path != "" {
-            match d.asked { .Video => d.launch(move path), .Srt => { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) } }
+        .Target(path) => match std.mem.replace(mut d.asked, .None) {
+            .Some(.Video) => d.land(move path)
+            .Some(.Srt) => if path != "" { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) }
+            .None => {}
         }
     }
 }

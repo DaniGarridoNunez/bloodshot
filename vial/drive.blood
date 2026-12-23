@@ -19,7 +19,7 @@ pub enum Act {
     Open(str)
     /// The size in points.
     Size { w: u32, h: u32 }
-    /// What a file panel would have answered.
+    /// What the save panel answers, empty for Cancel.
     Target(str)
     Image(str)
     /// The recording that the panel for "Other recording…" would have answered.
@@ -57,7 +57,7 @@ priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
         "toggle" => out.push(vial.Cue { at, win: "", act: .Toggle })
         "quit" => out.push(vial.Cue { at, win: "", act: .Quit })
         "open" => out.push(vial.Cue { at, win: "", act: .Open(word(w, 2)?) })
-        "target" => out.push(vial.Cue { at, win: "", act: .Target(word(w, 2)?) })
+        "target" => out.push(vial.Cue { at, win: "", act: .Target(if w.len() > 2 { w[2].clone() } else { "" }) })
         "image" => out.push(vial.Cue { at, win: "", act: .Image(word(w, 2)?) })
         "add" => out.push(vial.Cue { at, win: "", act: .Add(word(w, 2)?) })
         "music" => out.push(vial.Cue { at, win: "", act: .Music(word(w, 2)?) })
@@ -126,7 +126,11 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
             .Toggle => vial.tell(mut r, mut s, .Toggle)
             .Quit => vial.tell(mut r, mut s, .Quit)
             .Open(dir) => vial.tell(mut r, mut s, .Open(dir))
-            .Target(path) => vial.tell(mut r, mut s, .Desk(.Target(path)))
+            .Target(path) => {
+                // Without a panel to answer, Export comes first.
+                if s.desk.any({ d => d.asked is .None }) { vial.tell(mut r, mut s, .Desk(.Ship(.Start))) }
+                vial.tell(mut r, mut s, .Desk(.Target(path)))
+            }
             .Image(path) => vial.tell(mut r, mut s, .Desk(.Image(path)))
             .Add(dir) => vial.tell(mut r, mut s, .Desk(.Add(.This(dir))))
             .Music(path) => vial.tell(mut r, mut s, .Desk(.Music(path)))

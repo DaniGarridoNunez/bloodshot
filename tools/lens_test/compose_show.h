@@ -306,7 +306,7 @@ static void bench(NSString *where) {
     for (int exporting = 0; exporting < 2; exporting++) {
         NSString *path = in_folder(@"behind.mp4");
         Export e = { 3840, 2160, 60, HEVC, 0.6f };
-        if (exporting) lens_export(&e, bytes(path), strlen(path.UTF8String));
+        if (exporting) begin_export(&e, path);
         lens_seek(1);
         spin(0.3, NULL);
         lens_play(true);
