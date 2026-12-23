@@ -19,7 +19,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { 
             return 1u8
         }
         let read = std.sys.Clock.now()
-        let covers = lens.secrets(std.num.parse_f64(std.sys.Env.arg(1).unwrap_or(""))?)
+        let covers = lens.secrets(reel.Take { name: "", w: 1, h: 1, duration: std.num.parse_f64(std.sys.Env.arg(1).unwrap_or(""))? })
         let done = std.sys.Clock.now()
         std.sys.Stdio.write_out("# ${f.glances} looks, ${f.rows} lines, ${f.letters} letters, read in ${(read - from).to_f64() / 1e9} s, judged in ${(done - read).to_f64() / 1e9} s\n")?
         for c in covers { std.sys.Stdio.write_out("${c.at.a} ${c.at.b} ${c.x} ${c.y} ${c.w} ${c.h} ${c.face}\n")? }

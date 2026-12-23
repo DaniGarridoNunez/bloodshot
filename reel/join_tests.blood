@@ -118,6 +118,13 @@ test "no clip shows what lies between two recordings, and what a phone shows is 
     let words = [reel.Word { a: 19.5, b: 19.95, text: "Now." }, reel.Word { a: at + 1.0, b: at + 1.5, text: "Look." }]
     assert reel.cut_words(mut all.edit, all.take, words, 0, 0) && reel.keep_words(mut all.edit, all.take, words, 0, 0)
     assert all.edit.clips == [clip(0.0, 20.0), clip(at, at + 30.0)]
+    // Words of both come back without what lies between the two, where nothing covers a secret.
+    assert reel.cut_words(mut all.edit, all.take, words, 0, 1) && reel.keep_words(mut all.edit, all.take, words, 0, 1)
+    assert all.edit.clips == [clip(0.0, 20.0), clip(at, at + 30.0)]
+    words[0].b = 20.1
+    words[1].a = at - 0.1
+    assert reel.cut_words(mut all.edit, all.take, words, 0, 1) && reel.keep_words(mut all.edit, all.take, words, 0, 1)
+    assert all.edit.clips == [clip(0.0, 20.0), clip(at, at + 30.0)]
     assert reel.tighten(mut all.edit, all.take, all.events, [], 0.0) == 1
     assert all.edit.clips[1] == clip(at, at + 30.0) && all.edit.clips[0].at.b < 10.0
     // A third keeps the two apart as well.
@@ -153,4 +160,15 @@ test "a pointer shows only in what was recorded on the Mac, whichever came first
             assert (e.zooms[i].focus is .Follow) == (all.take.part_at(at).source == .Display)
         }
     }
+}
+
+test "what a search hid in both is still what a search hid, and each face is one of its own" {
+    let take = take_of(10.0)
+    let e = reel.Edit { clips: [clip(0.0, 10.0)], covers: [
+        reel.Cover { at: span(0.0, 4.0), kind: .Blur, x: 0.1, y: 0.1, w: 0.2, h: 0.2, found: true, face: 1 }
+        reel.Cover { at: span(4.0, 10.0), kind: .Blur, x: 0.2, y: 0.1, w: 0.2, h: 0.2, found: true, face: 2 }
+        reel.Cover { at: span(5.0, 10.0), kind: .Light, x: 0.2, y: 0.5, w: 0.2, h: 0.2 }
+    ] }
+    let all = reel.join(take, [], e, take, [], e)
+    assert [c.face for c in all.edit.covers] == [1, 2, 0, 3, 4, 0] && [c.found for c in all.edit.covers] == [true, true, false, true, true, false]
 }

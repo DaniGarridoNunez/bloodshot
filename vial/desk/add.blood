@@ -125,6 +125,10 @@ pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], 
     d.unclean = false
     d.masking = .None
     d.masked = false
+    // Nobody has searched the new part.
+    if d.finding is .Some(_) { lens.Host.search_stop() }
+    d.finding = .None
+    d.searched = false
 
     d.begin()
     d.edit = e.clone()
@@ -139,14 +143,19 @@ pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], 
     }
     match words {
         .Some(json) => { d.prose.told.clear(); d.learn(json) }
-        .None => if listening || grown && d.prose.has() {
-            // Corrections are about words of one language.
-            if d.prose.has() { d.prose.language = d.prose.text.language.clone() }
-            let again = !listening
-            d.prosing(.Write)
-            d.prose.again = again
-        }
+        .None => if listening { d.prosing(.Write) } else if grown && d.prose.has() { d.hear_rest() }
     }
+}
+
+/// Goes on writing down what was said when Vial ended before it had heard the recording that came in.
+pub fn Desk.catch_up(mut d: vial.desk.Desk) needs { lens.Host } { if d.prose.text.until > 0.0 { d.hear_rest() } }
+
+/// Writes all of it down anew, for words that are only those of the first recording.
+priv fn Desk.hear_rest(mut d: vial.desk.Desk) needs { lens.Host } {
+    // Corrections are about words of one language.
+    d.prose.language = d.prose.text.language.clone()
+    d.prosing(.Write)
+    d.prose.again = true
 }
 
 // The plus and its menu.

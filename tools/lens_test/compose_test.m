@@ -24,6 +24,7 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <objc/runtime.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #undef Style
 #import "lens.h"
 

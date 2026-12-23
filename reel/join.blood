@@ -52,8 +52,12 @@ pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.T
         e.zooms.push(reel.Zoom { at: later(z.at, at), focus, ..z })
     }
     for c in next_edit.scenes { e.scenes.push(reel.Scene { at: later(c.at, at), shot: c.shot }) }
+    // The numbers of the faces of the second go on behind those of the first.
+    let faces: u32 = 0
+    for c in edit.covers { faces = std.num.max<u32>(faces, c.face) }
     for c in next_edit.covers {
-        e.covers.push(reel.Cover { at: later(c.at, at), kind: c.kind, x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h })
+        let face = if c.face == 0 { 0 } else { c.face + faces }
+        e.covers.push(reel.Cover { at: later(c.at, at), x: f.x + c.x * f.w, y: f.y + c.y * f.h, w: c.w * f.w, h: c.h * f.h, face, ..c })
     }
     for w in next_edit.fixes { e.fixes.push(reel.Fix { at: w.at + at, text: w.text.clone() }) }
     reel.Joined { take: take.with(next), events: events_of(take, events, next_events, at, f), edit: e }

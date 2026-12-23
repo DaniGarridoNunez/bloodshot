@@ -102,7 +102,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 }
                 .Browse => if pick("Add", vial.movies(), ["vial"]) is .Some(path) { tell(mut r, mut s, .Desk(.Add(.This(path)))) }
                 .Add(path) => {
-                    try { add(mut s, vial.load(path)?, false) } catch { vial.NotARecording {} => s.desk[i].say("That recording can't be added. Part of it is missing.", .None) }
+                    try { bring(mut s, vial.load(path)?) } catch { vial.NotARecording {} => s.desk[i].say("That recording can't be added. Part of it is missing.", .None) }
                     r.invalidate_all()
                 }
                 .Joined => { settle(mut s); r.invalidate_all() }
@@ -157,7 +157,13 @@ priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs {
     d.looks = kept.looks.clone()
     d.prose.language = kept.language.clone()
     try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
+    d.catch_up()
     title(mut d)
+    if p.lost {
+        d.say("Vial can't read how this recording was edited, so it starts over. What was hidden shows again.", .None)
+        // Said once.
+        let _ = try { vial.keep(p.dir, p.edit)?; true } catch { _ => false }
+    }
     let at = vial.left(d.dir)
     if at > 0.0 { d.update(.Go(at), mut ui.Cmds.new<vial.desk.Msg>()) }
     s.desk.push(move d)

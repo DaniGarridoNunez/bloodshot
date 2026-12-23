@@ -324,8 +324,8 @@ priv fn chat(up: f32) -> Vec<Shown> {
 }
 
 test "a face that stays is under one cover with its hair for as long as it is there" {
-    let f = film(6.0, { t =>
-        let out = [written("hello there", 0.1, 0.9)]
+    let f = film(9.0, { t =>
+        let out = [written("hello there ${t.to_u32()}", 0.1, 0.9)]
         if t >= 1.0 && t < 4.0 { out.push(written("${FACE}ana", 0.5, 0.4)) }
         out
     })
@@ -342,6 +342,30 @@ test "a face that is overlooked for a while keeps its cover" {
     let c = reel.hide_secrets(r, 6.0)
     assert seen(c, FACE, f) == -1.0
     assert c.len() == 2 && c[0].face != c[1].face
+}
+
+test "a face that is overlooked at the end stays hidden to the last picture" {
+    let f = film(6.0, { t => [talking("ana", 0.5, 0.4, std.f64.min(t, 4.0)), written("line ${std.f64.min(t * 4.0, 18.0).to_u32()}", 0.1, 0.9)] })
+    let r = read_all(f, { look, s => if s.starts_with(FACE) && look >= 36 { "" } else { s.clone() } })
+    let last = r.glances[r.glances.len() - 1]
+    assert last.t < 5.0 && r.rows[last.first.to_u64()].len > 0
+    let c = reel.hide_secrets(r, 6.0)
+    assert seen(c, FACE, f) == -1.0 && !(c.any { c => c.face != 1 })
+}
+
+test "a face at the same place of two recordings is another one" {
+    // The second begins at 3.25, and the last picture of the first stands until then.
+    let f = film(6.0, { t => [talking(if t < 3.25 { "ana" } else { "ben" }, 0.5, 0.4, if t < 3.25 { std.f64.min(t, 2.0) } else { t })] })
+    let r = read_all(f, { _, s => s.clone() })
+    assert !(reel.hide_secrets(r, 6.0).any { c => c.face != 1 })
+    r.cuts = [3.25]
+    let c = reel.hide_secrets(r, 6.0)
+    assert seen(c, FACE, f) == -1.0 && c.len() == 2 && c[0].face == 1 && c[1].face == 2 && (c[1].at.a - 3.25).abs() < 0.02
+    // Overlooked at the end of the first, it is hidden as far as that goes.
+    let r = read_all(f, { look, s => if look >= 18 && s.starts_with("${FACE}ana") { "" } else { s.clone() } })
+    r.cuts = [3.25]
+    let c = reel.hide_secrets(r, 6.0)
+    assert seen(c, "${FACE}ben", f) == -1.0 && !(c.any { c => c.face > 2 }) && c.any({ c => c.face == 1 && c.at.b >= 3.25 })
 }
 
 test "a face that is found late was there since its picture was" {

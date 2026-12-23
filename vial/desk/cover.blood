@@ -161,7 +161,7 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     d.finding = .None
     d.searched = f.phase == lens.DONE
     if !d.searched { d.say("The recording can't be read. Drag over what nobody should see.", .None); return }
-    let all: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take.duration) if (c.face > 0) == d.for_faces]
+    let all: Vec<reel.Cover> = [reel.Cover { found: true, ..c } for c in lens.secrets(d.take) if (c.face > 0) == d.for_faces]
     let before = d.edit.covers.len()
     d.begin()
     d.edit.add_covers(all)

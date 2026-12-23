@@ -304,8 +304,8 @@ static void end(VTDecompressionSessionRef vt) {
     pthread_mutex_lock(&lock);
     while (!stopped) {
         if (lost) {
-            VTDecompressionSessionInvalidate(vt);
-            CFRelease(vt);
+            // There is none when it failed while the pictures of another recording were being finished.
+            if (vt) VTDecompressionSessionInvalidate(vt), CFRelease(vt);
             vt = NULL;
             session++;
             in_flight = 0;

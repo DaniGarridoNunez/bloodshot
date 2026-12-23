@@ -45,6 +45,8 @@ pub struct Reading {
     pub text: Vec<u8> = []
     /// Where each character ends, as a share of the width of its line.
     pub ends: Vec<f32> = []
+    /// The source seconds at which another recording begins.
+    pub cuts: Vec<f64> = []
 }
 
 /// A box with its edges, 0..1 of the picture.
@@ -96,6 +98,9 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
     let out: Vec<Patch> = []
     for n in 0..r.glances.len() {
         let look = r.glances[n]
+        // Whatever looks alike in two recordings, nothing goes from one into the other.
+        let cut: Option<f64> = if n > 0 { r.cuts.find { c => c > r.glances[n - 1].t && c <= look.t } } else { .None }
+        if cut is .Some(c) { missed(all, mut lost, c, mut out) }
         let stays: Vec<u64> = []
         let gone: Vec<u64> = []
         for i in there { if inside(look, all[i].row) { gone.push(i) } else { stays.push(i) } }
@@ -128,12 +133,13 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
         }
         fields(known, mut all, stays, fresh)
         for i in fresh { settle(mut all, i, mut out) }
-        ways.push(if way(all, gone, fresh, all.len()) is .Some(w) { .Some(w) } else { way_of_faces(all, gone, faces) })
-        others.push(way(all, gone, fresh, 1))
-        for i in follow(r, duration, n, ways[n], faces, gone, mut all, mut lost, mut out) { fresh.push(i) }
+        ways.push(if cut is .Some(_) { .None } else if way(all, gone, fresh, all.len()) is .Some(w) { .Some(w) } else { way_of_faces(all, gone, faces) })
+        others.push(if cut is .Some(_) { .None } else { way(all, gone, fresh, 1) })
+        for i in follow(r, duration, n, cut is .Some(_), ways[n], faces, gone, mut all, mut lost, mut out) { fresh.push(i) }
         there = move stays
         for i in fresh { there.push(i) }
     }
+    missed(all, mut lost, duration, mut out)
     for s in all {
         for p in s.parts {
             out.push(patch(s.row, p, s.a, s.b, (0.0, 0.0), (0.0, 0.0)))
@@ -150,8 +156,21 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
     covers_of(move out, duration)
 }
 
-/// Finds out which of the faces before is which one of the `faces` in look `n`, and adds these to `all`.
-priv fn follow(r: reel.Reading, duration: f64, n: u64, way: Option<(f32, f32)>, faces: [reel.Row], gone: [u64], mut all: Vec<Seen>, mut lost: Vec<Lost>, mut out: Vec<Patch>) -> Vec<u64> {
+/// Nobody looks any more before `end` whether these faces are still there, so they are hidden until then. What went
+/// away with a page is the business of `leave`.
+priv fn missed(all: [Seen], mut lost: Vec<Lost>, end: f64, mut out: Vec<Patch>) {
+    for l in lost {
+        let row = all[l.i].row
+        if l.at.0.abs() > row.w / 2.0 || l.at.1.abs() > row.h / 2.0 { continue }
+        for p in l.path { out.push(p) }
+        out.push(patch(row, (row.x, row.x + row.w), l.t, end, l.at, l.at))
+    }
+    lost.clear()
+}
+
+/// Finds out which of the faces before is which one of the `faces` in look `n`, and adds these to `all`. After a
+/// `cut` none is one from before, unless its picture is the same.
+priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f32, f32)>, faces: [reel.Row], gone: [u64], mut all: Vec<Seen>, mut lost: Vec<Lost>, mut out: Vec<Patch>) -> Vec<u64> {
     let look = r.glances[n]
     let before = [g for g in gone if all[g].row.len == 0]
     let was: Vec<Option<u64>> = [.None for _ in faces]
@@ -159,7 +178,7 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, way: Option<(f32, f32)>, 
     // about where it was.
     for rule in 0..3 {
         for f in 0..faces.len {
-            if was[f] is .Some(_) || rule == 0 && !stood(faces[f], look) { continue }
+            if was[f] is .Some(_) || rule == 0 && !stood(faces[f], look) || rule > 0 && cut { continue }
             for g in before {
                 if was.contains(.Some(g)) { continue }
                 let from = if rule == 1 { shifted(all[g].row, way.unwrap_or((9.0, 9.0))) } else { all[g].row }
@@ -183,7 +202,7 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, way: Option<(f32, f32)>, 
     }
     lost.retain { l => look.t - all[l.i].b < MISSED }
     for g in before {
-        if was.contains(.Some(g)) { continue }
+        if cut || was.contains(.Some(g)) { continue }
         let (row, at) = (all[g].row, way.unwrap_or((0.0, 0.0)))
         lost.push(Lost { i: g, at, t: look.t, path: [patch(row, (row.x, row.x + row.w), look.a, look.t, (0.0, 0.0), at)] })
     }
