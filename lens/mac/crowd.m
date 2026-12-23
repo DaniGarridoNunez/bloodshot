@@ -5,7 +5,10 @@
 #import <Accelerate/Accelerate.h>
 #import <Vision/Vision.h>
 
-enum { SHEET = 1200 }; // Pixels. Vision finds fewer faces on a smaller one.
+enum {
+    SHEET = 1200, // Pixels. Vision finds fewer faces on a smaller one.
+    STEP = 3,
+};
 
 typedef struct { int x, y, side; float light; } Clipping; // Pixels of the screen, and how bright its middle is, of 255.
 
@@ -13,6 +16,10 @@ typedef struct { int x, y, side; float light; } Clipping; // Pixels of the scree
     VNDetectFaceRectanglesRequest *find;
     CVPixelBufferRef sheet;
     NSMutableData *clippings[3]; // Profile pictures, larger photos, and those that need a sheet for themselves.
+    NSMutableData *faces; // All that are on the screen.
+    // Every `STEP`th pixel of the luma of the look before, and since which millisecond it is like that.
+    uint8_t *before;
+    uint32_t *since;
 }
 
 // How many clippings a sheet has across. Vision misses some small faces by a hair, and at another size it misses
@@ -24,10 +31,11 @@ static const struct { int kind, across; } LOOKS[] = { { 0, 6 }, { 0, 4 }, { 1, 2
     find = face_request();
     CVPixelBufferCreate(NULL, SHEET, SHEET, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }, &sheet);
     for (int i = 0; i < 3; i++) clippings[i] = NSMutableData.new;
+    faces = NSMutableData.new;
     return self;
 }
 
-- (void)dealloc { CVPixelBufferRelease(sheet); }
+- (void)dealloc { CVPixelBufferRelease(sheet), free(before), free(since); }
 
 // Whether the pixel whose colours are at `c` can be part of a photo: it has a colour, and the pixels beside it another.
 // Letters have none, and the colour of a button stays the same.
@@ -146,8 +154,35 @@ static void add(NSMutableData *faces, CGRect f) {
     [faces appendBytes:&f length:sizeof f];
 }
 
-- (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed error:(NSError **)error {
-    NSMutableData *faces = NSMutableData.new;
+// Notes what changed in the picture since the look before.
+- (void)compare:(CVPixelBufferRef)screen at:(uint32_t)ms {
+    size_t w = (CVPixelBufferGetWidth(screen) + STEP - 1) / STEP, h = (CVPixelBufferGetHeight(screen) + STEP - 1) / STEP, row = CVPixelBufferGetBytesPerRowOfPlane(screen, 0);
+    const uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(screen, 0);
+    if (!before) before = calloc(w * h, 1), since = calloc(w * h, sizeof *since);
+    for (size_t y = 0; y < h; y++) for (size_t x = 0; x < w; x++) {
+        uint8_t now = luma[y * STEP * row + x * STEP], *was = &before[y * w + x];
+        // As much as the search lets the encoder change.
+        if (abs(now - *was) > 24) since[y * w + x] = ms;
+        *was = now;
+    }
+}
+
+// Since when the picture in `r` is what it is now.
+- (uint32_t)since:(CGRect)r in:(CVPixelBufferRef)screen {
+    int width = (int)CVPixelBufferGetWidth(screen), height = (int)CVPixelBufferGetHeight(screen), w = (width + STEP - 1) / STEP;
+    uint32_t last = 0;
+    for (int y = MAX(0, r.origin.y) / STEP + 1; y * STEP < MIN(height, CGRectGetMaxY(r)); y++) for (int x = MAX(0, r.origin.x) / STEP + 1; x * STEP < MIN(width, CGRectGetMaxX(r)); x++) last = MAX(last, since[y * w + x]);
+    return last;
+}
+
+- (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed since:(double)a error:(NSError **)error {
+    uint32_t ms = (uint32_t)(a * 1000);
+    [self compare:screen at:ms];
+    // Whom Vision saw once it may overlook the next time. Nobody left while their picture stays.
+    NSData *known = faces.copy;
+    const CGRect *old = known.bytes;
+    faces.length = 0;
+    for (size_t i = 0; i < known.length / sizeof *old; i++) if ([self since:old[i] in:screen] < ms) [faces appendBytes:&old[i] length:sizeof *old];
     [self photos:screen in:changed];
     CVBufferPropagateAttachments(screen, sheet);
     for (size_t look = 0; look < sizeof LOOKS / sizeof *LOOKS; look++) {
@@ -173,7 +208,15 @@ static void add(NSMutableData *faces, CGRect f) {
         }
     }
     for (int i = 0; i < 3; i++) clippings[i].length = 0;
-    return faces;
+
+    float w = CVPixelBufferGetWidth(screen), h = CVPixelBufferGetHeight(screen);
+    NSMutableData *out = NSMutableData.new;
+    const CGRect *all = faces.bytes;
+    for (size_t i = 0; i < faces.length / sizeof *all; i++) {
+        Row r = { .x = all[i].origin.x / w, .y = all[i].origin.y / h, .w = all[i].size.width / w, .h = all[i].size.height / h, .from = [self since:all[i] in:screen] };
+        [out appendBytes:&r length:sizeof r];
+    }
+    return out;
 }
 
 @end

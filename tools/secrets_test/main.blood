@@ -1,4 +1,5 @@
-/// Searches a recording as the editor does and prints a line for each cover: from, to, x, y, width, height.
+/// Searches a recording as the editor does and prints a line for each cover: from, to, x, y, width, height and the
+/// number of the face in it, 0 for a secret.
 ///   secrets <folder.vial> <seconds>
 namespace tools.secrets_test
 
@@ -21,7 +22,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { 
         let covers = lens.secrets(std.num.parse_f64(std.sys.Env.arg(1).unwrap_or(""))?)
         let done = std.sys.Clock.now()
         std.sys.Stdio.write_out("# ${f.glances} looks, ${f.rows} lines, ${f.letters} letters, read in ${(read - from).to_f64() / 1e9} s, judged in ${(done - read).to_f64() / 1e9} s\n")?
-        for c in covers { std.sys.Stdio.write_out("${c.at.a} ${c.at.b} ${c.x} ${c.y} ${c.w} ${c.h}\n")? }
+        for c in covers { std.sys.Stdio.write_out("${c.at.a} ${c.at.b} ${c.x} ${c.y} ${c.w} ${c.h} ${c.face}\n")? }
     }
     0u8
 }

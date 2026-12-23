@@ -81,8 +81,10 @@ pub struct Cover {
     pub y: f32
     pub w: f32
     pub h: f32
-    /// The search for secrets made it. The editor shows all of these as one.
+    /// The search for secrets and faces made it. The editor shows all of these as one.
     pub found: bool = false
+    /// The number of the face that it hides, from 1 on. One that moves has a few covers. 0 for anything else.
+    pub face: u32 = 0
 }
 
 /// Smallest width and height of a cover, as a share of the picture. About a line of small text.

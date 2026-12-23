@@ -153,9 +153,9 @@ enum { FINE = 2560 };
 
 // Finds every face on a screen, however small.
 @interface Crowd : NSObject
-// The boxes of the faces, `CGRect`s in pixels from the top left, or nil when that failed. It looks only at what
-// reaches into the bands that `changed` names. `screen` is 420f and locked for reading.
-- (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed error:(NSError **)error;
+// A `Row` for each face, or nil when that failed. It looks only at what reaches into the bands that `changed` names,
+// and remembers the rest from the look before. They changed since second `a`. `screen` is 420f and locked for reading.
+- (NSData *)look:(CVPixelBufferRef)screen in:(const bool *)changed since:(double)a error:(NSError **)error;
 @end
 
 // A pointer picture.

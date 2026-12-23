@@ -1,5 +1,5 @@
-// Reads the text on the screen of a recording, for `reel.hide_secrets` to judge. It goes through the film
-// once, compares each picture with what was read last, and reads the rows that changed.
+// Reads the text on the screen of a recording and finds the faces, for `reel.hide_secrets` to judge. It goes through
+// the film once, compares each picture with what was read last, and reads the rows that changed.
 #import "compose.h"
 #import <Accelerate/Accelerate.h>
 #import <Vision/Vision.h>
@@ -22,6 +22,7 @@ static const double EVERY = 0.1;
     vImage_Buffer known; // The luma that was read last.
     NSMutableDictionary<NSString *, NSNumber *> *places;
     VNRecognizeTextRequest *read;
+    Crowd *crowd;
 }
 
 - (instancetype)initIn:(NSString *)f {
@@ -36,6 +37,7 @@ static const double EVERY = 0.1;
     read.recognitionLevel = VNRequestTextRecognitionLevelFast;
     // It would turn a key into words.
     read.usesLanguageCorrection = NO;
+    crowd = Crowd.new;
     return self;
 }
 
@@ -114,6 +116,22 @@ static unsigned char plain(unichar c) {
     return true;
 }
 
+// Puts each of the `faces` in a picture to the lines that were read in the same rows, which are those of the glances
+// from `g` on.
+- (void)add:(NSData *)faces from:(size_t)g {
+    const Row *f = faces.bytes;
+    for (uint32_t more = 0; g < glances.length / sizeof(Glance); g++) {
+        Glance *look = (Glance *)glances.mutableBytes + g;
+        look->first += more;
+        for (size_t i = 0; i < faces.length / sizeof *f; i++) {
+            float middle = f[i].y + f[i].h / 2;
+            if (middle < look->top || middle > look->bottom) continue;
+            [rows replaceBytesInRange:NSMakeRange((look->first + look->n) * sizeof *f, 0) withBytes:&f[i] length:sizeof *f];
+            look->n++, more++;
+        }
+    }
+}
+
 // Which bands of `now` are not what was read last.
 - (bool)compare:(CVPixelBufferRef)now into:(bool *)changed {
     const uint8_t *y = CVPixelBufferGetBaseAddressOfPlane(now, 0);
@@ -172,6 +190,19 @@ static unsigned char plain(unichar c) {
             if (![self compare:now into:changed]) since = -1;
             else if (since < 0) since = t;
             if (since >= 0 && until - last >= EVERY) {
+                // Letters are read on the CPU, faces are found on the GPU.
+                dispatch_group_t both = dispatch_group_create();
+                __block NSData *faces;
+                __block NSError *wrong;
+                double began = since;
+                dispatch_group_async(both, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                    @autoreleasepool {
+                        NSError *e;
+                        faces = [crowd look:now in:changed since:began error:&e];
+                        wrong = e;
+                    }
+                });
+                size_t looked = glances.length / sizeof(Glance);
                 for (size_t from = 0, to; ok && from < bands; from = to) {
                     for (to = from; to < bands && !changed[to]; to++) {}
                     from = to;
@@ -184,6 +215,9 @@ static unsigned char plain(unichar c) {
                         memcpy((uint8_t *)known.data + j * known.rowBytes, y + j * CVPixelBufferGetBytesPerRowOfPlane(now, 0), known.width);
                     ok = [self look:from to:to since:since at:t error:&error];
                 }
+                dispatch_group_wait(both, DISPATCH_TIME_FOREVER);
+                if (faces) [self add:faces from:looked];
+                else if (ok) ok = false, error = wrong;
                 last = t;
                 since = -1;
             }
