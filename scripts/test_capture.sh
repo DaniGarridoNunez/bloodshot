@@ -23,7 +23,7 @@ if [ "${1:-}" = load ]; then
     build/capture_test load "$work/out" "$@"
     exit
 fi
-hdiutil create -quiet -size 6m -fs HFS+ -volname VialFull "$work/full.dmg"
+hdiutil create -quiet -size 6m -fs HFS+ -volname ShotFull "$work/full.dmg"
 mkdir "$work/disk"
 hdiutil attach -quiet -nobrowse -mountpoint "$work/disk" "$work/full.dmg"
 disk=$work/disk

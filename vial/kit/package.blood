@@ -1,9 +1,0 @@
-/// How Vial looks and answers to a hand: ink, type, springs and the controls both halves share.
-Package {
-    name: "vial.kit"
-    caps: []
-    deps: [
-        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
-        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
-    ]
-}

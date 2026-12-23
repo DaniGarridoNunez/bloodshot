@@ -1,6 +1,6 @@
 """Writes a drive script for hands that press anything, anywhere.
   hands.py bar <seed> <seconds>
-  hands.py desk <seed> <seconds> <folder.vial>"""
+  hands.py desk <seed> <seconds> <folder.bloodshot>"""
 import random
 import sys
 

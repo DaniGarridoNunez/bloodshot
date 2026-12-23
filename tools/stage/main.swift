@@ -1,8 +1,8 @@
 // A made-up app to record, so that a test never films a real desktop.
 //
 //     stage X Y W H SECONDS        opens it in a window at a top left point and prints the window number
-//     stage OUT.mov SECONDS        draws a desktop with the app on it into a movie, for VIAL_SCREEN
-//     stage phone OUT SECONDS      draws a phone with the app on it into OUT-tall.mov and OUT-wide.mov, for VIAL_PHONE
+//     stage OUT.mov SECONDS        draws a desktop with the app on it into a movie, for BLOODSHOT_SCREEN
+//     stage phone OUT SECONDS      draws a phone with the app on it into OUT-tall.mov and OUT-wide.mov, for BLOODSHOT_PHONE
 //
 // The strip of squares along the bottom edge of the app is the time in milliseconds, 20 bits, highest
 // first, white for one. A test reads the time a picture was taken straight out of the pixels.

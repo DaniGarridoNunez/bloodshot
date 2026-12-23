@@ -1,0 +1,170 @@
+namespace bloodshot.deck
+
+/// A deck with the notes open and written.
+priv fn with_notes(text: str) -> Deck needs { lens.Host, lens.Fake } {
+    a_deck(Prefs { notes: Notes { open: true, text: text.clone() } })
+}
+
+priv fn pane(d: Deck, win: Win) -> ui.app.WindowKind {
+    for p in d.panes() { if p.win == win { return p.spec.kind } }
+    d.panes()[0].spec.kind
+}
+
+test "N opens the notes and what is typed is still there the next time" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Notes])
+        assert wins(d) == [.Notes, .Bar]
+        did(mut d, [.Focus(false), .Typing(true), .Write("H"), .Write("i")])
+        d.tick(1.1)
+        // Not at every letter.
+        assert d.prefs.notes.text == ""
+        d.tick(2.2)
+        assert d.prefs.notes.text == "Hi"
+        did(mut d, [.Write("!"), .Quit, .Typing(false)])
+        assert d.prefs.notes.text == "Hi!"
+        assert Deck.new(d.prefs).page.text == "Hi!"
+    }
+}
+
+test "the notes are read while recording, in a window that never takes the keys" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("Hello")
+        did(mut d, [.Typing(true), .Go])
+        assert wins(d) == [.Prompter, .Bar, .Count]
+        assert d.wishes[0] is .Keys
+        rolls(mut d)
+        assert wins(d) == [.Prompter, .Bar]
+        assert pane(d, .Prompter) is .FloatingPanel { focus: .NoKey, .. }
+        did(mut d, [.Notes])
+        assert wins(d) == [.Bar]
+    }
+}
+
+test "empty notes stay out of the way of a recording" {
+    provide { lens.Host.Memory } {
+        let d = with_notes(" \n")
+        rolls(mut d)
+        assert wins(d) == [.Bar]
+    }
+}
+
+test "the notes hang in the middle under the camera until they are moved" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("Hello")
+        let r = d.notes_rect()
+        assert (r.x + r.w / 2.0, r.y) == (720.0, 38.0)
+        // A press on the margin, not on the words.
+        did(mut d, [.Grab(.Notes, Spot { x: 230.0, y: 12.0 }, 0), .Drag(Spot { x: 380.0, y: 112.0 }, 20_000_000), .Drop(40_000_000)])
+        assert (d.prefs.notes.x, d.prefs.notes.y) == (150.0, 100.0)
+        // Let go nearly in the middle, it means the middle.
+        d.textures()
+        did(mut d, [.Grab(.Notes, Spot { x: 230.0, y: 12.0 }, 0), .Drag(Spot { x: 88.0, y: 12.0 }, 20_000_000), .Drop(40_000_000)])
+        assert d.prefs.notes.x == 0.0
+    }
+}
+
+test "an edge of the notes makes them wider, but never too narrow to read" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("Hello")
+        did(mut d, [.Grab(.Notes, Spot { x: 457.0, y: 100.0 }, 0), .Drag(Spot { x: 557.0, y: 100.0 }, 20_000_000), .Drop(40_000_000)])
+        assert (d.prefs.notes.w, d.prefs.notes.h) == (560.0, 206.0)
+        d.textures()
+        did(mut d, [.Grab(.Notes, Spot { x: 557.0, y: 100.0 }, 0), .Drag(Spot { x: 0.0, y: 100.0 }, 20_000_000), .Drop(40_000_000)])
+        assert d.prefs.notes.w == 260.0
+    }
+}
+
+/// Lets a recording go on for `seconds` from second `from`, and returns the time then.
+priv fn rolls_on(mut d: Deck, from: f64, seconds: f64) -> f64 needs { lens.Host } {
+    let n = (seconds * 30.0).to_u64()
+    for i in 1..n + 1 { d.tick(from + i.to_f64() / 30.0) }
+    from + seconds
+}
+
+test "a click on the words stops them, a drag moves the panel" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight\nNine")
+        rolls(mut d)
+        let t = rolls_on(mut d, 10.0, 2.0)
+        assert d.read.row > 1.5
+        did(mut d, [.Grab(.Prompter, Spot { x: 200.0, y: 60.0 }, 0), .Drag(Spot { x: 201.0, y: 60.0 }, 20_000_000), .Drop(40_000_000)])
+        t = rolls_on(mut d, t, 1.0)
+        let there = d.read.row
+        t = rolls_on(mut d, t, 2.0)
+        assert d.read.row - there < 0.01
+        assert d.prefs.notes.x == 0.0
+        did(mut d, [.Grab(.Prompter, Spot { x: 200.0, y: 60.0 }, 0), .Drag(Spot { x: 300.0, y: 60.0 }, 20_000_000), .Drop(40_000_000)])
+        assert d.prefs.notes.x == 100.0 && d.read.held
+        did(mut d, [.Hold])
+        let _ = rolls_on(mut d, t, 2.0)
+        assert d.read.row > there + 1.0
+    }
+}
+
+test "a paused recording rests the words and one that starts over begins at the top" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight\nNine")
+        rolls(mut d)
+        let t = rolls_on(mut d, 10.0, 2.0)
+        phase(lens.PAUSED, "")
+        t = rolls_on(mut d, t, 1.0)
+        let there = d.read.row
+        t = rolls_on(mut d, t, 2.0)
+        assert d.read.row - there < 0.01
+        did(mut d, [.Ask(.Restart), .Go])
+        assert d.read.row == 0.0
+    }
+}
+
+test "larger type keeps the line being said" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("The first sentence is long enough to need some lines of its own. The second one starts here and goes on for a while, too, so that it wraps.")
+        rolls(mut d)
+        d.read.row = 2.25
+        // A quarter into the third line.
+        let at = d.page.lines[2].from + 6
+        did(mut d, [.Bigger(1), .Bigger(1)])
+        let l = d.page.lines[d.read.row.to_u64()]
+        assert l.from <= at && l.to > at
+        assert d.prefs.notes.size == 33.0
+    }
+}
+
+test "the page scrolls with the caret and by hand, and no further than it is long" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("")
+        did(mut d, [.Typing(true)])
+        for _ in 0..20u32 { did(mut d, [.Write("a line\n")]) }
+        assert d.scroll > 400.0
+        let most = d.scroll
+        did(mut d, [.Scroll(500.0)])
+        assert d.scroll == most
+        did(mut d, [.Stroke(.Back { by: .All, pick: false })])
+        assert d.scroll == 0.0
+    }
+}
+
+test "cut puts the words on the clipboard and paste asks for them" {
+    provide { lens.Host.Memory } {
+        let d = with_notes("one two")
+        did(mut d, [.Typing(true), .Stroke(.Back { by: .Word, pick: true }), .Copy(true), .Paste])
+        assert d.page.words() == "one "
+        assert d.wishes[0] is .Copy("two") && d.wishes[1] is .Paste
+        did(mut d, [.Write("a\r\nb\tc")])
+        assert d.page.words() == "one a\nb c"
+    }
+}
+
+test "keys mean in the notes what they mean everywhere on a Mac" {
+    let cmd = ui.Mods { cmd: true }
+    assert stroke(.Left, ui.Mods { opt: true, shift: true }) == .Some(.Stroke(.Back { by: .Word, pick: true }))
+    assert stroke(.Down, cmd) == .Some(.Stroke(.Fore { by: .All, pick: false }))
+    assert stroke(.Backspace, cmd) == .Some(.Stroke(.Rub(.Line)))
+    assert stroke(.Enter, ui.Mods {}) == .Some(.Write("\n"))
+    assert stroke(.Enter, cmd) == .Some(.Go)
+    assert stroke(.Space, ui.Mods {}) == .Some(.Write(" "))
+    assert stroke(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }) == .Some(.Stroke(.Redo))
+    // Everything else is left to the app.
+    assert stroke(.Char { ch: 'q' }, cmd) is .None
+}

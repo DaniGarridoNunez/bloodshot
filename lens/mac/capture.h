@@ -17,7 +17,7 @@ enum { MOVE, DOWN, UP, SCROLL, KEY, MARK };
 
 #define RATE 48000
 
-// VIAL_FAKE, VIAL_POINTER, VIAL_SCREEN, VIAL_CAMERA and VIAL_PHONE.
+// BLOODSHOT_FAKE, BLOODSHOT_POINTER, BLOODSHOT_SCREEN, BLOODSHOT_CAMERA and BLOODSHOT_PHONE.
 void set_fakes(NSString *words);
 bool fake(NSString *word);
 // True from A to B seconds after the words were set, with `word=A-B` among them.

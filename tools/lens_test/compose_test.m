@@ -831,7 +831,7 @@ static void covers(void) {
     check(corner >= 8, @"it covers the corners too");
 
     // Two beside each other over the green patch. What an agent hears of what is between them follows the same rule:
-    // see `drawn` in vial/agent/sight.blood and its test.
+    // see `drawn` in bloodshot/agent/sight.blood and its test.
     const struct { double tall, apart; bool shows; } pairs[] = { { 320, 15, false }, { 320, 21, true }, { 32, 8, false }, { 32, 14, true } };
     for (int i = 0; i < 4; i++) {
         double x = patches[2].x + PATCH / 2 - pairs[i].apart / 2, y = PATCH_Y + PATCH / 2 - pairs[i].tall / 2;
@@ -1448,7 +1448,7 @@ static void trouble(void) {
         Export e = { 3840, 2160, 60, codec, 1 };
         begin_export(&e, path);
         spin(20, ^bool { Job j; lens_job(&j); return j.progress > 0.02; });
-        // Vial may be killed at any moment, and nobody would find what it left.
+        // Bloodshot may be killed at any moment, and nobody would find what it left.
         check([listing() isEqual:before], @"while it is being made nothing lies beside it");
         double t0 = clock_now();
         lens_export_cancel();
@@ -1798,11 +1798,11 @@ static const Group groups[] = {
 int main(int argc, char **argv) {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", getpid()]];
+        folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"bloodshot-compose-%d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
         // For the drawn person, whom only this makes a person, and the microphone that beeps.
-        if (argc > 1 && (!strcmp(argv[1], "person") || !strcmp(argv[1], "spoken") || !strcmp(argv[1], "unspoken") || !strcmp(argv[1], "speaking"))) setenv("VIAL_FAKE", "1", 1);
-        if (argc > 1 && !strcmp(argv[1], "play")) setenv("VIAL_DRIVE", "1", 1);
+        if (argc > 1 && (!strcmp(argv[1], "person") || !strcmp(argv[1], "spoken") || !strcmp(argv[1], "unspoken") || !strcmp(argv[1], "speaking"))) setenv("BLOODSHOT_FAKE", "1", 1);
+        if (argc > 1 && !strcmp(argv[1], "play")) setenv("BLOODSHOT_DRIVE", "1", 1);
         lens_boot();
         set_rate = (void *)method_setImplementation(class_getInstanceMethod(AVPlayer.class, @selector(setRate:time:atHostTime:)), (IMP)catch_rate);
         NSString *mode = argc > 1 ? @(argv[1]) : @"", *where = argc > 2 ? @(argv[2]) : folder;

@@ -1,0 +1,193 @@
+namespace bloodshot.agent
+
+/// What the search has read: "Acme" at the top left for two seconds, and at the bottom right for the next two.
+priv fn acme_twice() needs { lens.Fake } {
+    lens.Fake.world({ mut w =>
+        w.reading = reel.Reading {
+            glances: [
+                reel.Glance { a: 2.0, t: 2.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }
+                reel.Glance { a: 4.0, t: 4.0, top: 0.0, bottom: 1.0, first: 1, n: 1 }
+                reel.Glance { a: 6.0, t: 6.0, top: 0.0, bottom: 1.0, first: 2, n: 0 }
+            ]
+            rows: [reel.Row { x: 0.1, y: 0.1, w: 0.1, h: 0.02, from: 0, len: 4 }, reel.Row { x: 0.7, y: 0.8, w: 0.1, h: 0.02, from: 4, len: 9 }]
+            text: std.bytes.of_str("AcmeBill Acme")
+            ends: [if i < 4 { (i + 1).to_f32() / 4.0 } else { (i - 3).to_f32() / 9.0 } for i in 0..13u64]
+        }
+        w.search = lens.DONE
+    })
+}
+/// `hide`, once the search is over.
+priv fn hidden(given: str) -> str needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
+    let s = Server { who: "Claude", start: 0 }
+    s.open(find(.None)?)?
+    s.desk[0].searched = true
+    s.call("hide", std.json.Cursor.new(std.bytes.of_str(given)))?.text
+}
+
+test "an agent is not told what lies under a cover, outside of the crop or in a part that is cut" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        let dir = "/u/Movies/Bloodshot/Demo.bloodshot"
+        for how in 0..5u32 {
+            put("Demo", 1)?
+            acme_twice()
+            let e = edited()?
+            match how {
+                // Drawn close around both.
+                0 => { e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.1, 0.1, 0.1, 0.02); e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.755, 0.8, 0.046, 0.02) }
+                // Two that are there one after the other, each over both.
+                1 => { e.hide_over(reel.Span { a: 0.0, b: 3.0 }, 0.0, 0.0, 1.0, 1.0); e.hide_over(reel.Span { a: 3.0, b: 10.0 }, 0.0, 0.0, 1.0, 1.0) }
+                2 => e.crop = reel.Crop { x: 0.3, y: 0.3, w: 0.3, h: 0.3 }
+                3 => { let _ = e.cut(reel.Span { a: 1.0, b: 7.0 }) }
+                // A search of the person's found both.
+                _ => { let d = bloodshot.desk.Desk.open(dir, bloodshot.load(dir)?.take, [], e); d.searched = true; d.find(.Word("Acme")); d.found(); e = d.edit.clone(); assert e.covers.len() == 2 }
+            }
+            bloodshot.keep(dir, e)?
+            let news = Trail.load(dir)
+            assert hidden("{\"word\":\"Acme\"}")? == std.text.replace(hidden("{\"word\":\"Globex\"}")?, "Globex", "Acme")
+            assert hidden("{\"word\":\"Acme\"}")? == "Nothing changed. “Acme” was not found. It can miss some, so watch it once."
+            // Nor does anything else give it away.
+            assert edited()? == e && Trail.load(dir) == news
+            std.sys.Fs.remove_tree(dir)?
+        }
+    }
+}
+
+test "of what is found an agent hears only what it can see, and all of it is hidden" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        acme_twice()
+        let e = edited()?
+        e.crop = reel.Crop { x: 0.0, y: 0.0, w: 0.5, h: 0.5 }
+        bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", e)?
+        let said = hidden("{\"word\":\"Acme\"}")?
+        assert said.starts_with("Hid “Acme” in 1 place. It can miss some, so watch it once. That is at 1.99–4") && !std.text.contains(said, ", 3")
+        // The other one would show with a larger crop.
+        assert edited()?.covers.len() == 2
+        assert std.text.contains(asks("look", "{}"), "Hidden parts: 1.99–4.01.")
+        assert asks("undo", "{}").starts_with("Took back: hid “Acme” in 1 place.") && edited()? == e
+    }
+}
+
+test "an agent sees one cover where a smaller one lies under it" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let e = edited()?
+        e.hide_over(reel.Span { a: 3.0, b: 4.0 }, 0.3, 0.3, 0.1, 0.1)
+        e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.2, 0.2, 0.5, 0.5)
+        e.hide_over(reel.Span { a: 5.0, b: 6.0 }, 0.6, 0.6, 0.3, 0.3)
+        bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", e)?
+        assert std.text.contains(asks("look", "{}"), "Hidden parts: 0–10, 5–6.")
+    }
+}
+
+/// What the search has read: "Acme" there, from the first second to the last.
+priv fn acme_at(x: f32, y: f32) needs { lens.Fake } {
+    lens.Fake.world({ mut w =>
+        w.reading = reel.Reading {
+            glances: [reel.Glance { a: 0.0, t: 0.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }]
+            rows: [reel.Row { x, y, w: 0.1, h: 0.02, from: 0, len: 4 }]
+            text: std.bytes.of_str("Acme")
+            ends: [(i + 1).to_f32() / 4.0 for i in 0..4u64]
+        }
+        w.search = lens.DONE
+    })
+}
+
+test "an agent is told of a word when a letter of it shows between covers, and not when none does" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        // Where the word stands, and the covers in its line from one share of the width to another.
+        let cases: Vec<(f32, f32, Vec<(f32, f32)>, bool)> = [
+            // Drawn around the letters alone, at each edge of the picture and near it.
+            (0.0, 0.0, [(0.0, 0.1)], false)
+            (0.3, 0.015, [(0.3, 0.4)], false)
+            (0.9, 0.98, [(0.9, 1.0)], false)
+            // Side by side, or one over the other.
+            (0.3, 0.5, [(0.3, 0.35), (0.35, 0.4)], false)
+            (0.3, 0.5, [(0.3, 0.37), (0.33, 0.4)], false)
+            // A hair is no letter.
+            (0.3, 0.5, [(0.3, 0.35), (0.3505, 0.4)], false)
+            (0.3, 0.5, [(0.3, 0.354), (0.369, 0.4)], true)
+            (0.3, 0.5, [(0.3, 0.39)], true)
+            (0.3, 0.5, [(0.28, 0.3), (0.4, 0.5)], true)
+        ]
+        for (x, y, over, told) in cases {
+            put("Demo", 1)?
+            acme_at(x, y)
+            let e = edited()?
+            for (from, to) in over { e.hide_over(reel.Span { a: 0.0, b: 10.0 }, from, y, to - from, 0.02) }
+            bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", e)?
+            assert hidden("{\"word\":\"Acme\"}")?.starts_with(if told { "Hid “Acme” in 1 place." } else { "Nothing changed. “Acme” was not found." })
+            assert edited()?.covers.len() == over.len() + if told { 1 } else { 0 }
+            std.sys.Fs.remove_tree("/u/Movies/Bloodshot/Demo.bloodshot")?
+        }
+        // Below the cover, under one half of the letters.
+        put("Demo", 1)?
+        acme_at(0.3, 0.5)
+        let e = edited()?
+        e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.2, 0.4, 0.4, 0.11)
+        bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", e)?
+        assert hidden("{\"word\":\"Acme\"}")?.starts_with("Hid “Acme” in 1 place.")
+    }
+}
+
+/// The search has read these rows, all of one character for each 0.025 of the width, in looks at these times.
+priv fn has_read(looks: [(f64, f64, Vec<(str, f32, f32)>)]) needs { lens.Fake } {
+    let r = reel.Reading {}
+    for (a, t, rows) in looks {
+        r.glances.push(reel.Glance { a, t, top: 0.0, bottom: 1.0, first: r.rows.len().to_u32(), n: rows.len().to_u32() })
+        for (text, x, y) in rows {
+            r.rows.push(reel.Row { x, y, w: 0.025 * text.len().to_f32(), h: 0.02, from: r.text.len().to_u32(), len: text.len().to_u32() })
+            for i in 0..text.len() { r.text.push(text.byte(i)); r.ends.push((i + 1).to_f32() / text.len().to_f32()) }
+        }
+    }
+    lens.Fake.world({ mut w => w.reading = r.clone(); w.search = lens.DONE })
+}
+
+test "covers that touch in the video show an agent nothing between them" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        // The same as in `covers` of tools/lens_test, which looks at the picture: on a screen of 2560 by 1600 two
+        // covers that are `tall`, with so many pixels between them.
+        for (tall, apart, told) in [(320.0f32, 15.0f32, false), (320.0, 21.0, true), (32.0, 8.0, false), (32.0, 14.0, true)] {
+            put("Demo", 1)?
+            let take = reel.Take { w: 2560, h: 1600, ..bloodshot.load("/u/Movies/Bloodshot/Demo.bloodshot")?.take }
+            std.sys.Fs.write_atomic("/u/Movies/Bloodshot/Demo.bloodshot/take.json", take.encode())?
+            acme_at(0.3, 0.5)
+            let e = edited()?
+            let (y, h) = (0.51 - tall / 3200.0, tall / 1600.0)
+            e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.2, y, 0.14, h)
+            e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.34 + apart / 2560.0, y, 0.2, h)
+            bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", e)?
+            assert hidden("{\"word\":\"Acme\"}")?.starts_with(if told { "Hid “Acme” in 1 place." } else { "Nothing changed. “Acme” was not found." })
+            std.sys.Fs.remove_tree("/u/Movies/Bloodshot/Demo.bloodshot")?
+        }
+    }
+}
+
+test "an agent hears nothing of a hidden word for what is or was shown in its place" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        // Other text before it, also some that could have become it, and what almost reads like it after it.
+        for (before, after) in [("OK", ""), ("As", ""), ("Acm", ""), ("", "Acne"), ("", "OK")] {
+            put("Demo", 1)?
+            // Something else moves in the same rows, so the change to a look begins before the word is there.
+            has_read([(0.0, 0.0, [(before.clone(), 0.1, 0.1)]), (1.95, 2.0, [("Acme", 0.1, 0.1)]), (3.95, 4.0, [(after.clone(), 0.1, 0.1)])])
+            let e = edited()?
+            e.hide_over(reel.Span { a: 2.0, b: 3.95 }, 0.1, 0.1, 0.1, 0.02)
+            bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", e)?
+            assert hidden("{\"word\":\"Acme\"}")? == "Nothing changed. “Acme” was not found. It can miss some, so watch it once."
+            std.sys.Fs.remove_tree("/u/Movies/Bloodshot/Demo.bloodshot")?
+        }
+    }
+}
+
+test "an agent can hide a word that never stands still" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        // Each change begins with the picture after the last one that was read.
+        let looks: Vec<(f64, f64, Vec<(str, f32, f32)>)> = []
+        for i in 0..40 { looks.push((0.1 * i.to_f64() + 1.0 / 60.0, 0.1 * (i + 1).to_f64(), [("Acme", 0.1, 0.9 - 0.02 * i.to_f32())])) }
+        looks.push((4.0 + 1.0 / 60.0, 4.1, []))
+        has_read(looks)
+        assert hidden("{\"word\":\"Acme\"}")?.starts_with("Hid “Acme” in ")
+        assert edited()?.covers.len() > 0
+    }
+}

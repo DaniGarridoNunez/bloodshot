@@ -207,14 +207,14 @@ test "a corrected word reads as it was written, and undo takes it back" {
     let e = reel.Edit.fresh(take_of(20.0), [])
     let h = reel.History {}
     h.push(e)
-    e.correct(words[0], " Vial ")
+    e.correct(words[0], " Reel ")
     e.correct(words[3], "GitHub")
     e.correct(words[4], "")
-    assert std.text.join(reel.spelled(e, words), "/") == "Vial/is/on/GitHub/"
+    assert std.text.join(reel.spelled(e, words), "/") == "Reel/is/on/GitHub/"
     assert reel.Edit.decode(e.encode())? == e
     e.correct(words[3], "Git")
-    e.correct(words[0], "The Vial")
-    assert std.text.join(reel.spelled(e, words), "/") == "The Vial/is/on/Git/"
+    e.correct(words[0], "The Reel")
+    assert std.text.join(reel.spelled(e, words), "/") == "The Reel/is/on/Git/"
     assert e.fixes.len() == 2
     assert h.undo(mut e) && reel.spelled(e, words) == [w.text.clone() for w in words]
 }

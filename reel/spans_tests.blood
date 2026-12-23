@@ -130,7 +130,7 @@ test "whatever one of two changes is there for both" {
     all.captions = true
     all.lettering = reel.LETTERING
     all.language = "en-US"
-    all.fixes = [reel.Fix { at: 1.0, text: "Vial" }]
+    all.fixes = [reel.Fix { at: 1.0, text: "Reel" }]
     all.crop = reel.Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0 }
     let (was, new) = (json_fields(base.encode()), json_fields(all.encode()))
     assert was.len() > 20 && was.len() == new.len()

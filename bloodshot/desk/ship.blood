@@ -1,0 +1,286 @@
+/// Export: what to make, how it is going, and what became of it.
+namespace bloodshot.desk
+
+@derive(Copy, Eq, Show)
+pub enum Format { Mp4, Gif, ProRes }
+
+@derive(Eq, Show)
+pub enum Phase {
+    /// Nothing asked for yet.
+    Ready
+    Working
+    /// The finished file, its size, and whether it went to the clipboard.
+    Done { path: str, bytes: u64, copied: bool }
+    /// Why, in words that say what to do.
+    Failed(str)
+}
+
+pub struct Ship {
+    open: bool = false
+    /// While an export runs the panel only opens to ask whether to stop it.
+    leaving: bool = false
+    format: bloodshot.desk.Format = .Mp4
+    /// Pixels on the shorter side.
+    size: u32 = 1080u32
+    fps: u32 = 60u32
+    /// 0, 1 or 2.
+    quality: u32 = 1u32
+    phase: bloodshot.desk.Phase = .Ready
+    /// 0..1.
+    progress: f32 = 0.0
+    /// Where the video goes, empty until that is known.
+    path: str = ""
+    /// The person chose that file, and that it goes when it is there already.
+    over: bool = false
+    /// It is whole, and on its way to another disk.
+    moving: bool = false
+    /// The file goes to the clipboard once it is there.
+    copying: bool = false
+    /// The edit that the file shows.
+    made: Option<reel.Edit> = .None
+    /// What to export as soon as the face in it is found: the edit, and the words it had.
+    held: Option<(reel.Edit, reel.Transcript)> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum ShipMsg {
+    Open(bool)
+    Format(bloodshot.desk.Format)
+    Size(u32)
+    Fps(u32)
+    Quality(u32)
+    Start
+    Cancel
+    Reveal
+    /// Puts the video on the clipboard, and makes it first unless there is one of this edit.
+    Copy
+    /// Whether the clipboard took it.
+    Copied(bool)
+    Share
+    /// The video is not where it was put.
+    Gone
+    /// Back to the choices after an export ended.
+    Again
+}
+
+/// A GIF counts in hundredths of a second, and viewers show none faster than the second of these.
+const GIF_RATES: [u32; 2] = [12, 25]
+
+/// The shorter side of the part of the recording that shows.
+fn Desk.own_size(d: bloodshot.desk.Desk) -> u32 {
+    let (w, h) = d.edit.crop.pixels(d.take)
+    std.num.min<u32>(w, h) & ~1u32
+}
+
+/// The chosen one. What is no longer on offer was the recording's own before another part of it was chosen.
+fn Desk.size(d: bloodshot.desk.Desk) -> u32 { if d.sizes().contains(d.ship.size) { d.ship.size } else { d.own_size() } }
+
+/// The shorter sides on offer. The last one is the recording's own, when it is none of the others.
+fn Desk.sizes(d: bloodshot.desk.Desk) -> Vec<u32> {
+    let out: Vec<u32> = if d.ship.format is .Gif { [480, 720, 1080] } else { [720, 1080, 2160] }
+    let own = d.own_size()
+    if !out.contains(own) && !(d.ship.format is .Gif) { out.push(own) }
+    out
+}
+
+pub fn size_name(size: u32) -> str {
+    match size { 480 => "480p", 720 => "720p", 1080 => "1080p", 2160 => "4K", _ => "Original" }
+}
+
+/// The video with `size` pixels on its shorter side.
+fn Desk.pixels(d: bloodshot.desk.Desk, size: u32) -> (u32, u32) {
+    let wide = d.aspect()
+    let h = if wide < 1.0 { (size.to_f32() / wide).round().to_u32() } else { size }
+    reel.canvas(d.take.through(d.edit.crop), d.edit.look, h)
+}
+
+fn Desk.order(d: bloodshot.desk.Desk) -> lens.Export {
+    let (w, h) = d.pixels(d.size())
+    let codec = match d.ship.format {
+        // H.264 plays everywhere, but stops at 4096 pixels.
+        .Mp4 => if w > 4096 || h > 4096 { lens.HEVC } else { lens.H264 }
+        .Gif => lens.GIF
+        .ProRes => lens.PRORES
+    }
+    lens.Export { w, h, fps: d.ship.fps, codec, quality: d.ship.quality.to_f32() / 2.0 }
+}
+
+/// About how many bytes the file will have. The rates of an MP4 are the targets of lens/mac/export.m, which it
+/// stays under.
+/// `frames` is what `reel.bake` made of the video, `FPS` for each second.
+pub fn guess(o: lens.Export, seconds: f64, frames: Vec<reel.Frame>) -> f64 {
+    let pixels = o.w.to_f64() * o.h.to_f64()
+    let every = pixels * o.fps.to_f64() * seconds
+    match o.codec {
+        lens.PRORES => every * 3.5 / 8.0
+        lens.GIF => pixels * gif_weight(o, frames)
+        c => {
+            let rate = std.f64.pow(pixels / 8294400.0, 0.9) * std.f64.pow(o.fps.to_f64() / 60.0, 0.6) * 14e6 * std.f64.pow(110.0 / 14.0, o.quality.to_f64())
+            (rate * (if c == lens.H264 { 1.6 } else { 1.0 }) + 256e3) * seconds / 8.0
+        }
+    }
+}
+
+/// Bytes a GIF has for each of its pixels. Every picture only holds what changed since the last one, so what
+/// counts is how often the whole screen moves, and how much of the picture is a camera. Measured on eleven GIFs.
+priv fn gif_weight(o: lens.Export, frames: Vec<reel.Frame>) -> f64 {
+    let sum = 0.2
+    let last = 0u64
+    let n = frames.len().to_f64() / FPS.to_f64() * o.fps.to_f64()
+    for i in 1..n.to_u64() {
+        let k = std.num.min<u64>((i.to_f64() * FPS.to_f64() / o.fps.to_f64()).to_u64(), frames.len() - 1)
+        let (was, now) = (frames[last], frames[k])
+        // Pixels that the edge of the screen went since.
+        let far = ((now.cx - was.cx).abs() + (now.cy - was.cy).abs()) * now.zoom + (now.zoom / was.zoom - 1.0).abs() / 2.0
+        sum += if far * o.w.to_f32() > 0.5 { 0.048f64 } else { 0.005f64 }
+        sum += 0.09 * (now.cam_alpha * now.cam_w * now.cam_h).to_f64()
+        last = k
+    }
+    sum
+}
+
+/// `48 MB`, as Finder counts.
+pub fn weight(bytes: f64) -> str {
+    let (n, unit) = if bytes >= 1e9 { (bytes / 1e9, "GB") } else if bytes >= 1e6 { (bytes / 1e6, "MB") } else { (bytes / 1e3, "KB") }
+    if n >= 10.0 || unit == "KB" { "${n.round().to_u64()} $unit" } else {
+        let tenths = (n * 10.0).round().to_u64()
+        if tenths % 10 == 0 { "${tenths / 10} $unit" } else { "${tenths / 10}.${tenths % 10} $unit" }
+    }
+}
+
+/// Where an export stands, for this edit: a file that shows another one is not offered as this video.
+fn Desk.shipped(d: bloodshot.desk.Desk) -> bloodshot.desk.Phase {
+    let same = if d.ship.made is .Some(e) { e == d.edit } else { false }
+    if d.ship.phase is .Done { .. } && !same { .Ready } else { d.ship.phase.clone() }
+}
+
+/// What Return does while the panel is open.
+fn Desk.next(d: bloodshot.desk.Desk) -> bloodshot.desk.ShipMsg {
+    match d.shipped() { .Ready => .Start, .Working => .Open(false), .Done { .. } => .Reveal, .Failed(_) => .Again }
+}
+
+fn Desk.shipping(mut d: bloodshot.desk.Desk, m: bloodshot.desk.ShipMsg) needs { lens.Host } {
+    match m {
+        .Open(on) => d.ship.open = on && !(d.ship.phase is .Working)
+        .Format(f) => {
+            d.ship.format = f
+            if !d.sizes().contains(d.ship.size) { d.ship.size = if f is .Gif { 720 } else { 1080 } }
+            d.ship.fps = if f is .Gif { GIF_RATES[0] } else { 60 }
+        }
+        .Size(s) => d.ship.size = s
+        .Fps(n) => d.ship.fps = n
+        .Quality(q) => d.ship.quality = q
+        .Start => { d.ship.copying = false; d.launch() }
+        .Cancel => { d.ship.held = .None; lens.Host.export_cancel(); d.ship.phase = .Ready }
+        .Reveal => if d.ship.phase is .Done { path, .. } { d.wishes.push(.Reveal(path.clone())) }
+        .Copy => match d.shipped() {
+            .Done { .. } => d.hand_over()
+            .Working => {}
+            _ => { d.ship.copying = true; d.launch() }
+        }
+        .Copied(ok) => {
+            if d.ship.phase is .Done { path, bytes, .. } { d.ship.phase = .Done { path: path.clone(), bytes, copied: ok } }
+            if !ok { d.say("The clipboard did not take the video.", .Reveal) }
+        }
+        .Share => if d.shipped() is .Done { path, .. } { d.wishes.push(.Share(path.clone())) }
+        .Gone => { d.ship.phase = .Ready; d.ship.open = false; d.say("The video is not where you put it any more.", .None) }
+        .Again => d.ship.phase = .Ready
+    }
+}
+
+/// The name of the file an export makes.
+priv fn Desk.video(d: bloodshot.desk.Desk) -> str { "${d.file}.${match d.ship.format { .Mp4 => "mp4", .Gif => "gif", .ProRes => "mov" }}" }
+
+/// Asks for the finished file on the clipboard.
+priv fn Desk.hand_over(mut d: bloodshot.desk.Desk) {
+    if d.ship.phase is .Done { path, .. } { d.wishes.push(.Copy(path.clone())) }
+}
+
+/// Starts to make the video, and asks where it goes meanwhile.
+priv fn Desk.launch(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if d.ship.phase is .Working { return }
+    d.ship.path = ""
+    d.ship.made = .Some(d.edit.clone())
+    d.ship.phase = .Working
+    d.ship.progress = 0.0
+    d.ship.open = false
+    d.ship.leaving = false
+    if d.seeking_face() { d.ship.held = .Some((d.edit.clone(), d.prose.text.clone())) } else { d.depart() }
+    d.asked = .Some(.Video)
+    let name = d.video()
+    d.wishes.push(if d.ship.copying { .Place(name) } else { .SaveAs(name) })
+}
+
+/// It is known where the video goes, or that nobody wants it: then `path` is empty. `over` when somebody was asked
+/// whether it may replace what is there.
+fn Desk.land(mut d: bloodshot.desk.Desk, move path: str, over: bool) needs { lens.Host } {
+    // It failed meanwhile, which is on show, or was stopped.
+    if !(d.ship.phase is .Working) { return }
+    if path == "" { d.shipping(.Cancel); d.ship.open = true; return }
+    d.ship.path = move path
+    d.ship.over = over
+    if d.ship.held is .None { lens.Host.export_to(d.ship.path, over) }
+}
+
+priv fn Desk.depart(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    d.unposed()
+    lens.Host.export(d.order(), d.bench)
+    if d.ship.path != "" { lens.Host.export_to(d.ship.path, d.ship.over) }
+}
+
+/// What an export does when it makes no pictures, and how far that is, 0 to 1.
+fn Desk.waits(d: bloodshot.desk.Desk) -> Option<(str, f32)> {
+    if d.ship.held is .Some(_) { return .Some(("Finding your face", d.face.share)) }
+    if !(d.ship.phase is .Working) { return .None }
+    if d.ship.moving { return .Some(("Copying it over", d.ship.progress)) }
+    if d.ship.progress > 0.0 { return .None }
+    if d.masking is .Some(p) { return .Some(("Cutting you out", p)) }
+    if d.cleaning is .Some(p) && !(d.ship.format is .Gif) { return .Some(("Cleaning the voice", p)) }
+    .None
+}
+
+priv fn Ship.failed(mut s: bloodshot.desk.Ship) needs { lens.Host } {
+    s.phase = .Failed(reason())
+    s.open = true
+}
+
+/// Why the host could not do what it was asked last.
+pub fn reason() -> str needs { lens.Host } {
+    let why: [u8; 512] = [0u8; 512]
+    let n = lens.Host.error(mut why)
+    std.text.from_utf8_lossy(why[0..n])
+}
+
+fn job() -> lens.Job needs { lens.Host } {
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.job(mut j)
+    j
+}
+
+fn Desk.watch(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if d.closing { d.part(); return }
+    if !(d.ship.phase is .Working) { return }
+    if d.ship.held is .Some(_) {
+        if d.seeking_face() || d.changing { return }
+        let .Some((then, said)) = std.mem.replace(mut d.ship.held, .None) else { return }
+        // It is the video as it was when Export was pressed, whatever happened to it since.
+        let now = std.mem.replace(mut d.edit, move then)
+        let words = d.prose.text.clone()
+        d.say_as(move said)
+        d.depart()
+        d.edit = move now
+        d.say_as(move words)
+        return
+    }
+    let j = job()
+    d.ship.progress = j.progress
+    d.ship.moving = j.phase == lens.FINISHING && j.progress < 1.0
+    if j.phase == lens.DONE {
+        let path: [u8; 1024] = [0u8; 1024]
+        let n = lens.Host.export_path(mut path)
+        d.ship.path = std.text.from_utf8_lossy(path[0..n])
+        d.ship.phase = .Done { path: d.ship.path.clone(), bytes: j.bytes, copied: false }
+        if d.shipped() is .Done { .. } { if d.ship.copying { d.hand_over() }; d.ship.open = true } else { d.say("The export is done, without your last changes.", .Reveal) }
+    }
+    if j.phase == lens.FAILED { d.ship.failed() }
+}

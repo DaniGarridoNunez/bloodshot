@@ -16,7 +16,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 FPS, SECONDS = 30, 18
-QUIET = 1.6  # before the first word's second 0: Vial opens the camera, and then the recording begins
+QUIET = 1.6  # before the first word's second 0: Bloodshot opens the camera, and then the recording begins
 args = sys.argv[sys.argv.index("--") + 1:]
 out, first, last = args[0], int(args[1]), int(args[2])
 width, samples = (int(args[3]), int(args[4])) if len(args) > 3 else (1280, 24)

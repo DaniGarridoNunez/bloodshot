@@ -1,7 +1,7 @@
 // Draws a recording of a screen with secrets on it: typed, scrolled past, in a field, in a window that is
 // dragged. All of them are made up. Beside it goes `truth.txt`: picture, x0, y0, x1, y1 for each part of a
 // secret that can be seen, 0..1 of the picture. With `faces` and `turns` it draws people and notes where their faces are.
-//   screen <folder.vial> <pixels per point> <secrets, faces or turns> <seconds>
+//   screen <folder.bloodshot> <pixels per point> <secrets, faces or turns> <seconds>
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 

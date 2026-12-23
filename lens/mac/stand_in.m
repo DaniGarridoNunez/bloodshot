@@ -72,7 +72,7 @@ static AVAssetTrack *track_of(NSString *path) {
 
 - (void)startOn:(dispatch_queue_t)queue {
     ready = NSMutableArray.new;
-    reading = dispatch_queue_create("vial.stand-in", DISPATCH_QUEUE_SERIAL);
+    reading = dispatch_queue_create("bloodshot.stand-in", DISPATCH_QUEUE_SERIAL);
     dispatch_sync(reading, ^{ [self rewind], [self readAhead]; });
     began = host_now();
     timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, queue);

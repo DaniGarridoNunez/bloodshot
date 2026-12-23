@@ -25,7 +25,7 @@ static float *noise(double seconds, long seed) {
 }
 
 static NSString *make_half(Half h) {
-    NSString *before = take_folder, *with = [in_folder(h.name) stringByAppendingPathExtension:@"vial"];
+    NSString *before = take_folder, *with = [in_folder(h.name) stringByAppendingPathExtension:@"bloodshot"];
     [NSFileManager.defaultManager createDirectoryAtPath:with withIntermediateDirectories:YES attributes:nil error:NULL];
     take_folder = with;
     float *own = noise(h.seconds, h.first);
@@ -165,7 +165,7 @@ static void join_alike(void) {
     double t0 = clock_now();
     NSString *dir = join_two(a, b, first, second);
     Join j = join_of(a, b);
-    check(dir.length > 0 && [dir.lastPathComponent isEqual:@"alike a.vial"], @"two recordings become one in %.2f s", clock_now() - t0);
+    check(dir.length > 0 && [dir.lastPathComponent isEqual:@"alike a.bloodshot"], @"two recordings become one in %.2f s", clock_now() - t0);
     if (!dir.length) return;
     NSString *screen = file_in(dir, @"screen.mov"), *camera = file_in(dir, @"camera.mov");
 
@@ -352,7 +352,7 @@ static void join_late(void) {
 static void join_more(void) {
     Half a = { @"one", 1.5, 0, JOIN_W, JOIN_H, 30, 0, true }, b = { @"two", 1, 0, JOIN_W, JOIN_H, 30, 200, true }, c = { @"three", 1, 0, JOIN_W, JOIN_H, 30, 400, true };
     NSString *first = make_half(a), *second = make_half(b), *third = make_half(c);
-    NSString *made = join_two(a, b, first, second), *kept = in_folder(@"kept.vial");
+    NSString *made = join_two(a, b, first, second), *kept = in_folder(@"kept.bloodshot");
     rename(made.fileSystemRepresentation, kept.fileSystemRepresentation);
     Half both = { @"both", a.seconds + SEAM + b.seconds, 0, JOIN_W, JOIN_H, 30, 0, true };
     double off = 0;
@@ -399,7 +399,7 @@ static void join_trouble(void) {
     lens_join_stop();
     Job j;
     lens_joined(&j);
-    int (^left)(void) = ^{ return (int)(rooms_with(@"sound.vial").count + rooms_with(@"small.vial").count); };
+    int (^left)(void) = ^{ return (int)(rooms_with(@"sound.bloodshot").count + rooms_with(@"small.bloodshot").count); };
     spin(5, ^bool { return left() == 0; });
     check(j.phase == IDLE && left() == 0, @"one that is stopped leaves nothing");
 
@@ -435,14 +435,14 @@ static void join_trouble(void) {
         lens_join(&where, bytes(front), strlen(front.UTF8String), bytes(behind), strlen(behind.UTF8String));
         j = join_wait();
         bool refused = j.phase == FAILED && [last_error() hasPrefix:missing[i / 2].says];
-        check(refused && [print_of(all) isEqual:was] && [print_of(part) isEqual:broken] && !rooms_with(@"whole.vial").count && !rooms_with(@"less.vial").count, @"what is missing in the %s stops it: “%@”", before ? "first" : "second", refused ? last_error() : @"");
+        check(refused && [print_of(all) isEqual:was] && [print_of(part) isEqual:broken] && !rooms_with(@"whole.bloodshot").count && !rooms_with(@"less.bloodshot").count, @"what is missing in the %s stops it: “%@”", before ? "first" : "second", refused ? last_error() : @"");
         lens_join_stop();
     }
     was = print_of(first);
 
     // Once it was swapped, the first alone lies where the new one was made. Stop must not delete that.
     Half d = { @"small", 1, -1, JOIN_W, JOIN_H, 30, 0, false };
-    NSString *alone = make_half(d), *there = in_folder(@"there.vial");
+    NSString *alone = make_half(d), *there = in_folder(@"there.bloodshot");
     [NSFileManager.defaultManager copyItemAtPath:alone toPath:there error:NULL];
     was = print_of(there);
     dir = join_two(d, d, there, alone);
@@ -465,8 +465,8 @@ static void join_trouble(void) {
         [t waitUntilExit];
         return t.terminationStatus == 0;
     };
-    run([NSString stringWithFormat:@"hdiutil create -quiet -size 400m -fs APFS -volname VialGone '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, disk, image]);
-    NSString *away = file_in(disk, @"small.vial");
+    run([NSString stringWithFormat:@"hdiutil create -quiet -size 400m -fs APFS -volname ShotGone '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, disk, image]);
+    NSString *away = file_in(disk, @"small.bloodshot");
     [NSFileManager.defaultManager copyItemAtPath:alone toPath:away error:NULL];
     // Of another size, so that it is encoded and takes a while.
     Half l = { @"long", 12, -1, 2560, 1600, 60, 0, false };
@@ -484,9 +484,9 @@ static void join_trouble(void) {
 
     // A disk with 40 MB.
     image = in_folder(@"small.dmg");
-    NSTask *t = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/sh"] arguments:@[ @"-c", [NSString stringWithFormat:@"hdiutil create -quiet -size 40m -fs APFS -volname VialJoin '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, in_folder(@"disk"), image] ] error:NULL terminationHandler:nil];
+    NSTask *t = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/sh"] arguments:@[ @"-c", [NSString stringWithFormat:@"hdiutil create -quiet -size 40m -fs APFS -volname ShotJoin '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, in_folder(@"disk"), image] ] error:NULL terminationHandler:nil];
     [t waitUntilExit];
-    NSString *small = [in_folder(@"disk") stringByAppendingPathComponent:@"small.vial"];
+    NSString *small = [in_folder(@"disk") stringByAppendingPathComponent:@"small.bloodshot"];
     [NSFileManager.defaultManager copyItemAtPath:first toPath:small error:NULL];
     dir = join_two(a, a, small, first);
     check(!dir.length && [last_error() hasPrefix:@"The disk is too full"] && [print_of(small) isEqual:was], @"a full disk is known before: “%@”", last_error());
@@ -497,9 +497,9 @@ static void join_trouble(void) {
 
 static const Half brief = { @"brief", 2, 0, JOIN_W, JOIN_H, 30, 0, true };
 
-// Makes one of brief.vial and itself in FOLDER, puts it in the place of there.vial and waits to be killed.
+// Makes one of brief.bloodshot and itself in FOLDER, puts it in the place of there.bloodshot and waits to be killed.
 static void join_until_killed(NSString *root) {
-    NSString *from = file_in(root, @"brief.vial"), *to = file_in(root, @"there.vial"), *dir = join_two(brief, brief, from, from);
+    NSString *from = file_in(root, @"brief.bloodshot"), *to = file_in(root, @"there.bloodshot"), *dir = join_two(brief, brief, from, from);
     [@"{}" writeToFile:file_in(dir, @"take.json") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     lens_swap(bytes(dir), strlen(dir.UTF8String), bytes(to), strlen(to.UTF8String));
     sleep(10);
@@ -507,7 +507,7 @@ static void join_until_killed(NSString *root) {
 
 static void join_killed(void) {
     NSFileManager *files = NSFileManager.defaultManager;
-    NSString *from = make_half(brief), *to = in_folder(@"there.vial");
+    NSString *from = make_half(brief), *to = in_folder(@"there.bloodshot");
     [@"{}" writeToFile:file_in(from, @"take.json") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     int whole = 0, swapped = 0;
     enum { TIMES = 24 };
@@ -519,7 +519,7 @@ static void join_killed(void) {
         usleep(100000 + i * 25000);
         kill(t.processIdentifier, SIGKILL);
         [t waitUntilExit];
-        [files removeItemAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", t.processIdentifier]] error:NULL];
+        [files removeItemAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"bloodshot-compose-%d", t.processIdentifier]] error:NULL];
         double seconds = CMTimeGetSeconds([AVURLAsset assetWithURL:[NSURL fileURLWithPath:file_in(to, @"screen.mov")]].duration);
         size_t pictures = seen_in(file_in(to, @"screen.mov"), JOIN_X, JOIN_Y, JOIN_SIDE).length / sizeof(Seen), faces = seen_in(file_in(to, @"camera.mov"), JOIN_X, JOIN_Y, 20).length / sizeof(Seen);
         bool both = pictures == 120;
@@ -527,5 +527,5 @@ static void join_killed(void) {
         swapped += both;
     }
     check(whole == TIMES && swapped > 0 && swapped < TIMES, @"killed %d times on the way, the recording was whole each time (%d times the new one)", TIMES, swapped);
-    for (NSString *room in rooms_with(@"brief.vial")) [files removeItemAtPath:room error:NULL];
+    for (NSString *room in rooms_with(@"brief.bloodshot")) [files removeItemAtPath:room error:NULL];
 }

@@ -1,0 +1,333 @@
+namespace bloodshot
+
+fn sample() -> bloodshot.Project {
+    let take = reel.Take { name: "Demo", w: 1600, h: 900, duration: 4.0 }
+    bloodshot.Project { dir: "/r/Demo.bloodshot", take: take.clone(), events: [], edit: reel.Edit.fresh(take, []) }
+}
+
+test "a recording comes back from disk as it was saved" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        p.edit.look.pad = 0.2
+        std.sys.Fs.make_dir_all(p.dir)?
+        bloodshot.save(p)?
+        let back = bloodshot.load(p.dir)?
+        assert back.take == p.take
+        assert back.edit == p.edit
+    }
+}
+
+test "a phone and the Mac share a backdrop and a shadow, not the shape of the video" {
+    let last = reel.Look { backdrop: .Color { rgb: 0x204060 }, shadow: 0.2, aspect: .Square, pad: 0.01, radius: 3.0 }
+    let s = bloodshot.Settings { look: last.clone() }
+    let take = reel.Take { name: "Demo", source: .Phone, w: 1206, h: 2622, scale: 3.0, duration: 4.0, cam_w: 1280, cam_h: 720 }
+    let e = bloodshot.begin("/r/Demo.bloodshot", take, [], reel.Camera { size: 0.3 }, s).edit
+    let first = reel.Edit.fresh(take, []).look
+    assert e.look == reel.Look { backdrop: .Color { rgb: 0x204060 }, shadow: 0.2, ..first }
+    assert e.camera.size == 0.3 && e.camera.x > 0.75
+    assert last.on(e.look) == last
+    // Not even the look that every recording starts with reshapes it.
+    let mine = reel.Edit { look: reel.Look { shadow: 0.9, aspect: .Tall, pad: 0.2 } }
+    s.looks = bloodshot.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) }
+    assert bloodshot.begin("/r/Demo.bloodshot", take, [], reel.Camera {}, s).edit.look == reel.Look { shadow: 0.9, ..first }
+    s.looks = bloodshot.desk.Looks {}
+    assert bloodshot.begin("/r/Demo.bloodshot", reel.Take { source: .Window, ..take }, [], reel.Camera {}, s).edit.look == last
+}
+
+test "a tall video that nobody chose the fit of shows all of a phone and follows the pointer on a Mac" {
+    let mac = sample().take
+    let phone = reel.Take { source: .Movie, ..mac.clone() }
+    let s = bloodshot.Settings { look: reel.Look { aspect: .Portrait, fit: .Fill } }
+    assert bloodshot.begin("/r", mac.clone(), [], reel.Camera {}, s).edit.look.fit == .Fill
+    assert bloodshot.begin("/r", phone.clone(), [], reel.Camera {}, s).edit.look.fit == .Whole
+    s.look.fit = .Whole
+    assert bloodshot.begin("/r", mac.clone(), [], reel.Camera {}, s).edit.look.fit == .Fill
+    s.look.fit_chosen = true
+    assert bloodshot.begin("/r", mac, [], reel.Camera {}, s).edit.look.fit == .Whole
+    s.look.fit = .Fill
+    assert bloodshot.begin("/r", phone, [], reel.Camera {}, s).edit.look.fit == .Fill
+}
+
+test "a look put on once more changes nothing in a movie that it started with" {
+    provide { lens.Host.Memory } {
+        let take = reel.Take { source: .Movie, ..sample().take }
+        let mine = reel.Edit { look: reel.Look { aspect: .Tall, fit: .Fill } }
+        let s = bloodshot.Settings { looks: bloodshot.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) } }
+        let e = bloodshot.begin("/r", take, [], reel.Camera {}, s).edit
+        assert e.look.fit == .Whole
+        let d = bloodshot.desk.Desk.open("/r", take, [], e.clone())
+        d.looks = s.looks.clone()
+        assert d.wearing() == .Some(1)
+        d.update(.Look(.Wear(1)), mut ui.Cmds.new<bloodshot.desk.Msg>())
+        assert d.edit == e
+    }
+}
+
+test "a recording that could not be saved at first is whole after the next change or a new name" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        p.events = [reel.Event { t: 1.0, x: 0.5, y: 0.5, kind: reel.DOWN, arg: 0 }]
+        std.sys.Fs.make_dir_all(p.dir)?
+        p.take.name = "Launch"
+        bloodshot.catch_up(p)?
+        let back = bloodshot.load(p.dir)?
+        assert back.take.name == "Launch" && back.events.len() == 1 && back.edit == p.edit
+        // From here on only the edit is written.
+        std.sys.Fs.remove("${p.dir}/events.bin")?
+        p.edit.look.pad = 0.2
+        bloodshot.catch_up(p)?
+        assert !std.sys.Fs.exists("${p.dir}/events.bin")? && bloodshot.load(p.dir)?.edit.look.pad == 0.2
+        p.take.name = "Launch 2"
+        bloodshot.catch_up(p)?
+        assert bloodshot.load(p.dir)?.take.name == "Launch 2" && bloodshot.load(p.dir)?.events.len() == 1
+    }
+}
+
+test "a video opens where it was closed, and from the start once it was seen to its end" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/r/Demo.bloodshot")?
+        assert bloodshot.left("/r/Demo.bloodshot") == 0.0
+        bloodshot.leave("/r/Demo.bloodshot", 12.5, 60.0)?
+        assert bloodshot.left("/r/Demo.bloodshot") == 12.5
+        bloodshot.leave("/r/Demo.bloodshot", 60.0, 60.0)?
+        assert bloodshot.left("/r/Demo.bloodshot") == 0.0
+    }
+}
+
+test "a damaged edit still opens the recording" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        std.sys.Fs.make_dir_all(p.dir)?
+        bloodshot.save(p)?
+        assert !bloodshot.load(p.dir)?.lost
+        std.sys.Fs.write_atomic("${p.dir}/edit.json", "{ not json")?
+        let q = bloodshot.load(p.dir)?
+        assert q.edit.clips.len() == 1 && q.lost
+        assert std.sys.Fs.read_text("${p.dir}/edit-unreadable.json")? == "{ not json"
+        // Until there is another edit.
+        assert bloodshot.load(p.dir)?.lost
+        bloodshot.keep(p.dir, q.edit)?
+        assert !bloodshot.load(p.dir)?.lost
+    }
+}
+
+test "songs and voices that were tried and not kept are gone once the recording is closed" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        std.sys.Fs.make_dir_all(p.dir)?
+        bloodshot.save(p)?
+        for f in ["music-1.mp3", "music-2.m4a", "over-1.m4a", "over-2.m4a", "screen.mov"] { std.sys.Fs.write_atomic("${p.dir}/$f", "x")? }
+        std.sys.Fs.write_atomic("${p.dir}/edit.json", "{ not json")?
+        bloodshot.sweep(p.dir)
+        assert std.sys.Fs.exists("${p.dir}/music-1.mp3")?
+        // The edit that could not be read lies beside the new one, and may be the one that has the song.
+        bloodshot.save(bloodshot.load(p.dir)?)?
+        bloodshot.sweep(p.dir)
+        assert std.sys.Fs.exists("${p.dir}/music-1.mp3")?
+        std.sys.Fs.remove("${p.dir}/edit-unreadable.json")?
+        p.edit.music = .Some(reel.Music { file: "music-2.m4a", name: "Song" })
+        let _ = p.edit.add_over(reel.Over { n: 2, at: 1.0, length: 1.0, part: reel.Span { a: 0.0, b: 1.0 } })
+        bloodshot.save(p)?
+        bloodshot.sweep(p.dir)
+        assert !std.sys.Fs.exists("${p.dir}/over-1.m4a")? && std.sys.Fs.exists("${p.dir}/over-2.m4a")?
+        assert !std.sys.Fs.exists("${p.dir}/music-1.mp3")? && std.sys.Fs.exists("${p.dir}/music-2.m4a")? && std.sys.Fs.exists("${p.dir}/screen.mov")?
+        p.edit.music = .None
+        bloodshot.save(p)?
+        bloodshot.sweep(p.dir)
+        assert !std.sys.Fs.exists("${p.dir}/music-2.m4a")?
+    }
+}
+
+test "the next voice gets a number of its own, also when the edit that has the others cannot be read" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let p = sample()
+        std.sys.Fs.make_dir_all(p.dir)?
+        bloodshot.save(p)?
+        let s = bloodshot.App { deck: bloodshot.deck.Deck.new(bloodshot.deck.Prefs {}) }
+        edit(mut s, bloodshot.load(p.dir)?, bloodshot.Settings {})
+        assert s.desk[0].voice.count == 0
+        for f in ["over-2.m4a", "over-11.m4a", "music-12.m4a", "over-what.m4a"] { std.sys.Fs.write_atomic("${p.dir}/$f", "x")? }
+        std.sys.Fs.write_atomic("${p.dir}/edit.json", "{ not json")?
+        edit(mut s, bloodshot.load(p.dir)?, bloodshot.Settings {})
+        assert s.desk[0].edit.overs.is_empty() && s.desk[0].voice.count == 11
+        // They wait for the edit that lies beside the new one.
+        bloodshot.sweep(p.dir)
+        assert std.sys.Fs.exists("${p.dir}/over-11.m4a")?
+    }
+}
+
+test "a folder without a take is refused" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/r/empty.bloodshot")?
+        assert (try { let _ = bloodshot.load("/r/empty.bloodshot")?; false } catch { bloodshot.NotARecording {} => true })
+    }
+}
+
+test "two recordings in the same second get their own folders" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?) } {
+        let a = bloodshot.new_folder()?
+        let b = bloodshot.new_folder()?
+        assert a.starts_with("/u/Movies/Bloodshot/Recording 1970-01-01 at")
+        assert a != b
+        assert std.sys.Fs.exists(b)?
+    }
+}
+
+test "settings start as defaults and survive a launch" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?) } {
+        let s = bloodshot.load_settings()
+        assert s == bloodshot.Settings {}
+        s.deck.mic = "built-in"
+        bloodshot.save_settings(s)?
+        assert bloodshot.load_settings() == s
+        std.sys.Fs.write_atomic("/u/Library/Application Support/Bloodshot/settings.json", "{ not json")?
+        assert bloodshot.load_settings() == bloodshot.Settings {}
+        assert std.sys.Fs.read_text("/u/Library/Application Support/Bloodshot/settings-unreadable.json")? == "{ not json"
+    }
+}
+
+test "the latest four recordings come newest first with their pictures, without unfinished ones" {
+    let home = std.sys.EnvMap.from_in(.Exact, [("HOME", "/h")])?
+    provide { std.sys.Env.Fixed(move home), std.sys.Clock.Fixed, std.sys.MemFs() } {
+        let made: u64 = 1000
+        for name in ["E", "B", "C", "A", "D"] {
+            let p = sample()
+            p.dir = "/h/Movies/Bloodshot/$name.bloodshot"
+            p.take.created_ms = made
+            made += 1000
+            std.sys.Fs.make_dir_all(p.dir)?
+            bloodshot.save(p)?
+        }
+        std.sys.Fs.make_dir_all("/h/Movies/Bloodshot/Never.bloodshot")?
+        bloodshot.keep_face("/h/Movies/Bloodshot/A.bloodshot", [7u8 for _ in 0..192u64 * 108 * 4])
+        let past = bloodshot.recent()
+        assert [bloodshot.deck.title(p.dir) for p in past] == ["D", "A", "C", "B"]
+        assert past[1].w == 192 && past[1].h == 108 && past[0].face.is_empty()
+    }
+}
+
+test "a recording is called by what a person named it, in Bloodshot or in the Finder, or by when it was made" {
+    provide { std.sys.Clock.Fixed } {
+        let ours = "Recording 2026-12-23 at 00.18.04"
+        let take = reel.Take { name: ours.clone(), ..sample().take }
+        assert bloodshot.called("/r/$ours.bloodshot", take).starts_with("Today at ")
+        assert bloodshot.called("/r/Launch.bloodshot", take) == "Launch"
+        take.name = "Demo"
+        assert bloodshot.called("/r/$ours.bloodshot", take) == "Demo"
+    }
+}
+
+/// Leaves `name` as Bloodshot does when it dies while recording: 1.5 seconds of events, one of them torn.
+priv fn cut_short(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "/u/Movies/Bloodshot/$name.bloodshot"
+    std.sys.Fs.make_dir_all(dir)?
+    bloodshot.draft(dir, bloodshot.Draft { take: reel.Take { duration: 0.1, ..sample().take }, camera: reel.Camera { size: 0.4, ..reel.Camera {} } })?
+    let rows = reel.pack_events([
+        reel.Event { t: 0.0, x: 0.1, y: 0.1, kind: reel.MOVE, arg: 0 }
+        reel.Event { t: 0.9, x: 0.2, y: 0.2, kind: reel.DOWN, arg: 0 }
+        reel.Event { t: 1.2, x: 0.2, y: 0.2, kind: reel.UP, arg: 0 }
+        reel.Event { t: 1.5, x: 0.3, y: 0.3, kind: reel.MOVE, arg: 0 }
+    ])
+    std.sys.Fs.write_atomic("$dir/events.part", std.slice.to_vec(rows[16..rows.len() - 5]))?
+    dir
+}
+
+test "a recording that was cut short does not lose what was hidden in it without a word" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), lens.Host.Memory } {
+        let dir = cut_short("A")?
+        std.sys.Fs.write_atomic("$dir/edit.json", "{ from a later Bloodshot }")?
+        lens.Fake.world({ mut w => w.film = 1.0 })
+        assert bloodshot.rescue(bloodshot.Settings {}) == .Some(dir.clone())
+        assert bloodshot.load(dir)?.lost && std.sys.Fs.read_text("$dir/edit-unreadable.json")? == "{ from a later Bloodshot }"
+    }
+}
+
+test "a recording that was cut short is made whole at the next launch" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory } {
+        let _ = cut_short("A")?
+        let dir = cut_short("B")?
+        let s = bloodshot.Settings {}
+        s.look.pad = 0.2
+        assert bloodshot.rescue(s) is .None
+        assert bloodshot.recent().len() == 0
+        lens.Fake.world({ mut w => w.film = 1.0 })
+        assert bloodshot.rescue(s) == .Some(dir.clone())
+        let p = bloodshot.load(dir)?
+        assert p.take.duration == 1.0 && p.events.len() == 2
+        assert p.edit.camera.size == 0.4 && p.edit.look.pad == 0.2
+        assert !std.sys.Fs.exists("$dir/draft.json")? && !std.sys.Fs.exists("$dir/events.part")?
+        assert bloodshot.recent().len() == 2
+        assert bloodshot.rescue(s) is .None
+    }
+}
+
+test "a new name reads the same in Bloodshot and in the Finder, and without one it is the day" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let p = sample()
+        p.dir = "/r/Recording 2026-01-02 at 10.00.00.bloodshot"
+        std.sys.Fs.make_dir_all(p.dir)?
+        bloodshot.save(p)?
+        p.take.name = "Launch: a/b"
+        assert bloodshot.called(p.dir, p.take) == "Launch: a/b"
+        bloodshot.follow(p.dir, p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.bloodshot/take.json")? && !std.sys.Fs.exists(p.dir)?
+        // Nothing moves when it is right already.
+        bloodshot.follow("/r/Launch- a-b.bloodshot", p.take)?
+        assert std.sys.Fs.exists("/r/Launch- a-b.bloodshot/take.json")?
+        p.take.name = ""
+        assert bloodshot.called("/r/Launch- a-b.bloodshot", p.take) == "Today at 00:00"
+        assert bloodshot.stem("/r/Launch- a-b.bloodshot", p.take).starts_with("Recording 1970-01-01 at")
+    }
+}
+
+test "the files of a recording that Bloodshot named are called like its folder" {
+    provide { std.sys.Clock.Fixed } {
+        let take = reel.Take { name: "Recording 2026-01-02 at 10.00.00", ..sample().take }
+        assert bloodshot.stem("/r/Recording 2026-01-02 at 10.00.00.bloodshot", take) == "Recording 2026-01-02 at 10.00.00"
+        assert bloodshot.stem("/r/Launch.bloodshot", take) == "Launch"
+    }
+}
+
+test "a new recording starts with the chosen look, and otherwise like the last video" {
+    let bubble = reel.Camera { x: 0.2, size: 0.3 }
+    let s = bloodshot.Settings { pointer: reel.Pointer { size: 3.0 } }
+    assert bloodshot.begin("/r", sample().take, [], bubble, s).edit.pointer.size == 3.0
+    assert bloodshot.begin("/r", sample().take, [], bubble, s).edit.lettering == reel.LETTERING
+    s.lettering.letters = .Quiet
+    assert bloodshot.begin("/r", sample().take, [], bubble, s).edit.lettering.letters == .Quiet
+    let click: Vec<reel.Event> = [reel.Event { t: 2.5, x: 0.4, y: 0.4, kind: reel.DOWN, arg: 0 }]
+    let long = reel.Take { duration: 20.0, ..sample().take }
+    assert bloodshot.begin("/r", long, click.clone(), bubble, s).edit.zooms.len() == 1
+    s.motion.clicks = false
+    assert bloodshot.begin("/r", long, click, bubble, s).edit.zooms.is_empty()
+    let mine = reel.Edit.fresh(sample().take, [])
+    mine.look.pad = 0.2
+    mine.camera.border = 4.0
+    s.looks = bloodshot.desk.Looks { kept: [mine.preset("Mine")], start: .Some(1) }
+    let e = bloodshot.begin("/r", sample().take, [], bubble, s).edit
+    assert e.look.pad == 0.2 && e.pointer.size == 2.0 && e.camera.border == 4.0
+    // The camera stays on the side where the bubble was.
+    assert e.camera.x < 0.5
+}
+
+test "a video that is only copied goes beside the recordings, and never over another" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?) } {
+        assert bloodshot.place("Demo 1.2.mp4")? == "/u/Movies/Bloodshot/Exports/Demo 1.2.mp4"
+        std.sys.Fs.write_atomic("/u/Movies/Bloodshot/Exports/Demo 1.2.mp4", "film")?
+        assert bloodshot.place("Demo 1.2.mp4")? == "/u/Movies/Bloodshot/Exports/Demo 1.2 (2).mp4"
+    }
+}
+
+test "each file that cannot be read gets its own name" {
+    provide { std.sys.MemFs() } {
+        let p = sample()
+        std.sys.Fs.make_dir_all(p.dir)?
+        bloodshot.save(p)?
+        for text in ["{ one", "{ two"] {
+            std.sys.Fs.write_atomic("${p.dir}/edit.json", text)?
+            let _ = bloodshot.load(p.dir)?
+        }
+        assert std.sys.Fs.read_text("${p.dir}/edit-unreadable.json")? == "{ one"
+        assert std.sys.Fs.read_text("${p.dir}/edit-unreadable (2).json")? == "{ two"
+    }
+}

@@ -3,7 +3,7 @@
 
 void lens_share(Bytes path, size_t n) {
     // Nobody is there to close it.
-    if (getenv("VIAL_DRIVE")) return;
+    if (getenv("BLOODSHOT_DRIVE")) return;
     // The sheet closes when nobody holds its picker.
     static NSSharingServicePicker *picker;
     NSWindow *window = NSApp.orderedWindows.firstObject;

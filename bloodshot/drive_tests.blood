@@ -1,0 +1,25 @@
+namespace bloodshot
+
+test "a click is a move, a press and a release at the same place" {
+    let c = bloodshot.cues("# warm up\n\n1 click Bar 10 20.5\n0.5 quit")?
+    assert c.len() == 4
+    assert c[0].act == .Quit
+    assert c[2] == bloodshot.Cue { at: 1.02, win: "Bar", act: .Event { kind: ui.engine.EV_DOWN, mods: 0, a: 160, b: 328 } }
+}
+
+test "a drag ends exactly where it was sent" {
+    let c = bloodshot.cues("0 drag Desk 0 0 100 50 0.5")?
+    assert c[c.len() - 1].act == .Event { kind: ui.engine.EV_UP, mods: 0, a: 1600, b: 800 }
+    assert c[c.len() - 2].act == .Event { kind: ui.engine.EV_MOVE, mods: 0, a: 1600, b: 800 }
+}
+
+test "a bad line is named by its number" {
+    let line = try { bloodshot.cues("1 quit\n2 click Bar 10")?; 0 } catch { std.Malformed { at } => at }
+    assert line == 2
+}
+
+test "windows are called by their plain names" {
+    assert bloodshot.name(.Desk) == "Desk"
+    assert bloodshot.name(.Deck(.Bar)) == "Bar"
+    assert bloodshot.name(.Deck(.Picker(1))) == "Picker1"
+}

@@ -1,6 +1,6 @@
-# Vial design
+# Bloodshot design
 
-Vial records a Mac screen and hands back a polished video. It is written in Blood. A thin
+Bloodshot records a Mac screen and hands back a polished video. It is written in Blood. A thin
 Objective-C and Metal host does the work that only Apple frameworks can do.
 
 The goal is that somebody presses Record, does their thing, presses Stop, and already likes what
@@ -12,11 +12,11 @@ they see. Everything after that is optional.
 | --- | --- | --- |
 | `reel` | The take, the edit, every rule about time, zoom, pointer and camera | Nothing. Pure functions |
 | `lens` | Capture, camera, compositing, playback, export | Apple frameworks, through one polled C interface |
-| `vial.kit` | Colours, type, springs, shared controls | `ui` |
-| `vial.deck` | The recording side: bar, picker, countdown, camera bubble | `reel`, `lens`, `vial.kit` |
-| `vial.desk` | The editor | `reel`, `lens`, `vial.kit` |
-| `vial.agent` | `Vial mcp`, the server for agents | `reel`, `lens`, `vial.desk` without its window |
-| `vial` | Windows, menu bar item, hotkey, settings, routing between deck and desk | All of the above |
+| `bloodshot.kit` | Colours, type, springs, shared controls | `ui` |
+| `bloodshot.deck` | The recording side: bar, picker, countdown, camera bubble | `reel`, `lens`, `bloodshot.kit` |
+| `bloodshot.desk` | The editor | `reel`, `lens`, `bloodshot.kit` |
+| `bloodshot.agent` | `Bloodshot mcp`, the server for agents | `reel`, `lens`, `bloodshot.desk` without its window |
+| `bloodshot` | Windows, menu bar item, hotkey, settings, routing between deck and desk | All of the above |
 
 One idea carries the whole app. `reel.bake` turns an edit into a flat list of `reel.Frame`, one for
 each output frame, and the host draws frame `i` when asked for output time `i / fps`. The preview
@@ -25,23 +25,23 @@ on a foreign thread. Everything interesting can be tested without a screen.
 
 ## Files of a recording
 
-`~/Movies/Vial/<name>.vial/` holds:
+`~/Movies/Bloodshot/<name>.bloodshot/` holds:
 
 | File | Written by | Holds |
 | --- | --- | --- |
 | `screen.mov` | `lens` | HEVC picture with no pointer in it, or the H.264 of a movie that was opened, then up to two audio tracks: system, mic |
 | `camera.mov` | `lens` | HEVC camera picture, no sound. Absent without a camera |
 | `cursor-<n>.png`, `cursors.txt` | `lens` | Each pointer picture seen. A line `<n> <hot x> <hot y> <w> <h>` in points for each. Absent for a phone |
-| `events.bin` | Vial | Packed `reel.Event` |
-| `take.json` | Vial | `reel.Take` |
-| `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
-| `edit.json` | Vial | `reel.Edit`. A recording without one, or with one that cannot be read, has lost it: it had one before it had a `take.json` |
-| `waiting-<number>.json` | Vial | What the person did while an agent had the lock, see Agents. Absent but for a moment |
-| `left.json` | `vial` | The output second at which the editor was closed. Absent until then |
+| `events.bin` | Bloodshot | Packed `reel.Event` |
+| `take.json` | Bloodshot | `reel.Take` |
+| `face.rgba` | Bloodshot | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
+| `edit.json` | Bloodshot | `reel.Edit`. A recording without one, or with one that cannot be read, has lost it: it had one before it had a `take.json` |
+| `waiting-<number>.json` | Bloodshot | What the person did while an agent had the lock, see Agents. Absent but for a moment |
+| `left.json` | `bloodshot` | The output second at which the editor was closed. Absent until then |
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
-| `agent.json` | Vial | `vial.agent.Trail`: what agents changed, for their undo and for the line that tells the person. Absent until one did |
+| `agent.json` | Bloodshot | `bloodshot.agent.Trail`: what agents changed, for their undo and for the line that tells the person. Absent until one did |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
-| `draft.json` | Vial | `vial.Draft`, while recording |
+| `draft.json` | Bloodshot | `bloodshot.Draft`, while recording |
 | `voice.m4a` | `lens` | The microphone cleaned and evened out, once somebody asked for it |
 | `music-<n>.*` | `lens` | A copy of the song under the video, as it came. `Edit.music` says which. The others are deleted when the editor closes |
 | `over-<n>.m4a` | `lens` | What somebody said over the finished video. `Edit.overs` says which are heard. The others are deleted when the editor closes |
@@ -49,8 +49,8 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `faces.bin` | `lens` | Where the face is in `camera.mov`, five `reel.Face` a second |
 | `QuickLook/Thumbnail.jpg`, `QuickLook/Preview.jpg` | `lens` | A moment of the finished video, for the Finder and its space bar. Gone with each change of the edit, and made anew when the editor closes or an agent has changed something |
 
-A recording is whole once it has a `take.json`, and `events.part` and `draft.json` are gone then. If Vial dies
-before that, `vial.rescue` makes it whole at the next launch from those two and the length of the
+A recording is whole once it has a `take.json`, and `events.part` and `draft.json` are gone then. If Bloodshot dies
+before that, `bloodshot.rescue` makes it whole at the next launch from those two and the length of the
 picture, which is on disk to the last whole second.
 
 `voice.m4a`, `mask.mov`, `faces.bin` and `QuickLook/` are made from the recording and may be deleted: they are made
@@ -59,10 +59,10 @@ again when they are needed.
 The Finder needs both pictures, the small one for its lists and the large one for the space bar, and nothing in the
 bundle of the app. They come from the middle of the video, or from the nearest moment at which nothing is magnified, so
 that the backdrop shows. What is covered in the video is covered in them. They are written after the editor is gone,
-and Vial waits up to 3 s for them when it quits.
+and Bloodshot waits up to 3 s for them when it quits.
 
-`~/Movies/Vial/Exports/` holds the videos made for "Copy video", which asks nobody where to put them.
-`~/Movies/Vial/.export/` is where every export is made, and `.export.png` a picture for the clipboard. What a
+`~/Movies/Bloodshot/Exports/` holds the videos made for "Copy video", which asks nobody where to put them.
+`~/Movies/Bloodshot/.export/` is where every export is made, and `.export.png` a picture for the clipboard. What a
 crash left there goes at the next launch.
 
 A take is never changed after recording stops, except that another one can come behind it (see "Several
@@ -137,7 +137,7 @@ Zooms, covers, pointer and clicks stay in shares of everything that was recorded
 moves none of them off its place. `reel` looks through the crop in one place, `Take.through` and
 `Edit.through`, before it bakes. From there on the part is the picture: a pointer beyond it is like
 one that left a recorded window, and a zoom or a camera scene does what it did for a recording of that size.
-`Edit.recrop` changes it. Zooms that a person made stay as they are, and the ones that Vial chose are chosen again.
+`Edit.recrop` changes it. Zooms that a person made stay as they are, and the ones that Bloodshot chose are chosen again.
 
 - `Style.crop` tells the host the part. The shader reads only pixels inside of it, for the picture, the blur, the
   loupe and the colour of a cover, so nothing beyond its edge bleeds in.
@@ -395,7 +395,7 @@ not work is told when it happens, never only at the end:
 - A recording that would lack a picked device asks first, also when it is lost during the countdown.
 - Whatever the capsule has to say, its right side stands still and it grows to the left, so Stop stays under the hand.
   Without room there it moves over once and stays. A drag of it says where the right side stands.
-- While recording the capsule says so until the device is back. Vial opens it again every two seconds, and
+- While recording the capsule says so until the device is back. Bloodshot opens it again every two seconds, and
   it goes on in the same recording. One the recording started without is not said again.
 - A microphone that has given perfect silence since it was opened is probably muted by its own switch. That
   is said and keeps nobody from recording.
@@ -435,12 +435,12 @@ around it, which the shader draws outside of the picture and inside of the paddi
 
 ## Movies from elsewhere
 
-Vial opens any `.mp4`, `.mov` and `.m4v` that macOS can play: from the bar's menu, the menu bar, "Open with" in the
+Bloodshot opens any `.mp4`, `.mov` and `.m4v` that macOS can play: from the bar's menu, the menu bar, "Open with" in the
 Finder and the Dock icon. It becomes a recording of its own that is named after the file, and the file is only read.
 The same choice behind the plus on the timeline puts a movie behind the open recording.
 
 `lens.Host.adopt` writes the `screen.mov` in a folder of its own, on the disk of the recordings, which macOS empties
-after a crash. `vial/film.blood` writes the rest beside it and moves the folder to the recordings in one step, so the
+after a crash. `bloodshot/film.blood` writes the rest beside it and moves the folder to the recordings in one step, so the
 list never shows half of one. One that is added to a recording is joined from there and never gets into the list.
 
 - The pictures are copied when the editor can work with them: H.264 or HEVC in 8 bit, upright, in square pixels, not
@@ -468,14 +468,14 @@ list never shows half of one. One that is added to a recording is joined from th
 ## Several recordings in one
 
 The plus behind the last clip brings in another recording: one made now, or one that is there. Out of the two comes
-one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so nothing else in Vial knows of it.
+one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so nothing else in Bloodshot knows of it.
 `Take.parts` says what it was made of.
 
 - The new one begins `reel.SEAM` after the end of the first, 1.25 s in which nothing was recorded. No clip shows
   them, and they keep a camera picture or a resting pointer of the one out of the other.
 - The edit of the first stays as it is. The new one brings its clips, zooms, scenes, covers, callouts and
   corrections, and leaves its look and its crop behind.
-- The crop of the first goes over both. The zooms that Vial chose for the new one are chosen again when either of
+- The crop of the first goes over both. The zooms that Bloodshot chose for the new one are chosen again when either of
   them is cropped, for what will show of it.
 - `lens.Host.join` copies the pictures when both films have the same size and format. Otherwise it encodes the new
   one again, whole and in the middle of the shape of the first, on black. So a phone behind a Mac stands between two
@@ -495,7 +495,7 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
 - What agents did before a join they cannot take back after it: an undo would write a part of the first alone into
   both. The joined recording begins without `agent.json`'s steps, and the agent hears why.
 - A film, a camera or an edit that cannot be read stops it, because a part that is missing or no longer hidden would
-  not be noticed. Once the folders have changed places nothing in Vial deletes the old one but the Trash.
+  not be noticed. Once the folders have changed places nothing in Bloodshot deletes the old one but the Trash.
 - The editor can be used meanwhile. It takes the new recording when no hand is on it and nothing plays, and undo
   takes the new part out again.
 - "Record more" goes to the bar as it was for this recording, with a way back. What is recorded there goes to the
@@ -510,7 +510,7 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
 
 A glass panel under the camera holds the words somebody wants to say. It is out while the bar is
 idle, for writing. While recording it is a teleprompter that cannot take the keys. Neither is in the
-video, like every window of Vial.
+video, like every window of Bloodshot.
 
 - With a microphone the words move while somebody speaks and wait while they are silent. A voice is
   7 dB louder than the quietest moments of the last seconds, and a gap of 0.6 s is a breath. Without
@@ -524,8 +524,8 @@ video, like every window of Vial.
 
 `lens.Host.hear` writes down what was said. Apple's speech engine does it on the Mac itself, and no sound
 leaves it. Only Swift reaches that engine, and it can hang for good, so it runs in a program of its own,
-`Contents/Helpers/vial-words`. The host kills it after 45 s without a sign of life, or at once when
-somebody stops it, and it ends by itself when Vial does. `words.json` is saved whole or not at all.
+`Contents/Helpers/bloodshot-words`. The host kills it after 45 s without a sign of life, or at once when
+somebody stops it, and it ends by itself when Bloodshot does. `words.json` is saved whole or not at all.
 
 - `Edit.language` says which words the corrections are about. Words in another language take the corrections with
   them, and undo brings both back.
@@ -613,7 +613,7 @@ way it goes while the caption shows. Pressed keys stay at the bottom, and make w
   taken. The selected one comes up, but not over what lies all inside it.
 - The same menu begins with Text (W, for write) and Arrow (P, for point). They share the lane and all the ways of a
   cover, and last 3 s from the playhead on. A click with W opens a pen right where the words will stand, in the size
-  and look they will have, `vial/desk/pen.blood`. Return, Escape or a click elsewhere ends it, ⇧Return starts a
+  and look they will have, `bloodshot/desk/pen.blood`. Return, Escape or a click elsewhere ends it, ⇧Return starts a
   line, and what is empty goes without a trace. All that was typed is one step of undo.
 - What is written while the video is zoomed looks as large as what was written before, so it is smaller on the
   picture. Words stay on the picture while they are typed and dragged, also when it was clicked near a side.
@@ -647,7 +647,7 @@ way it goes while the caption shows. Pressed keys stay at the bottom, and make w
   only then, so a visit is one step of undo however often the frame changed. Playing and looking around stay
   in the visit. A camera in its corner, or beside a phone, stays there.
 - The last look is where the next recording starts, unless a saved look was chosen for that. "Zoom to clicks" is a
-  part of it, `Motion.clicks`. Off takes away the zooms that Vial chose and on chooses them anew. What somebody
+  part of it, `Motion.clicks`. Off takes away the zooms that Bloodshot chose and on chooses them anew. What somebody
   marked while recording and what they made by hand stays.
 - The film has a handle at its start and its end, beside the picture strip, where the playhead never
   covers them. X removes what the clip under the playhead has before it, ⇧X what it has after.
@@ -688,11 +688,11 @@ Export, which grows into its panel, shrinks into its ring and opens again with t
 
 ## Agents
 
-`Vial.app/Contents/MacOS/Vial mcp` is a server for the Model Context Protocol. Claude, Codex and others start it
+`Bloodshot.app/Contents/MacOS/Bloodshot mcp` is a server for the Model Context Protocol. Claude, Codex and others start it
 themselves and talk to it over stdin and stdout, one JSON message a line. It opens no port and no window, has no
 icon, asks for no permission and ends when the agent's program does. Nothing of it runs in the app.
 
-- It is the editor without a window: the same `vial.desk.Desk`, the same `reel` functions, the same picture and
+- It is the editor without a window: the same `bloodshot.desk.Desk`, the same `reel` functions, the same picture and
   export from `lens`. So an agent can do nothing to a recording that a person could not, and sees what they see.
 - Thirteen tools. Every time is a second of the recording, which no cut moves. Where a second of the finished video
   is meant, it says so. A place is a share of the picture that `frame` gave, with the second at which it was taken,
@@ -719,10 +719,10 @@ dies.
   and write what it has. The editor does not wait for that longer than 30 ms: it writes what the person did into
   `waiting-<number>.json`: the edit as the editor wrote it last, and as it is now. What they do next goes into another
   file with the next number. No agent ever writes over these files. They are a chain, so doing them again to an edit
-  that has them already changes nothing, wherever Vial stopped.
-- `vial.kept` is the one way to read an edit, for the app and for agents. It puts what waits together with
+  that has them already changes nothing, wherever Bloodshot stopped.
+- `bloodshot.kept` is the one way to read an edit, for the app and for agents. It puts what waits together with
   `edit.json`, so what the person hid is hidden from the moment that the hand let go. Whoever has the lock next writes
-  that down and drops the files (`vial.fold`), the oldest first and by name, so one that comes meanwhile stays. Nobody
+  that down and drops the files (`bloodshot.fold`), the oldest first and by name, so one that comes meanwhile stays. Nobody
   writes `edit.json` while an older one waits there, or that would be done to it again. If the disk does not let go of
   one, or is full, the editor's next change waits behind it and an agent is refused.
 - `Trail.was`, which Undo in the app comes back to, gets what waited too, and before `edit.json` does. So Undo of what
@@ -739,7 +739,7 @@ dies.
   a hand or the keyboard is on the document, or a crop is being chosen, it waits.
 - `words.json` is watched the same way, because words that are written down once more in the same language leave the
   edit as it is. A finished export of the old words is not offered any more.
-- `vial.keep` takes the Finder's picture away, before it writes the edit and after. `lens` takes it away as well when
+- `bloodshot.keep` takes the Finder's picture away, before it writes the edit and after. `lens` takes it away as well when
   the edit became another one while it was made. So it never shows what was hidden since, and may be missing for a
   while. The agent's server has a new one made after each change, because nobody closes an editor for it.
 - When both changed it, `reel.merge` puts both together: field by field against what they last agreed on. Where
@@ -764,32 +764,32 @@ its menus are real Liquid Glass (`NSGlassEffectView` through `Window.set_glass`)
 press, not release. Nothing explains itself in a sentence where a symbol and a tooltip will do.
 
 The editor is lit by the video. The chosen backdrop shines dimly into the window and through the
-panels, which are panes of glass (`vial.kit.pane`). What opens above them is frosted
-(`vial.kit.floating`). A bright backdrop shines less, so that the ink on a panel has the same
+panels, which are panes of glass (`bloodshot.kit.pane`). What opens above them is frosted
+(`bloodshot.kit.floating`). A bright backdrop shines less, so that the ink on a panel has the same
 contrast over white as over the darkest one. A picture shines without its shapes.
 
 ## Test switches
 
 The host reads these once in `lens_boot`. None of them does anything when unset.
 
-Only a Vial from `scripts/bundle.sh --test` obeys them. Any other one says so and ends, because a program that may not see
-the screen could start it with a script and look through its eyes. The test build carries `VialTestSwitches` in its
+Only a Bloodshot from `scripts/bundle.sh --test` obeys them. Any other one says so and ends, because a program that may not see
+the screen could start it with a script and look through its eyes. The test build carries `BloodshotTestSwitches` in its
 `Info.plist`, which the signature covers, and `install.sh` refuses to install it.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `busy=3-6` lets no sound reach the disk in that time, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `VIAL_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
-| `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
-| `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
-| `VIAL_CAMERA=<movie>` | Plays that movie over and over as `fake:camera`, from its start when the camera opens. `tools/demo` has one of a person who talks |
-| `VIAL_PHONE=<movie>` | Adds an iPhone on the cable, `Test iPhone`, and leaves out real ones. It shows `<movie>-tall.mov`, or `<movie>-wide.mov` on its side, a fifth of a second late, and beeps with 880 Hz for 100 ms at each whole second. `stage phone` draws both |
-| `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
-| `VIAL_TRASH=<folder>` | What goes to the Trash goes there |
-| `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |
+| `BLOODSHOT_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. twice a minute the person leans over for five seconds, once to each side. Vision finds the face in the drawing, but not the person, so the outline is taken from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `busy=3-6` lets no sound reach the disk in that time, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it. For the phone of `BLOODSHOT_PHONE`: `turn=3-6` lays it on its side for that time, `pull=3-6` takes it off the cable, and from `mum=0-2` comes nothing, from `dark=0-2` a black picture |
+| `BLOODSHOT_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
+| `BLOODSHOT_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
+| `BLOODSHOT_CAMERA=<movie>` | Plays that movie over and over as `fake:camera`, from its start when the camera opens. `tools/demo` has one of a person who talks |
+| `BLOODSHOT_PHONE=<movie>` | Adds an iPhone on the cable, `Test iPhone`, and leaves out real ones. It shows `<movie>-tall.mov`, or `<movie>-wide.mov` on its side, a fifth of a second late, and beeps with 880 Hz for 100 ms at each whole second. `stage phone` draws both |
+| `BLOODSHOT_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
+| `BLOODSHOT_TRASH=<folder>` | What goes to the Trash goes there |
+| `BLOODSHOT_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |
 
 A drive script has one command on each line, `<seconds> <command> <arguments>`. Lines starting with
 `#` are ignored. A window is named after its variant, with its number if it has one: `Bar`,
-`Picker1`, `Desk`. Points are from the window's top left. The events go into Vial's own queue, so
+`Picker1`, `Desk`. Points are from the window's top left. The events go into Bloodshot's own queue, so
 they take the path a real click takes and never move the real pointer.
 
 | Command | Does |
@@ -802,16 +802,16 @@ they take the path a real click takes and never move the real pointer.
 | `type <window> <word>` | Types plain letters. A space is `key <window> 32` |
 | `focus <window>` | Tells the window that the keys go to it, which a locked Mac never does |
 | `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them. One a turn, so a row of them shows what a person saw |
-| `open <folder.vial>` | Opens a recording in the editor, or a movie as one |
+| `open <folder.bloodshot>` | Opens a recording in the editor, or a movie as one |
 | `size <window> <w> <h>` | Resizes the window |
 | `target <file>` | What the save panel answers, without a file for Cancel. Presses Export first when no panel is open |
 | `image <file>` | Takes that picture as the backdrop, as the open panel's answer does |
-| `add <folder.vial>` | Adds that recording or movie behind the open one, as the open panel's answer does |
+| `add <folder.bloodshot>` | Adds that recording or movie behind the open one, as the open panel's answer does |
 | `music <file>` | Puts that song under the video, as the open panel's answer does |
 | `toggle` | Does what the hotkey does: starts, or stops a recording |
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
 With a script, Export, Copy, Share, Show in Finder and the panels that open a file do nothing outside of
-Vial, and the preview plays without a sound. `target`, `image`, `add` and `music` stand for the answer of
+Bloodshot, and the preview plays without a sound. `target`, `image`, `add` and `music` stand for the answer of
 a panel. Only the clipboard of a text field is real.

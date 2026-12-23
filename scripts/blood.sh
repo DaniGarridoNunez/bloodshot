@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fetches the one version of Blood that Vial is written for into .toolchain/blood, and the packages that Vial uses.
+# Fetches the one version of Blood that Bloodshot is written for into .toolchain/blood, and the packages that Bloodshot uses.
 # Blood keeps a cache of its own in ~/.cache/blood. Run it again if a build asks for `blood pkg fetch`.
 set -eu
 cd "$(dirname "$0")/.."

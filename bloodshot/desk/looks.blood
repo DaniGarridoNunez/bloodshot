@@ -1,0 +1,214 @@
+/// Looks: backdrop, pointer, camera and motion together, kept under a name and put on with one press.
+namespace bloodshot.desk
+
+/// What outlives a recording. A look is counted from 0, the one Bloodshot comes with, and then as in `kept`.
+@derive(Eq, Show, std.Json)
+pub struct Looks {
+    pub kept: Vec<reel.Preset> = []
+    /// What every new recording starts with. Without one it looks like the last video.
+    pub start: Option<u64> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum LookMsg {
+    /// Puts it on.
+    Wear(u64)
+    /// Keeps the look of this video. The field for its name has this identity.
+    Keep(ui.Id)
+    Drop(u64)
+    /// Takes back the last `Drop`.
+    Undrop
+    /// Whether new recordings start with it.
+    Start(u64, bool)
+}
+
+pub fn Looks.count(l: bloodshot.desk.Looks) -> u64 { l.kept.len() + 1 }
+pub fn Looks.get(l: bloodshot.desk.Looks, i: u64) -> reel.Preset { if i == 0 { reel.Preset { name: "Bloodshot" } } else { l.kept[i - 1].clone() } }
+
+/// Whether `e` looks just like `p`, as far as anybody can see in a recording with or without a camera.
+priv fn wears(e: reel.Edit, p: reel.Preset, cam: bool) -> bool {
+    let c = e.camera
+    let same = c == reel.Camera { show: c.show, x: c.x, y: c.y, mirror: c.mirror, crop: c.crop, follow: c.follow, ..p.camera }
+    e.look == reel.Look { fit_chosen: e.look.fit_chosen, ..p.look.clone() } && e.pointer == p.pointer && e.motion == p.motion && (same || !cam)
+}
+
+/// The look this video has on, if it is one of them.
+fn Desk.wearing(d: bloodshot.desk.Desk) -> Option<u64> {
+    let cam = d.take.cam_w > 0
+    for i in 0..d.looks.kept.len() { if wears(d.edit, fit_for(d.looks.kept[i].clone(), d.take), cam) { return .Some(i + 1) } }
+    if wears(d.edit, reel.Preset { name: "" }, cam) { .Some(0) } else { .None }
+}
+
+/// The look as `take` wears it. Nobody chose its fit, so that goes by what was recorded.
+pub fn fit_for(move p: reel.Preset, take: reel.Take) -> reel.Preset {
+    if !p.look.fit_chosen { p.look.fit = reel.first_fit(take, p.look.aspect) }
+    p
+}
+
+fn Desk.dress(mut d: bloodshot.desk.Desk, m: bloodshot.desk.LookMsg) {
+    match m {
+        .Wear(i) => {
+            d.begin()
+            d.edit.apply(fit_for(d.looks.get(i), d.take))
+            if d.edit.motion.clicks != d.old.motion.clicks { d.edit.rezoom(d.take, d.events); d.pick = .None }
+            d.hug()
+            d.keep()
+            return
+        }
+        .Keep(_) => {
+            let n: u64 = 1
+            while d.looks.kept.any({ p => p.name == "Look $n" }) { n += 1 }
+            d.looks.kept.push(d.edit.preset("Look $n"))
+            d.type_over(.Look(d.looks.kept.len()))
+        }
+        .Drop(i) => {
+            d.dropped = d.looks.clone()
+            let gone = d.looks.get(i)
+            d.looks.kept = [d.dropped.kept[k].clone() for k in 0..d.dropped.kept.len() if k + 1 != i]
+            d.looks.start = match d.looks.start { .Some(s) if s == i => .None, .Some(s) if s > i => .Some(s - 1), s => s }
+            d.say("“${gone.name}” is gone.", .Look)
+        }
+        .Undrop => { d.looks = d.dropped.clone(); d.note = .None }
+        .Start(i, on) => d.looks.start = if on { .Some(i) } else { .None }
+    }
+    d.wishes.push(.Looks(d.looks.clone()))
+}
+
+priv const ACROSS: u64 = 3
+/// Between two things beside or above each other.
+const GAP: f32 = 8.0
+priv const CARD_W: f32 = (FULL_W - GAP * 2.0) / 3.0
+priv const CARD_H: f32 = 50.0
+
+/// The looks at the end of the first page. They wait until there is more than Bloodshot's own.
+fn looks(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let on = d.wearing()
+    if d.looks.kept.is_empty() && d.looks.start is .None && on == .Some(0) { return }
+    bloodshot.kit.heading(mut v, "looks", "Looks")
+    let n = d.looks.count()
+    let cards = if on is .None { n + 1 } else { n }
+    for row in 0..(cards + ACROSS - 1) / ACROSS {
+        v.row_at("looks", row, ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
+            for i in row * ACROSS..std.num.min<u64>((row + 1) * ACROSS, cards) {
+                v.col_ix(i, ui.Box { w: .Fixed { pt: CARD_W }, h: .Hug, gap: 3.0, align: .Center }) { mut v =>
+                    if i < n { card(d, mut v, i, on == .Some(i)) } else { keep(mut v, i) }
+                }
+            }
+        }
+    }
+    if on is .Some(i) { bloodshot.kit.switch(mut v, "start", "Start new recordings with it", FULL_W, d.looks.start == .Some(i), .Look(.Start(i, d.looks.start != .Some(i)))) }
+}
+
+priv fn card(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, i: u64, on: bool) {
+    let p = d.looks.get(i)
+    let typing = if d.typing is .Some(bloodshot.desk.Typing { what: .Look(k), .. }) { k == i } else { false }
+    let field = name_field(v)
+    v.stack("card", ui.Box { w: .Fixed { pt: CARD_W }, h: .Fixed { pt: CARD_H } }) { mut v =>
+        let id = v.scope_id()
+        well(mut v, 0, CARD_W, CARD_H, on, p.name, .Look(.Wear(i))) { mut v => small(d, mut v, p) }
+        // On the picture, which is in sight when it has just been kept. The line below may not be.
+        if typing { v.col("name", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => type_field(d, mut v, "Name", CARD_W, 28.0, bloodshot.kit.body()) } }
+        else if i > 0 && v.hover_within(id) {
+            bloodshot.kit.at(mut v, "drop", 0, ui.Rect.new(CARD_W - 26.0, -2.0, 28.0, 28.0)) { mut v =>
+                v.row("x", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.on_click(.Look(.Drop(i)))
+                    v.describe(0u8, "Remove ${p.name}")
+                    v.row("dot", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.srgb(24, 24, 27, 0.92)), hover_bg: .Some(bloodshot.kit.blood(1.0)) }) }) { mut v =>
+                        v.system_symbol("s", "xmark", 12.0, 8.0, ui.FACE_SEMIBOLD, .Color { color: bloodshot.kit.white(1.0) })
+                    }
+                }
+                bloodshot.kit.tip(mut v, v.scope_id().child("x"), "Remove", "", 28.0, 28.0, .Above)
+            }
+        }
+    }
+    v.stack("name", ui.Box { w: .Fixed { pt: CARD_W }, h: .Fixed { pt: 24.0 } }) { mut v =>
+        if typing { return }
+        let ink = bloodshot.kit.white(if on { bloodshot.kit.FULL } else { bloodshot.kit.HALF })
+        v.row("say", ui.Box { w: .Fill, h: .Fill, gap: 3.0, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(bloodshot.kit.white(0.0)), hover_bg: .Some(bloodshot.kit.white(if i > 0 { bloodshot.kit.HOVER } else { 0.0 })), focus_for: v.scope_id().child("say") }) }) { mut v =>
+            if i > 0 { v.on_click(.TypeOver(.Look(i), field)); v.describe(0u8, "Rename ${p.name}") }
+            if d.looks.start == .Some(i) { v.system_symbol("s", "star.fill", 10.0, 8.0, ui.FACE_MEDIUM, .Color { color: ink }) }
+            v.text("t", p.name, v.style(ui.Style { font: bloodshot.kit.small(), color: .Some(ink) }))
+        }
+        if i > 0 { bloodshot.kit.ringed(mut v) }
+    }
+}
+
+/// The field for a name in the column that holds a card.
+priv fn name_field(v: ui.View<bloodshot.desk.Msg>) -> ui.Id { v.scope_id().child("card").child("name").child("over").child("field") }
+
+/// The way to keep what this video has on, where the new card will be.
+priv fn keep(mut v: ui.View<bloodshot.desk.Msg>, i: u64) {
+    let field = name_field(v)
+    v.row("new", ui.Box { w: .Fixed { pt: CARD_W }, h: .Fixed { pt: CARD_H }, align: .Center, justify: .Center, style: v.style(ui.Style {
+        radius: 8.0, squircle: true, bg: .Some(bloodshot.kit.white(0.04)), hover_bg: .Some(bloodshot.kit.white(0.1)), pressed_bg: .Some(bloodshot.kit.white(0.16)), border_w: 1.0, border: .Some(bloodshot.kit.white(0.14)), focus_for: v.scope_id().child("new")
+    }) }) { mut v =>
+        v.on_click(.Look(.Keep(field)))
+        v.describe(0u8, "Keep this look")
+        v.system_symbol("s", "plus", 18.0, 14.0, ui.FACE_MEDIUM, .Color { color: bloodshot.kit.white(0.85) })
+    }
+    bloodshot.kit.ringed(mut v)
+    v.row("label", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.decorative()
+        v.text("t", "Keep this", v.style(ui.Style { font: bloodshot.kit.small(), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }))
+    }
+}
+
+/// A backdrop from its small picture, `soft` when it is drawn much larger.
+fn shine(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, b: reel.Backdrop, whole: ui.Size, soft: bool) {
+    match b {
+        .Mesh { index } => { let i = d.swatches[index.to_u64() % d.swatches.len()]; if !i.is_none() { v.image("bg", whole, i) } }
+        .Color { rgb } => v.rect("bg", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(bloodshot.kit.rgb(rgb)) }) })
+        .Image { path } => { let i = d.pictured(path, soft); if !i.is_none() { v.image("bg", whole, i) } }
+    }
+}
+
+/// A look in small: its backdrop, a window on it, and the camera as it is shaped.
+priv fn small(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, p: reel.Preset) {
+    shine(d, mut v, p.look.backdrop, ui.Size { w: CARD_W, h: CARD_H }, false)
+    let gap = 4.0 + p.look.pad * CARD_H
+    let r = ui.Rect.new(gap * 1.5, gap, CARD_W - gap * 3.0, CARD_H - gap * 2.0)
+    bloodshot.kit.mark(mut v, "window", 0, r, bloodshot.kit.white(0.94), p.look.radius * 0.25)
+    if d.take.cam_w == 0 { return }
+    let h = CARD_H * std.num.max<f32>(p.camera.size, 0.18)
+    let w = h * (match p.camera.shape { .Wide => 1.5, .Portrait => 0.75, _ => 1.0 })
+    bloodshot.kit.mark(mut v, "cam", 0, ui.Rect.new(CARD_W - w - 6.0, CARD_H - h - 5.0, w, h), ui.Color.srgb(58, 58, 64, 1.0), if p.camera.shape is .Circle { h / 2.0 } else { p.camera.round * h / 2.0 })
+}
+
+/// Pictures that people chose as a backdrop, in small.
+struct Picture {
+    path: str
+    image: ui.ImageId = ui.ImageId.none()
+    /// The same without its shapes, for the glow.
+    soft: ui.ImageId = ui.ImageId.none()
+    /// See `Desk.light`.
+    light: f32 = 1.0
+}
+
+/// How bright a backdrop is on the whole, 0 for black and 1 for white.
+fn Desk.light(d: bloodshot.desk.Desk, b: reel.Backdrop) -> f32 {
+    match b {
+        .Mesh { index } => { let all = reel.meshes(); let m = all[index.to_u64() % all.len()]; let lit: Vec<f32> = [light_of(c) for c in m.rgb]; average(lit) }
+        .Color { rgb } => light_of(rgb)
+        .Image { path } => { for p in d.pictures { if p.path == path { return p.light } }; 1.0 }
+    }
+}
+priv fn light_of(rgb: u32) -> f32 { let c = bloodshot.kit.rgb(rgb); 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+priv fn average(xs: [f32]) -> f32 { let sum: f32 = 0.0; for x in xs { sum += x }; sum / std.num.max<u64>(xs.len(), 1).to_f32() }
+fn light_in(rgba: [u8]) -> f32 {
+    let lit: Vec<f32> = [light_of(rgba[i * 4].to_u32() << 16 | rgba[i * 4 + 1].to_u32() << 8 | rgba[i * 4 + 2].to_u32()) for i in 0..rgba.len() / 4]
+    average(lit)
+}
+
+fn Desk.pictured(d: bloodshot.desk.Desk, path: str, soft: bool) -> ui.ImageId {
+    for p in d.pictures { if p.path == path { return if soft { p.soft } else { p.image } } }
+    ui.ImageId.none()
+}
+
+/// The next one that is needed and was not read yet.
+fn Desk.unread(d: bloodshot.desk.Desk) -> Option<str> {
+    let need: Vec<str> = []
+    if d.edit.look.backdrop is .Image { path } { need.push(path.clone()) }
+    for p in d.looks.kept { if p.look.backdrop is .Image { path } { need.push(path.clone()) } }
+    for n in need { if !d.pictures.any({ p => p.path == n }) { return .Some(n.clone()) } }
+    .None
+}

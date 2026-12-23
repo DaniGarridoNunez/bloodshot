@@ -1,9 +1,9 @@
-# Vial
+# Bloodshot
 
-Vial records your Mac's screen and hands back a video that already looks finished. Press Record, do
+Bloodshot records your Mac's screen and hands back a video that already looks finished. Press Record, do
 your thing, press Stop. The zooms are in, the pointer is steady, your camera sits in the corner.
 Change what you like, or nothing, and export. Or let Claude, Codex or another agent do the editing, because
-Vial is an [MCP server](#let-an-agent-edit) too.
+Bloodshot is an [MCP server](#let-an-agent-edit) too.
 
 It is a native Mac app written in [Blood](https://blood-lang.org), with a thin layer of Objective-C
 and Metal for the parts that only Apple's frameworks can do. It runs on macOS only. It needs no account and
@@ -17,11 +17,11 @@ sends nothing anywhere.
 
 There is no ready made download yet. You need macOS 26 on Apple silicon and Xcode 26 or newer.
 
-    git clone https://github.com/DaniGarridoNunez/vial.git && cd vial
+    git clone https://github.com/DaniGarridoNunez/bloodshot.git && cd bloodshot
     scripts/blood.sh      # fetches the Blood compiler and its packages, 122 MB
     scripts/install.sh
 
-That builds Vial and puts it into Applications. Press ⌘Space, type Vial, press ⏎. To update, `git pull` and run
+That builds Bloodshot and puts it into Applications. Press ⌘Space, type Bloodshot, press ⏎. To update, `git pull` and run
 `scripts/install.sh` again.
 
 macOS asks for screen recording once. It asks for the camera and the microphone when you turn them on. If your Mac
@@ -39,9 +39,9 @@ under Settings, Accounts is free.
 
 **Record** a display, a window or an area, with your camera, your microphone and the sound of the Mac.
 Speaker notes stay out of the recording and scroll with your voice. An iPhone on its cable is one more
-thing to record. Any `.mp4` or `.mov` opens as if Vial had recorded it.
+thing to record. Any `.mp4` or `.mov` opens as if Bloodshot had recorded it.
 
-**Edit** what Vial made. Drag the camera, a zoom or the end of a clip to where you want it. Everything
+**Edit** what Bloodshot made. Drag the camera, a zoom or the end of a clip to where you want it. Everything
 else has a button and a key.
 
 | | |
@@ -66,16 +66,16 @@ An edit never changes the recording.
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. It starts while you are still choosing the name. Then
 copy it, share it or show it in the Finder. ⌘C copies the picture you are looking at.
 
-Recordings live in `~/Movies/Vial`. While one runs it is saved every second, so a crash or an empty battery
+Recordings live in `~/Movies/Bloodshot`. While one runs it is saved every second, so a crash or an empty battery
 costs one second at most. That leaves nothing to clean up: it is the recording itself, not a second copy, and the
-notes that Vial kept for a crash are deleted when you press Stop. The recording stays until you move it to the Trash.
+notes that Bloodshot kept for a crash are deleted when you press Stop. The recording stays until you move it to the Trash.
 
 ## Let an agent edit
 
-Vial speaks the [Model Context Protocol](https://modelcontextprotocol.io). Tell your agent about it once.
+Bloodshot speaks the [Model Context Protocol](https://modelcontextprotocol.io). Tell your agent about it once.
 
-    claude mcp add --scope user vial -- /Applications/Vial.app/Contents/MacOS/Vial mcp
-    codex mcp add vial -- /Applications/Vial.app/Contents/MacOS/Vial mcp
+    claude mcp add --scope user bloodshot -- /Applications/Bloodshot.app/Contents/MacOS/Bloodshot mcp
+    codex mcp add bloodshot -- /Applications/Bloodshot.app/Contents/MacOS/Bloodshot mcp
 
 Any other agent that starts MCP servers itself takes the same program with `mcp` behind it. Then ask for what
 you want.
@@ -104,14 +104,14 @@ you want.
 
 ## Good to know
 
-Vial is young. The tests below check it with made up screens, cameras and voices. These have had little or no use with
+Bloodshot is young. The tests below check it with made up screens, cameras and voices. These have had little or no use with
 the real thing yet:
 
 - following, blurring behind and hiding real faces
 - captions from real voices, and notes that scroll with yours
 - an iPhone or iPad on the cable
 
-"Hide secrets" can miss some, so watch a video before you share it. Blood is pre-alpha, and Vial
+"Hide secrets" can miss some, so watch a video before you share it. Blood is pre-alpha, and Bloodshot
 builds with version 0.0.19 only.
 
 ## Test it
@@ -142,13 +142,11 @@ Most of them need `ffmpeg`.
 ## Credits
 
 The person in the pictures is [Rain](https://studio.blender.org/characters/rain/v4/), (c) Blender Foundation,
-[studio.blender.org](https://studio.blender.org), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Vial's
-pictures put Rain into a kitchen and have them talk. The kitchen, the recipe page and the pancakes were made for Vial and
+[studio.blender.org](https://studio.blender.org), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Bloodshot's
+pictures put Rain into a kitchen and have them talk. The kitchen, the recipe page and the pancakes were made for Bloodshot and
 are in `tools/demo`.
 
 ## Licence
 
 [MIT](LICENSE), except for the pictures of Rain, which are under CC BY 4.0 as said above. Blood and its user interface
 library, which end up inside the app, are [MIT](https://github.com/anomalyco/blood/blob/v0.0.19/LICENSE) too.
-
-Vial has nothing to do with the keyboard configurator of the same name.

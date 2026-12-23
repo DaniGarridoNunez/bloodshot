@@ -57,10 +57,10 @@ test "the light keeps to the voice through speeds, cuts and clips in another ord
 
 test "a corrected word keeps its time, and one that became three shares it out" {
     let (take, e) = shaped(false)
-    e.correct(four()[2], "Vial")
-    assert lit(take, e, four(), 3.0) == "Vial" && lit(take, e, four(), 2.99) == "put"
-    e.correct(four()[2], "Vial for Mac")
-    assert lit(take, e, four(), 3.0) == "Vial" && lit(take, e, four(), 3.25) == "for" && lit(take, e, four(), 3.4) == "Mac" && lit(take, e, four(), 4.0) == "here."
+    e.correct(four()[2], "Reel")
+    assert lit(take, e, four(), 3.0) == "Reel" && lit(take, e, four(), 2.99) == "put"
+    e.correct(four()[2], "Reel for Mac")
+    assert lit(take, e, four(), 3.0) == "Reel" && lit(take, e, four(), 3.25) == "for" && lit(take, e, four(), 3.4) == "Mac" && lit(take, e, four(), 4.0) == "here."
     // What was not said is never lit.
     e.correct(four()[2], "")
     assert lit(take, e, four(), 3.2) == "" && lit(take, e, four(), 4.0) == "here."
@@ -73,7 +73,7 @@ test "nothing is lit where nobody asked for it" {
 }
 
 test "a tall video has a few large words at a time, unless somebody chose" {
-    let words = speech_of("Today I want to show you how the new editor of Vial works, and why you will never open another one. Really.")
+    let words = speech_of("Today I want to show you how the new editor of Reel works, and why you will never open another one. Really.")
     let (take, e) = shaped(true)
     assert reel.letters(take, e) == .Bold
     let list = reel.captions(take, e, words)
@@ -98,7 +98,7 @@ priv fn longest(list: [reel.Label]) -> u64 {
 }
 
 test "larger letters take fewer words to a line" {
-    let words = speech_of("Today I want to show you how the new editor of Vial works, and why you will never open another one.")
+    let words = speech_of("Today I want to show you how the new editor of Reel works, and why you will never open another one.")
     let (take, e) = shaped(false)
     assert longest(reel.captions(take, e, words)) > 35
     e.lettering.size = reel.MAX_LETTERS
@@ -129,7 +129,7 @@ test "an edit from before there was a choice looks as it did" {
     assert e.captions
     let s = reel.caption_style(take_of(60.0), e)
     assert s.letters == reel.LETTERS_PLATE && s.em == 0.043 && s.at == 1.0 && (s.bottom - (1.0 - 0.055 * 9.0 / 16.0)).abs() < 1e-6
-    let words = speech_of("Hello everyone. Today I want to show you how the new editor of Vial works, and why you will never open another one.")
+    let words = speech_of("Hello everyone. Today I want to show you how the new editor of Reel works, and why you will never open another one.")
     let list = reel.captions(take_of(60.0), e, words)
-    assert list.all({ l => l.beats.is_empty() }) && list[0].text == "Hello everyone. Today I want to show\nyou how the new editor of Vial works,"
+    assert list.all({ l => l.beats.is_empty() }) && list[0].text == "Hello everyone. Today I want to show\nyou how the new editor of Reel works,"
 }

@@ -11,7 +11,7 @@
 // alone. The rest belongs to the first recording's edit and goes along.
 static NSString *const anew[] = { @"screen.mov", @"camera.mov", @"cursors.txt", @"events.bin", @"events.part", @"take.json", @"edit.json", @"draft.json", @"words.json", @"voice.m4a", @"mask.mov", @"faces.bin", @"agent.json", @"QuickLook" };
 
-NSError *because(NSString *why) { return [NSError errorWithDomain:@"vial" code:1 userInfo:@{ NSLocalizedDescriptionKey: why }]; }
+NSError *because(NSString *why) { return [NSError errorWithDomain:@"bloodshot" code:1 userInfo:@{ NSLocalizedDescriptionKey: why }]; }
 static NSString *called(NSString *folder) { return folder.lastPathComponent.stringByDeletingPathExtension; }
 static NSError *torn(NSString *folder) { return because([NSString stringWithFormat:@"“%@” can't be read to its end.", called(folder)]); }
 static NSError *missing(NSString *what, NSString *folder) { return because([NSString stringWithFormat:@"%@ is missing from “%@”, so the two can't become one.", what, called(folder)]); }
@@ -383,7 +383,7 @@ int channels_of(AVAssetTrack *sound) {
         };
         dispatch_group_enter(fed);
         __block bool over = false;
-        [queues addObject:dispatch_queue_create("vial.join", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))];
+        [queues addObject:dispatch_queue_create("bloodshot.join", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))];
         [input requestMediaDataWhenReadyOnQueue:queues.lastObject usingBlock:^{
             while (!over && !quit && input.readyForMoreMediaData) @autoreleasepool {
                 CMSampleBufferRef s = self->stop ? NULL : next();

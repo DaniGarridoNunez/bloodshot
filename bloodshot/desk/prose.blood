@@ -1,0 +1,491 @@
+/// What was said, as text to read, to click and to cut: its state and its layout. text.blood draws it.
+namespace bloodshot.desk
+
+/// Where the writing down stands.
+@derive(Eq, Show)
+pub enum Writing {
+    /// Nothing asked for, or finished.
+    Idle
+    /// The Mac gets the language first. 0 to 1.
+    Fetching(f32)
+    Listening(f32)
+    /// Why, in words that say what to do.
+    Failed(str)
+}
+
+@derive(Eq, Show)
+pub enum ProseMsg {
+    Write
+    Stop
+    /// Shows or hides the languages to choose from.
+    Languages(bool)
+    /// One of `reel.languages`, or empty for the Mac's own.
+    Language(str)
+    /// The words that were just written down.
+    Read(str)
+    Captions(bool)
+    /// How they look, and the colour of the word being said.
+    Letters(reel.Letters)
+    Lit(Option<u32>)
+    /// Points inside the text. `far` holds on to the first word of the selection.
+    Hand { touch: bloodshot.desk.Touch, x: f32, y: f32, far: bool }
+    Wheel(f32)
+    /// Types over the selected word, in the field with this identity.
+    Correct(ui.Id)
+    /// Takes the selected words out of the video, or brings them back.
+    Cut
+    Back
+    /// Cuts every "um".
+    Ums
+    /// Saves the captions as an .srt file.
+    Srt
+    /// Whether the last `Wish.Write` worked.
+    Wrote(bool)
+}
+
+/// Where a word stands. `y` is the top of its line.
+@derive(Copy, Eq, Show)
+struct Spot {
+    x: f32
+    y: f32
+    w: f32
+}
+
+/// Words as they were written down.
+struct Told {
+    text: reel.Transcript
+    json: str
+}
+
+pub struct Prose {
+    text: reel.Transcript = reel.Transcript {}
+    /// All that were here since the editor opened, one for each language, for undo.
+    told: Vec<bloodshot.desk.Told> = []
+    /// New ones that wait for a drag to end.
+    late: Option<str> = .None
+    writing: bloodshot.desk.Writing = .Idle
+    /// The one to listen for, empty for the Mac's own.
+    pub language: str = ""
+    choosing: bool = false
+    /// The recording got longer, so its words are written down once more. Nothing else is to change.
+    again: bool = false
+
+    /// The words with their corrections, and whether the video still has them.
+    shown: Vec<str> = []
+    left: Vec<bool> = []
+    ums: Vec<u64> = []
+    spots: Vec<bloodshot.desk.Spot> = []
+    /// Points of text in all, and how many the page shows.
+    tall: f32 = 0.0
+    room: f32 = 0.0
+    /// Width of every word that was measured.
+    known: Map<str, f32>
+    /// Words without a width yet.
+    unknown: bool = false
+
+    top: bloodshot.desk.Spring = bloodshot.desk.Spring {}
+    goal: f64 = 0.0
+    /// The text keeps the word being said in sight, until a hand scrolls it.
+    follow: bool = true
+    /// The first and the last selected word.
+    pick: Option<(u64, u64)> = .None
+    /// The word on which the press began that is still held, and where the hand is now.
+    from: Option<u64> = .None
+    /// The hand has left that word, so it selects.
+    wide: bool = false
+    hand_x: f32 = 0.0
+    hand_y: f32 = 0.0
+    over: Option<u64> = .None
+    /// A word has been selected once, so whoever is here knows what the page is for.
+    touched: bool = false
+}
+
+pub const LINE_H: f32 = 22.0
+priv const SPACE: f32 = 3.6
+/// Between two paragraphs.
+priv const PARAGRAPH: f32 = 10.0
+/// A silence that starts a new one, and the words after which the end of a sentence does.
+priv const SILENCE: f64 = 1.6
+priv const LONG: u64 = 40
+/// Words measured in one turn.
+priv const BATCH: u64 = 400
+
+fn Prose.has(p: bloodshot.desk.Prose) -> bool { !p.text.words.is_empty() }
+/// Nothing is being written down.
+fn Prose.rests(p: bloodshot.desk.Prose) -> bool { p.writing is .Idle | .Failed(_) }
+
+/// Takes over which words `e` still has.
+fn Prose.recount(mut p: bloodshot.desk.Prose, e: reel.Edit) {
+    p.left = reel.said(e, p.text.words)
+    p.ums = reel.fillers(e, p.text)
+}
+
+/// Takes over how `e` spells them.
+fn Prose.respell(mut p: bloodshot.desk.Prose, e: reel.Edit) {
+    p.shown = reel.spelled(e, p.text.words)
+    p.unknown = p.shown.any({ w => !p.known.contains(w) })
+    p.lay()
+}
+
+/// The words nobody has measured yet, for the app, which can.
+pub fn Desk.unmeasured(d: bloodshot.desk.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    if !d.prose.unknown { return out }
+    let had = std.Set.new<str>()
+    for w in d.prose.shown {
+        if out.len() == BATCH { break }
+        if !d.prose.known.contains(w) && had.insert(w.clone()) { out.push(w.clone()) }
+    }
+    out
+}
+pub fn Desk.measured(mut d: bloodshot.desk.Desk, words: Vec<str>, widths: Vec<f32>) {
+    for i in 0..words.len() { let _ = d.prose.known.insert(words[i].clone(), widths[i]) }
+    d.prose.unknown = d.prose.shown.any({ w => !d.prose.known.contains(w) })
+    d.prose.lay()
+}
+
+/// Breaks the words into lines and paragraphs.
+priv fn Prose.lay(mut p: bloodshot.desk.Prose) {
+    let words = p.text.words
+    let out: Vec<bloodshot.desk.Spot> = Vec.with_capacity(words.len())
+    let (x, y): (f32, f32) = (0.0, 0.0)
+    // Words in this paragraph.
+    let n: u64 = 0
+    // The last word that shows.
+    let last: Option<u64> = .None
+    for i in 0..words.len() {
+        // A guess until it is measured. A correction may be longer than a line.
+        let w = std.num.min<f32>(p.known.get(p.shown[i]) ?? p.shown[i].len().to_f32() * 6.6, FULL_W)
+        if p.shown[i] == "" { out.push(bloodshot.desk.Spot { x, y, w: 0.0 }); continue }
+        if last is .Some(k) {
+            let ends = p.shown[k].ends_with(".") || p.shown[k].ends_with("?") || p.shown[k].ends_with("!") || p.shown[k].ends_with("。")
+            if words[i].a - words[k].b > SILENCE || ends && n >= LONG {
+                y += LINE_H + PARAGRAPH
+                x = 0.0
+                n = 0
+            } else {
+                x += if reel.joins(p.shown[k], p.shown[i]) { 0.0 } else { SPACE }
+                if x + w > FULL_W { x = 0.0; y += LINE_H }
+            }
+        }
+        out.push(bloodshot.desk.Spot { x, y, w })
+        x += w
+        n += 1
+        last = .Some(i)
+    }
+    p.tall = if out.is_empty() { 0.0 } else { y + LINE_H }
+    if p.leftward() { for i in 0..out.len() { out[i].x = FULL_W - out[i].x - out[i].w } }
+    p.spots = out
+}
+
+/// Whether the language is written from right to left.
+fn Prose.leftward(p: bloodshot.desk.Prose) -> bool {
+    let t = tongue(p.text.language)
+    t == "ar" || t == "fa" || t == "he" || t == "ur"
+}
+
+/// Word `i` as it fits its spot.
+fn Prose.fitting(p: bloodshot.desk.Prose, i: u64) -> str {
+    let word = p.shown[i]
+    let w = p.known.get(word) ?? 0.0
+    if w > FULL_W {
+        let signs = [c for c in word.chars()]
+        let n = (signs.len().to_f32() * (FULL_W - 14.0) / w).to_u64()
+        return "${std.text.join([std.text.from_scalar(c) for c in signs[0..n]], "")}…"
+    }
+    word.clone()
+}
+
+/// The first word on a line that ends below `y`.
+fn Prose.line_at(p: bloodshot.desk.Prose, y: f32) -> u64 {
+    let (lo, hi): (u64, u64) = (0, p.spots.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if p.spots[mid].y + LINE_H <= y { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+/// The word under a point of the text, or with `near` the closest one.
+fn Prose.word_at(p: bloodshot.desk.Prose, x: f32, y: f32, near: bool) -> Option<u64> {
+    let i = p.line_at(std.num.max<f32>(y, 0.0))
+    if i == p.spots.len() { return if near && i > 0 { .Some(i - 1) } else { .None } }
+    let line = p.spots[i].y
+    if !near && y < line { return .None }
+    let best = i
+    let off = std.f32.INFINITY
+    while i < p.spots.len() && p.spots[i].y == line {
+        let s = p.spots[i]
+        let away = std.num.max<f32>(s.x - x, x - s.x - s.w)
+        if s.w > 0.0 && away < off { best = i; off = away }
+        i += 1
+    }
+    if near || off <= SPACE { .Some(best) } else { .None }
+}
+
+/// The word being said at source second `t`, or said last.
+fn Prose.word_when(p: bloodshot.desk.Prose, t: f64) -> Option<u64> {
+    let words = p.text.words
+    let (lo, hi): (u64, u64) = (0, words.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if words[mid].a <= t + 1e-3 { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { .None } else { .Some(lo - 1) }
+}
+
+/// The word under the playhead.
+fn Desk.saying(d: bloodshot.desk.Desk) -> Option<u64> { d.prose.word_when(d.edit.to_src(d.at)) }
+
+fn Prose.most(p: bloodshot.desk.Prose) -> f64 { std.num.max<f64>((p.tall + LINE_H - p.room).to_f64(), 0.0) }
+
+/// Scrolls to a word when it is out of sight.
+priv fn Prose.reveal(mut p: bloodshot.desk.Prose, i: u64) {
+    if i >= p.spots.len() { return }
+    let y = p.spots[i].y.to_f64()
+    if y >= p.goal && y + LINE_H.to_f64() * 2.0 <= p.goal + p.room.to_f64() { return }
+    p.goal = std.num.clamp<f64>(y - p.room.to_f64() * 0.3, 0.0, p.most())
+}
+
+/// One turn of the page: the text follows the voice, and what it hears of the writing down.
+fn Desk.read_along(mut d: bloodshot.desk.Desk, dt: f64) needs { lens.Host } {
+    d.prose.room = d.text_h()
+    if d.prose.follow && d.prose.from is .None && d.typing is .None { if d.saying() is .Some(i) { d.prose.reveal(i) } }
+    if d.prose.pull() != 0.0 {
+        d.prose.goal += d.prose.pull() * dt * 6.0
+        d.prose.stretch()
+    }
+    d.prose.goal = std.num.clamp<f64>(d.prose.goal, 0.0, d.prose.most())
+    if !(d.page is .Words) || d.pick is .Some(_) || d.prose.pull() != 0.0 { d.prose.top = bloodshot.desk.Spring { x: d.prose.goal } }
+    else if d.prose.top.x != d.prose.goal {
+        d.prose.top = d.prose.top.toward(d.prose.goal, dt)
+        if (d.prose.top.x - d.prose.goal).abs() < 0.1 { d.prose.top = bloodshot.desk.Spring { x: d.prose.goal } }
+    }
+    if !d.busy() { if std.mem.replace(mut d.prose.late, .None) is .Some(json) { d.hear(json) } }
+    if !(d.prose.writing is .Fetching(_) || d.prose.writing is .Listening(_)) { return }
+    let h = lens.Heard { phase: lens.IDLE, progress: 0.0 }
+    lens.Host.heard(mut h)
+    match h.phase {
+        lens.FETCHING => d.prose.writing = .Fetching(h.progress)
+        lens.LISTENING => d.prose.writing = .Listening(h.progress)
+        lens.DONE => { d.prose.writing = .Idle; d.wishes.push(.Words) }
+        lens.FAILED => d.prose.writing = .Failed(reason())
+        _ => {}
+    }
+}
+
+/// How far a hand that selects is past the edge, which pulls the text along.
+fn Prose.pull(p: bloodshot.desk.Prose) -> f64 {
+    if p.from is .None { 0.0 } else if p.hand_y < 0.0 { p.hand_y.to_f64() } else { std.num.max<f64>((p.hand_y - p.room).to_f64(), 0.0) }
+}
+
+/// Selects from the word the press began on to the one under the hand.
+priv fn Prose.stretch(mut p: bloodshot.desk.Prose) {
+    let .Some(i) = p.from else { return }
+    let .Some(k) = p.word_at(p.hand_x, std.num.clamp<f32>(p.hand_y, 0.0, p.room) + p.goal.to_f32(), true) else { return }
+    if k != i { p.wide = true }
+    if p.wide { p.pick = .Some((std.num.min<u64>(i, k), std.num.max<u64>(i, k))) }
+}
+
+/// Words are selected and in sight, so Backspace is about them.
+fn Desk.reading(d: bloodshot.desk.Desk) -> bool { d.page is .Words && d.pick is .None && d.prose.pick is .Some(_) }
+
+fn Prose.picked(p: bloodshot.desk.Prose, i: u64) -> bool { p.pick is .Some((a, b)) && i >= a && i <= b }
+
+/// Whether any selected word is still in the video, or with `gone` whether any is not.
+fn Prose.has_some(p: bloodshot.desk.Prose, gone: bool) -> bool {
+    let .Some((a, b)) = p.pick else { return false }
+    for i in a..=b { if p.left[i] != gone { return true } }
+    false
+}
+
+fn Desk.prosing(mut d: bloodshot.desk.Desk, move m: bloodshot.desk.ProseMsg) needs { lens.Host } {
+    match move m {
+        .Write => {
+            d.prose.choosing = false
+            d.prose.writing = .Listening(0.0)
+            d.prose.again = false
+            lens.Host.hear(d.dir, d.prose.language)
+        }
+        .Stop => { lens.Host.hear_stop(); d.prose.writing = .Idle }
+        .Languages(on) => d.prose.choosing = on
+        .Language(code) => {
+            d.prose.language = code.clone()
+            d.prose.choosing = false
+            d.wishes.push(.Language(move code))
+            // With a text on show, another language can only mean to write it anew.
+            if d.prose.has() { d.prosing(.Write) }
+        }
+        .Read(json) => if d.busy() { d.prose.late = .Some(move json) } else { d.hear(json) }
+        .Captions(on) => d.caption(on)
+        .Letters(l) => d.wear_letters(l)
+        .Lit(rgb) => d.letter(reel.Lettering { lit: rgb, ..d.edit.lettering })
+        .Correct(_) => if d.prose.pick is .Some((i, _)) { d.type_over(.Said(i)) }
+        .Hand { touch, x, y, far } => d.hand_text(touch, x, y, far)
+        .Wheel(dy) => {
+            d.prose.follow = false
+            d.prose.goal = std.num.clamp<f64>(d.prose.top.x + dy.to_f64(), 0.0, d.prose.most())
+            d.prose.top = bloodshot.desk.Spring { x: d.prose.goal }
+        }
+        .Cut => if d.prose.pick is .Some((a, b)) { d.snip(a, b, true) }
+        .Back => if d.prose.pick is .Some((a, b)) { d.snip(a, b, false) }
+        .Ums => {
+            let (before, n) = (d.edit.duration(), 0u64)
+            d.begin()
+            for i in d.prose.ums { if reel.cut_words(mut d.edit, d.take, d.prose.text.words, i, i) { n += 1 } }
+            if n == 0 { d.keep(); d.say("The words beside them are too close to cut these.", .None); return }
+            d.slide_from(d.old.clone())
+            d.prose.pick = .None
+            d.keep()
+            d.say("Took out ${if n == 1 { "1 “um”" } else { "$n “ums”" }}. ${shorter(before - d.edit.duration())}", .Undo)
+        }
+        .Srt => { d.asked = .Some(.Srt); d.wishes.push(.SaveAs("${d.file}.srt")) }
+        .Wrote(ok) => if std.mem.replace(mut d.subtitling, false) { d.say(if ok { "The captions are saved." } else { "The captions can't be saved there." }, .None) }
+            else if !ok { d.say("The words can't be saved. The disk may be full.", .None) }
+    }
+}
+
+/// Takes over the words that this recording has, from `words.json`.
+pub fn Desk.learn(mut d: bloodshot.desk.Desk, json: str) {
+    let text = try { reel.Transcript.decode(json)? } catch { reel.Unreadable {} => return }
+    d.prose.told.retain { t => t.text.language != text.language }
+    d.prose.told.push(bloodshot.desk.Told { text: text.clone(), json: json.clone() })
+    // The disk may have refused the ones that the corrections are about.
+    if d.edit.language != "" && tongue(d.edit.language) != tongue(text.language) { d.edit.fixes = [] }
+    d.edit.language = text.language.clone()
+    d.read(move text)
+}
+
+/// Takes over words that somebody else wrote down once more, in the language of the edit.
+fn Desk.relearn(mut d: bloodshot.desk.Desk, json: str) needs { lens.Host } {
+    d.learn(json)
+    d.set_words()
+    // A finished export has the old ones in its captions.
+    d.ship.made = .None
+    d.say("What is said was written down once more.", .None)
+}
+
+/// `en` of `en-GB`, which spells some words in another way and says the same ones.
+priv fn tongue(language: str) -> str { std.text.split(language, "-")[0].clone() }
+
+/// Takes over words that were just written down, in one step with what they do to the video. Corrections are
+/// about words of one language, and go with them.
+priv fn Desk.hear(mut d: bloodshot.desk.Desk, json: str) {
+    let text = try { reel.Transcript.decode(json)? } catch { reel.Unreadable {} => reel.Transcript {} }
+    if text.words.is_empty() {
+        // The file with the ones there are has been written over.
+        d.keep_words()
+        d.prose.writing = .Failed("Nobody seems to speak in this recording. If somebody does, check the language.")
+        return
+    }
+    // What undo has to come back to, in an edit that never said so.
+    if d.prose.has() { d.edit.language = d.prose.text.language.clone() }
+    d.begin()
+    // Nobody has seen captions in it yet.
+    if !d.prose.has() && d.edit.lettering == (reel.Lettering {}) { d.edit.lettering = reel.LETTERING }
+    let other = tongue(text.language) != tongue(d.edit.language)
+    let lost = other && !d.edit.fixes.is_empty()
+    if other { d.edit.fixes = [] }
+    d.edit.language = text.language.clone()
+    let again = std.mem.replace(mut d.prose.again, false)
+    if !again { d.edit.captions = true }
+    d.prose.told.retain { t => t.text.language != text.language }
+    d.prose.told.push(bloodshot.desk.Told { text: text.clone(), json: json.clone() })
+    d.read(move text)
+    d.keep()
+    // A finished export has the old ones in its captions.
+    d.ship.made = .None
+    if !again { d.look_at(reel.captions(d.take, d.edit, d.prose.text.words)) }
+    if lost { d.say("Your corrections went with the old words.", .Undo) }
+}
+
+/// Puts back the words that the edit is about, after undo or redo.
+fn Desk.reword(mut d: bloodshot.desk.Desk) {
+    if d.edit.language == d.prose.text.language { return }
+    for t in d.prose.told {
+        if t.text.language != d.edit.language { continue }
+        let text = t.text.clone()
+        d.read(move text)
+        d.keep_words()
+        return
+    }
+}
+
+/// Writes `words.json` as the words on show have it.
+priv fn Desk.keep_words(mut d: bloodshot.desk.Desk) {
+    for t in d.prose.told { if t.text.language == d.prose.text.language { d.wishes.push(.Write { path: "${d.dir}/words.json", text: t.json.clone() }); return } }
+}
+
+priv fn Desk.read(mut d: bloodshot.desk.Desk, move text: reel.Transcript) {
+    d.prose.pick = .None
+    d.prose.over = .None
+    d.say_as(move text)
+}
+
+/// Takes `text` for what is said in the edit.
+fn Desk.say_as(mut d: bloodshot.desk.Desk, move text: reel.Transcript) {
+    d.prose.text = move text
+    d.prose.recount(d.edit)
+    d.prose.respell(d.edit)
+    d.unlabelled = true
+}
+
+/// Shows or hides the captions, and goes to one, or nobody would see what changed.
+priv fn Desk.caption(mut d: bloodshot.desk.Desk, on: bool) {
+    d.begin()
+    d.edit.captions = on
+    d.keep()
+    if on { d.look_at(reel.captions(d.take, d.edit, d.prose.text.words)) }
+}
+
+/// Cuts words out of the video, or brings them back.
+priv fn Desk.snip(mut d: bloodshot.desk.Desk, a: u64, b: u64, out: bool) {
+    d.begin()
+    let changed = if out { reel.cut_words(mut d.edit, d.take, d.prose.text.words, a, b) } else { reel.keep_words(mut d.edit, d.take, d.prose.text.words, a, b) }
+    d.slide_from(d.old.clone())
+    d.keep()
+    if changed {
+        d.prose.pick = .None
+    } else if out {
+        let others = d.prose.left.clone()
+        for k in a..=b { others[k] = false }
+        d.say(if others.contains(true) { "The words beside them are too close to cut these." } else { ALL_GONE.clone() }, .None)
+    }
+}
+
+priv fn Desk.hand_text(mut d: bloodshot.desk.Desk, touch: bloodshot.desk.Touch, x: f32, y: f32, far: bool) {
+    let down = y + d.prose.top.x.to_f32()
+    d.prose.hand_x = x
+    d.prose.hand_y = y
+    match touch {
+        .Down => {
+            d.pick = .None
+            let .Some(i) = d.prose.word_at(x, down, false) else { d.prose.pick = .None; return }
+            d.prose.follow = true
+            d.prose.touched = true
+            if far && d.prose.pick is .Some((a, b)) {
+                d.prose.from = .Some(if i < a { b } else { a })
+                d.prose.pick = .Some((std.num.min<u64>(a, i), std.num.max<u64>(b, i)))
+                return
+            }
+            d.prose.from = .Some(i)
+            d.prose.wide = false
+            d.prose.pick = .Some(d.prose.alike(i))
+            // A hair inside the word, or rounding shows the one before it.
+            d.seek(d.edit.to_out(d.prose.text.words[i].a + 0.002))
+            d.reveal()
+        }
+        .Move => if d.prose.from is .Some(_) { d.prose.stretch() } else { d.prose.over = d.prose.word_at(x, down, false) }
+        .Up | .Cancel => d.prose.from = .None
+        .Leave => d.prose.over = .None
+    }
+}
+
+/// A word that is in the video alone, and one that was cut with all that were cut around it.
+priv fn Prose.alike(p: bloodshot.desk.Prose, i: u64) -> (u64, u64) {
+    let (a, b) = (i, i)
+    if p.left[i] { return (a, b) }
+    while a > 0 && !p.left[a - 1] { a -= 1 }
+    while b + 1 < p.left.len() && !p.left[b + 1] { b += 1 }
+    (a, b)
+}

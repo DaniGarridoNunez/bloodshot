@@ -1,0 +1,292 @@
+/// Writing words on the picture itself, at their place and in the look they will have. The host draws the words.
+/// Only the caret and the selection are drawn here, where the host says that a caret can stand.
+namespace bloodshot.desk
+
+/// The words being written.
+struct Pen {
+    /// Which callout they are.
+    i: u64
+    page: bloodshot.kit.Page
+    carets: Vec<lens.Caret>
+    /// Where they were put. Near an edge of the picture they make room for themselves as they grow, and come back.
+    x: f32
+    y: f32
+    /// Where Up and Down are heading, in ems from the middle.
+    aim: Option<f32> = .None
+    /// A press goes on, and selects.
+    sweeping: bool = false
+    /// The pointer is over the words.
+    over: bool = false
+    /// When the hands last did something.
+    touched: f64
+}
+
+pub enum PenMsg {
+    /// Points of the stage.
+    Press { x: f32, y: f32, clicks: u32, pick: bool }
+    Move { x: f32, y: f32 }
+    Lift
+    Leave
+    Write(str)
+    /// What an input method has so far.
+    Compose(str)
+    Stroke(bloodshot.kit.Stroke)
+    /// Puts the selection on the clipboard, and with `true` takes it away here.
+    Copy(bool)
+    Paste
+    Done
+}
+
+/// Bytes that one text can have. It is a remark, not a page.
+priv const MOST: u64 = 1000
+
+/// Starts to write the words of callout `i`.
+fn Desk.take_pen(mut d: bloodshot.desk.Desk, i: u64) needs { lens.Host } {
+    let .Text(p) = d.edit.callouts[i].says.clone() else { return }
+    d.begin()
+    d.pick = .Some(bloodshot.desk.Pick { lane: .Callouts, i })
+    d.pen = .Some(bloodshot.desk.Pen { i, page: bloodshot.kit.Page.new(p.words, 1.0, 1e9), carets: [], x: p.x, y: p.y, touched: d.now })
+    d.rewrite()
+}
+
+/// Somebody who waits to write presses at `x, y` of the stage, where a press would take `held`.
+fn Desk.write_at(mut d: bloodshot.desk.Desk, held: bloodshot.desk.Held, x: f32, y: f32) needs { lens.Host } {
+    d.marking = .None
+    // On words that are there it means those.
+    if held is .Callout { i, .. } && d.is_text(i) { d.take_pen(i); return }
+    d.begin()
+    let i = d.put_words(x, y)
+    d.take_pen(i)
+}
+
+/// Writes the words anew that lie at `at` of the stage, with the one word selected that is there, or all of the
+/// words that are selected on the timeline. Anything else at `at` hears a press.
+fn Desk.write_again(mut d: bloodshot.desk.Desk, at: Option<(f32, f32)>) needs { lens.Host } {
+    if at is .Some((x, y)) {
+        if d.marking is .None && d.reach(x, y) is .Callout { i, .. } && d.is_text(i) {
+            d.take_pen(i)
+            let r = d.picture()
+            d.writing(.Press { x: x * r.w, y: y * r.h, clicks: 2, pick: false })
+        } else { d.touch(.Down, x, y) }
+    } else if d.pick is .Some(p) && p.lane is .Callouts && d.is_text(p.i) {
+        d.glance(p)
+        d.take_pen(p.i)
+        d.writing(.Stroke(.Everything))
+    }
+}
+
+/// Whether somebody who writes on the picture and does `m` is done with it.
+fn Msg.leaves(m: bloodshot.desk.Msg) -> bool {
+    m.stays() && !(m is .Pen(_) | .Rewrite(_) | .Caret(_) | .Choose(.Ink(_) | .Plate(_)) | .Ship(.Copied(_)) | .Prose(.Read(_) | .Wrote(_)))
+}
+
+/// The keys go to the words that are being written.
+fn Desk.go_on_writing(d: bloodshot.desk.Desk, mut c: ui.Cmds<bloodshot.desk.Msg>) { if d.pen is .Some(_) { c.after(std.time.millis(1), .Caret(pen_id())) } }
+
+/// Ends writing. Words that are none leave nothing behind.
+fn Desk.put_down(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    let .Some(p) = std.mem.replace(mut d.pen, .None) else { return }
+    let words = std.text.trim(p.page.words()).clone()
+    if words == "" {
+        d.edit.remove_callout(p.i)
+        d.pick = .None
+    } else if d.edit.callouts[p.i].says is .Text(t) { d.edit.callouts[p.i].says = .Text(reel.Phrase { words: move words, ..t.clone() }) }
+    d.set_words()
+    d.keep()
+}
+
+/// The page has changed: puts its words on the picture and asks where the caret can stand now.
+priv fn Desk.rewrite(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    let .Some(p) = std.mem.replace(mut d.pen, .None) else { return }
+    if d.edit.callouts[p.i].says is .Text(t) {
+        let text = p.page.text.clone()
+        p.carets = [lens.Caret { at: 0, row: 0, x: 0.0 } for _ in 0..text.len + 1]
+        let n = lens.Host.letters(text, d.wide(t.size), mut p.carets).carets
+        p.carets.truncate(n.to_u64())
+        p.page.lines = rows_of(text, p.carets)
+        d.edit.callouts[p.i].says = .Text(reel.Phrase { words: move text, x: p.x, y: p.y, ..t.clone() })
+    }
+    d.set_words()
+    d.seat_words(p.i)
+    d.pen = .Some(move p)
+}
+
+/// The lines as the host has set them.
+priv fn rows_of(text: str, carets: Vec<lens.Caret>) -> Vec<bloodshot.kit.Line> {
+    let out: Vec<bloodshot.kit.Line> = []
+    for c in carets {
+        let at = c.at.to_u64()
+        if c.row.to_u64() < out.len() { out[c.row.to_u64()].to = at; out[c.row.to_u64()].letters += 1; continue }
+        // A line that broke by itself goes on to where the next one starts.
+        if out.len() > 0 && text.byte(at - 1) != 10 { let k = out.len() - 1; out[k].to = at }
+        out.push(bloodshot.kit.Line { from: at, to: at, letters: 0 })
+    }
+    out
+}
+
+fn Pen.here(p: bloodshot.desk.Pen) -> lens.Caret {
+    for c in p.carets { if c.at.to_u64() >= p.page.caret { return c } }
+    p.carets[p.carets.len() - 1]
+}
+
+/// The place for a caret on `row` nearest to `x`.
+priv fn Pen.nearest(p: bloodshot.desk.Pen, row: u32, x: f32) -> u64 {
+    let (best, at): (f32, u64) = (1e9, 0)
+    for c in p.carets { if c.row == row && (c.x - x).abs() < best { best = (c.x - x).abs(); at = c.at.to_u64() } }
+    at
+}
+
+/// Whether the line of the caret runs from right to left.
+priv fn Pen.leftward(p: bloodshot.desk.Pen) -> bool {
+    let row = p.here().row
+    let (first, last): (Option<f32>, f32) = (.None, 0.0)
+    for c in p.carets { if c.row == row { if first is .None { first = .Some(c.x) }; last = c.x } }
+    (first ?? last) > last
+}
+
+/// Whether a point of the stage lies on the words, or almost.
+priv fn Desk.on_words(d: bloodshot.desk.Desk, p: bloodshot.desk.Pen, x: f32, y: f32) -> bool {
+    let b = d.seen_at(p.i)
+    x > b.x - 6.0 && x < b.x + b.w + 6.0 && y > b.y - 6.0 && y < b.y + b.h + 6.0
+}
+
+/// The place in the words for a point of the stage.
+priv fn Desk.letter_at(d: bloodshot.desk.Desk, p: bloodshot.desk.Pen, x: f32, y: f32) -> u64 {
+    let (b, em) = (d.seen_at(p.i), d.em(p.i))
+    let rows = p.carets[p.carets.len() - 1].row
+    let row = ((y - b.y) / em - PLATE_Y) / d.set[p.i].block.step
+    p.nearest(std.num.min<u32>(std.num.max<f32>(row, 0.0).to_u32(), rows), (x - b.x - b.w / 2.0) / em)
+}
+
+fn Desk.writing(mut d: bloodshot.desk.Desk, m: bloodshot.desk.PenMsg) needs { lens.Host } {
+    let .Some(p) = std.mem.replace(mut d.pen, .None) else { return }
+    p.touched = d.now
+    let was = p.page.text.clone()
+    let aim = std.mem.replace(mut p.aim, .None)
+    let done = false
+    match m {
+        .Press { x, y, clicks, pick } => {
+            if !d.on_words(p, x, y) { done = true }
+            else {
+                let at = d.letter_at(p, x, y)
+                if clicks > 2 { p.page.stroke(.Everything) } else if clicks == 2 { p.page.grab(at, false) } else { p.page.place(at, pick); p.sweeping = true }
+            }
+        }
+        .Move { x, y } => if p.sweeping { let at = d.letter_at(p, x, y); p.page.place(at, true) } else { p.over = d.on_words(p, x, y) }
+        .Lift => p.sweeping = false
+        .Leave => p.over = false
+        .Write(said) => { let said = bloodshot.kit.plain(said); if p.page.text.len + said.len <= MOST { p.page.write(said) } }
+        .Compose(said) => p.page.compose(said)
+        .Stroke(.Rows { by, pick }) => {
+            let c = p.here()
+            let (x, row) = (aim ?? c.x, c.row.to_i64() + by.to_i64())
+            let last = p.carets[p.carets.len() - 1].row.to_i64()
+            p.page.place(if row < 0 { 0 } else if row > last { p.page.text.len } else { p.nearest(row.to_u32(), x) }, pick)
+            p.aim = .Some(x)
+        }
+        // The arrow keys go where they point.
+        .Stroke(.Back { by, pick }) if by is .Letter | .Word && p.leftward() => p.page.stroke(.Fore { by, pick })
+        .Stroke(.Fore { by, pick }) if by is .Letter | .Word && p.leftward() => p.page.stroke(.Back { by, pick })
+        .Stroke(s) => p.page.stroke(s)
+        .Copy(cut) => {
+            let (a, b) = p.page.picked()
+            if a < b { d.wishes.push(.CopyText(p.page.text[a..b].clone())); if cut { p.page.write("") } }
+        }
+        .Paste => d.wishes.push(.Paste)
+        .Done => done = true
+    }
+    let changed = p.page.text != was
+    d.pen = .Some(move p)
+    if changed { d.rewrite() }
+    if done { d.put_down() }
+}
+
+/// Where the caret stands in the window, for an input method to show its choices there.
+pub fn Desk.caret(d: bloodshot.desk.Desk) -> Option<ui.Rect> {
+    let .Some(p) = d.pen else { return .None }
+    let (r, c) = (d.picture(), d.caret_at(p))
+    .Some(ui.Rect.new(r.x + c.x, r.y + c.y, c.w, c.h))
+}
+
+/// The same in points of the stage.
+priv fn Desk.caret_at(d: bloodshot.desk.Desk, p: bloodshot.desk.Pen) -> ui.Rect {
+    let (b, em, step, c) = (d.seen_at(p.i), d.em(p.i), d.set[p.i].block.step, p.here())
+    let w = std.num.max<f32>(em * 0.055, 2.0)
+    ui.Rect.new(b.x + b.w / 2.0 + c.x * em - w / 2.0, b.y + (PLATE_Y + c.row.to_f32() * step + (step - 1.05) / 2.0) * em, w, 1.05 * em)
+}
+
+/// What a key means while writing. None for one that means nothing.
+fn pressed(key: ui.KeyIn, m: ui.Mods) -> Option<bloodshot.desk.PenMsg> {
+    if bloodshot.kit.stroke_of(key, m) is .Some(s) { return .Some(.Stroke(s)) }
+    match key {
+        .Enter => .Some(if m.shift || m.opt { .Write("\n") } else { .Done })
+        .Escape | .Tab => .Some(.Done)
+        // The host tells of it as a key and not as text.
+        .Space => .Some(.Write(" "))
+        .Char { ch } => if !m.cmd { .None } else { match ch { 'c' => .Some(.Copy(false)), 'x' => .Some(.Copy(true)), 'v' => .Some(.Paste), _ => .None } }
+        _ => .None
+    }
+}
+
+/// What `draw_pen` draws gets the keys. The first "desk" is the window, see bloodshot/main.blood.
+fn pen_id() -> ui.Id { ui.key("desk").child("desk").child("pen").child("page") }
+
+fn draw_pen(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let .Some(p) = d.pen else { return }
+    let (r, room) = (d.picture(), d.room().stage)
+    let (seen, em, set) = (d.seen_at(p.i), d.em(p.i), d.set[p.i].block)
+    // All around the picture belongs to it, for a press there to end the writing.
+    let (dx, dy) = (r.x - room.x, r.y - room.y)
+    let b = ui.Rect.new(seen.x + dx, seen.y + dy, seen.w, seen.h)
+    let c = d.edit.callouts[p.i]
+    let plate = if c.says is .Text(t) { t.plate } else { false }
+    let ink = if plate { on_ink(c.rgb) } else { c.rgb }
+    v.stack("pen", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: room.x, top: room.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.stack("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h } }) { mut v =>
+            v.describe(0u8, "Words on the picture")
+            // The host draws no plate for no words.
+            if p.page.text == "" && plate { bloodshot.kit.mark(mut v, "plate", 0, b, bloodshot.kit.rgb(c.rgb), 0.34 * em) }
+            let (from, to) = p.page.picked()
+            if from < to {
+                for row in 0..p.carets[p.carets.len() - 1].row + 1 {
+                    let (lo, hi): (f32, f32) = (1e9, -1e9)
+                    for k in p.carets { if k.row == row && k.at.to_u64() >= from && k.at.to_u64() <= to { lo = std.num.min<f32>(lo, k.x); hi = std.num.max<f32>(hi, k.x) } }
+                    // The end of a line that broke by itself has no place for a caret of its own.
+                    if row.to_u64() + 1 < p.page.lines.len() && to >= p.page.lines[row.to_u64() + 1].from { hi = std.num.max<f32>(hi + 0.25, lo + 0.25) }
+                    if hi <= lo { continue }
+                    bloodshot.kit.mark(mut v, "pick", row.to_u64(), ui.Rect.new(b.x + b.w / 2.0 + lo * em, b.y + (PLATE_Y + row.to_f32() * set.step) * em, (hi - lo) * em, set.step * em), ui.Color.from_rgb(ink, 0.28), 0.12 * em)
+                }
+            }
+            let c = d.caret_at(p)
+            let at = ui.Rect.new(c.x + dx, c.y + dy, c.w, c.h)
+            if p.page.raw > 0 {
+                let x0 = b.x + b.w / 2.0
+                for k in p.carets { if k.at.to_u64() + p.page.raw == p.page.caret && k.row == p.here().row {
+                    bloodshot.kit.mark(mut v, "raw", 0, ui.Rect.new(std.num.min<f32>(x0 + k.x * em, at.x), at.y + at.h, (at.x - x0 - k.x * em).abs(), 2.0), bloodshot.kit.rgb(ink), 1.0)
+                } }
+            }
+            // Steady while the hands are busy.
+            if from == to && ((d.now - p.touched) * 2.0).to_u64() % 2 == 0 { bloodshot.kit.mark(mut v, "caret", 0, at, bloodshot.kit.rgb(ink), at.w / 2.0) }
+        }
+        let mine = p.sweeping
+        v.on_input { move e =>
+            let m: Option<bloodshot.desk.PenMsg> = match e.kind {
+                .Down { button: .Left, clicks } => .Some(.Press { x: e.x - dx, y: e.y - dy, clicks, pick: e.mods.shift })
+                .Move => .Some(.Move { x: e.x - dx, y: e.y - dy })
+                .Up { .. } | .Cancel if mine => .Some(.Lift)
+                .Leave => .Some(.Leave)
+                .Key { key, .. } => pressed(key, e.mods)
+                .Text { text } => .Some(.Write(text.clone()))
+                .Composing { text, .. } => .Some(.Compose(text.clone()))
+                _ => .None
+            }
+            if m is .Some(m) { .Send(.Pen(move m)) } else { .Pass }
+        }
+    }
+}
+
+/// What the host writes in on a plate of this colour. `against` in lens/mac/callout.m.
+priv fn on_ink(rgb: u32) -> u32 {
+    let light = 0.2126 * (rgb >> 16 & 255).to_f32() + 0.7152 * (rgb >> 8 & 255).to_f32() + 0.0722 * (rgb & 255).to_f32()
+    if light > 160.0 { 0x141417 } else { 0xFFFFFF }
+}

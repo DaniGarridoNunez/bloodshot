@@ -5,7 +5,7 @@
 import base64, fcntl, glob, json, os, queue, subprocess, sys, threading, time
 
 part, app, home = sys.argv[1:]
-dir = f"{home}/Movies/Vial/Clock.vial"
+dir = f"{home}/Movies/Bloodshot/Clock.bloodshot"
 bad = 0
 def check(ok, what):
     global bad
@@ -78,11 +78,11 @@ def until(done, seconds=5):
 
 def alone():
     words = f"{home}/said.json"
-    said = [("This", 0.2, 0.6), ("um", 0.9, 1.2), ("is", 1.5, 1.8), ("Vial.", 2.0, 2.4), ("Two", 5.0, 5.3), ("words.", 5.4, 5.7)]
+    said = [("This", 0.2, 0.6), ("um", 0.9, 1.2), ("is", 1.5, 1.8), ("Bloodshot.", 2.0, 2.4), ("Two", 5.0, 5.3), ("words.", 5.4, 5.7)]
     json.dump({"language": "en-US", "words": [{"text": t, "a": a, "b": b} for t, a, b in said]}, open(words, "w"))
-    a = Agent(VIAL_WORDS=words)
+    a = Agent(BLOODSHOT_WORDS=words)
     tools = [t["name"] for t in a.ask("tools/list")["result"]["tools"]]
-    check(a.about["serverInfo"]["name"] == "vial" and tools == "recordings look frame transcribe cut zoom hide annotate crop speed style undo export".split(), f"tools: {' '.join(tools)}")
+    check(a.about["serverInfo"]["name"] == "bloodshot" and tools == "recordings look frame transcribe cut zoom hide annotate crop speed style undo export".split(), f"tools: {' '.join(tools)}")
     check(a.call("recordings") == "Clock, 2025-12-23 " + time.strftime("%H:%M", time.localtime(1766448000)) + ", 8 s", "the list has name, date and length")
 
     a.call("style", backdrop="#000000", padding=0, corners=0, shadow=0, pointer=False)
@@ -130,9 +130,9 @@ def alone():
     check(said[0].replace("budget", "zeppelin") == said[1] and len(edit()["covers"]) == 1, f"under a cover it is as if it were not there: {said[0]}")
     a.call("undo")
 
-    check("This um is Vial." in a.call("transcribe"), "what is said is written down")
+    check("This um is Bloodshot." in a.call("transcribe"), "what is said is written down")
     told = a.call("cut", every="um"), a.call("look")
-    check(told[0].startswith("Took out 1 “um”.") and "0.2–0.6 This\n" in told[1] and "1.5–2.4 is Vial.\n" in told[1], "the um is cut")
+    check(told[0].startswith("Took out 1 “um”.") and "0.2–0.6 This\n" in told[1] and "1.5–2.4 is Bloodshot.\n" in told[1], "the um is cut")
     before = edit()["clips"]
     check(a.call("cut", every="pause").startswith("Cut 1 pause") and edit()["clips"] != before, "so is the pause")
     check(a.call("undo").startswith("Took back: cut 1 pause") and edit()["clips"] == before, "and undo brings the pause back")
@@ -176,7 +176,7 @@ def alone():
     b = Agent()
     both = [(x, x.begin("tools/call", name="export", arguments={"size": 720, "fps": 30})) for x in (a, b)]
     told = [x.answer(id)["result"]["content"][0]["text"] for x, id in both]
-    files = sorted(glob.glob(f"{home}/Movies/Vial/Exports/*"))
+    files = sorted(glob.glob(f"{home}/Movies/Bloodshot/Exports/*"))
     check(b.end() == 0 and [os.path.basename(f) for f in files] == ["Clock (2).mp4", "Clock.mp4"] and all(any(t.startswith(f"Exported to {f}: ") for t in told) for f in files), f"two exports at the same time: {told}")
     check(len(clock(files[0])) == len(clock(files[1])) == len(read), "are two whole files")
 
@@ -198,12 +198,12 @@ def along():
     open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 407 1300 407 1\n8.0 drag Desk 1300 407 1200 407 0.5\n10.5 quit\n")
     start = time.time()
     with open(f"{home}/err.txt", "w") as err:
-        vial = subprocess.Popen([app], stderr=err, env={**os.environ, "HOME": home, "VIAL_FAKE": "1", "VIAL_DRIVE": f"{home}/drive"})
+        bloodshot = subprocess.Popen([app], stderr=err, env={**os.environ, "HOME": home, "BLOODSHOT_FAKE": "1", "BLOODSHOT_DRIVE": f"{home}/drive"})
     def at(t): time.sleep(max(0, start + t - time.time()))
     def said(): return not json.load(open(f"{dir}/agent.json"))["news"]
     try:
         at(3)
-        icons = [subprocess.run(["lsappinfo", "find", f"pid={p.pid}"], capture_output=True, text=True).stdout.strip() for p in (vial, a.p)]
+        icons = [subprocess.run(["lsappinfo", "find", f"pid={p.pid}"], capture_output=True, text=True).stdout.strip() for p in (bloodshot, a.p)]
         check(icons[0] != "" and icons[1] == "", "the server is no app to the Mac, which has no icon for it")
         a.call("cut", **{"from": 2, "to": 3})
         took = until(said)
@@ -223,7 +223,7 @@ def along():
         check(a.call("look").startswith("The person has changed this recording since your last call."), "and the agent hears that the person did something")
 
         # An agent that was stopped in the middle of a change keeps the lock.
-        stuck = open(f"{home}/Library/Application Support/Vial/recordings.lock", "r+")
+        stuck = open(f"{home}/Library/Application Support/Bloodshot/recordings.lock", "r+")
         fcntl.flock(stuck, fcntl.LOCK_EX)
         old = open(f"{dir}/edit.json").read()
         at(9)
@@ -236,8 +236,8 @@ def along():
         fcntl.flock(stuck, fcntl.LOCK_UN)
         until(lambda: not glob.glob(f"{dir}/waiting-*"))
         check(not glob.glob(f"{dir}/waiting-*") and edit()["look"]["pad"] == now, f"it is still there after the agent wrote its older edit, padding {now:.3f}")
-        check(vial.wait(6) == 0 and open(f"{home}/err.txt").read() == "", "the app ends as always")
-    finally: vial.kill()
+        check(bloodshot.wait(6) == 0 and open(f"{home}/err.txt").read() == "", "the app ends as always")
+    finally: bloodshot.kill()
     a.end()
 
 globals()[part]()

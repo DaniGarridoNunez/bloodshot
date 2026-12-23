@@ -37,7 +37,7 @@ enum { PEAKS = 50 };
         NSError *error;
         self->sound = [[Sound alloc] initWithChannels:1];
         self->writer = [AVAssetWriter assetWriterWithURL:file fileType:AVFileTypeAppleM4A error:&error];
-        self->writer.movieFragmentInterval = CMTimeMake(1, 1); // what is on disk plays even if Vial dies
+        self->writer.movieFragmentInterval = CMTimeMake(1, 1); // what is on disk plays even if Bloodshot dies
         [self->writer addInput:self->sound.input];
         // It refuses a file that is there already. That is somebody's voice.
         if (![self->writer startWriting]) return [self fail:(self->writer.error ?: error).localizedDescription];

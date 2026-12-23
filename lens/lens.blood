@@ -1,4 +1,4 @@
-/// `lens` is everything Vial asks of the Mac: capture, camera, compositing, playback, export.
+/// `lens` is everything Bloodshot asks of the Mac: capture, camera, compositing, playback, export.
 ///
 /// Every call is made on the main thread and returns at once. Slow work runs on the host's own
 /// queues and is polled: a call that fills an `out` never waits. Text comes back as UTF-8 bytes in an `out`.
@@ -424,7 +424,7 @@ pub const PICK_ICON: u32 = 1u32
 pub const PICK_NEW: u32 = 2u32
 pub const PICK_OPEN: u32 = 3u32
 pub const PICK_QUIT: u32 = 4u32
-/// Vial was clicked in the Dock, or opened a second time.
+/// Bloodshot was clicked in the Dock, or opened a second time.
 pub const PICK_FRONT: u32 = 5u32
 /// The Finder asks to open what `tray_file` names.
 pub const PICK_FILE: u32 = 6u32
@@ -473,7 +473,7 @@ pub service Host {
 
     /// Records into the folder `dir`, which exists and is empty: `screen.mov`, `camera.mov`,
     /// `cursor-<n>.png`, `cursors.txt` and `events.part`, the rows of `rec_events` so far. What is
-    /// there can be used even if Vial dies. A phone has no pointer, so there are no files for it and no
+    /// there can be used even if Bloodshot dies. A phone has no pointer, so there are no files for it and no
     /// event but marks. It keeps the size of its first picture when it is turned.
     fn rec_start(c: lens.Capture, dir: str)
     fn rec_pause(on: bool)

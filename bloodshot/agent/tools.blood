@@ -1,0 +1,206 @@
+/// The tools: what an agent may ask for, how each is described to it, and what each does.
+namespace bloodshot.agent
+
+enum Kind { Number, Text, Flag, OneOf(Vec<str>) }
+
+struct Param {
+    name: str
+    kind: Kind
+    about: str
+    must: bool = false
+}
+
+struct Tool {
+    name: str
+    about: str
+    params: Vec<Param>
+    /// It changes nothing.
+    reads: bool = false
+}
+
+priv const WHICH: str = "The name of the recording, from recordings. The newest one when left out."
+priv const SEEN: str = "The second at which you called frame for the picture that you measured in."
+
+priv fn number(name: str, about: str, must: bool = false) -> Param { Param { name: name.clone(), kind: .Number, about: about.clone(), must } }
+priv fn text(name: str, about: str, must: bool = false) -> Param { Param { name: name.clone(), kind: .Text, about: about.clone(), must } }
+priv fn flag(name: str, about: str) -> Param { Param { name: name.clone(), kind: .Flag, about: about.clone() } }
+priv fn one_of(name: str, all: Vec<str>, about: str) -> Param { Param { name: name.clone(), kind: .OneOf(all.clone()), about: about.clone() } }
+
+/// In the order of the work.
+fn tools() -> Vec<Tool> {
+    let which = text("recording", WHICH)
+    [
+        Tool { name: "recordings", reads: true, about: "Lists the recordings on this Mac: name, date and length, newest first.", params: [] }
+        Tool { name: "look", reads: true, about: "Tells all about one recording: its length, which seconds the video keeps, zooms, camera scenes, hidden parts, words and arrows, the crop, the look, clicks, and what is said when. Call it before you edit.", params: [which.clone()] }
+        Tool { name: "frame", reads: true, about: "Shows one moment of the finished video as a picture, exactly as an export would have it. Use it to find where something is, and to check what you changed.", params: [
+            which.clone()
+            number("at", "The second of the recording to show. Give this or video_at.")
+            number("video_at", "The second of the finished video to show, for when the person names a time that they saw there.")
+            number("width", "Pixels on the longer side, 320 to 2560. 1280 when left out. More to read small text.")
+        ] }
+        Tool { name: "transcribe", about: "Writes down what is said in the recording, on this Mac. Needed once before you cut words or ums or show captions. look tells whether it is done already. Takes a few seconds for each minute.", params: [
+            which.clone()
+            text("language", "What is spoken, as en-US or es-ES. The language of this Mac when left out.")
+        ] }
+        Tool { name: "cut", about: "Takes something out of the video. Say what in one of three ways: seconds with from and to, words that are said with words, or all pauses or ums with every.", params: [
+            which.clone()
+            number("from", "First second of the recording to cut. With words: look for them only after this second.")
+            number("to", "The second of the recording up to which to cut. With words: look for them only before this second.")
+            text("words", "Words exactly as look has them, one or many in a row. The cut falls into the silence around them.")
+            one_of("every", ["pause", "um"], "pause cuts all pauses in which nothing happens and speeds up long typing. um cuts all sounds like um and uh.")
+        ] }
+        Tool { name: "zoom", about: "Magnifies the video for a while, smoothly in and out. Other zooms give way in those seconds and stay outside of them. With level 1 it only takes them away there. New recordings have zooms on their clicks already.", params: [
+            which.clone()
+            number("from", "Second of the recording at which it begins.", true)
+            number("to", "Second of the recording at which it ends. Three seconds or more read well.", true)
+            number("level", "How many times as large, 1.1 to 5. 2 when left out.")
+            number("x", "What to look at, from the left edge of the frame picture, 0, to its right edge, 1. Without x and y it follows the pointer.")
+            number("y", "The same from the top edge, 0, to the bottom edge, 1.")
+            number("seen_at", "$SEEN Needed with x and y.")
+        ] }
+        Tool { name: "hide", about: "Makes a part of the screen unreadable in the video. Say what in one of three ways: one box that you saw with frame, everything that looks like a secret or every face with find, or a word of your own with word. The box stays on the same part of the recorded screen when the video zooms. Look at the picture that comes back: what shows beside the box is not hidden.", params: [
+            which.clone()
+            number("x", "Left edge of the box, as a share of the width of the frame picture, 0 to 1.")
+            number("y", "Top edge, as a share of its height, 0 to 1.")
+            number("w", "Width of the box, as a share of the width of the frame picture.")
+            number("h", "Height of the box, as a share of its height.")
+            number("seen_at", "$SEEN Needed with a box.")
+            number("from", "Second of the recording from which it is hidden. From the beginning when left out.")
+            number("to", "Second of the recording until which it is hidden. To the end when left out.")
+            one_of("find", ["secrets", "faces"], "Searches the whole recording instead of a box: secrets are mail addresses, phones, cards, keys and passwords. It can miss some. Takes a while.")
+            text("word", "A name or a word that nobody should read, such as that of a client. Searches the whole recording for it, however it is written. It can miss some. After you show more of the screen or of the recording, call it again.")
+        ] }
+        Tool { name: "annotate", about: "Puts words or an arrow on the recorded screen for a while, or takes them away. They stand on the recording, not on the backdrop around it, so a zoom moves and enlarges them with it: the answer says when it cuts them off. For words give words, x and y. For an arrow give x and y, where it starts, and to_x and to_y, what it points at. To change one, take it away and put it there again.", params: [
+            which.clone()
+            number("from", "Second of the recording at which it appears.", true)
+            number("to", "Second of the recording at which it is gone. Two seconds or more can be read.", true)
+            text("words", "What it says, with a line break where a new line begins. With remove: take away only what says exactly this.")
+            number("x", "The middle of the words, or where the arrow starts, from the left edge of the frame picture, 0, to its right edge, 1.")
+            number("y", "The same from the top edge, 0, to the bottom edge, 1.")
+            number("to_x", "The tip of the arrow, as x.")
+            number("to_y", "The tip of the arrow, as y.")
+            number("seen_at", "$SEEN Needed with x and y.")
+            number("size", "Height of the letters in percent of the height of the frame picture, 2 to 40. About 5 when left out.")
+            text("colour", "As #FF453A: of the plate behind the words, or of the arrow. As in the last one when left out, at first white for words and red for an arrow.")
+            flag("plate", "false writes the words in the colour itself, without a plate behind them.")
+            flag("remove", "true takes away all words and arrows that show between from and to.")
+        ] }
+        Tool { name: "crop", about: "Shows only a part of the recorded screen in the video, for good: to leave out a dock, a menu bar or what lies beside a window. zoom is for a while. Give the part as a box that you saw with frame. frame shows only that part from then on, so measure every place anew. For a larger part show all first.", params: [
+            which.clone()
+            number("x", "Left edge of the part, as a share of the width of the frame picture, 0 to 1.")
+            number("y", "Top edge, as a share of its height, 0 to 1.")
+            number("w", "Width of the part, as a share of the width of the frame picture.")
+            number("h", "Height of the part, as a share of its height.")
+            number("seen_at", "$SEEN Needed with a box.")
+            flag("all", "true shows all that was recorded again.")
+        ] }
+        Tool { name: "speed", about: "Plays some seconds faster or slower.", params: [
+            which.clone()
+            number("from", "First second of the recording.", true)
+            number("to", "Last second of the recording.", true)
+            number("speed", "0.25 to 16 times as fast. 1 is as recorded.", true)
+        ] }
+        Tool { name: "style", about: "Sets how the whole video looks and sounds. Only what you give changes.", params: [
+            which.clone()
+            text("backdrop", "What lies behind the screen: ${std.text.join([m.name.clone() for m in reel.meshes()], ", ")}, a colour as #1D3A5F, or the full path of a picture.")
+            number("padding", "Space around the screen in percent, 0 to 100. 28 is usual.")
+            number("corners", "How round the corners of the screen are, 0 to 40.")
+            number("shadow", "Shadow under the screen in percent, 0 to 100.")
+            one_of("shape", ["auto", "16:9", "4:3", "1:1", "4:5", "9:16"], "Shape of the video. auto is that of the recording.")
+            one_of("fit", ["whole", "fill"], "In a video narrower than the recording: whole shows all of the screen, small, and fill makes it as high as the video and follows the pointer sideways. 4:5 and 9:16 begin with fill, the others with whole.")
+            flag("camera", "Show the camera.")
+            one_of("camera_place", places(), "Where the camera is.")
+            number("camera_size", "Height of the camera in percent of the video, 8 to 60.")
+            one_of("camera_shape", ["circle", "square", "wide", "tall"], "Shape of the camera.")
+            one_of("camera_background", ["keep", "blur", "remove"], "The room behind the person.")
+            flag("captions", "Show what is said. Needs transcribe first.")
+            one_of("captions_look", ["auto", "plate", "large", "quiet"], "plate is a dark plate under the words, large a few big words at a time as short vertical videos have them, quiet is small. auto takes large in a tall video and plate in others.")
+            flag("shortcuts", "Show the shortcuts that are pressed.")
+            flag("pointer", "Show the pointer.")
+            number("pointer_size", "0.5 to 5 times its size.")
+            flag("click_sound", "Let clicks be heard.")
+            flag("clean_voice", "Take noise and echo out of the microphone.")
+        ] }
+        Tool { name: "undo", about: "Takes back the last change that an agent made to the recording. Call it again for the one before. What the person did stays.", params: [which.clone()] }
+        Tool { name: "export", about: "Makes the video file, and answers with its path once it is done. A minute of video takes about 15 seconds. Never writes over a file.", params: [
+            which.clone()
+            one_of("format", ["mp4", "gif", "prores"], "mp4 when left out.")
+            number("size", "Pixels on the shorter side: 720, 1080 or 2160, for a gif 480, 720 or 1080. 1080 when left out, for a gif 720.")
+            number("fps", "Frames a second: 30 or 60, for a gif 12 or 25. 60 when left out, for a gif 12.")
+            text("to", "Full path of the file to make. In the person's Movies/Bloodshot/Exports when left out.")
+        ] }
+    ]
+}
+
+/// The tool as `tools/list` has it.
+fn Tool.json(t: Tool) -> str {
+    let all: Vec<str> = []
+    for p in t.params {
+        let kind = match p.kind {
+            .Number => "\"type\":\"number\""
+            .Text => "\"type\":\"string\""
+            .Flag => "\"type\":\"boolean\""
+            .OneOf(names) => "\"type\":\"string\",\"enum\":${std.json.encode(names)}"
+        }
+        all.push("\"${p.name}\":{$kind,\"description\":${std.json.encode(p.about)}}")
+    }
+    let must = [p.name.clone() for p in t.params if p.must]
+    let needed = if must.is_empty() { "" } else { ",\"required\":${std.json.encode(must)}" }
+    let hints = if t.reads { "{\"readOnlyHint\":true,\"openWorldHint\":false}" } else { "{\"readOnlyHint\":false,\"destructiveHint\":false,\"openWorldHint\":false}" }
+    "{\"name\":\"${t.name}\",\"description\":${std.json.encode(t.about)},\"inputSchema\":{\"type\":\"object\",\"properties\":{${std.text.join(all, ",")}}$needed,\"additionalProperties\":false},\"annotations\":$hints}"
+}
+
+/// What a call was given. Every value is of the kind that the tool says.
+struct Given {
+    numbers: Map<str, f64>
+    texts: Map<str, str>
+    flags: Map<str, bool>
+}
+
+fn Given.number(g: Given, name: str) -> Option<f64> { try { .Some(g.numbers.get(name)?) } catch { std.NotFound { .. } => .None } }
+fn Given.text(g: Given, name: str) -> Option<str> { try { .Some(g.texts.get(name)?.clone()) } catch { std.NotFound { .. } => .None } }
+fn Given.flag(g: Given, name: str) -> Option<bool> { try { .Some(g.flags.get(name)?) } catch { std.NotFound { .. } => .None } }
+
+/// Reads the arguments of a call to `t`. Whatever is wrong with them is said so that the next call is right.
+fn Tool.read(t: Tool, given: std.json.Cursor) -> Given fails { Refused } {
+    let from = given
+    let g = Given { numbers: Map.new<str, f64>(), texts: Map.new<str, str>(), flags: Map.new<str, bool>() }
+    let names = std.text.join([p.name.clone() for p in t.params], ", ")
+    try {
+        while from.next_field()? is .Some(f) {
+            let key = f.key_str()?
+            let .Some(i) = t.params.find_index({ p => p.name == key }) else {
+                fail Refused { why: if names == "" { "${t.name} takes no arguments." } else { "${t.name} knows no “$key”. It takes $names." } }
+            }
+            let v = f.value
+            if v.kind()? is .Null { continue }
+            match t.params[i].kind {
+                // Models put numbers and flags into quotes now and then.
+                .Number => {
+                    let x = try { if v.kind()? is .Str { std.num.parse_f64(v.as_str()?)? } else { v.as_f64()? } } catch { _ => fail Refused { why: "“$key” has to be a number." } }
+                    if !x.is_finite() { fail Refused { why: "“$key” has to be a number." } }
+                    let _ = g.numbers.insert(key.clone(), x)
+                }
+                .Flag => {
+                    let on = try { if v.kind()? is .Str { v.as_str()? == "true" } else { v.as_bool()? } } catch { std.json.Bad { .. } => fail Refused { why: "“$key” has to be true or false." } }
+                    let _ = g.flags.insert(key.clone(), on)
+                }
+                .Text => {
+                    let said = try { v.as_str()? } catch { std.json.Bad { .. } => fail Refused { why: "“$key” has to be a text." } }
+                    if std.text.contains(said, "\u{0}") { fail Refused { why: "“$key” holds a character that no text has." } }
+                    let _ = g.texts.insert(key.clone(), said)
+                }
+                .OneOf(all) => {
+                    let said = try { std.text.lower(v.as_str()?) } catch { std.json.Bad { .. } => "" }
+                    if !all.contains(said) { fail Refused { why: "“$key” has to be one of ${std.text.join(all, ", ")}." } }
+                    let _ = g.texts.insert(key.clone(), said)
+                }
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => fail Refused { why: "The arguments of ${t.name} have to be an object." }
+        Refused { why } => fail Refused { why }
+    }
+    for p in t.params { if p.must && !g.numbers.contains(p.name) { fail Refused { why: "${t.name} needs “${p.name}”: ${p.about}" } } }
+    g
+}

@@ -129,14 +129,14 @@ static NSString *refusal(Work *j, NSString *made) {
     NSString *folder = j->path.stringByDeletingLastPathComponent;
     struct stat st;
     if (stat(folder.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode)) return [NSString stringWithFormat:@"The folder “%@” does not exist any more.", folder.lastPathComponent];
-    if (access(folder.fileSystemRepresentation, W_OK)) return [NSString stringWithFormat:@"Vial may not save in “%@”. Choose another folder.", folder.lastPathComponent];
+    if (access(folder.fileSystemRepresentation, W_OK)) return [NSString stringWithFormat:@"Bloodshot may not save in “%@”. Choose another folder.", folder.lastPathComponent];
     return same_disk(folder, made) ? nil : crowded(j, folder);
 }
 
 // Runs one input of the writer on its own queue. `next` appends one piece and returns false after the
 // last one.
 static dispatch_queue_t pump(AVAssetWriterInput *input, dispatch_group_t group, Work *j, bool (^next)(void)) {
-    dispatch_queue_t queue = dispatch_queue_create("vial.export", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_t queue = dispatch_queue_create("bloodshot.export", DISPATCH_QUEUE_SERIAL);
     dispatch_group_enter(group);
     __block bool over = false;
     [input requestMediaDataWhenReadyOnQueue:queue usingBlock:^{
@@ -394,7 +394,7 @@ void lens_export(const Export *e, Bytes bench, size_t n) {
     // One after the other, because one that was cancelled needs a moment to clear the bench.
     static dispatch_queue_t queue;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ queue = dispatch_queue_create("vial.exports", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("bloodshot.exports", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
     Work *j = job = [Work new];
     j->e = *e;
     j->plan = open_plan;

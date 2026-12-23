@@ -82,7 +82,7 @@ static Edited edited(int take) {
     struct stat st = {};
     fstatat(take, "edit.json", &st, 0);
     Edited e = { st.st_ino, st.st_mtimespec, false };
-    // What the person did last waits beside it for as long as an agent is at work. See vial/agents.blood.
+    // What the person did last waits beside it for as long as an agent is at work. See bloodshot/agents.blood.
     int again = openat(take, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     DIR *all = again < 0 ? NULL : fdopendir(again);
     for (struct dirent *f; all && (f = readdir(all));) e.waits |= !strncmp(f->d_name, "waiting-", 8);
@@ -100,8 +100,8 @@ void lens_poster(double at, uint32_t w, uint32_t h, Bytes dir, size_t n) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         making = dispatch_group_create();
-        queue = dispatch_queue_create("vial.poster", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
-        // Vial may be on its way out, with no window left. It takes a moment.
+        queue = dispatch_queue_create("bloodshot.poster", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+        // Bloodshot may be on its way out, with no window left. It takes a moment.
         atexit_b(^{ dispatch_group_wait(making, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)); });
     });
     // Held open, because the folder may get another name before the pictures are there.

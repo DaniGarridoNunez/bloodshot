@@ -2,7 +2,7 @@
 #pragma once
 #import <CoreVideo/CoreVideo.h>
 
-// VIAL_FAKE.
+// BLOODSHOT_FAKE.
 extern bool fake_devices;
 
 // Picture `frame` of the stand-in, into a 420v buffer of 1920 by 1080. Blocks for about a millisecond.

@@ -1,0 +1,39 @@
+/// The glass menu that grows out of a button of the bar.
+namespace bloodshot.deck
+
+fn menu(d: bloodshot.deck.Deck, mut v: ui.View<bloodshot.deck.Msg>) {
+    let (of, at) = match d.stage { .Ready(.Menu { of, row }) => (of, row), _ => return }
+    let rows = d.rows(of)
+    // The words come once there is room for them.
+    let seen = ui.clamp01(d.grow.at(d.now) * 2.0 - 1.0)
+    v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 16.0, squircle: true, clip_children: true, bg: .Some(bloodshot.kit.shade(DARK)) }) }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill, h: .Fill, justify: if d.menu_rect(of).y < d.bar.at(d.now).y { .End } else { .Start }, style: v.style(ui.Style { opacity: seen, pad: ui.Insets.all(MENU_PAD) }) }) { mut v =>
+            for i in 0..rows.len() {
+                if rows[i].apart { v.col_ix(100 + i, ui.Box { w: .Fill, h: .Fixed { pt: RULE_H }, justify: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+                    v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(bloodshot.kit.white(0.1)) }) })
+                } }
+                let lit = at == .Some(i)
+                let ink = bloodshot.kit.white(if lit || rows[i].on { bloodshot.kit.FULL } else { 0.85 })
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: rows[i].high() }, gap: 6.0, align: .Center, style: v.style(ui.Style {
+                    radius: 10.0, squircle: true, bg: .Some(bloodshot.kit.white(if lit { 0.12 } else { 0.0 })), pressed_bg: .Some(bloodshot.kit.white(0.22)), pad: ui.Insets { left: 8.0, top: 0.0, right: if rows[i].does is .Recent(_) { PAST_PAD } else { 12.0 }, bottom: 0.0 }
+                }) }) { mut v =>
+                    v.on_click(.Choose(i))
+                    v.describe(if rows[i].on { ui.CHECKED } else { 0u8 }, rows[i].label)
+                    if rows[i].does is .Recent(n) { past(d, i, n, lit, mut v); return }
+                    v.row("mark", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        if rows[i].symbol != "" { v.system_symbol("s", rows[i].symbol, 16.0, 12.0, ui.FACE_SEMIBOLD, .Color { color: ink }) }
+                    }
+                    v.text("label", short(rows[i].label, MENU_W - 60.0 - wide(rows[i].keys)), v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(ink) }))
+                    v.space()
+                    if rows[i].keys != "" { v.text("keys", rows[i].keys, v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(bloodshot.kit.white(if lit { 0.85 } else { bloodshot.kit.HALF })) })) }
+                }
+                v.on_input { move e => match e.kind {
+                    .Move => if lit && d.reach is .None { .Take } else { .Send(.Row(.Some(i))) }
+                    // Still inside when it went to a button in the line.
+                    .Leave => if lit && (e.x < 0.0 || e.y < 0.0 || e.x >= e.rect.w || e.y >= e.rect.h) { .Send(.Row(.None)) } else { .Pass }
+                    _ => .Pass
+                } }
+            }
+        }
+    }
+}

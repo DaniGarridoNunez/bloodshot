@@ -1,5 +1,5 @@
 // Makes a recording of a movie that somebody had already. The movie is only read. Its pictures are copied when
-// everything else in Vial can work with them as they are, and are otherwise encoded again as the recorder writes them.
+// everything else in Bloodshot can work with them as they are, and are otherwise encoded again as the recorder writes them.
 #import "join.h"
 #import <VideoToolbox/VideoToolbox.h>
 
@@ -18,7 +18,7 @@ static const double MOST = 7680;
 
 @implementation Adopting
 
-- (NSString *)into { return [room stringByAppendingPathComponent:@"movie.vial"]; }
+- (NSString *)into { return [room stringByAppendingPathComponent:@"movie.bloodshot"]; }
 - (NSError *)no:(NSString *)why {
     NSString *name = first.lastPathComponent;
     // The sentence has to fit into the bar.
@@ -150,7 +150,7 @@ static bool fits(AVAssetTrack *track, Film *film) {
     dispatch_semaphore_wait(known, DISPATCH_TIME_FOREVER);
     NSString *const damaged = @"“%@” is damaged, or no movie that macOS can play.";
     if ([movie statusOfValueForKey:@"tracks" error:NULL] != AVKeyValueStatusLoaded) return [self no:damaged];
-    if (movie.hasProtectedContent) return [self no:@"“%@” is protected against copying, so Vial can't open it."];
+    if (movie.hasProtectedContent) return [self no:@"“%@” is protected against copying, so Bloodshot can't open it."];
     NSArray<AVAssetTrack *> *filmed = [movie tracksWithMediaType:AVMediaTypeVideo], *all = [movie tracksWithMediaType:AVMediaTypeAudio];
     NSPredicate *on = [NSPredicate predicateWithBlock:^BOOL(AVAssetTrack *t, NSDictionary *b) { return t.enabled; }];
     AVAssetTrack *track = [filmed filteredArrayUsingPredicate:on].firstObject ?: filmed.firstObject;

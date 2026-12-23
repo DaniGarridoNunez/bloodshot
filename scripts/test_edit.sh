@@ -9,15 +9,15 @@
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
 [ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
-mkdir -p "$work/Library/Application Support/Vial"
-echo '{"deck":{"camera":"","mic":""},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Vial/settings.json"
+mkdir -p "$work/Library/Application Support/Bloodshot"
+echo '{"deck":{"camera":"","mic":""},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Bloodshot/settings.json"
 # Two moves with a pause between them. A click would make a zoom.
 printf '0 700 900 move\n0.5 900 700 move\n6.4 900 700 move\n6.9 700 900 move\n' > "$work/pointer"
 cat > "$work/drive" <<D
@@ -40,11 +40,11 @@ cat > "$work/drive" <<D
 16.8 shot Desk $work/cropped.png
 17.0 target $work/out.mp4
 D
-HOME=$work VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$work/pointer VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work BLOODSHOT_FAKE=1 BLOODSHOT_SCREEN=$PWD/build/clock.mov BLOODSHOT_POINTER=$work/pointer BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
 sleep 17
 for i in $(seq 40); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
-kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
+kill -0 $pid 2>/dev/null || echo "FAIL Bloodshot died"
 python3 - "$work" <<'P'
 import glob, json, subprocess, sys
 work, bad = sys.argv[1], 0
@@ -52,7 +52,7 @@ def check(ok, what):
     global bad
     bad += not ok
     print("ok  " if ok else "FAIL", what)
-def load(name): return json.load(open(glob.glob(f"{work}/Movies/Vial/*/{name}.json")[0]))
+def load(name): return json.load(open(glob.glob(f"{work}/Movies/Bloodshot/*/{name}.json")[0]))
 # Where the clock's window lies in the picture, as shares of it.
 WINDOW = (0.1527777, 0.1418979, 0.6944444, 0.7162041)
 def clock(name, x, y, w, h):
@@ -70,7 +70,7 @@ def source(t):
         if t < b - a - 1e-6: return a + t
         t -= b - a
     return clips[-1][1]
-film = [(t, c) for t, c in clock("Movies/Vial/*/screen.mov", *WINDOW) if c is not None]
+film = [(t, c) for t, c in clock("Movies/Bloodshot/*/screen.mov", *WINDOW) if c is not None]
 crop = edit["crop"]
 off = [round(a * s) for a, s in zip((crop["x"] - WINDOW[0], crop["y"] - WINDOW[1], crop["x"] + crop["w"] - WINDOW[0] - WINDOW[2], crop["y"] + crop["h"] - WINDOW[1] - WINDOW[3]), (take["w"], take["h"]) * 2)]
 check(all(0 <= o <= 2 for o in off[:2]) and all(-2 <= o <= 0 for o in off[2:]), f"the frame settled on the window's edges, {off} pixels off, none of them outside")
@@ -81,7 +81,7 @@ def picture(name, t, filters=""):
 part = f"crop={round(crop['w'] * take['w'])}:{round(crop['h'] * take['h'])}:{round(crop['x'] * take['w'])}:{round(crop['y'] * take['h'])}:exact=1,"
 # The clock is at the edge, so both have to be of the same moment, and a busy Mac does not film all of them.
 at, moment = next((t, c) for t, c in read if t >= 0.5 and c is not None)
-shown, due_there = picture("out.mp4", at - 0.002), picture("Movies/Vial/*/screen.mov", next(t for t, c in film if c == moment) - 0.002, part)
+shown, due_there = picture("out.mp4", at - 0.002), picture("Movies/Bloodshot/*/screen.mov", next(t for t, c in film if c == moment) - 0.002, part)
 def far(places):
     apart = [abs(shown[i * 3 + c] - due_there[i * 3 + c]) for i in places for c in range(3)]
     return sum(apart) / len(apart)

@@ -1,7 +1,7 @@
 // What the pictures of the README show: somebody reads a recipe, ticks off what is in the kitchen, saves it
 // and writes a note.
 //
-//     demo PHOTO OUT.mov OUT.txt      draws the screen for VIAL_SCREEN and writes the hand for VIAL_POINTER
+//     demo PHOTO OUT.mov OUT.txt      draws the screen for BLOODSHOT_SCREEN and writes the hand for BLOODSHOT_POINTER
 //     demo PHOTO OUT.png SECOND       draws one moment of it, to look at
 //
 // The hand and the page come from the same places below, so a press always lands on what it presses.

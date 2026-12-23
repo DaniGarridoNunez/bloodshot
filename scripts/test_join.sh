@@ -7,15 +7,15 @@
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
 [ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
-mkdir -p "$work/Library/Application Support/Vial" "$work/trash"
-echo '{"deck":{"camera":"","mic":"fake:mic"},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Vial/settings.json"
+mkdir -p "$work/Library/Application Support/Bloodshot" "$work/trash"
+echo '{"deck":{"camera":"","mic":"fake:mic"},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Bloodshot/settings.json"
 printf '0 864 900 move\n' > "$work/pointer"
 cat > "$work/drive" <<D
 1.0 key Bar 13
@@ -38,11 +38,11 @@ cat > "$work/drive" <<D
 19.8 key Desk 115
 20.0 target $work/out.mp4
 D
-HOME=$work VIAL_TRASH=$work/trash VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$work/pointer VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work BLOODSHOT_TRASH=$work/trash BLOODSHOT_FAKE=1 BLOODSHOT_SCREEN=$PWD/build/clock.mov BLOODSHOT_POINTER=$work/pointer BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
 sleep 20.5
 for i in $(seq 40); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
-kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
+kill -0 $pid 2>/dev/null || echo "FAIL Bloodshot died"
 python3 - "$work" <<'P'
 import glob, json, subprocess, sys
 work, bad = sys.argv[1], 0
@@ -50,9 +50,9 @@ def check(ok, what):
     global bad
     bad += not ok
     print("ok  " if ok else "FAIL", what)
-dirs = glob.glob(f"{work}/Movies/Vial/*.vial")
+dirs = glob.glob(f"{work}/Movies/Bloodshot/*.bloodshot")
 check(len(dirs) == 1, f"one recording is left: {[d.split('/')[-1] for d in dirs]}")
-old = sorted(json.load(open(f))["duration"] for f in glob.glob(f"{work}/trash/*.vial/take.json"))
+old = sorted(json.load(open(f))["duration"] for f in glob.glob(f"{work}/trash/*.bloodshot/take.json"))
 check(len(old) == 2, f"both that it was made of are in the Trash, {[round(d, 2) for d in old]} s")
 def load(name): return json.load(open(f"{dirs[0]}/{name}.json"))
 def clock(name):

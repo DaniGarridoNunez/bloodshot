@@ -69,7 +69,7 @@ void each_phone(void (^use)(uint64_t id, NSString *name)) {
 - (void)open:(uint64_t)id {
     // Opening it without permission would bring up the prompt. Only `lens_ask` does that.
     if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] != AVAuthorizationStatusAuthorized)
-        return [self end:@"Vial may not use the camera, and an iPhone or iPad counts as one. Allow it in System Settings, Privacy & Security, Camera."];
+        return [self end:@"Bloodshot may not use the camera, and an iPhone or iPad counts as one. Allow it in System Settings, Privacy & Security, Camera."];
     AVCaptureDevice *device;
     for (AVCaptureDevice *d in attached()) if (number(d.uniqueID) == id) device = d;
     if (!device) return [self end:@"That device is no longer connected."];

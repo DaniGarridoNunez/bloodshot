@@ -13,7 +13,7 @@ pub struct Mesh {
 pub fn meshes() -> Vec<reel.Mesh> {
     [
         reel.Mesh { name: "Dusk", rgb: [0x2A2350, 0x3B3A78, 0x7C5C9E, 0xD98E8A, 0x34407F], seed: 0.3 }
-        reel.Mesh { name: "Vial", rgb: [0x1A0810, 0x5A1026, 0xA82342, 0xE08468, 0x2B0E2A], seed: 0.3 }
+        reel.Mesh { name: "Bloodshot", rgb: [0x1A0810, 0x5A1026, 0xA82342, 0xE08468, 0x2B0E2A], seed: 0.3 }
         reel.Mesh { name: "Tide", rgb: [0x0B2233, 0x12405C, 0x2A7A94, 0x8CC7C2, 0x16305A], seed: 0.62 }
         reel.Mesh { name: "Fjord", rgb: [0x101B3B, 0x1B2F66, 0x3E62A8, 0x9DB8DC, 0x232A5C], seed: 0.1 }
         reel.Mesh { name: "Moss", rgb: [0x10201A, 0x1F4235, 0x4B7A5A, 0xB4BF8A, 0x17362F], seed: 0.8 }

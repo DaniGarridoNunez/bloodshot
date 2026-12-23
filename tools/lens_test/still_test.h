@@ -3,7 +3,7 @@
 static void posters(void) {
     lens_close();
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *before = take_folder, *old_name = in_folder(@"Old.vial"), *new_name = in_folder(@"New.vial");
+    NSString *before = take_folder, *old_name = in_folder(@"Old.bloodshot"), *new_name = in_folder(@"New.bloodshot");
     [fm copyItemAtPath:take_folder toPath:old_name error:NULL];
     [fm setAttributes:@{ NSFileModificationDate: [NSDate dateWithTimeIntervalSince1970:0] } ofItemAtPath:old_name error:NULL];
     take_folder = old_name;
@@ -48,7 +48,7 @@ static void posters(void) {
         lens_poster(2, 1200, 750, bytes(new_name), strlen(new_name.UTF8String));
         [@"{}" writeToFile:[new_name stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         // One after the other, so this one is there after that.
-        NSString *other = in_folder(@"Other.vial"), *last = [other stringByAppendingPathComponent:@"QuickLook/Thumbnail.jpg"];
+        NSString *other = in_folder(@"Other.bloodshot"), *last = [other stringByAppendingPathComponent:@"QuickLook/Thumbnail.jpg"];
         [fm createDirectoryAtPath:other withIntermediateDirectories:YES attributes:nil error:NULL];
         lens_poster(2, 1200, 750, bytes(other), strlen(other.UTF8String));
         bool over = spin(10, ^bool { return [fm fileExistsAtPath:last]; }), keeps = [name isEqual:@"left.json"];

@@ -1,0 +1,210 @@
+namespace bloodshot.desk
+
+/// The words are on the video, with the playhead at a caption and the pointer over it.
+priv fn captioned() -> bloodshot.desk.Desk needs { lens.Host } {
+    let d = desk()
+    send(mut d, .Prose(.Read(SAID)))
+    d.tick(3.0)
+    d
+}
+
+/// The middle of the caption, in shares of the picture.
+priv fn middle(mut d: bloodshot.desk.Desk) -> (f32, f32) needs { lens.Host } {
+    let .Some(c) = d.caption_now() else { assert false; return (0.0, 0.0) }
+    (c.x + c.w / 2.0, c.y + c.h / 2.0)
+}
+
+/// Presses at one place of the picture, goes to another in steps and lets go.
+priv fn pull(mut d: bloodshot.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32) needs { lens.Host } {
+    send(mut d, .Stage { touch: .Move, x: x0, y: y0 })
+    send(mut d, .Stage { touch: .Down, x: x0, y: y0 })
+    for i in 1..11 {
+        let k = i.to_f32() / 10.0
+        send(mut d, .Stage { touch: .Move, x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k })
+        d.tick(d.now + 0.016)
+    }
+    send(mut d, .Stage { touch: .Up, x: x1, y: y1 })
+    d.tick(d.now + 0.016)
+}
+
+test "a caption is dragged up and down, and settles at the top, in the middle and at the bottom" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        let (x, y) = middle(mut d)
+        assert y > 0.85
+        d.wishes.clear()
+        // To the side it does not go.
+        pull(mut d, x, y, x - 0.2, 0.3)
+        let at = d.edit.lettering.at ?? 1.0
+        let (x1, y1) = middle(mut d)
+        assert at > 0.1 && at < 0.45 && x1 == x && (y1 - 0.3).abs() < 0.01 && d.wishes.len() == 1
+        lens.Fake.world({ mut w => assert w.lettering is .Some(s) && s.at == at })
+        pull(mut d, x, y1, x, 0.503)
+        assert d.edit.lettering.at == .Some(0.5)
+        pull(mut d, x, 0.5, x, 0.02)
+        assert d.edit.lettering.at == .Some(0.0)
+        pull(mut d, x, middle(mut d).1, x, 1.0)
+        assert d.edit.lettering.at == .Some(1.0)
+        // All of it is one step for each.
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        assert d.edit.lettering.at == .Some(0.5)
+    }
+}
+
+test "its corner makes a caption larger, and it stays where it stands" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        let .Some(c) = d.caption_now() else { assert false; return }
+        let low = c.y + c.h
+        pull(mut d, c.x + c.w, c.y, c.x + c.w * 1.25, c.y - c.h * 0.5)
+        let size = d.edit.lettering.size
+        assert size > 1.3 && size <= reel.MAX_LETTERS
+        let .Some(now) = d.caption_now() else { assert false; return }
+        assert (now.y + now.h - low).abs() < 0.001 && now.w > c.w * 1.3
+        // Close to its usual size it takes it.
+        pull(mut d, now.x + now.w, now.y, c.x + c.w * 1.005, c.y)
+        assert d.edit.lettering.size == 1.0
+    }
+}
+
+test "the pointer says that a caption can be moved, and a click opens its page" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        send(mut d, .Page(.Sound))
+        let (x, y) = middle(mut d)
+        send(mut d, .Stage { touch: .Move, x, y: 0.2 })
+        assert d.cursor() == .Default
+        send(mut d, .Stage { touch: .Move, x, y })
+        assert d.cursor() == .Pointer
+        let was = d.edit.clone()
+        send(mut d, .Stage { touch: .Down, x, y })
+        send(mut d, .Stage { touch: .Up, x, y })
+        assert d.page == .Words && !d.playing && d.edit == was
+        // While it plays a press stops it, wherever that is.
+        send(mut d, .Play)
+        send(mut d, .Stage { touch: .Down, x, y })
+        send(mut d, .Stage { touch: .Up, x, y })
+        assert !d.playing && d.edit == was
+        send(mut d, .Prose(.Captions(false)))
+        d.tick(d.now + 0.016)
+        send(mut d, .Stage { touch: .Move, x, y })
+        assert d.cursor() == .Default
+    }
+}
+
+test "what somebody is about to draw goes over a caption, not into its hand" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        let (x, y) = middle(mut d)
+        let was = d.edit.lettering
+        send(mut d, .Mark(.Arrow))
+        send(mut d, .Stage { touch: .Move, x, y })
+        assert !(d.cursor() == .Pointer)
+        pull(mut d, x, y, x + 0.1, 0.4)
+        assert d.edit.lettering == was && d.edit.callouts.len() == 1
+        // Beside the end of the arrow it is the caption's again.
+        pull(mut d, x - 0.08, y, x - 0.08, 0.3)
+        assert d.edit.lettering.at != was.at && d.edit.callouts.len() == 1
+    }
+}
+
+test "Escape puts a caption back where it was" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        let (x, y) = middle(mut d)
+        let was = d.edit.clone()
+        send(mut d, .Stage { touch: .Down, x, y })
+        send(mut d, .Stage { touch: .Move, x, y: 0.4 })
+        assert d.edit != was
+        send(mut d, .Escape)
+        assert d.edit == was && d.grip is .None
+    }
+}
+
+test "a look and a colour are one press each, and reach the video" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        lens.Fake.world({ mut w => assert w.lettering is .Some(s) && s.letters == reel.LETTERS_PLATE && s.rgb == 0xFFD60A && w.beats.len() == 8 })
+        let before: u64 = 0
+        lens.Fake.world({ mut w => before = w.labels.len() })
+        send(mut d, .Prose(.Letters(.Bold)))
+        d.tick(4.0)
+        lens.Fake.world({ mut w => assert w.lettering is .Some(s) && s.letters == reel.LETTERS_BOLD && w.labels.len() > before })
+        send(mut d, .Prose(.Lit(.None)))
+        d.tick(5.0)
+        lens.Fake.world({ mut w => assert w.beats.is_empty() })
+        send(mut d, .Prose(.Lit(.Some(0x0A84FF))))
+        d.tick(6.0)
+        lens.Fake.world({ mut w => assert w.lettering is .Some(s) && s.rgb == 0x0A84FF && w.beats.len() > 0 })
+    }
+}
+
+test "a copied picture and an export have the light that was chosen right before" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        send(mut d, .Prose(.Lit(.None)))
+        d.tick(d.now + 0.1)
+        send(mut d, .Prose(.Lit(.Some(0xFF453A))))
+        send(mut d, .CopyPicture)
+        lens.Fake.world({ mut w => {
+            assert w.calls[w.calls.len() - 1].starts_with("still ")
+            assert w.lettering is .Some(s) && s.rgb == 0xFF453A && !w.beats.is_empty()
+        } })
+        send(mut d, .Prose(.Lit(.Some(0x32D74B))))
+        send(mut d, .Ship(.Start))
+        lens.Fake.world({ mut w => assert w.calls.any({ c => c.starts_with("export ") }) && (w.lettering is .Some(s) && s.rgb == 0x32D74B) })
+    }
+}
+
+test "a tall video has large captions until somebody chooses others" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        send(mut d, .Choose(.Aspect(.Tall)))
+        d.tick(4.0)
+        lens.Fake.world({ mut w => assert w.lettering is .Some(s) && s.letters == reel.LETTERS_BOLD })
+        send(mut d, .Prose(.Letters(.Plate)))
+        assert d.edit.lettering.letters == .Plate
+        send(mut d, .Prose(.Letters(.Bold)))
+        assert d.edit.lettering.letters == .Auto
+    }
+}
+
+/// Every caption, one after the other.
+priv fn shown_words() -> str needs { lens.Fake } {
+    let all = ""
+    lens.Fake.world({ mut w => all = std.text.from_utf8_lossy(w.words) })
+    all
+}
+
+test "a crop that makes the video narrower breaks the captions anew" {
+    provide { lens.Host.Memory } {
+        let d = captioned()
+        d.edit.lettering.letters = .Plate
+        d.edit.lettering.size = reel.MAX_LETTERS
+        d.tick(4.0)
+        let wide = shown_words()
+        // Still wider than high, so the letters are as large as before.
+        d.edit.crop = reel.Crop { x: 0.1, w: 0.65 }
+        d.tick(5.0)
+        assert shown_words() != wide && d.edit.lettering.letters == .Plate
+    }
+}
+
+test "captions of an old edit look as they did, and new ones follow the voice" {
+    provide { lens.Host.Memory } {
+        // Nobody wrote anything down in it so far.
+        let d = desk()
+        assert d.edit.lettering == (reel.Lettering {})
+        send(mut d, .Prose(.Read(SAID)))
+        assert d.edit.lettering == reel.LETTERING
+        let old = spoken_desk()
+        send(mut old, .Prose(.Captions(true)))
+        old.tick(3.0)
+        assert old.edit.lettering == (reel.Lettering {})
+        lens.Fake.world({ mut w => assert w.beats.is_empty() })
+        // Until somebody touches them.
+        send(mut old, .Prose(.Lit(.Some(0xFFFFFF))))
+        assert old.edit.lettering.at == .Some(1.0)
+    }
+}

@@ -47,7 +47,7 @@ typedef struct { double a, b; } Gap;
     CGRect target;  // global points
     CGRect content; // where the target lies in the picture, 0..1
     NSMutableData *pending;
-    FILE *log; // the events once more, for when Vial dies
+    FILE *log; // the events once more, for when Bloodshot dies
 
     os_unfair_lock lock;
     Rec state;
@@ -55,7 +55,7 @@ typedef struct { double a, b; } Gap;
     NSMutableData *events;
 }
 
-// A test cannot lock the Mac, so with VIAL_FAKE it is told within the program.
+// A test cannot lock the Mac, so with BLOODSHOT_FAKE it is told within the program.
 static NSNotificationCenter *locks(void) { return fake_devices ? NSNotificationCenter.defaultCenter : NSDistributedNotificationCenter.defaultCenter; }
 
 - (instancetype)initWith:(Capture)c folder:(NSURL *)dir {
@@ -94,7 +94,7 @@ static NSNotificationCenter *locks(void) { return fake_devices ? NSNotificationC
 
 static NSString *explain(NSError *e) {
     if ([e.domain isEqual:SCStreamErrorDomain] && e.code == SCStreamErrorUserDeclined)
-        return @"Vial may not record the screen. Allow it in System Settings, Privacy & Security, Screen & System Audio Recording.";
+        return @"Bloodshot may not record the screen. Allow it in System Settings, Privacy & Security, Screen & System Audio Recording.";
     if ([e.domain isEqual:AVFoundationErrorDomain] && e.code == AVErrorDiskFull)
         return @"The disk is full, so the recording ended there.";
     return [@"The recording stopped. " stringByAppendingString:e.localizedDescription];
@@ -532,7 +532,7 @@ static double playable(Movie *m) { return CMTimeGetSeconds([AVURLAsset assetWith
     }
     if (empty || !(length > 0)) phase = FAILED;
     if (discard) phase = IDLE;
-    // A recording that cannot be read now stays where it is. The next start of Vial tries again.
+    // A recording that cannot be read now stays where it is. The next start of Bloodshot tries again.
     if (discard || empty) {
         // The app writes the draft. A folder that holds anything else stays.
         NSArray *ours = [@[[self file:@"events.part"], [self file:@"draft.json"]] arrayByAddingObjectsFromArray:[movies valueForKey:@"file"]];

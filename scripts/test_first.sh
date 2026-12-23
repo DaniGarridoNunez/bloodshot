@@ -5,7 +5,7 @@
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
 [ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
@@ -23,11 +23,11 @@ cat > "$work/drive" <<E
 10.8 click Desk 1269 280
 11.2 target $work/out.mp4
 E
-HOME=$work VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$work/pointer VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work BLOODSHOT_FAKE=1 BLOODSHOT_SCREEN=$PWD/build/clock.mov BLOODSHOT_POINTER=$work/pointer BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
 sleep 11
 for i in $(seq 40); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
-kill -0 "$pid" 2>/dev/null || echo "FAIL Vial died"
+kill -0 "$pid" 2>/dev/null || echo "FAIL Bloodshot died"
 python3 - "$work" <<'P'
 import glob, json, subprocess, sys
 work, bad = sys.argv[1], 0
@@ -35,7 +35,7 @@ def check(ok, what):
     global bad
     bad += not ok
     print("ok  " if ok else "FAIL", what)
-def load(name): return json.load(open(glob.glob(f"{work}/Movies/Vial/*/{name}.json")[0]))
+def load(name): return json.load(open(glob.glob(f"{work}/Movies/Bloodshot/*/{name}.json")[0]))
 def asked(kind, what):
     out = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", kind, "-show_entries", f"stream={what}", "-of", "csv=p=0", f"{work}/out.mp4"], text=True)
     return out.strip().rstrip(",").split(",")

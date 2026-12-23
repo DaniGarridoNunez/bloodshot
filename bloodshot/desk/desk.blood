@@ -1,0 +1,1106 @@
+/// The editor for one recording.
+///
+/// Like the deck it touches no files and opens no panels. It puts a `Wish` in `wishes`.
+namespace bloodshot.desk
+
+/// The texture slot of the composed picture.
+pub const PREVIEW: u32 = 1u32
+/// Frames baked for each second of the video.
+pub const FPS: u32 = 60u32
+
+@derive(Copy, Eq, Show)
+pub enum Page { Backdrop, Pointer, Camera, Sound, Words }
+
+/// What the answer to `Wish.SaveAs` is for.
+@derive(Copy, Eq)
+pub enum Asked { Video, Srt, Picture }
+
+/// A block on the timeline.
+@derive(Copy, Eq, Show)
+pub struct Pick {
+    pub lane: bloodshot.desk.Lane
+    pub i: u64
+}
+
+/// What a pointer did over the timeline or the picture.
+@derive(Copy, Eq, Show)
+pub enum Touch { Down, Move, Up, Leave, Cancel }
+
+pub enum Msg {
+    /// A shortcut of the window. The control that was clicked last lets go of the keyboard, or the
+    /// key would light it up.
+    Stroke(std.Box<bloodshot.desk.Msg>)
+    /// The answer to `Wish.SaveAs`, empty for Cancel.
+    Target(str)
+    /// The answer to `Wish.Image`.
+    Image(str)
+    /// The answer to `Wish.Music`.
+    Music(str)
+    /// Whether the last `Wish.Keep` reached the disk.
+    Kept(bool)
+    Close
+    /// As `Close`, for the whole app.
+    Quit
+    /// Closes and lets go of what could not be saved.
+    CloseAnyway
+    /// The window's size in points and its pixels per point.
+    Sized { w: f32, h: f32, scale: f32 }
+
+    Play
+    /// Plays forwards with 1 and backwards with -1, and twice as fast each time. Stops with 0.
+    Wind(f32)
+    /// Plays what the message is about: the next place where something was cut, or the selected zoom.
+    See
+    /// Moves the playhead by seconds.
+    Step(f64)
+    Go(f64)
+    /// Cuts the pauses and speeds up long typing.
+    Tighten
+    Split
+    AddZoom
+    AddScene
+    /// Waits for a press on the picture that begins one of these there, or no longer.
+    Mark(bloodshot.desk.Mark)
+    /// Writes the words anew that lie under a place on the picture, 0..1, or that are selected.
+    Rewrite(Option<(f32, f32)>)
+    Pen(bloodshot.desk.PenMsg)
+    Speak(bloodshot.desk.SpeakMsg)
+    /// Shows or hides the menu of all that can be done with a part of the picture.
+    Marks(bool)
+    /// Looks for secrets on the screen, to hide them all. While it looks, it stops.
+    Find
+    /// The same for faces.
+    FindFaces
+    Delete
+    Undo
+    Redo
+    /// Lets go of the drag, the open panel or the selection, whichever is in hand.
+    Escape
+    Take(bloodshot.desk.Pick)
+    /// Opens the menu of what lies at this point of the timeline, or closes it.
+    Menu(Option<(f32, f32)>)
+    /// Cuts away what its clip has before the playhead, or after it.
+    Shear(reel.Edge)
+    /// Opens the menu of the song at this point of the window.
+    AboutSong(f32, f32)
+    /// Opens the menu of the picture at this point of the window.
+    AboutPicture(f32, f32)
+    CopyPicture
+    SavePicture
+    /// Whether the clipboard took the picture.
+    PictureCopied(bool)
+    /// Slides the selected block, or one end of it, by seconds.
+    Nudge { part: bloodshot.desk.Part, by: f64 }
+
+    /// Turns words into a field to type in, which has this identity.
+    TypeOver(bloodshot.desk.Words, ui.Id)
+    /// Puts the caret there, now that the field is drawn.
+    Caret(ui.Id)
+    Typed(std.Box<ui.FieldChange>)
+    /// Ends typing, and says whether to keep what was typed.
+    TypeEnd(bool)
+
+    /// Shows or hides the panel with all shortcuts.
+    Keys(bool)
+    Page(bloodshot.desk.Page)
+    /// Shows or hides the camera settings few people change.
+    More
+    Turn { knob: bloodshot.desk.Knob, to: f32, hold: bloodshot.kit.Hold }
+    Choose(bloodshot.desk.Choice)
+    PickImage
+    PickMusic
+    Look(bloodshot.desk.LookMsg)
+    Prose(bloodshot.desk.ProseMsg)
+    /// Another recording behind this one.
+    Add(bloodshot.desk.AddMsg)
+
+    /// Points inside the timeline.
+    Line { touch: bloodshot.desk.Touch, x: f32, y: f32 }
+    /// Shares of the picture.
+    Stage { touch: bloodshot.desk.Touch, x: f32, y: f32 }
+    Pan(f32)
+    Scale { by: f64, x: f32 }
+    /// Shows the whole video.
+    Fit
+
+    Ship(bloodshot.desk.ShipMsg)
+    Crop(bloodshot.desk.CropMsg)
+}
+
+/// Something only the app can do.
+pub enum Wish {
+    /// The edit changed. Keep it.
+    Keep(reel.Edit)
+    /// `Desk.take` has another name. Keep it, and say how it reads now in `Desk.name` and `Desk.file`.
+    Name
+    /// These are the looks from now on. Keep them.
+    Looks(bloodshot.desk.Looks)
+    /// Read the words that were written down. Answered with `ProseMsg.Read`.
+    Words
+    /// Listen for this language from now on.
+    Language(str)
+    Write { path: str, text: str }
+    /// Choose where the file goes that is being made. The argument is the suggested name. Answered with `Msg.Target`.
+    SaveAs(str)
+    /// A place for a new file of this name, without asking anybody. Answered with `Msg.Target`.
+    Place(str)
+    /// Choose a backdrop picture. Answered with `Msg.Image`.
+    Image
+    /// Choose a song. Answered with `Msg.Music`.
+    Music
+    /// Show the file in Finder.
+    Reveal(str)
+    /// Put the file on the clipboard.
+    Copy(str)
+    /// Put the picture in this file on the clipboard, and drop the file. Answered with `Msg.PictureCopied`.
+    CopyPicture(str)
+    /// Put these words there.
+    CopyText(str)
+    /// Read words from it. Answered with `PenMsg.Write`.
+    Paste
+    /// Open the share sheet for the file.
+    Share(str)
+    /// The menu of the plus opens: bring `Desk.others` up to date with `Desk.shelve`.
+    Others
+    /// Close the editor and bring the bar back to record something that comes in behind this recording.
+    More
+    /// Choose a recording to come in. Answered with `AddMsg.This`.
+    Browse
+    /// Put this recording behind the open one. Answered with `Desk.expect`, or with `Desk.refuse`.
+    Add(str)
+    /// The movie of this name is a recording now, which goes behind the open one.
+    Brought(str, lens.Adopted)
+    /// The films of both are one. Answered with `Desk.renew`.
+    Joined
+    /// Close the editor and bring the bar back.
+    Close
+}
+
+/// Whether the app answers with `Msg.Kept`.
+fn Wish.saves(w: bloodshot.desk.Wish) -> bool { w is .Keep(_) | .Name }
+
+pub struct Desk {
+    pub dir: str
+    pub take: reel.Take
+    pub events: Vec<reel.Event>
+    pub edit: reel.Edit
+    /// What the recording is called, in words.
+    pub name: str
+    /// What its files are called, without an ending.
+    pub file: str
+    /// The folder in which an export is made before it goes to its place.
+    pub bench: str = ""
+    /// It got another name, which its folder does not have yet.
+    pub renamed: bool = false
+    pub looks: bloodshot.desk.Looks = bloodshot.desk.Looks {}
+    /// The looks before the last one was dropped.
+    dropped: bloodshot.desk.Looks = bloodshot.desk.Looks {}
+    pub wishes: Vec<bloodshot.desk.Wish> = []
+
+    past: reel.History = reel.History.new()
+    /// The document and playhead when the change in progress began.
+    old: reel.Edit
+    old_at: f64 = 0.0
+    old_pick: Option<bloodshot.desk.Pick> = .None
+    changing: bool = false
+    /// What the host shows.
+    sent: reel.Edit
+    sent_any: bool = false
+    frames: Vec<reel.Frame> = []
+    /// Only the frames around the playhead are what `sent` says, since then. All of half an hour takes
+    /// longer to bake than a hand that drags can wait.
+    partly: Option<f64> = .None
+
+    w: f32 = 1360.0
+    h: f32 = 860.0
+    scale: f32 = 2.0
+    page: bloodshot.desk.Page = .Backdrop
+    more: bool = false
+    pick: Option<bloodshot.desk.Pick> = .None
+    /// Where in the window the menu of the selected block stands.
+    menu: Option<(f32, f32)> = .None
+    /// Where in the window the menu of what can be done with a part of the picture has its lower left corner.
+    marks: Option<(f32, f32)> = .None
+    /// It is the menu of the picture.
+    on_picture: bool = false
+    /// A picture of the video is being made.
+    taking: Option<bloodshot.desk.Snap> = .None
+    ship: bloodshot.desk.Ship
+
+    /// The playhead in output seconds.
+    at: f64 = 0.0
+    playing: bool = false
+    /// How many times as fast it plays, backwards below 0.
+    rate: f32 = 1.0
+    /// A part of the video plays to be judged: until this output second, and then the playhead goes to the other.
+    trial: Option<(f64, f64)> = .None
+    /// The host still has to be told about `at`.
+    sought: bool = false
+    /// The camera was just put somewhere. It is shown there until the playhead moves, also when it
+    /// would make way for the pointer.
+    placed: bool = false
+
+    axis: bloodshot.desk.Axis
+    glide: bloodshot.desk.Glide = bloodshot.desk.Glide {}
+    slide: bloodshot.desk.Slide = bloodshot.desk.Slide {}
+    /// The timeline shows the whole video, however long it gets.
+    whole: bool = true
+    /// Keeps the playhead in sight while it plays.
+    follow: bool = true
+    grip: Option<bloodshot.desk.Grip> = .None
+    hover: bloodshot.desk.Hover = bloodshot.desk.Hover {}
+    /// What a press on the picture would take hold of, while the pointer is over it.
+    near: Option<bloodshot.desk.Held> = .None
+    /// The caption that the pointer may take hold of, in shares of the picture.
+    said: Option<ui.Rect> = .None
+    /// Which part of the recorded picture shows is being chosen.
+    crop: bloodshot.desk.Cropping = bloodshot.desk.Cropping {}
+    /// The panel with all shortcuts is open.
+    keys: bool = false
+    /// What the next press on the picture begins.
+    marking: Option<bloodshot.desk.Mark> = .None
+    /// The words that are being written on the picture.
+    pen: Option<bloodshot.desk.Pen> = .None
+    /// One for each callout of the edit.
+    set: Vec<bloodshot.desk.Set> = []
+    taste: bloodshot.desk.Taste = bloodshot.desk.Taste {}
+    guides: bloodshot.desk.Guides = bloodshot.desk.Guides {}
+    /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
+    finding: Option<f32> = .None
+    /// What was asked for.
+    seeks: bloodshot.desk.Sought = .Secrets
+    /// The host has been through the recording. It keeps what it read, so the other question is answered at once.
+    searched: bool = false
+    /// When that search began.
+    find_at: f64 = 0.0
+    /// How much of the lane for covers is there, 0 to 1.
+    deep: bloodshot.desk.Spring = bloodshot.desk.Spring {}
+    /// Where a block would snap, in output seconds.
+    snap: Option<f64> = .None
+    /// When somebody clicked or set a mark.
+    moments: Vec<f64>
+    pub prose: bloodshot.desk.Prose
+    /// The panel that asks where a file goes is open.
+    pub asked: Option<bloodshot.desk.Asked> = .None
+    /// An .srt file is being written, and somebody waits to hear of it.
+    subtitling: bool = false
+    /// The text on the video is not what the edit says.
+    unlabelled: bool = true
+    /// What `Edit.keys` can show.
+    shortcuts: Vec<reel.Label>
+
+    strip: bloodshot.desk.Strip
+    /// Pauses are to be cut as soon as the sound has been listened to.
+    eager: bool = false
+    /// How far the clean voice is, 0 to 1, while it is made.
+    cleaning: Option<f32> = .None
+    /// The voice of this recording cannot be cleaned, so undo must not ask for it again.
+    unclean: bool = false
+    tune: bloodshot.desk.Tune
+    pub voice: bloodshot.desk.Voice
+    /// Nothing holds the person here any more, but the host may still read from the recording.
+    closing: bool = false
+    /// How far the masks of the camera's background are, 0 to 1, while they are made.
+    masking: Option<f32> = .None
+    /// They are there, or there will be none.
+    masked: bool = false
+    face: bloodshot.desk.Face = bloodshot.desk.Face {}
+    grades: bloodshot.desk.Grades
+    /// The built-in backdrops in small, `none` until uploaded.
+    swatches: Vec<ui.ImageId>
+    painted: u64 = 0
+    pictures: Vec<bloodshot.desk.Picture> = []
+    now: f64 = 0.0
+    /// The host may still have something new to show until then.
+    awake: f64 = 0.0
+    /// A picture has been handed out, so the slot may be drawn.
+    live: bool = false
+    /// Width by height of the picture on the stage, and of the one the host is drawing. For a frame or two after
+    /// the shape of the video changed they are not `aspect`.
+    shape: f32 = 0.0
+    drawing: f32 = 0.0
+
+    others: Vec<bloodshot.desk.Other> = []
+    /// The menu of the plus is open.
+    plus: bool = false
+    /// How far another recording is on its way in, 0 to 1, and whether it was recorded only for this.
+    pub adding: Option<f32> = .None
+    pub own: bool = false
+    /// The name of the movie that has to become a recording first. Empty when there is none.
+    film: str = ""
+    /// Pictures that something else has replaced, and until when they are kept.
+    spent: Vec<(f64, ui.ImageId)> = []
+
+    note: Option<bloodshot.desk.Note> = .None
+    typing: Option<bloodshot.desk.Typing> = .None
+    /// The disk does not have the latest changes.
+    unsaved: bool = false
+    /// Closing has been asked for, and waits until this many saves are through.
+    leaving: u32 = 0u32
+    quitting: bool = false
+}
+
+pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) -> bloodshot.desk.Desk needs { lens.Host } {
+    lens.Host.open(dir, take.scale, take.cam_start, take.system, take.mic)
+    let d = bloodshot.desk.Desk {
+        dir: dir.clone(), take: take.clone(), name: take.name.clone(), file: take.name.clone(), events: std.slice.to_vec(events), edit: e.clone(), old: e.clone(), sent: e.clone()
+        ship: bloodshot.desk.Ship {}
+        deep: bloodshot.desk.Spring { x: 1.0 }
+        axis: bloodshot.desk.Axis.whole(e.duration(), 1360.0 - EDGE * 2.0)
+        prose: bloodshot.desk.Prose { known: Map.new<str, f32>() }
+        moments: [ev.t for ev in events if ev.kind == reel.DOWN || ev.kind == reel.MARK]
+        shortcuts: reel.labels(events)
+        strip: bloodshot.desk.Strip.start(take)
+        tune: bloodshot.desk.Tune.start(e)
+        voice: bloodshot.desk.Voice.start(e)
+        swatches: [ui.ImageId.none() for _ in reel.meshes()]
+        grades: bloodshot.desk.Grades { images: [ui.ImageId.none() for _ in reel.grades()] }
+    }
+    d.set_words()
+    d
+}
+
+pub fn Desk.pane(d: bloodshot.desk.Desk) -> bloodshot.kit.Pane<()> {
+    bloodshot.kit.Pane {
+        win: (), title: d.name.clone()
+        spec: ui.app.WindowSpec { capacity: 2048, kind: .Standard {
+            initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 1000.0, h: 660.0 }), toolbar: .Unified { sidebar_w: 0.0 }, close: .Ask
+        } }
+    }
+}
+
+fn Desk.room(d: bloodshot.desk.Desk) -> bloodshot.desk.Room { d.room_with(d.deep.x + d.voice.deep.x) }
+/// `more` is how many lanes there are that come and go.
+priv fn Desk.room_with(d: bloodshot.desk.Desk, more: f64) -> bloodshot.desk.Room { bloodshot.desk.Room.of(d.w, d.h, more.to_f32() + if d.take.cam_w > 0 { 1.0 } else { 0.0 }) }
+fn Desk.picture(d: bloodshot.desk.Desk) -> ui.Rect { bloodshot.desk.fit(d.room().stage, d.aspect()) }
+/// How much of the lane for covers there should be. A window with room for it has it from the start, so that the
+/// first one moves nothing. In a low one it waits for that one to be let go.
+fn Desk.depth(d: bloodshot.desk.Desk) -> f64 {
+    if d.h >= ROOMY { 1.0 } else if d.edit.covers.is_empty() && d.edit.callouts.is_empty() { 0.0 } else if d.grip is .Some(_) || d.pen is .Some(_) { d.deep.x.round() } else { 1.0 }
+}
+
+// Changing the document.
+
+/// A hand or the keyboard is in the middle of something, which nothing else may pull the document away from.
+fn Desk.busy(d: bloodshot.desk.Desk) -> bool { d.changing || d.speaking() || d.grip is .Some(_) || d.prose.from is .Some(_) || d.crop.grip is .Some(_) }
+
+/// Every change starts here and ends in `keep`. What happens in between is one undo step.
+fn Desk.begin(mut d: bloodshot.desk.Desk) {
+    if d.changing { return }
+    d.changing = true
+    d.old = d.edit.clone()
+    d.old_at = d.at
+    d.old_pick = d.pick
+}
+
+fn Desk.keep(mut d: bloodshot.desk.Desk) {
+    d.changing = false
+    if d.edit == d.old { return }
+    d.note = .None
+    d.leaving = 0
+    d.reseat()
+    d.past.push(d.old)
+    d.wishes.push(.Keep(d.edit.clone()))
+    let lost = unheard(d.edit)
+    if lost > unheard(d.old) + 0.05 { d.say("The video is over before all is said. ${tenths(lost)} of the voice can't be heard.", .Undo) }
+}
+
+/// Puts the playhead back on the moment of the take it was on, wherever that moment is now.
+fn Desk.reseat(mut d: bloodshot.desk.Desk) {
+    if d.edit.clips == d.old.clips { return }
+    d.seek(d.edit.to_out(d.old.to_src(d.old_at)))
+    if !d.changing { d.reframe(false) }
+}
+
+fn Desk.seek(mut d: bloodshot.desk.Desk, t: f64) {
+    d.at = std.num.clamp<f64>(t, 0.0, d.edit.duration())
+    d.sought = true
+    d.placed = false
+}
+
+/// Brings the playhead to the first of `list` that the video still has, unless it is on one already.
+fn Desk.look_at(mut d: bloodshot.desk.Desk, list: Vec<reel.Label>) {
+    let now = d.edit.to_src(d.at)
+    let first: Option<f64> = .None
+    for l in list {
+        if now >= l.a && now < l.b { return }
+        // In the middle of it, where it has faded in.
+        let t = d.edit.to_out((l.a + l.b) / 2.0)
+        if first is .None && (d.edit.to_src(t) - (l.a + l.b) / 2.0).abs() < 0.01 { first = .Some(t) }
+    }
+    if first is .Some(t) { d.seek(t); d.reveal() }
+}
+
+/// Goes one step through the history.
+fn Desk.travel(mut d: bloodshot.desk.Desk, back: bool) {
+    if d.busy() { return }
+    let was = d.edit.clone()
+    if !(if back { d.past.undo(mut d.edit) } else { d.past.redo(mut d.edit) }) { return }
+    if d.unclean { d.edit.sound.clean = false }
+    d.reword()
+    d.old = move was
+    d.old_at = d.at
+    d.slide_from(d.old.clone())
+    d.reseat()
+    d.pick = .None
+    d.note = .None
+    d.leaving = 0
+    d.wishes.push(.Keep(d.edit.clone()))
+}
+
+/// Nothing is under way that a change from outside would disturb.
+fn Desk.free(d: bloodshot.desk.Desk) -> bool { d.now > 0.0 && !d.busy() && !d.crop.open && d.typing is .None && d.wishes.is_empty() && d.leaving == 0 && !d.closing }
+
+/// Takes over `e`, which somebody else made of this document, as one step. `words` is `words.json`, when it is
+/// another one now.
+fn Desk.adopt(mut d: bloodshot.desk.Desk, e: reel.Edit, words: Option<str>) needs { lens.Host } {
+    d.begin()
+    d.edit = e.clone()
+    if d.unclean { d.edit.sound.clean = false }
+    if words is .Some(json) { d.learn(json) }
+    d.slide_from(d.old.clone())
+    d.pick = .None
+    d.keep()
+    d.set_words()
+}
+
+fn Desk.play(mut d: bloodshot.desk.Desk, on: bool) needs { lens.Host } { d.run(if on { 1.0 } else { 0.0 }) }
+
+/// Plays `rate` times as fast, backwards below 0, or stops at 0.
+priv fn Desk.run(mut d: bloodshot.desk.Desk, rate: f32) needs { lens.Host } {
+    let on = rate != 0.0
+    if rate > 0.0 && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
+    d.trial = .None
+    d.playing = on
+    d.rate = rate
+    d.follow = on
+    d.prose.follow = d.prose.follow || on
+    d.placed = false
+    d.send(d.aiming())
+    lens.Host.play(rate)
+}
+
+/// Plays forwards or backwards, and twice as fast each time.
+priv fn Desk.wind(mut d: bloodshot.desk.Desk, way: f32) needs { lens.Host } {
+    d.run(if d.playing && d.rate * way > 0.0 { std.num.clamp<f32>(d.rate * 2.0, -16.0, 16.0) } else { way })
+}
+fn Desk.winding(d: bloodshot.desk.Desk) -> bool { d.playing && d.rate != 1.0 }
+/// How fast it winds, and which way.
+fn Desk.pace(d: bloodshot.desk.Desk) -> Option<str> {
+    if d.winding() { .Some("${if d.rate < 0.0 { "−" } else { "" }}${d.rate.abs().to_i32()}×") } else { .None }
+}
+
+/// Plays from output second `a` to `b`, and leaves the playhead at `then`.
+priv fn Desk.try_out(mut d: bloodshot.desk.Desk, a: f64, b: f64, then: f64) needs { lens.Host } {
+    if d.playing { d.play(false) }
+    d.seek(a)
+    d.play(true)
+    d.trial = .Some((std.num.min<f64>(b, d.edit.duration()), then))
+}
+
+/// Plays what the message on the picture is about.
+fn Desk.see(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if d.note is .Some(n) && !n.cuts.is_empty() {
+        // Each press goes on to the next one.
+        let t = n.cuts.find({ t => t > d.at + 0.05 }) ?? n.cuts[0]
+        d.try_out(t - 1.5, t + 1.5, t + 0.1)
+        d.note = .Some(bloodshot.desk.Note { until: d.now + 12.0, ..n.clone() })
+    } else if d.aiming() {
+        let .Some(p) = d.pick else { return }
+        let s = bloodshot.desk.span(d.edit, p)
+        d.try_out(s.a - 0.3, s.b + 0.6, bloodshot.desk.settled(s))
+    }
+}
+
+fn Desk.droppable(d: bloodshot.desk.Desk) -> bool {
+    if d.pick is .Some(p) { !(p.lane is .Clips) || d.edit.clips.len() > 1 } else { false }
+}
+
+const ALL_GONE: str = "Something has to stay in the video."
+
+fn Desk.delete(mut d: bloodshot.desk.Desk) {
+    let .Some(p) = d.pick else { return }
+    if !d.droppable() { d.say(ALL_GONE.clone(), .None); return }
+    d.begin()
+    match p.lane {
+        .Clips => { let _ = d.edit.remove_clip(p.i) }
+        .Zooms => d.edit.remove_zoom(p.i)
+        .Scenes => d.edit.remove_scene(p.i)
+        // A face goes free wherever it goes.
+        .Covers => { let c = d.edit.covers[p.i]; if c.found && c.face > 0 { d.edit.covers.retain { o => !o.found || o.face != c.face } } else { d.edit.remove_cover(p.i) } }
+        .Callouts => d.edit.remove_callout(p.i)
+        .Overs => d.edit.remove_over(p.i)
+    }
+    d.slide_from(d.old.clone())
+    // Whoever goes through what was found goes on with the next one.
+    let next: Option<u64> = if p.lane is .Covers && d.old.covers[p.i].found { d.secrets().get_cloned(step(d.old.covers, p.i)) } else { .None }
+    d.pick = next.map({ move i => bloodshot.desk.Pick { lane: .Covers, i } })
+    if d.pick is .Some(p) { d.glance(p) }
+    d.keep()
+}
+
+/// Cuts away what lies between the playhead and the start or the end of its clip.
+fn Desk.shear(mut d: bloodshot.desk.Desk, edge: reel.Edge) {
+    let .Some(i) = d.edit.clip_at(d.at) else { return }
+    let from = bloodshot.desk.span(d.edit, bloodshot.desk.Pick { lane: .Clips, i }).a
+    d.begin()
+    d.edit.trim(d.take, i, edge, d.edit.to_src(d.at))
+    d.slide_from(d.old.clone())
+    if edge is .Start { d.seek(from) }
+    d.keep()
+}
+
+/// Cuts the pauses and speeds up long typing, as one step, and says what came of it.
+fn Desk.tighten(mut d: bloodshot.desk.Desk) {
+    d.eager = d.strip.want_mic || d.strip.want_system
+    if d.eager { d.say("Listening for pauses…", .None); return }
+    if d.busy() { return }
+    d.begin()
+    let (loud, before) = (d.strip.heard(d.edit.sound), d.edit.duration())
+    let cuts = reel.tighten(mut d.edit, d.take, d.events, loud, RATE)
+    let runs = reel.hurry(mut d.edit, d.events, loud, RATE)
+    d.slide_from(d.old.clone())
+    if cuts + runs > 0 { d.pick = .None }
+    d.keep()
+    if cuts + runs == 0 { d.say("No pauses to cut.", .None); return }
+    d.say("${told(cuts, runs)} ${shorter(before - d.edit.duration())}", .Undo)
+    if d.note is .Some(n) { d.note = .Some(bloodshot.desk.Note { cuts: cut_out(d.old, d.edit), ..n.clone() }) }
+}
+/// Where in `now` something is gone that `was` had, in output seconds. It may be the start or the end.
+priv fn cut_out(was: reel.Edit, now: reel.Edit) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let (t, before): (f64, f64) = (0.0, 0.0)
+    for c in now.clips {
+        if was.to_out(c.at.a) - before > 0.05 { out.push(t) }
+        t += c.length()
+        before = was.to_out(c.at.b)
+    }
+    if was.duration() - before > 0.05 { out.push(t) }
+    out
+}
+priv fn told(cuts: u32, runs: u32) -> str {
+    let pauses = if cuts == 1 { "Cut 1 pause" } else { "Cut $cuts pauses" }
+    if runs == 0 { "$pauses." } else if cuts == 0 { "Sped up the typing." } else { "$pauses and sped up the typing." }
+}
+priv fn shorter(seconds: f64) -> str {
+    let n = seconds.round().to_u64()
+    if n >= 90 { "${(seconds / 60.0).round().to_u64()} minutes shorter." } else if n == 1 { "1 second shorter." } else { "$n seconds shorter." }
+}
+
+fn Desk.escape(mut d: bloodshot.desk.Desk) {
+    if d.grip is .Some(_) { d.cancel() }
+    else if d.crop.open { d.crop_escape() }
+    else if d.marking is .Some(_) { d.marking = .None }
+    else if d.ship.open { d.ship.open = false }
+    else if d.reading() { d.prose.pick = .None }
+    else { d.pick = .None }
+}
+
+/// Ends what a hand or the keyboard is in the middle of, and keeps it.
+fn Desk.finish(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    d.type_end(true)
+    d.put_down()
+    // A press that went nowhere yet is no click.
+    if d.grip is .Some(g) { if g.moved { d.release() } else { d.cancel() } }
+    if d.changing { d.keep() }
+    if d.crop.open { d.crop_accept() }
+}
+
+/// Closes once everything is saved. It asks before it stops an export.
+fn Desk.leave(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if d.speaking() { d.fall_silent(); d.voice.leaves = d.speaking() }
+    if d.voice.leaves { return }
+    if d.ship.phase is .Working && !d.ship.open { d.ship.open = true; d.ship.leaving = true; return }
+    d.finish()
+    // The disk may have room by now.
+    if d.unsaved && !d.wishes.any({ w => w.saves() }) { d.wishes.push(.Keep(d.edit.clone())) }
+    d.leaving = 0
+    for w in d.wishes { if w.saves() { d.leaving += 1 } }
+    if d.leaving > 0 { return }
+    if d.adding is .Some(_) { d.say("The other recording is not in yet.", .Leave) } else { d.go() }
+}
+
+/// Closes, whatever is lost.
+priv fn Desk.go(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if d.ship.phase is .Working { lens.Host.export_cancel() }
+    lens.Host.hear_stop()
+    lens.Host.search_stop()
+    d.closing = true
+    d.part()
+}
+
+/// Lets go of the recording once the host has. An export that was stopped reads from it a moment longer.
+fn Desk.part(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if !d.closing { return }
+    let j = job()
+    if j.phase == lens.WORKING || j.phase == lens.FINISHING { return }
+    d.closing = false
+    d.wishes.push(.Close)
+}
+
+priv fn Desk.kept(mut d: bloodshot.desk.Desk, ok: bool) needs { lens.Host } {
+    let was = d.unsaved
+    d.unsaved = !ok
+    if d.leaving > 0 {
+        // Each saves all there is, so the last one decides.
+        d.leaving -= 1
+        if d.leaving > 0 { return }
+        if ok { d.leave() } else { d.say("The last changes can't be saved.", .Leave) }
+    } else if ok && was {
+        d.say("Saved.", .None)
+    } else if !ok && !was {
+        d.say("Changes can't be saved. The disk may be full.", .None)
+    }
+}
+
+/// Whether `m` shows that the person goes on editing after asking to close.
+pub fn Msg.stays(m: bloodshot.desk.Msg) -> bool {
+    match m {
+        .Close | .Quit | .CloseAnyway | .Kept(_) | .PictureCopied(_) | .Sized { .. } | .Prose(.Hand { touch: .Move | .Leave, .. }) | .Line { touch: .Move | .Leave, .. } | .Stage { touch: .Move | .Leave, .. } => false
+        .Crop(.Touch { touch: .Move | .Leave, .. }) => false
+        _ => true
+    }
+}
+
+/// Whether a marking tool stays in hand through `m`: it marks, looks around for the place, or comes from the host.
+priv fn Msg.marks(m: bloodshot.desk.Msg) -> bool {
+    m is .Stroke(_) | .Mark(_) | .Stage { .. } | .Line { .. } | .Step(_) | .Go(_) | .Pan(_) | .Scale { .. } | .Fit | .Escape | .Caret(_) | .Ship(.Copied(_)) | .PictureCopied(_) | .Prose(.Read(_) | .Wrote(_))
+}
+
+/// Whether `m` lays something over the window or takes a tool in hand. There is one such thing at a time.
+priv fn Msg.opens(m: bloodshot.desk.Msg) -> bool {
+    m is .Mark(_) | .Speak(.Toggle | .Again) | .Marks(true) | .Menu(.Some(_)) | .AboutSong(_, _) | .AboutPicture(_, _) | .Add(.Menu(true)) | .Keys(true) | .Ship(.Open(true)) | .TypeOver(_, _) | .Crop(.Toggle)
+}
+
+pub fn Desk.update(mut d: bloodshot.desk.Desk, move m: bloodshot.desk.Msg, mut c: ui.Cmds<bloodshot.desk.Msg>) needs { lens.Host } {
+    // Winding goes on until something else is done. A look at another part of the timeline is nothing.
+    if d.winding() && !(m is .Stroke(_) | .Play | .Wind(_) | .Pan(_)) && m.stays() {
+        d.play(false)
+        // A click on the picture plays or stops, and that was it.
+        if m is .Stage { touch: .Down, .. } { return }
+    }
+    // Whoever does something else no longer waits to mark a part of the picture.
+    if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
+    if d.speaking() && !m.hushed() { return }
+    if d.marking is .Some(_) && m.stays() && !m.marks() { d.marking = .None }
+    if d.crop.open && !d.crop_stays(m) { d.crop_accept() }
+    if d.pen is .Some(_) {
+        // The press that put the words there is let go.
+        if m is .Stage { touch: .Up | .Cancel, .. } { return }
+        if m.leaves() { d.put_down() }
+    }
+    if m.opens() {
+        d.menu = .None
+        d.plus = false
+        d.keys = false
+        d.ship.open = false
+        if !(m is .TypeOver(.Hidden, _)) { d.marks = .None }
+        d.type_end(true)
+    }
+    match move m {
+        .Stroke(b) => {
+            let m = b.get()
+            // Any other key would end a drag half way.
+            if d.busy() && m.stays() && !(m is .Escape) && !d.speaking() { return }
+            c.focus(ui.Id.none())
+            // A menu closes on any key, and Escape does no more than that.
+            let menu = d.menu is .Some(_) || d.marks is .Some(_) || d.plus
+            let plus = d.plus
+            d.menu = .None
+            d.marks = .None
+            d.plus = false
+            if menu && m is .Escape || plus && m is .Add(.Menu(_)) { return }
+            d.update(move m, mut c)
+        }
+        .Kept(ok) => d.kept(ok)
+        .Close => { d.quitting = false; d.leave() }
+        .Quit => { d.quitting = true; d.leave() }
+        // What could not be saved is asked about next.
+        .CloseAnyway => if d.adding is .Some(_) { d.forgo(); d.leave() } else { d.go() }
+        .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.deep = bloodshot.desk.Spring { x: d.depth() }; d.reframe(false) }
+        .Play => if d.speaking() { d.fall_silent() } else { let on = !d.playing; d.play(on) }
+        .Wind(way) => d.wind(way)
+        .See => d.see()
+        .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
+        .Go(t) => { d.seek(t); d.reveal() }
+        .Tighten => d.tighten()
+        .Split => {
+            d.begin()
+            let done = d.edit.split(d.at)
+            if done { d.pick = .None }
+            d.keep()
+            if !done { d.say("There is a cut here already. Go where you want one.", .None) }
+        }
+        .AddZoom => d.add(.Zooms, d.at)
+        .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
+        .Marks(on) => { let r = d.room().line; d.marks = if on { .Some((r.x + mark_x(d), r.y + 2.0)) } else { .None }; if !on && d.typing is .Some(bloodshot.desk.Typing { what: .Hidden, .. }) { d.type_end(false) } }
+        .Mark(mark) => {
+            if d.playing { d.play(false) }
+            d.pick = .None
+            d.note = .None
+            if !d.on_screen() { d.say("The camera covers the screen here. Go where the screen shows.", .None) }
+            else { d.marking = if d.marking == .Some(mark) || d.grip is .Some(_) { .None } else { .Some(mark) } }
+        }
+        .Rewrite(at) => { d.write_again(at); d.go_on_writing(mut c) }
+        .Pen(m) => d.writing(m)
+        .Speak(m) => { d.speak(m); c.focus(ui.Id.none()) }
+        .Find => d.find(.Secrets)
+        .FindFaces => d.find(.Faces)
+        .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
+        .Undo => if !d.crop_undo() { d.travel(true) }
+        .Redo => d.travel(false)
+        .Escape => if d.speaking() { d.fall_silent() } else { d.escape() }
+        .Take(p) => { d.pick = .Some(p); d.glance(p) }
+        .AboutSong(x, y) => { d.menu = .Some((x, y)); d.on_picture = false }
+        .AboutPicture(x, y) => d.about_picture(x, y)
+        .CopyPicture => d.copy_picture()
+        .SavePicture => d.save_picture()
+        .PictureCopied(ok) => d.say(if ok { "The picture is on the clipboard." } else { "The clipboard did not take the picture." }, .None)
+        .Menu(at) => { d.menu = .None; d.on_picture = false; if at is .Some((x, y)) && !d.busy() { d.offer(x, y) } }
+        .Shear(edge) => d.shear(edge)
+        .Nudge { part, by } => d.nudge(part, by)
+        .TypeOver(what, id) => { d.type_over(what); c.after(std.time.millis(1), .Caret(id)) }
+        .Caret(id) => c.focus(id)
+        .Typed(change) => d.typed(change.get())
+        .TypeEnd(keep) => { d.type_end(keep); c.focus(ui.Id.none()) }
+        .Keys(on) => d.keys = on
+        .Page(p) => { d.page = p; d.pick = .None }
+        .More => d.more = !d.more
+        .Turn { knob, to, hold } => {
+            let held = d.changing
+            if !held { d.look_at_camera(knob.of_camera()) }
+            d.begin()
+            // An `Up` on its own is a key press: a whole change. After a drag it only ends it.
+            if !(hold is .Up) || !held { knob.set(mut d.edit, d.pick, to); d.hug(); d.reseat() }
+            if hold is .Up { d.keep(); if held { c.focus(ui.Id.none()) } }
+        }
+        .Choose(x) => { if x is .Follow(false) && d.playing { d.play(false) }; d.look_at_camera(x.of_camera()); d.begin(); d.choose(x); d.hug(); if d.pen is .None { d.keep() } else { d.go_on_writing(mut c) } }
+        .Look(m) => { if m is .Keep(field) { c.after(std.time.millis(1), .Caret(field)) }; d.dress(m) }
+        .PickImage => d.wishes.push(.Image)
+        .PickMusic => d.wishes.push(.Music)
+        .Music(path) => d.sing(path)
+        .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
+        .Line { touch, x, y } => d.line(touch, x, y)
+        .Stage { touch, x, y } => { d.touch(touch, x, y); d.go_on_writing(mut c) }
+        .Pan(dx) => d.pan(dx)
+        .Scale { by, x } => d.zoom_axis(by, x)
+        .Fit => d.reframe(true)
+        .Ship(s) => { d.shipping(s); c.focus(ui.Id.none()) }
+        .Crop(m) => { d.cropping(m); if !(m is .Touch { .. }) { c.focus(ui.Id.none()) } }
+        .Prose(m) => {
+            if m is .Correct(field) { c.after(std.time.millis(1), .Caret(field)) }
+            d.prosing(move m)
+        }
+        .Add(m) => d.extend(move m)
+        .Target(path) => match std.mem.replace(mut d.asked, .None) {
+            // Copy asks nobody.
+            .Some(.Video) => d.land(move path, !d.ship.copying)
+            .Some(.Srt) => if path != "" { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) }
+            .Some(.Picture) => if path != "" { d.snap(.File, path) }
+            .None => {}
+        }
+    }
+    d.set_words()
+}
+
+// Talking to the host.
+
+/// The video has the shape of a phone, and may lie in the frame of one.
+fn Desk.phone(d: bloodshot.desk.Desk) -> bool { d.take.source == .Phone }
+/// Nobody can tell what a hand did on a phone or in a movie, so everything that goes by the pointer is left out
+/// when nothing else was recorded.
+fn Desk.pointed(d: bloodshot.desk.Desk) -> bool { d.take.source.points() || d.take.parts.any({ p => p.source.points() }) }
+
+/// The picture is shown without its zoom so that a point can be chosen on all of it.
+fn Desk.aiming(d: bloodshot.desk.Desk) -> bool {
+    if d.playing { return false }
+    let .Some(p) = d.pick else { return false }
+    p.lane is .Zooms && !(d.edit.zooms[p.i].focus is .Follow)
+}
+
+/// The document as the host should show it. `flat` leaves out the selected zoom and shows all of the picture.
+fn Desk.shown(d: bloodshot.desk.Desk, flat: bool) -> reel.Edit {
+    let e = d.edit.clone()
+    if flat { if d.pick is .Some(p) { e.remove_zoom(p.i); e.look.fit = .Whole } }
+    if d.placed { e.camera.dodge = false }
+    e
+}
+
+/// All of `e` that `reel.bake` looks at.
+priv fn moves(e: reel.Edit) -> reel.Edit {
+    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: reel.Camera { tone: reel.Tone {}, ..e.camera }, motion: e.motion, crop: e.crop, look: reel.Look {
+        aspect: e.look.aspect, fit: e.look.fit, pad: e.look.pad, bezel: e.look.bezel
+        // Side by side the camera has the corners of the screen.
+        radius: if e.scenes.any({ s => s.shot == .Side }) { e.look.radius } else { 0.0 }
+    } }
+}
+
+/// The text on the video, in the order in which it shows.
+priv fn Desk.lines(d: bloodshot.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    let all: Vec<(u32, reel.Label)> = []
+    if e.captions { for l in reel.captions(d.take, e, d.prose.text.words) { all.push((lens.TEXT_CAPTION, l.clone())) } }
+    if e.keys.show { for l in d.shortcuts { all.push((lens.TEXT_KEYS, l.clone())) } }
+    all.sort_by { p, q => p.1.a.cmp(q.1.a) }
+    let bytes: Vec<u8> = []
+    let list: Vec<lens.Text> = []
+    let beats: Vec<lens.Beat> = []
+    for (kind, l) in all {
+        let from = bytes.len().to_u32()
+        bytes.push_bytes(std.bytes.of_str(l.text))
+        for b in l.beats { beats.push(lens.Beat { a: b.t, from: from + b.from }) }
+        list.push(lens.Text { a: l.a, b: l.b, from, len: bytes.len().to_u32() - from, kind })
+    }
+    lens.Host.labels(list, beats, bytes)
+}
+
+/// Seconds a hand has to hold still before all of the video follows it.
+priv const RESTS: f64 = 0.25
+
+fn Desk.bake(mut d: bloodshot.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    d.frames = reel.bake(d.take, d.events, e, FPS, d.face.rows)
+    d.partly = .None
+    d.present()
+}
+priv fn Desk.bake_near(mut d: bloodshot.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    reel.bake_near(d.take, d.events, e, FPS, d.at, mut d.frames, d.face.rows)
+    d.partly = .Some(d.now)
+    d.present()
+}
+
+/// Hands the host whatever changed since the last time.
+fn Desk.send(mut d: bloodshot.desk.Desk, flat: bool) needs { lens.Host } {
+    let all = !d.sent_any
+    let e = d.shown(flat)
+    if all || e != d.sent {
+        if all { d.bake(e) } else if moves(e) != moves(d.sent) { if d.changing { d.bake_near(e) } else { d.bake(e) } }
+        if all || e.look != d.sent.look || e.pointer != d.sent.pointer || e.camera != d.sent.camera || e.motion != d.sent.motion || e.crop != d.sent.crop {
+            if all || e.look.backdrop != d.sent.look.backdrop {
+                lens.Host.backdrop(if e.look.backdrop is .Image(path) { path.clone() } else { "" })
+            }
+            lens.Host.style(reel.style(d.take, e))
+        }
+        if all || e.covers != d.sent.covers || e.crop != d.sent.crop {
+            let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: match c.kind { .Blur => lens.VEIL_HIDE, .Light => lens.VEIL_LIGHT, .Loupe => lens.VEIL_LOUPE } } for c in e.through(d.take).covers]
+            lens.Host.veils(veils)
+        }
+        d.tell_letters(e, all)
+        if all || e.callouts != d.sent.callouts || e.look != d.sent.look || e.crop != d.sent.crop { d.show_callouts(e) }
+        if e.clips != d.sent.clips { d.prose.recount(e) }
+        if e.fixes != d.sent.fixes { d.prose.recount(e); d.prose.respell(e) }
+        if all || e.captions && (e.clips != d.sent.clips || e.fixes != d.sent.fixes) || e.keys != d.sent.keys || e.captions != d.sent.captions { d.unlabelled = true }
+        if all || e.sound.clean != d.sent.sound.clean {
+            lens.Host.clean(e.sound.clean)
+            if !all || e.sound.clean && d.take.mic { d.cleaning = .Some(0.0) }
+        }
+        if all || e.clips != d.sent.clips || e.sound != d.sent.sound {
+            let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in e.clips]
+            lens.Host.cut(cuts, e.sound.system, e.sound.mic)
+        }
+        if all || e.music != d.sent.music { d.hum(e) }
+        if all || e.clips != d.sent.clips || e.overs != d.sent.overs { d.voice.untold = true }
+        if audible(e) != (!all && audible(d.sent)) {
+            let at: Vec<f64> = if audible(e) { [ev.t for ev in d.events if ev.kind == reel.DOWN] } else { [] }
+            lens.Host.clicks(at)
+        }
+        d.sent = move e
+        d.sent_any = true
+        d.awake = d.now + 1.0
+    }
+    d.pass_on()
+    if d.partly is .Some(since) { if !d.changing || d.now > since + RESTS { d.bake(d.sent) } else if d.sought { d.bake_near(d.sent) } }
+    // The captions of an hour take 3 ms, which a drag cannot spare.
+    if d.unlabelled && !d.changing { d.lines(d.edit); d.unlabelled = false }
+    if d.sought {
+        lens.Host.seek(d.at)
+        d.sought = false
+        d.awake = d.now + 1.0
+    }
+}
+
+/// Whether clicks are heard. Never without the pointer that makes them.
+priv fn audible(e: reel.Edit) -> bool { e.pointer.show && e.pointer.sound }
+
+fn Desk.stale(d: bloodshot.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabelled || d.partly is .Some(_) || d.shown(d.aiming()) != d.sent }
+
+/// Milliseconds the desk would like between two `tick`s, 0 for none.
+pub fn Desk.beat(d: bloodshot.desk.Desk) -> u64 {
+    if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.voice.deep.x != d.voice_depth() || d.speaking() || d.stale() || d.crowding() != 0.0 || d.crop_moves() { 8 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.murmurs() || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.taking is .Some(_) || d.note is .Some(_) || d.adding is .Some(_) || d.pen is .Some(_) { 60 }
+    else { 0 }
+}
+
+/// Seconds until a take that was opened shows its first picture, at the most.
+const OPENS: f64 = 10.0
+
+/// Reads what the host has to say. `now` is in seconds and only ever grows.
+pub fn Desk.tick(mut d: bloodshot.desk.Desk, now: f64) needs { lens.Host } {
+    // After a sleep the first step must not leap.
+    let dt = std.num.clamp<f64>(now - d.now, 0.0, 0.05)
+    // The first picture takes as long as the take takes to open.
+    if d.now == 0.0 { d.awake = now + OPENS }
+    d.now = now
+    if d.note is .Some(n) && now > n.until { d.note = .None }
+    d.mouth()
+    d.send(d.aiming())
+    if d.playing {
+        let p = lens.Play { at: 0.0, playing: 0, ready: 0 }
+        lens.Host.player(mut p)
+        d.at = p.at
+        d.playing = p.playing == 1
+        if d.follow { d.reveal() }
+        if d.trial is .Some((end, then)) && (d.at >= end || !d.playing) { d.play(false); d.seek(then); d.reveal() }
+    }
+    d.said = if d.near is .Some(_) || d.grip is .Some(_) { d.caption_now() } else { .None }
+    d.drift(dt)
+    d.crop_drift(dt)
+    d.read_along(dt)
+    if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }
+    d.strip.listen(now)
+    d.wash()
+    d.listen()
+    d.murmur()
+    d.cut_out()
+    d.see_face()
+    d.portray()
+    d.found()
+    d.gather()
+    if d.eager && !d.strip.want_mic && !d.strip.want_system && !d.busy() { d.tighten() }
+    d.develop()
+    d.watch()
+    d.set_words()
+}
+
+/// Looks how far the clean voice is.
+priv fn Desk.wash(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if d.cleaning is .None { return }
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.cleaned(mut j)
+    // It is idle until the movies are open.
+    if d.edit.sound.clean && j.phase != lens.DONE && j.phase != lens.FAILED { d.cleaning = .Some(j.progress); return }
+    if d.changing { return }
+    d.cleaning = .None
+    // The voice to be drawn, and to look for pauses in, is another one now.
+    d.strip.again(d.now)
+    if d.edit.sound.clean && j.phase == lens.FAILED {
+        // Not a step of its own: nobody made it, and undo would only come back to the failure.
+        d.unclean = true
+        d.edit.sound.clean = false
+        d.wishes.push(.Keep(d.edit.clone()))
+        d.say("The voice could not be cleaned. It sounds as it was recorded.", .None)
+    }
+}
+
+/// Looks how far the masks are that part the person from the room.
+priv fn Desk.cut_out(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if d.edit.camera.back is .Keep { d.masking = .None; d.masked = false; return }
+    if d.masked { return }
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.matte(mut j)
+    d.masking = if j.phase == lens.WORKING { .Some(j.progress) } else { .None }
+    d.masked = j.phase == lens.DONE || j.phase == lens.FAILED
+    if j.phase == lens.FAILED { d.say("The background can't be found. Show the camera as it is, or hide it.", .None) }
+}
+
+/// New pictures to bind this turn.
+pub fn Desk.textures(mut d: bloodshot.desk.Desk) -> Vec<bloodshot.kit.Texture<()>> needs { lens.Host } {
+    // While the lane for covers comes in, the picture is stretched rather than made anew in every size.
+    // The host is asked for the shape of the edit that it has, not of the one that it gets this turn.
+    let shape = shape_of(d.take, d.sent)
+    let r = bloodshot.desk.fit(d.room_with(d.depth() + d.voice_depth()).stage, shape)
+    let px: f32 = d.scale
+    let buffer = lens.Host.preview((r.w * px).to_u32() & ~1u32, (r.h * px).to_u32() & ~1u32)
+    let was = std.mem.replace(mut d.drawing, shape)
+    let out: Vec<bloodshot.kit.Texture<()>> = []
+    if buffer != 0 {
+        // A picture is drawn in one call and handed over in a later one.
+        d.shape = if was > 0.0 { was } else { shape }
+        d.awake = if d.live { std.num.max<f64>(d.awake, d.now + 0.25) } else { d.now + 0.5 }
+        d.live = true
+        if !d.crop.open && d.shape == d.aspect() { d.crop.until = 0.0 }
+        out.push(bloodshot.kit.Texture { win: (), slot: PREVIEW, buffer })
+    }
+    if d.crop.on { if d.whole_picture() is .Some(t) { out.push(t) } }
+    out
+}
+
+/// Small pictures to upload this turn: the backdrops first, then the filmstrip as it gets ready.
+/// The app answers each with `uploaded`.
+pub fn Desk.uploads(mut d: bloodshot.desk.Desk) -> Vec<bloodshot.desk.Upload> needs { lens.Host } {
+    if d.painted < d.swatches.len() {
+        // The one in use lights the window, so it comes first.
+        let mine = if d.edit.look.backdrop is .Mesh { index } { index.to_u64() % d.swatches.len() } else { 0 }
+        let out: Vec<bloodshot.desk.Upload> = []
+        while out.len() < 4 && d.painted < d.swatches.len() {
+            let i = if d.painted == 0 { mine } else if d.painted == mine { 0 } else { d.painted }
+            d.painted += 1
+            out.push(bloodshot.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H })
+        }
+        return out
+    }
+    if d.unread() is .Some(path) {
+        d.pictures.push(bloodshot.desk.Picture { path: path.clone() })
+        let rgba: Vec<u8> = [0u8 for _ in 0..SWATCH_W * SWATCH_H * 4]
+        if lens.Host.picture(path, SWATCH_W, SWATCH_H, mut rgba) {
+            let i = d.pictures.len() - 1
+            let soft = soften(rgba)
+            d.pictures[i].light = light_in(soft)
+            return [
+                bloodshot.desk.Upload { index: PICTURE + i.to_u32() * 2 + 1, rgba: soft, w: SWATCH_W / 4, h: SWATCH_H / 4 }
+                bloodshot.desk.Upload { index: PICTURE + i.to_u32() * 2, rgba: move rgba, w: SWATCH_W, h: SWATCH_H }
+            ]
+        }
+    }
+    if d.plus { let faces = d.other_faces(); if faces.len() > 0 { return faces } }
+    let portraits = d.grades.take()
+    if portraits.is_empty() { d.strip.take() } else { portraits }
+}
+pub fn Desk.uploaded(mut d: bloodshot.desk.Desk, index: u32, image: ui.ImageId) {
+    let old = ui.ImageId.none()
+    if index >= PICTURE {
+        let i = ((index - PICTURE) / 2).to_u64()
+        if (index - PICTURE) % 2 == 1 { d.pictures[i].soft = image } else { d.pictures[i].image = image }
+    }
+    else if index >= OTHER { d.others[(index - OTHER).to_u64()].image = image }
+    else if index >= PORTRAIT { let i = (index - PORTRAIT).to_u64(); old = d.grades.images[i]; d.grades.images[i] = image }
+    else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image }
+    else { old = d.strip.images[index.to_u64()]; d.strip.images[index.to_u64()] = image }
+    d.spend(old)
+}
+
+/// Seconds for which a picture is kept that another one has replaced. The window may draw its last frame again.
+priv const LINGER: f64 = 0.5
+pub fn Desk.spend(mut d: bloodshot.desk.Desk, image: ui.ImageId) { if !image.is_none() { d.spent.push((d.now + LINGER, image)) } }
+
+/// All pictures that the window keeps for this desk.
+pub fn Desk.images(d: bloodshot.desk.Desk) -> Vec<ui.ImageId> {
+    let out = [image for (_, image) in d.spent]
+    for list in [d.strip.images.clone(), d.swatches.clone(), d.grades.images.clone(), [o.image for o in d.others], [p.image for p in d.pictures], [p.soft for p in d.pictures]] { out.append_copy(list) }
+    out.retain { x => !x.is_none() }
+    out
+}
+
+/// The pictures that no window shows any more.
+pub fn Desk.rubbish(mut d: bloodshot.desk.Desk) -> Vec<ui.ImageId> {
+    let out = [image for (until, image) in d.spent if until <= d.now]
+    let now = d.now
+    d.spent.retain { s => s.0 > now }
+    out
+}
+/// `Upload.index` of the first backdrop. The filmstrip counts from 0.
+priv const SWATCH: u32 = 1000u32
+/// `Upload.index` of the first of `grades`.
+const PORTRAIT: u32 = 2000u32
+/// `Upload.index` of the first of `pictures`. Each is followed by the same one without its shapes. There is no
+/// end to how many somebody may try, so nothing comes after them.
+priv const PICTURE: u32 = 3000u32
+
+/// Whether this one can stand for the whole recording: it is from its middle.
+pub fn Desk.is_face(d: bloodshot.desk.Desk, up: bloodshot.desk.Upload) -> bool { up.index.to_u64() == d.strip.images.len() / 2 }
+
+pub struct Upload {
+    pub index: u32
+    pub rgba: Vec<u8>
+    pub w: u32
+    pub h: u32
+}
+

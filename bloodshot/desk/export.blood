@@ -1,0 +1,206 @@
+/// Draws Export: a button that grows into its panel, shrinks into a progress ring, and comes back
+/// with the file.
+namespace bloodshot.desk
+
+priv const SHUT_W: f32 = 96.0
+/// With room to say what an export waits for.
+priv const WAIT_W: f32 = 176.0
+priv const SHUT_H: f32 = 32.0
+priv const OPEN_W: f32 = 296.0
+priv const GUT: f32 = 14.0
+priv const WIDE: f32 = OPEN_W - GUT * 2.0
+
+/// How wide the button is, on its way there.
+fn shut_width(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) -> f32 { v.spring("shut", if d.waits() is .Some(_) { WAIT_W } else { SHUT_W }, ui.motion.SETTLE) }
+
+fn draw_export(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let open = v.spring("open", if d.ship.open { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let phase = d.shipped()
+    let working = phase is .Working
+    // On its way to the ring the panel still shows what was chosen.
+    if working && !d.ship.leaving { phase = .Ready }
+    let tall: f32 = match phase {
+        .Ready => if d.ship.format is .Mp4 { 302.0 } else { 260.0 }
+        .Working => 142.0
+        .Done { .. } => 260.0
+        // A line of these words is about 40 letters.
+        .Failed(why) => 124.0 + 18.0 * (why.len() / 40 + 1).to_f32()
+    }
+    let h = v.spring("tall", tall, ui.motion.SETTLE)
+    let pop = v.spring("pop", if phase is .Done { .. } { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    // There is nothing to export before the last word.
+    let there = v.spring("there", if d.speaking() { 0.35 } else { 1.0 }, ui.motion.SETTLE)
+    let w = v.width()
+    if d.ship.open {
+        // A press anywhere else puts it away, and Tab stays in the panel.
+        v.stack("away", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+            v.on_click(.Ship(.Open(false)))
+            v.decorative()
+        }
+    }
+    let least = shut_width(d, mut v)
+    let (bw, bh) = (least + (OPEN_W - least) * open, SHUT_H + (h - SHUT_H) * open)
+    let r = ui.Rect.new(w - EDGE - bw, (TOP - SHUT_H) / 2.0, bw, bh)
+    // The ring opens into the panel that says how it went. That one shuts into the red button.
+    let busy = v.spring("busy", if working || (d.ship.open && !(phase is .Ready)) { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let shut = ui.Color.mix_srgb(bloodshot.kit.blood(1.0), ui.Color.srgb(44, 44, 49, 1.0), busy)
+    bloodshot.kit.at(mut v, "export", 0, r) { mut v =>
+        let pane = bloodshot.kit.floating()
+        let clear = ui.clamp01(open * 1.6)
+        v.stack("body", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style {
+            radius: 16.0, squircle: open > 0.5, clip_children: true, overlay: true, blocks_input: d.ship.open
+            bg: .Some(ui.Color.mix_srgb(shut, pane.bg.unwrap_or(shut), clear)), frost: clear
+            opacity: there
+            shadow_blur: pane.shadow_blur * open, shadow_dy: pane.shadow_dy * open, shadow_alpha: pane.shadow_alpha * open, ..pane
+        }) }) { mut v =>
+            if d.ship.open { keys(d, mut v) }
+            if open < 0.5 { button(d, mut v, 1.0 - open * 2.0, working || busy > 0.5) }
+            if open > 0.3 {
+                // Laid out at full size and uncovered, so nothing inside reflows on the way.
+                bloodshot.kit.at(mut v, "inside", 0, ui.Rect.new(bw - OPEN_W, 0.0, OPEN_W, h)) { mut v =>
+                    v.col("c", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: v.style(ui.Style { pad: ui.Insets.all(GUT), opacity: ui.clamp01((open - 0.3) / 0.6) }) }) { mut v =>
+                        match phase {
+                            .Ready => choices(d, mut v)
+                            .Working => leaving(mut v, d.quitting)
+                            .Done { path, bytes, copied } => done(mut v, path, bytes, copied, pop)
+                            .Failed(why) => failed(mut v, why)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn button(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, opacity: f32, ring: bool) {
+    if ring {
+        v.row("ring", ui.Box { w: .Fill, h: .Fill, gap: 4.0, align: .Center, style: v.style(ui.Style { opacity, pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+            // White while something is made ready, red while the video is made.
+            let (said, share, ink) = match d.waits() {
+                .Some(w) => (w.0.clone(), v.spring("ready", w.1, ui.motion.SETTLE), bloodshot.kit.white(bloodshot.kit.FULL))
+                .None => { let p = v.spring("share", d.ship.progress, ui.motion.SETTLE); ("${(p * 100.0).round().to_u32()}%", p, bloodshot.kit.blood(1.0)) }
+            }
+            v.canvas_static("r", ui.Size { w: 18.0, h: 18.0 }, { mut c =>
+                let mid = ui.canvas.Pt { x: 9.0, y: 9.0 }
+                let up: f32 = -1.5707963
+                c.arc(mid, 7.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 2.5, ink: bloodshot.kit.white(0.18) })
+                c.arc(mid, 7.0, up, up + 6.2831853 * std.num.max<f32>(share, 0.01), ui.canvas.StrokeStyle { width: 2.5, ink })
+            })
+            v.stack("said", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                // One line, also while the button still grows.
+                v.text_box("n", said, .Fixed { pt: WAIT_W }, .Hug, v.style(ui.Style { font: bloodshot.kit.digits(12.0), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+            }
+            bloodshot.kit.tool(mut v, "stop", bloodshot.kit.Tool { symbol: "xmark", label: "Stop the export", side: 28.0, pt: 10.0, names: .Below }, .Ship(.Cancel))
+        }
+        return
+    }
+    v.row("go", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+        opacity, corners: .Capsule, bg: .Some(bloodshot.kit.white(0.0)), hover_bg: .Some(bloodshot.kit.white(0.16)), pressed_bg: .Some(bloodshot.kit.black(0.2)), focus_for: v.scope_id().child("go")
+    }) }) { mut v =>
+        v.on_click(.Ship(.Open(true)))
+        v.describe(0u8, "Export")
+        v.system_symbol("s", "square.and.arrow.up", 16.0, 12.0, ui.FACE_SEMIBOLD, .Color { color: bloodshot.kit.white(1.0) })
+        v.text("t", "Export", v.style(ui.Style { font: bloodshot.kit.strong(), color: .Some(bloodshot.kit.white(1.0)) }))
+    }
+    bloodshot.kit.ringed(mut v)
+}
+
+priv fn choices(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    title(mut v, "Export")
+    let kinds = [bloodshot.kit.Seg { symbol: "", label: "MP4" }, bloodshot.kit.Seg { symbol: "", label: "GIF" }, bloodshot.kit.Seg { symbol: "", label: "ProRes" }]
+    let forms: [bloodshot.desk.Format; 3] = [.Mp4, .Gif, .ProRes]
+    let at: u64 = match d.ship.format { .Mp4 => 0, .Gif => 1, .ProRes => 2 }
+    bloodshot.kit.segments(mut v, "format", kinds, at, (WIDE - 4.0) / 3.0, 32.0, { i => bloodshot.desk.Msg.Ship(.Format(forms[i])) })
+
+    let sizes = d.sizes()
+    let names = [bloodshot.kit.Seg { symbol: "", label: size_name(s) } for s in sizes]
+    let size_at: u64 = 0
+    for i in 0..sizes.len() { if sizes[i] == d.size() { size_at = i } }
+    bloodshot.kit.segments(mut v, "size", names, size_at, (WIDE - 4.0) / sizes.len().to_f32(), 32.0, { i => bloodshot.desk.Msg.Ship(.Size(sizes[i])) })
+
+    let rates: [u32; 2] = if d.ship.format is .Gif { GIF_RATES } else { [30, 60] }
+    let speeds = [bloodshot.kit.Seg { symbol: "", label: "${r} fps" } for r in rates]
+    bloodshot.kit.segments(mut v, "fps", speeds, if d.ship.fps == rates[1] { 1 } else { 0 }, (WIDE - 4.0) / 2.0, 32.0, { i => bloodshot.desk.Msg.Ship(.Fps(rates[i])) })
+
+    if d.ship.format is .Mp4 {
+        let words = [bloodshot.kit.Seg { symbol: "", label: "Small" }, bloodshot.kit.Seg { symbol: "", label: "Good" }, bloodshot.kit.Seg { symbol: "", label: "Best" }]
+        bloodshot.kit.segments(mut v, "quality", words, d.ship.quality.to_u64(), (WIDE - 4.0) / 3.0, 32.0, { i => bloodshot.desk.Msg.Ship(.Quality(i.to_u32())) })
+    }
+    v.space()
+    let o = d.order()
+    v.row("facts", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        let quiet = ui.Style { font: bloodshot.kit.small(), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }
+        v.text("px", "${o.w} × ${o.h}", v.style(quiet))
+        v.space()
+        // An MP4 gets as many bits as it needs. A screen that stands still needs a quarter of what it may have.
+        let sure = if d.ship.format is .Mp4 { "Up to" } else { "About" }
+        v.text("mb", "$sure ${weight(guess(o, d.edit.duration(), d.frames))}", v.style(quiet))
+    }
+    v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        wide(mut v, "copy", if d.ship.format is .Gif { "Copy GIF" } else { "Copy video" }, false, .Ship(.Copy))
+        wide(mut v, "go", "Export", true, .Ship(.Start))
+    }
+}
+
+priv fn leaving(mut v: ui.View<bloodshot.desk.Msg>, quit: bool) {
+    title(mut v, "Still exporting")
+    note(mut v, if quit { "Quitting stops it and leaves no file." } else { "Closing stops it and leaves no file." })
+    v.space()
+    v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        wide(mut v, "stop", if quit { "Stop and quit" } else { "Stop and close" }, false, if quit { .Quit } else { .Close })
+        wide(mut v, "stay", "Keep going", true, .Ship(.Open(false)))
+    }
+}
+
+priv fn done(mut v: ui.View<bloodshot.desk.Msg>, path: str, bytes: u64, copied: bool, pop: f32) {
+    title(mut v, if copied { "Copied" } else { "Exported" }, true)
+    v.col("file", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+        v.system_symbol("s", "checkmark.circle.fill", 40.0, 34.0 * (0.6 + 0.4 * pop), ui.FACE_REGULAR, .Color { color: bloodshot.kit.white(bloodshot.kit.FULL) })
+        let (first, second) = if copied { ("Paste it anywhere.", "${file_name(path)}, ${weight(bytes.to_f64())}") } else { (file_name(path), weight(bytes.to_f64())) }
+        v.text("n", first, v.style(ui.Style { font: bloodshot.kit.strong(), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+        v.text("b", second, v.style(ui.Style { font: bloodshot.kit.small(), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }))
+    }
+    v.row("two", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        wide(mut v, "copy", if copied { "Copy again" } else { "Copy" }, false, .Ship(.Copy))
+        wide(mut v, "share", "Share", false, .Ship(.Share))
+    }
+    wide(mut v, "show", "Show in Finder", true, .Ship(.Reveal))
+}
+
+priv fn failed(mut v: ui.View<bloodshot.desk.Msg>, why: str) {
+    title(mut v, "Export stopped")
+    note(mut v, why)
+    v.space()
+    wide(mut v, "again", "Try again", false, .Ship(.Again))
+}
+
+/// `Demo.mp4` of `/out/Demo.mp4`.
+pub fn file_name(path: str) -> str {
+    let parts = std.text.split(path, "/")
+    parts[parts.len() - 1].clone()
+}
+
+priv fn title(mut v: ui.View<bloodshot.desk.Msg>, text: str, back: bool = false) {
+    v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
+        if back { bloodshot.kit.tool(mut v, "back", bloodshot.kit.Tool { symbol: "chevron.left", label: "Export again", side: 28.0, pt: 12.0, names: .Below }, .Ship(.Again)) }
+        v.text("t", text, v.style(ui.Style { font: bloodshot.kit.strong(), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+        v.space()
+        bloodshot.kit.tool(mut v, "x", bloodshot.kit.Tool { symbol: "xmark", label: "Close", side: 28.0, pt: 11.0, names: .Below }, .Ship(.Open(false)))
+    }
+}
+
+priv fn note(mut v: ui.View<bloodshot.desk.Msg>, text: str) {
+    v.text_box("note", text, .Fixed { pt: WIDE }, .Hug, v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(bloodshot.kit.white(0.75)) }))
+}
+
+/// A button as wide as its row lets it be.
+priv fn wide(mut v: ui.View<bloodshot.desk.Msg>, key: str, label: str, loud: bool, move msg: bloodshot.desk.Msg) {
+    let (rest, over, held) = if loud { (bloodshot.kit.blood(1.0), ui.Color.srgb(255, 74, 101, 1.0), ui.Color.srgb(214, 30, 60, 1.0)) } else { (bloodshot.kit.white(0.12), bloodshot.kit.white(0.17), bloodshot.kit.white(0.24)) }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held), focus_for: v.scope_id().child(key) }) }) { mut v =>
+        v.on_key(.Enter, ui.Mods {}, msg.clone())
+        v.on_click(move msg)
+        v.describe(0u8, label)
+        v.text("t", label, v.style(ui.Style { font: bloodshot.kit.strong(), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+    }
+    bloodshot.kit.ringed(mut v)
+}

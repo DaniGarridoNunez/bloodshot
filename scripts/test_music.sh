@@ -7,7 +7,7 @@
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 mkdir -p build
 # With a pause of two and a half seconds after "recording".
 [ -f build/speech.wav ] || say -v Samantha -o build/speech.wav --data-format=LEF32@48000 \
@@ -15,8 +15,8 @@ mkdir -p build
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
-take="$work/Movies/Vial/Talk.vial"
-mkdir -p "$take" "$work/Library/Application Support/Vial"
+take="$work/Movies/Bloodshot/Talk.bloodshot"
+mkdir -p "$take" "$work/Library/Application Support/Bloodshot"
 ffmpeg -v error -f lavfi -i testsrc2=s=1600x900:r=30:d=12 -i build/speech.wav -c:v hevc_videotoolbox -b:v 4M -tag:v hvc1 -c:a aac -ac 2 -af apad -t 12 "$take/screen.mov"
 echo '{"name":"Talk","w":1600,"h":900,"scale":2,"duration":12,"mic":true}' > "$take/take.json"
 echo '{"clips":[{"at":{"a":0,"b":12}}]}' > "$take/edit.json"
@@ -29,15 +29,15 @@ cat > "$work/drive" <<D
 4.0 music $work/Morning_Light.mp3
 5.5 quit
 D
-run() { HOME=$work VIAL_FAKE=1 VIAL_DRIVE=$work/drive "$app" 2>>"$work/err.txt" & pid=$!; }
+run() { HOME=$work BLOODSHOT_FAKE=1 BLOODSHOT_DRIVE=$work/drive "$app" 2>>"$work/err.txt" & pid=$!; }
 run
 for i in $(seq 40); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
-if kill -0 $pid 2>/dev/null; then echo "FAIL Vial did not quit"; exit 1; fi
-# Not in one run, because Vial asks before it quits in the middle of an export.
+if kill -0 $pid 2>/dev/null; then echo "FAIL Bloodshot did not quit"; exit 1; fi
+# Not in one run, because Bloodshot asks before it quits in the middle of an export.
 printf '0.5 open %s\n2.5 target %s\n' "$take" "$work/out.mp4" > "$work/drive"
 run
 for i in $(seq 100); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
-kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
+kill -0 $pid 2>/dev/null || echo "FAIL Bloodshot died"
 cat "$work/err.txt"
 python3 - "$work" "$take" <<'P'
 import array, json, math, os, subprocess, sys

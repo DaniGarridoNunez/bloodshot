@@ -7,7 +7,7 @@ pub enum Source {
     Display, Window, Area
     /// An iPhone or iPad on the cable.
     Phone
-    /// A film that Vial did not record. Its sound is the take's `mic`, whatever it was.
+    /// A film that Bloodshot did not record. Its sound is the take's `mic`, whatever it was.
     Movie
 }
 

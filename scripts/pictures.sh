@@ -8,7 +8,7 @@
 # behind the bar instead.
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 if [ ! build/demo.mov -nt tools/demo/main.swift ] || [ ! build/demo.mov -nt tools/demo/pancakes.jpg ]; then
     swiftc -O tools/demo/main.swift -o build/demo
     build/demo tools/demo/pancakes.jpg build/demo.mov build/demo.txt
@@ -16,8 +16,8 @@ fi
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; rm -rf "$work"' EXIT
-mkdir -p "$work/Library/Application Support/Vial" docs/pictures
-echo '{"deck":{"camera":"fake:camera","mic":"fake:mic"}}' > "$work/Library/Application Support/Vial/settings.json"
+mkdir -p "$work/Library/Application Support/Bloodshot" docs/pictures
+echo '{"deck":{"camera":"fake:camera","mic":"fake:mic"}}' > "$work/Library/Application Support/Bloodshot/settings.json"
 cat > "$work/drive" <<D
 1.0 shot Bar $work/bar.png
 1.2 key Bar 13
@@ -29,7 +29,7 @@ cat > "$work/drive" <<D
 23.0 shot Desk $work/editor.png
 23.2 target $work/out.mp4
 D
-HOME=$work VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/demo.mov VIAL_CAMERA=$PWD/tools/demo/person.mp4 VIAL_POINTER=$PWD/build/demo.txt VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work BLOODSHOT_FAKE=1 BLOODSHOT_SCREEN=$PWD/build/demo.mov BLOODSHOT_CAMERA=$PWD/tools/demo/person.mp4 BLOODSHOT_POINTER=$PWD/build/demo.txt BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
 sleep 25
 for i in $(seq 60); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
@@ -48,5 +48,5 @@ round bars.png 1360 14
 magick bars.png \( bar.png -resize 60% \) -gravity west -geometry +80+0 -composite \( capsule.png -resize 60% \) -gravity east -geometry +80+0 -composite bars.png
 cd "$OLDPWD"
 for p in editor video bars; do magick "$work/$p.png" -strip -define webp:quality=88 "docs/pictures/$p.webp"; done
-[ -z "${KEEP:-}" ] || { mkdir -p "$KEEP"; cp "$work"/*.png "$work/out.mp4" "$KEEP"; cp -R "$work"/Movies/Vial/*.vial "$KEEP"; }
+[ -z "${KEEP:-}" ] || { mkdir -p "$KEEP"; cp "$work"/*.png "$work/out.mp4" "$KEEP"; cp -R "$work"/Movies/Bloodshot/*.bloodshot "$KEEP"; }
 ls -la docs/pictures

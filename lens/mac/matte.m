@@ -172,7 +172,7 @@ static VNGeneratePersonSegmentationRequest *request(void) {
     camera = film;
     file = [folder stringByAppendingPathComponent:@"mask.mov"];
     work = dispatch_group_create();
-    quick = dispatch_queue_create("vial.mask", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    quick = dispatch_queue_create("bloodshot.mask", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     ready = [NSMutableDictionary dictionary];
     [self load];
     return self;

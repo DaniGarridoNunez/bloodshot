@@ -83,7 +83,7 @@ static void run(NSString *script) {
 
 static void other_disk(void) {
     NSString *image = in_folder(@"small.dmg"), *disk = in_folder(@"disk");
-    run([NSString stringWithFormat:@"hdiutil create -quiet -size 20m -fs ExFAT -volname VialLate '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, disk, image]);
+    run([NSString stringWithFormat:@"hdiutil create -quiet -size 20m -fs ExFAT -volname ShotLate '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@'", image, disk, image]);
     NSString *path = [disk stringByAppendingPathComponent:@"there.mp4"];
     put_old(path);
     Job j;

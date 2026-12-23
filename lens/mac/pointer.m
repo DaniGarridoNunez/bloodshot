@@ -57,7 +57,7 @@ uint32_t kept_of_key(NSEvent *e) {
 - (void)listen {
     NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown
         | NSEventMaskRightMouseUp | NSEventMaskScrollWheel | NSEventMaskKeyDown;
-    // Global monitors only see other apps, so a click on Vial's own Stop button is not in the take.
+    // Global monitors only see other apps, so a click on Bloodshot's own Stop button is not in the take.
     monitor = [NSEvent addGlobalMonitorForEventsMatchingMask:mask handler:^(NSEvent *e) {
         Poke p = {.at = e.timestamp, .where = CGEventGetLocation(e.CGEvent)};
         switch (e.type) {
@@ -115,7 +115,7 @@ static NSData *read_script(NSString *path) {
 - (uint32_t)shape {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    // Deprecated in favour of a stream that draws the pointer itself, which is what Vial must not do.
+    // Deprecated in favour of a stream that draws the pointer itself, which is what Bloodshot must not do.
     NSCursor *now = script ? NSCursor.arrowCursor : NSCursor.currentSystemCursor;
 #pragma clang diagnostic pop
     if (now) last = [self shapeOf:now];

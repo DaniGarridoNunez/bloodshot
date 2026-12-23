@@ -1,0 +1,20 @@
+/// Putting things at a point.
+namespace bloodshot.kit
+
+/// Draws `body` in a box at `r` of the stack it stands in. `r` may begin left of the stack or above
+/// it, which padding cannot do: the box hangs from its far corner instead.
+@inline
+pub fn at<Msg>(mut v: ui.View<Msg>, name: str, ix: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
+    if r.x + r.w <= 0.0 || r.y + r.h <= 0.0 { return }
+    v.col_at(name, ix, ui.Box { w: .Fixed { pt: r.x + r.w }, h: .Fixed { pt: r.y + r.h }, align: .End, justify: .End }) { mut v =>
+        v.stack("in", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h } }) { mut v => body(mut v) }
+    }
+}
+
+/// A plain rounded shape at `r`.
+pub fn mark<Msg>(mut v: ui.View<Msg>, name: str, ix: u64, r: ui.Rect, fill: ui.Color, radius: f32) {
+    bloodshot.kit.at(mut v, name, ix, r) { mut v =>
+        v.decorative()
+        v.rect("m", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(fill), radius }) })
+    }
+}

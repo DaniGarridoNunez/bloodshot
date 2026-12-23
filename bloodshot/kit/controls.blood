@@ -1,0 +1,182 @@
+/// Controls. Each owns no state: it draws what it is given and sends a message.
+namespace bloodshot.kit
+
+/// Where a drag is. A whole drag is one undo step, so its owner has to know when it starts and ends.
+@derive(Copy, Eq, Show)
+pub enum Hold { Down, Move, Up }
+
+/// A round button with one symbol. `on` lights it.
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, on: bool, move msg: Msg) {
+    bloodshot.kit.icon_sized(mut v, key, label, symbol, 32.0, 15.0, on, move msg)
+}
+
+pub fn icon_sized<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, side: f32, pt: f32, on: bool, move msg: Msg) {
+    bloodshot.kit.icon_with(mut v, key, label, symbol, side, pt, on, move msg, { _ => })
+}
+
+/// `more` runs right after the button itself is drawn, so it can attach a handler to it.
+pub fn icon_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, side: f32, pt: f32, on: bool, move msg: Msg, more: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        let id = v.scope_id().child("hit")
+        v.button_box("hit", label, .Fill, .Fill, v.style(ui.Style {
+            corners: .Circle, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), focus_for: id
+            bg: .Some(bloodshot.kit.white(if on { 0.14 } else { 0.0 }))
+            hover_bg: .Some(bloodshot.kit.white(if on { 0.18 } else { bloodshot.kit.HOVER }))
+            pressed_bg: .Some(bloodshot.kit.white(bloodshot.kit.HELD + if on { 0.08 } else { 0.0 }))
+        }), move msg)
+        more(mut v)
+        v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.system_symbol("s", symbol, side * 0.62, pt, ui.FACE_MEDIUM, .Color { color: bloodshot.kit.white(if on { 1.0 } else { 0.78 }) })
+        }
+    }
+}
+
+/// Lets the control that was just closed show the keyboard ring its `focus_for` asks for. The
+/// toolkit grants it only to its own buttons and to what handles input.
+pub fn ringed<Msg>(mut v: ui.View<Msg>) { v.on_input { move _ => .Pass } }
+
+/// How loud a button is.
+@derive(Copy, Eq, Show)
+pub enum Tone { Accent, Glass, Bare }
+
+/// A capsule button. `symbol` may be empty.
+pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, tone: bloodshot.kit.Tone, move msg: Msg) {
+    let (rest, over, held) = match tone {
+        .Accent => (bloodshot.kit.blood(1.0), ui.Color.srgb(255, 74, 101, 1.0), ui.Color.srgb(214, 30, 60, 1.0))
+        .Glass => (bloodshot.kit.white(0.10), bloodshot.kit.white(0.15), bloodshot.kit.white(0.22))
+        .Bare => (bloodshot.kit.white(0.0), bloodshot.kit.white(bloodshot.kit.HOVER), bloodshot.kit.white(bloodshot.kit.HELD))
+    }
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+        corners: .Capsule, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(held), pad: ui.Insets.xy(14.0, 0.0), focus_for: v.scope_id().child(key)
+    }) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0u8, label)
+        if symbol != "" {
+            v.system_symbol("s", symbol, 16.0, 13.0, ui.FACE_SEMIBOLD, .Color { color: bloodshot.kit.white(bloodshot.kit.FULL) })
+        }
+        v.text("t", label, v.style(ui.Style { font: bloodshot.kit.strong(), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+    }
+    bloodshot.kit.ringed(mut v)
+}
+
+/// One choice of a `segments`. Either part may be empty, not both.
+pub struct Seg {
+    pub symbol: str
+    pub label: str
+    /// What a choice without a label is called, for a pointer that waits and for VoiceOver.
+    pub name: str = ""
+    /// By how many points it is wider than `item_w`.
+    pub more: f32 = 0.0
+}
+
+/// One of a few, side by side, with a thumb that slides to the choice. There is no thumb while `at` is none of them.
+pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, items: [bloodshot.kit.Seg], at: u64, item_w: f32, h: f32, pick: |u64| -> Msg) {
+    // Where each choice starts, and where the last one ends.
+    let from: Vec<f32> = [0.0]
+    for i in 0..items.len { from.push(from[i] + item_w + items[i].more) }
+    let all = from[items.len]
+    v.stack(key, ui.Box { w: .Fixed { pt: all + 4.0 }, h: .Fixed { pt: h }, style: v.style(ui.Style {
+        corners: .Capsule, bg: .Some(bloodshot.kit.white(0.07)), pad: ui.Insets.all(2.0)
+    }) }) { mut v =>
+        if at < items.len {
+            let x = v.spring("x", from[at], ui.motion.SETTLE)
+            let end = v.spring("end", from[at + 1], ui.motion.SETTLE)
+            v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: 0.0, right: all - end, bottom: 0.0 } }) }) { mut v =>
+                v.decorative()
+                v.rect("thumb", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, bg: .Some(bloodshot.kit.white(0.16)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.25 }) })
+            }
+        }
+        let ids: Vec<ui.Id> = []
+        v.row("items", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            for i in 0..items.len {
+                let ink = bloodshot.kit.white(if i == at { bloodshot.kit.FULL } else { bloodshot.kit.HALF })
+                v.row_ix(i, ui.Box { w: .Fixed { pt: item_w + items[i].more }, h: .Fill, gap: 5.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+                    corners: .Capsule, bg: .Some(bloodshot.kit.white(0.0)), hover_bg: .Some(bloodshot.kit.white(if i == at { 0.0 } else { 0.06 })), pressed_bg: .Some(bloodshot.kit.white(0.12)), focus_for: v.scope_id().index(i)
+                }) }) { mut v =>
+                    v.on_click(pick(i))
+                    // A window that has its own use for Return leaves it to the choice that has the ring.
+                    v.on_key(.Enter, ui.Mods {}, pick(i))
+                    v.describe(if i == at { ui.CHECKED } else { 0u8 }, if items[i].label == "" { items[i].name } else { items[i].label })
+                    ids.push(v.scope_id())
+                    if items[i].symbol != "" {
+                        v.system_symbol("s", items[i].symbol, 17.0, 13.0, ui.FACE_MEDIUM, .Color { color: ink })
+                    }
+                    if items[i].label != "" {
+                        v.text("t", items[i].label, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ink) }))
+                    }
+                }
+                bloodshot.kit.ringed(mut v)
+            }
+        }
+        for i in 0..items.len {
+            if items[i].name == "" { continue }
+            bloodshot.kit.at(mut v, "name", i, ui.Rect.new(from[i], 0.0, item_w + items[i].more, h - 4.0)) { mut v => bloodshot.kit.tip(mut v, ids[i], items[i].name, "", item_w + items[i].more, h - 4.0, .Below, if i + 1 == items.len() { .Right } else { .Middle }) }
+        }
+    }
+}
+
+/// A labelled bar to drag. The whole bar is the handle and follows the pointer one to one.
+/// `shown` is the value as text.
+pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, bloodshot.kit.Hold| -> Msg) {
+    bloodshot.kit.slider_with(mut v, key, label, shown, w, value, lo, hi, send, { move _ => .Pass })
+}
+
+/// `input` sees every press and key before the slider does.
+pub fn slider_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, shown: str, w: f32, value: f32, lo: f32, hi: f32, send: |f32, bloodshot.kit.Hold| -> Msg, input: |move ui.InputEvent| -> ui.Reply<Msg>) {
+    let share = ui.clamp01((value - lo) / (hi - lo))
+    // One that goes both ways fills from its zero.
+    let zero = std.num.max<f32>(0.0 - lo, 0.0) / (hi - lo)
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 34.0 }, style: v.style(ui.Style {
+        radius: 10.0, squircle: true, clip_children: true, bg: .Some(bloodshot.kit.white(0.06)), hover_bg: .Some(bloodshot.kit.white(0.09)), focus_for: v.scope_id().child(key)
+    }) }) { mut v =>
+        v.on_drag { ev =>
+            let to = lo + (hi - lo) * ev.ratio_x()
+            match ev.kind {
+                .Start => .Some(send(to, .Down))
+                .Move => .Some(send(to, .Move))
+                .End | .Cancel => .Some(send(value, .Up))
+            }
+        }
+        // An `Up` that no `Down` came before is one step from the keyboard.
+        let step = (hi - lo) / 40.0
+        v.on_key(.Left, ui.Mods {}, send(std.num.max<f32>(value - step, lo), .Up))
+        v.on_key(.Right, ui.Mods {}, send(std.num.min<f32>(value + step, hi), .Up))
+        v.describe(0u8, shown)
+        v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: w * std.num.min<f32>(zero, share), top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+            v.decorative()
+            v.rect("fill", ui.Box { w: .Fixed { pt: w * (share - zero).abs() }, h: .Fill, style: v.style(ui.Style { bg: .Some(bloodshot.kit.white(0.12)) }) })
+        }
+        v.row("over", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+            v.decorative()
+            v.text("l", label, v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(bloodshot.kit.white(0.85)) }))
+            v.space()
+            v.text("n", shown, v.style(ui.Style { font: bloodshot.kit.digits(12.0), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }))
+        }
+    }
+    v.on_input(input)
+}
+
+/// A row that turns something on or off. The whole row is the target.
+pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: f32, on: bool, move msg: Msg) {
+    v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 34.0 }, align: .Center, style: v.style(ui.Style {
+        radius: 10.0, squircle: true, bg: .Some(bloodshot.kit.white(0.06)), hover_bg: .Some(bloodshot.kit.white(0.09)), pad: ui.Insets { left: 12.0, top: 0.0, right: 7.0, bottom: 0.0 }, focus_for: v.scope_id().child(key)
+    }) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_switch(on)
+        v.text("l", label, v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(bloodshot.kit.white(0.85)) }))
+        v.space()
+        let go = v.spring("go", if on { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+        v.row("rail", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 20.0 }, style: v.style(ui.Style {
+            corners: .Capsule, bg: .Some(ui.Color.mix_srgb(bloodshot.kit.white(0.16), bloodshot.kit.blood(1.0), go)), pad: ui.Insets { left: 2.0 + 14.0 * go, top: 2.0, right: 16.0 - 14.0 * go, bottom: 2.0 }
+        }) }) { mut v =>
+            v.rect("knob", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(bloodshot.kit.white(1.0)), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.3 }) })
+        }
+    }
+    bloodshot.kit.ringed(mut v)
+}
+
+/// A quiet heading above a group of controls.
+pub fn heading<Msg>(mut v: ui.View<Msg>, key: str, text: str) {
+    v.text(key, text, v.style(ui.Style { font: bloodshot.kit.small(), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)), pad: ui.Insets { left: 2.0, top: 6.0, right: 0.0, bottom: 0.0 } }))
+}

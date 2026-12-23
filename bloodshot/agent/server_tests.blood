@@ -1,0 +1,293 @@
+namespace bloodshot.agent
+
+/// Puts a recording on the disk, ten seconds long, in which "Hello um there um you there" is said.
+fn put(name: str, created_ms: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "/u/Movies/Bloodshot/$name.bloodshot"
+    let take = reel.Take { name: name.clone(), w: 1600, h: 900, duration: 10.0, mic: true, created_ms }
+    std.sys.Fs.make_dir_all(dir)?
+    bloodshot.save(bloodshot.Project { dir: dir.clone(), take: take.clone(), events: [], edit: reel.Edit.fresh(take, []) })?
+    let words = ["{\"a\":${i.to_f64() + 1.0},\"b\":${i.to_f64() + 1.5},\"text\":\"${["Hello", "um", "there", "um", "you", "there"][i]}\"}" for i in 0..6u64]
+    std.sys.Fs.write_atomic("$dir/words.json", "{\"language\":\"en-US\",\"words\":[${std.text.join(words, ",")}]}")?
+}
+
+/// What the server answers to these lines, before the agent hangs up.
+priv fn said(lines: Vec<str>) -> Vec<str> needs { Line, Talk, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    Talk.pipe({ mut p => p.says = lines.clone(); p.hears = [] })
+    serve()
+    let out: Vec<Vec<str>> = []
+    Talk.pipe({ mut p => out.push(p.hears.clone()) })
+    out[0].clone()
+}
+
+test "an agent of either generation is told who this is and what it can do" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        let old = said([
+            "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"claude-code\",\"version\":\"2\"}}}"
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+            "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/list\"}"
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}"
+        ])
+        assert old.len() == 3 && old[0].starts_with("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"bloodshot\"")
+        assert old[1].starts_with("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"result\":{\"tools\":[{\"name\":\"recordings\"") && !std.text.contains(old[1], "ttlMs")
+        assert old[2] == "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}"
+        // One that is newer than the server and still begins this way gets the newest it knows.
+        assert std.text.contains(said(["{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2031-01-01\"}}"])[0], "\"protocolVersion\":\"2025-11-25\"")
+
+        let meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}"
+        let new = said([
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{$meta}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{$meta}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\",\"params\":{${std.text.replace(meta, "2026", "2036")}}}"
+        ])
+        assert std.text.contains(new[0], "\"resultType\":\"complete\"") && std.text.contains(new[0], "\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\"")
+        assert std.text.contains(new[1], "\"ttlMs\":3600000,\"cacheScope\":\"public\"")
+        assert std.text.contains(new[2], "\"code\":-32022") && std.text.contains(new[2], "\"requested\":\"2036-07-28\"")
+    }
+}
+
+test "what is wrong with a message or a call is said, and the server goes on" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let all = said([
+            "nonsense"
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/list\"}"
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"record\",\"arguments\":{}}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"cut\",\"arguments\":{\"start\":1}}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"cut\",\"arguments\":{\"from\":\"1\",\"to\":2}}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"export\",\"arguments\":{\"to\":\"/u/a\\u0000b.mp4\"}}}"
+        ])
+        assert std.text.contains(all[0], "-32700") && std.text.contains(all[1], "-32601") && std.text.contains(all[2], "-32602")
+        assert all[3] == "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"cut knows no “start”. It takes recording, from, to, words, every.\"}],\"isError\":true}}"
+        assert std.text.contains(all[4], "Cut 1 s.") && all[4].ends_with("\"isError\":false}}")
+        // macOS ends a program that asks for a file with such a name.
+        assert std.text.contains(all[all.len() - 1], "“to” holds a character that no text has.")
+    }
+}
+
+test "a call that takes a while says how far it is, and ends when the agent takes it back" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let export = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"export\",\"arguments\":{},\"_meta\":{\"progressToken\":\"x\"}}}"
+        let all = said([export.clone()])
+        assert all[0] == "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"x\",\"progress\":0.0,\"total\":1,\"message\":\"Exporting\"}}"
+        assert std.text.contains(all[all.len() - 1], "Exported to /u/Movies/Bloodshot/Exports/Demo.mp4: 10 s, 1920 × 1080, 60 frames a second, 2")
+        let all = said([
+            export
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":3}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}"
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":7}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}"
+        ])
+        assert [std.text.contains(l, "\"id\":7") for l in all if !std.text.contains(l, "progress")] == [false, false] && std.text.contains(all[all.len() - 1], "\"id\":9")
+        lens.Fake.world({ mut w => assert w.calls.contains("export_cancel") })
+    }
+}
+
+test "recordings are told by name, date and length, and found by a part of the name" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        assert asks("look", "{}") == "There are no recordings yet. The person makes them with Bloodshot."
+        put("Launch plan", 1000)?
+        put("Launch talk", 3000)?
+        put("Bug", 2000)?
+        assert asks("recordings", "{}") == "Launch talk, 1970-01-01 00:00, 10 s\nBug, 1970-01-01 00:00, 10 s\nLaunch plan, 1970-01-01 00:00, 10 s"
+        assert asks("look", "{}").starts_with("“Launch talk”") && asks("look", "{\"recording\":\"plan\"}").starts_with("“Launch plan”")
+        assert asks("look", "{\"recording\":\"launch\"}") == "More than one recording is called “launch”. There are 3 recordings: “Launch talk”, “Bug”, “Launch plan”."
+        assert asks("cut", "{\"recording\":\"Demo\",\"from\":1}") == "No recording is called “Demo”. There are 3 recordings: “Launch talk”, “Bug”, “Launch plan”."
+    }
+}
+
+priv fn edited() -> reel.Edit needs { std.sys.Fs } fails { bloodshot.NotARecording } { bloodshot.load("/u/Movies/Bloodshot/Demo.bloodshot")?.edit }
+
+test "words are cut by what is said, and it has to be clear which" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        assert asks("cut", "{\"words\":\"there\"}") == "“there” is said 2 times, at 3, 6 s. Say which one with “from” and “to”, or take more of the words around it."
+        assert asks("cut", "{\"words\":\"goodbye\"}").starts_with("“goodbye” is not said there.")
+        assert asks("cut", "{\"words\":\"You there.\"}").starts_with("Cut “You there.”.")
+        assert asks("cut", "{\"every\":\"um\"}") == "Took out 2 “ums”. 2 seconds shorter. “Demo” is now 6 s of video."
+        let look = asks("look", "{}")
+        assert std.text.contains(look, "Hello") && !std.text.contains(look, "um") && !std.text.contains(look, "you")
+    }
+}
+
+test "undo takes back the agent's last change and leaves the person's, also when both are about the look" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let first = edited()?
+        let _ = asks("cut", "{\"from\":2,\"to\":4}")
+        let _ = asks("style", "{\"padding\":60}")
+        let mine = edited()?
+        mine.look.shadow = 0.9
+        bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", mine)?
+        assert asks("undo", "{}") == "Took back: changed the padding."
+        assert edited()?.look == reel.Look { shadow: 0.9, ..first.look } && edited()?.clips.len() == 2
+        // Now the person cuts too.
+        let mine = edited()?
+        let _ = mine.cut(reel.Span { a: 6.0, b: 7.0 })
+        bloodshot.keep("/u/Movies/Bloodshot/Demo.bloodshot", mine)?
+        assert asks("undo", "{}") == "“Cut 2 s.” cannot be taken back: the person has changed the cuts since. Change what is wrong instead."
+        assert edited()? == mine
+    }
+}
+
+test "a box is given as it was seen, and refused with the reason when it cannot be" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        assert asks("hide", "{\"x\":320,\"y\":200,\"w\":100,\"h\":100,\"seen_at\":1}") == "Points and boxes are shares of the frame picture, 0 to 1, not pixels. Divide by its width and its height."
+        assert asks("hide", "{\"x\":0.3,\"y\":0.3}") == "Give a box with “x”, “y”, “w”, “h” and “seen_at”, or else “find” or “word”."
+        let _ = asks("cut", "{\"from\":2,\"to\":4}")
+        assert asks("hide", "{\"x\":0.3,\"y\":0.3,\"w\":0.1,\"h\":0.1,\"seen_at\":3}") == "Second 3 is not in the video. It has 0–2, 4–10."
+        assert edited()?.covers.is_empty()
+        // The whole picture is the whole screen, whatever lies around it.
+        let _ = asks("hide", "{\"x\":0,\"y\":0,\"w\":1,\"h\":1,\"seen_at\":1}")
+        let c = edited()?.covers[0]
+        assert c.x == 0.0 && c.y == 0.0 && c.w == 1.0 && c.h == 1.0 && c.at == reel.Span { a: 0.0, b: 10.0 }
+    }
+}
+
+test "what an agent writes down in another language goes with undo" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let _ = asks("look", "{}")
+        let words = std.sys.Fs.read_text("/u/Movies/Bloodshot/Demo.bloodshot/words.json")?
+        let s = Server { who: "Claude", start: 0 }
+        let k = find(.None)?
+        s.open(k)?
+        std.sys.Fs.write_atomic("${k.dir}/words.json", "{\"language\":\"es-ES\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"Hola\"}]}")?
+        let _ = s.change(k) { mut d => d.edit.language = "es-ES"; "wrote down what is said" }?
+        assert asks("undo", "{}") == "Took back: wrote down what is said."
+        assert std.sys.Fs.read_text("${k.dir}/words.json")? == words
+    }
+}
+
+test "a crop is given as it was seen, and what is seen through it lands on the same part of the screen" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let _ = asks("style", "{\"padding\":0}")
+        let first = edited()?
+        assert asks("crop", "{\"x\":0.5,\"y\":0,\"w\":0.5}") == "Give a box with “x”, “y”, “w”, “h” and “seen_at”, or else “all”."
+        assert asks("crop", "{\"x\":0.25,\"y\":0,\"w\":0.5,\"h\":1,\"seen_at\":1}").starts_with("Cropped the screen to 800 × 900 pixels.")
+        assert edited()?.crop == reel.Crop { x: 0.25, w: 0.5 }
+        assert std.text.contains(asks("look", "{}"), "Only 800 × 900 of the recorded pixels show, which is 50% of the width from 25% on and 100% of the height from 0% on.")
+        // The left half of what shows, and then the right half of that.
+        let _ = asks("hide", "{\"x\":0,\"y\":0,\"w\":0.5,\"h\":1,\"seen_at\":1}")
+        let c = edited()?.covers[0]
+        assert (c.x - 0.25).abs() < 0.001 && (c.w - 0.25).abs() < 0.001
+        let _ = asks("crop", "{\"x\":0.5,\"y\":0,\"w\":0.5,\"h\":1,\"seen_at\":1}")
+        assert edited()?.crop == reel.Crop { x: 0.5, w: 0.25 }
+        // Everything can come back, and what is hidden stays so.
+        assert asks("crop", "{\"all\":true}").starts_with("Showed all that was recorded again.")
+        assert edited()?.crop.whole() && edited()?.covers == [c]
+        for _ in 0..4 { let _ = asks("undo", "{}") }
+        assert edited()? == first
+    }
+}
+
+test "words and arrows stand where they were wanted, are told, and go again" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        assert asks("annotate", "{\"from\":1,\"to\":4,\"words\":\"Press\\nhere\",\"x\":0.5,\"y\":0.5,\"seen_at\":1,\"colour\":\"#0A84FF\"}").starts_with("Wrote “Press here” on the screen for 3 s.")
+        assert asks("annotate", "{\"from\":2,\"to\":5,\"x\":0.3,\"y\":0.3,\"to_x\":0.5,\"to_y\":0.5,\"seen_at\":1}").starts_with("Put an arrow on the screen for 3 s.")
+        let e = edited()?
+        assert e.callouts[0].rgb == 0x0A84FF && e.callouts[0].says is .Text(p) && p.words == "Press\nhere" && (p.x - 0.5).abs() < 0.001 && p.plate
+        assert e.callouts[1].at == reel.Span { a: 2.0, b: 5.0 } && e.callouts[1].says is .Arrow(a) && (a.to_x - 0.5).abs() < 0.001 && a.x < 0.3
+        assert std.text.contains(asks("look", "{}"), "Words and arrows:\n  1–4, \"Press\\nhere\"\n  2–5, an arrow")
+
+        assert asks("annotate", "{\"from\":1,\"to\":4,\"words\":\"A\",\"x\":0.01,\"y\":0.5,\"seen_at\":1}") == "That point lies beside the screen, on the backdrop."
+        assert asks("annotate", "{\"from\":1,\"to\":4,\"words\":\"A\",\"x\":0.5,\"y\":0.5,\"to_x\":0.6,\"to_y\":0.6,\"seen_at\":1}").starts_with("Give “words”, or an arrow")
+        assert asks("annotate", "{\"from\":1,\"to\":4,\"words\":\"A\",\"x\":0.5,\"y\":0.5,\"seen_at\":1,\"colour\":\"red\"}") == "A colour is # and six digits, as #1D3A5F."
+        assert edited()? == e
+        assert asks("annotate", "{\"from\":0,\"to\":9,\"words\":\"Press\",\"remove\":true}").starts_with("Nothing changed.")
+        assert asks("annotate", "{\"from\":0,\"to\":9,\"words\":\"Press\\nhere\",\"remove\":true}").starts_with("Took away “Press here” at 0–9 s.")
+        assert edited()?.callouts == [e.callouts[1].clone()]
+        assert asks("annotate", "{\"from\":0,\"to\":9,\"remove\":true}").starts_with("Took away words and arrows at 0–9 s.") && edited()?.callouts.is_empty()
+    }
+}
+
+test "a zoom says what it left of others, that it cannot centre a corner, and which words it cuts off" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let first = asks("zoom", "{\"from\":2,\"to\":8,\"x\":0.5,\"y\":0.5,\"seen_at\":1}")
+        assert first.starts_with("Zoomed in 2 times for 6 s.") && !std.text.contains(first, "middle")
+        let corner = asks("zoom", "{\"from\":4,\"to\":6,\"level\":3,\"x\":0.14,\"y\":0.14,\"seen_at\":1}")
+        assert corner.starts_with("Zoomed in 3 times for 2 s, in place of the zoom there, which goes on at 2–4, 6–8 s.") && std.text.contains(corner, "not in its middle")
+        assert std.text.contains(asks("annotate", "{\"from\":0,\"to\":5,\"words\":\"Far away\",\"x\":0.8,\"y\":0.8,\"seen_at\":1}"), "At second 3 a zoom cuts it off.")
+        assert !std.text.contains(asks("annotate", "{\"from\":8,\"to\":10,\"words\":\"Far away\",\"x\":0.8,\"y\":0.8,\"seen_at\":1}"), "cuts it off")
+        assert asks("zoom", "{\"from\":3.5,\"to\":7,\"level\":1}").starts_with("Took the zoom away at 3.5–7 s, which goes on at 2–3.5, 7–8 s.")
+        assert asks("zoom", "{\"from\":4,\"to\":5,\"level\":1}") == "Nothing changed. There is no zoom at 4–5 s."
+    }
+}
+
+test "a word of one's own is hidden wherever it was read" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        assert asks("hide", "{\"word\":\"a\"}").starts_with("“word” needs at least two letters")
+        let line = "Meeting with Acme"
+        lens.Fake.world({ mut w =>
+            w.reading = reel.Reading {
+                glances: [reel.Glance { a: 5.0, t: 5.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }, reel.Glance { a: 9.0, t: 9.0, top: 0.0, bottom: 1.0, first: 1, n: 0 }]
+                rows: [reel.Row { x: 0.1, y: 0.5, w: 0.2, h: 0.02, from: 0, len: line.len().to_u32() }]
+                text: std.bytes.of_str(line)
+                ends: [(i + 1).to_f32() / line.len().to_f32() for i in 0..line.len()]
+            }
+            w.search = lens.DONE
+        })
+        let s = Server { who: "Claude", start: 0 }
+        s.open(find(.None)?)?
+        s.desk[0].searched = true
+        assert s.call("hide", std.json.Cursor.new(std.bytes.of_str("{\"word\":\"acme\"}")))?.text.starts_with("Hid “acme” in 1 place. It can miss some, so watch it once. That is at ")
+        assert edited()?.covers.len() == 1 && edited()?.covers[0].x > 0.2
+        assert s.call("hide", std.json.Cursor.new(std.bytes.of_str("{\"word\":\"Globex\"}")))?.text == "Nothing changed. “Globex” was not found. It can miss some, so watch it once."
+    }
+}
+
+test "a recording whose edit nobody can read is neither shown nor written over" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let dir = "/u/Movies/Bloodshot/Demo.bloodshot"
+        std.sys.Fs.write_atomic("$dir/edit.json", "{ from a later Bloodshot }")?
+        for name in ["edit", "edit-unreadable"] {
+            for (tool, given) in [("look", "{}"), ("frame", "{\"at\":1}"), ("cut", "{\"from\":1,\"to\":2}"), ("export", "{}")] { assert asks(tool, given).starts_with("Bloodshot cannot read how “Demo” was edited.") }
+            assert std.sys.Fs.read_text("$dir/$name.json")? == "{ from a later Bloodshot }"
+            // The app has looked at it since, and put it by.
+            if name == "edit" { std.sys.Fs.rename("$dir/edit.json", "$dir/edit-unreadable.json")? }
+        }
+        assert !std.sys.Fs.exists("$dir/edit.json")?
+        // The person has begun anew.
+        bloodshot.keep(dir, reel.Edit.fresh(bloodshot.load(dir)?.take, []))?
+        assert asks("cut", "{\"from\":1,\"to\":2}").starts_with("Cut 1 s.")
+    }
+}
+
+test "only what the edit says is shown, whatever keeps it from being read" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        let dir = "/u/Movies/Bloodshot/Demo.bloodshot"
+        for how in 0..3u32 {
+            put("Demo", 1)?
+            let edit = std.sys.Fs.read("$dir/edit.json")?
+            match how {
+                // Half of a letter.
+                0 => std.sys.Fs.write("$dir/edit.json", [123u8, 0xC3u8, 125u8])?
+                // A read error.
+                1 => { std.sys.Fs.remove("$dir/edit.json")?; std.sys.Fs.make_dir_all("$dir/edit.json")? }
+                // Every recording has had one.
+                _ => std.sys.Fs.remove("$dir/edit.json")?
+            }
+            for (tool, given) in [("look", "{}"), ("frame", "{\"at\":1}"), ("cut", "{\"from\":1,\"to\":2}"), ("export", "{}")] { assert asks(tool, given).starts_with("Bloodshot cannot read how “Demo” was edited.") }
+            // The app does not go on without a word either.
+            assert bloodshot.load(dir)?.lost
+            assert edit.len() > 0
+            std.sys.Fs.remove_tree(dir)?
+        }
+    }
+}
+
+test "an agent hears why there is nothing left to take back" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        Trail { lost: ["Another recording was put behind it."] }.keep("/u/Movies/Bloodshot/Demo.bloodshot")?
+        let all = said(["{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"undo\",\"arguments\":{}}}"])
+        assert std.text.contains(all[0], "Another recording was put behind it.\\n\\nNo agent has changed anything")
+        assert Trail.load("/u/Movies/Bloodshot/Demo.bloodshot").lost.is_empty()
+    }
+}

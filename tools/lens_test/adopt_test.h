@@ -54,7 +54,7 @@ static void adopt(NSString *path) { adopt_near(path, folder); }
 static NSString *writing(void) {
     char path[MAXPATHLEN];
     for (int fd = 0; fd < 256; fd++)
-        if (fcntl(fd, F_GETPATH, path) == 0 && [@(path) hasSuffix:@"movie.vial/screen.mov"]) return @(path);
+        if (fcntl(fd, F_GETPATH, path) == 0 && [@(path) hasSuffix:@"movie.bloodshot/screen.mov"]) return @(path);
     return nil;
 }
 
@@ -117,7 +117,7 @@ static void adopt_all(NSString *where) {
             for (NSUInteger k = 0; k < beeps.count; k++) most = fmax(most, fabs(beeps[k].doubleValue - m.first_beep - k - (m.mute && k >= (NSUInteger)m.mute)));
             check(most < 0.005, @"  %lu beeps, at most %.1f ms off", beeps.count, most * 1000);
         }
-        // As Vial shows it.
+        // As Bloodshot shows it.
         lens_open(bytes(dir), strlen(dir.UTF8String), 1, 0, false, m.sound);
         check(wait_ready(), @"  it opens");
         Style s = bare();
@@ -164,7 +164,7 @@ static void adopt_all(NSString *where) {
     }
     // A disk with 200 KB left.
     NSString *disk = in_folder(@"full"), *image = in_folder(@"full.dmg");
-    bool ready = shell([NSString stringWithFormat:@"hdiutil create -quiet -size 3m -fs HFS+ -volname VialFull '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@' && head -c $(($(df -k '%@' | awk 'END { print $4 }') * 1024 - 200000)) /dev/zero > '%@/filler'", image, disk, image, disk, disk]);
+    bool ready = shell([NSString stringWithFormat:@"hdiutil create -quiet -size 3m -fs HFS+ -volname ShotFull '%@' && hdiutil attach -quiet -nobrowse -mountpoint '%@' '%@' && head -c $(($(df -k '%@' | awk 'END { print $4 }') * 1024 - 200000)) /dev/zero > '%@/filler'", image, disk, image, disk, disk]);
     adopt_near(movie("onekey.mp4"), disk);
     Adopted full = adopt_wait();
     check(ready && full.phase == FAILED && [last_error() isEqual:@"The disk is full."], @"with no room left: %s", last_error().UTF8String);

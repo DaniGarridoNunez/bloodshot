@@ -1,0 +1,106 @@
+/// The menu of a right click on the timeline, and the one of the tool that marks a part of the picture. Each row is
+/// a shortcut, so the menus teach them. The song and the video at the playhead have one too.
+namespace bloodshot.desk
+
+priv const ITEM_H: f32 = 26.0
+priv const MENU_W: f32 = 216.0
+priv const MENU_PAD: f32 = 5.0
+/// The room for a hairline between two groups of rows.
+priv const RULE_H: f32 = 9.0
+
+/// A right click at `x, y` of the timeline goes there and selects what lies under it.
+fn Desk.offer(mut d: bloodshot.desk.Desk, x: f32, y: f32) needs { lens.Host } {
+    if d.grip is .Some(_) || d.changing { return }
+    d.point(x, y)
+    let .Block { pick, .. } = d.hover.over else { return }
+    if d.playing { d.play(false) }
+    d.pick = .Some(pick)
+    d.show(pick, d.axis.t(x))
+    let r = d.room().line
+    d.menu = .Some((r.x + x, r.y + y))
+}
+
+fn draw_menu(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let .Some((x, y)) = d.menu else { return }
+    let rows: f32 = if d.on_picture { 2.0 } else { match d.pick { .Some(p) => match p.lane { .Clips => 4.0, .Zooms | .Overs => 2.0, _ => 1.0 }, .None => 2.0 } }
+    v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        keys(d, mut v)
+        // A press anywhere else closes it, and does nothing more.
+        v.stack("out", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
+        v.on_input { move ev => if ev.kind is .Down { .. } { .Send(.Menu(.None)) } else { .Pass } }
+        let h = ITEM_H * rows + MENU_PAD * 2.0
+        bloodshot.kit.at(mut v, "box", 0, ui.Rect.new(std.num.min<f32>(x, d.w - MENU_W - EDGE), if y + h > d.h - EDGE { y - h } else { y }, MENU_W, h)) { mut v =>
+            v.col("rows", ui.Box { w: .Fill, h: .Fill, style: v.style(sheet()) }) { mut v =>
+                if d.on_picture {
+                    item(mut v, "copy", "doc.on.doc", "Copy picture", "⌘C", false, .CopyPicture)
+                    item(mut v, "save", "square.and.arrow.down", "Save picture", "⇧⌘S", false, .SavePicture)
+                    return
+                }
+                let .Some(p) = d.pick else {
+                    item(mut v, "other", "music.note", "Choose another song", "", false, .PickMusic)
+                    item(mut v, "hush", "trash", "Remove the music", "", false, .Choose(.Silence))
+                    return
+                }
+                if p.lane is .Clips {
+                    item(mut v, "split", "scissors", "Split here", "S", false, .Split)
+                    item(mut v, "before", "arrow.left.to.line", "Remove before here", "X", false, .Shear(.Start))
+                    item(mut v, "after", "arrow.right.to.line", "Remove after here", "⇧X", false, .Shear(.End))
+                }
+                if p.lane is .Overs { item(mut v, "again", "mic", "Say it again", "", false, .Speak(.Again)) }
+                item(mut v, "drop", "trash", "Delete", "⌫", !d.droppable(), .Delete)
+                if p.lane is .Zooms { item(mut v, "none", "minus.magnifyingglass", "Remove all zooms", "", false, .Choose(.NoZooms)) }
+            }
+        }
+    }
+}
+
+priv fn sheet() -> ui.Style { ui.Style { radius: 11.0, pad: ui.Insets.all(MENU_PAD), shadow_blur: 24.0, shadow_dy: 8.0, ..bloodshot.kit.floating() } }
+
+/// All that can be done with a part of the picture, over the tool for it or over the lane where it was asked for.
+fn draw_marks(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let .Some((x, foot)) = d.marks else { return }
+    v.stack("marks", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        let typing = d.typing is .Some(_)
+        if !typing { keys(d, mut v) }
+        v.stack("out", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
+        v.on_input { move ev => if ev.kind is .Down { .. } { .Send(.Marks(false)) } else { .Pass } }
+        let h = ITEM_H * 8.0 + RULE_H + MENU_PAD * 2.0
+        bloodshot.kit.at(mut v, "box", 0, ui.Rect.new(std.num.min<f32>(x, d.w - MENU_W - EDGE), foot - h, MENU_W, h)) { mut v =>
+            v.col("rows", ui.Box { w: .Fill, h: .Fill, style: v.style(sheet()) }) { mut v =>
+                let keys = ["W", "P", "H", "U", "M"]
+                for (i, mark) in [(0u64, bloodshot.desk.Mark.Text), (1, .Arrow), (2, .Blur), (3, .Light), (4, .Loupe)] {
+                    let (symbol, name) = mark_look(mark)
+                    item(mut v, name, symbol, name, keys[i], false, .Mark(mark))
+                }
+                v.row("rule", ui.Box { w: .Fill, h: .Fixed { pt: RULE_H }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(9.0, 0.0) }) }) { mut v => v.rect("r", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(bloodshot.kit.white(0.14)) }) }) }
+                item(mut v, "find", "key", if d.finding is .None { "Hide secrets" } else { "Stop looking" }, "⌘F", false, .Find)
+                item(mut v, "faces", "person.crop.circle", "Hide faces", "", d.finding is .Some(_), .FindFaces)
+                word_row(d, mut v, typing)
+            }
+        }
+    }
+}
+
+/// Looks for a word. A click makes the row the field for it.
+priv fn word_row(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, typing: bool) {
+    v.stack("word", ui.Box { w: .Fill, h: .Fixed { pt: ITEM_H } }) { mut v =>
+        if !typing { item(mut v, "row", "character.cursor.ibeam", "Hide a word…", "", d.finding is .Some(_), .TypeOver(.Hidden, field_id(v))); return }
+        type_field(d, mut v, "A name or a word to hide", MENU_W - MENU_PAD * 2.0, ITEM_H, bloodshot.kit.body())
+    }
+}
+
+priv fn item(mut v: ui.View<bloodshot.desk.Msg>, key: str, symbol: str, label: str, keys: str, off: bool, move msg: bloodshot.desk.Msg) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: ITEM_H }, align: .Center, style: v.style(ui.Style {
+        radius: 6.0, squircle: true, pad: ui.Insets.xy(9.0, 0.0), opacity: if off { 0.35 } else { 1.0 }
+        bg: .Some(bloodshot.kit.white(0.0)), hover_bg: .Some(if off { bloodshot.kit.white(0.0) } else { bloodshot.kit.blood(0.9) }), pressed_bg: .Some(if off { bloodshot.kit.white(0.0) } else { bloodshot.kit.blood(0.7) }), focus_for: v.scope_id().child(key)
+    }) }) { mut v =>
+        // The row that becomes a field keeps the menu.
+        if !off { v.on_click(if msg is .TypeOver(_, _) { move msg } else { .Stroke(std.Box.new(move msg)) }) }
+        v.describe(0u8, label)
+        v.system_symbol("s", symbol, 24.0, 12.0, ui.FACE_MEDIUM, .Color { color: bloodshot.kit.white(bloodshot.kit.FULL) })
+        v.text("l", label, v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+        v.space()
+        v.text("k", keys, v.style(ui.Style { font: bloodshot.kit.small(), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }))
+    }
+    bloodshot.kit.ringed(mut v)
+}

@@ -1,0 +1,278 @@
+namespace bloodshot
+
+/// An app with the recording "One" open and "Two" beside it on the disk, both of four seconds.
+priv fn with_one_open() -> bloodshot.App needs { lens.Host, std.sys.Fs } fails { std.sys.IoError, bloodshot.NotARecording } {
+    for name in ["One", "Two"] {
+        let take = reel.Take { name: name.clone(), w: 1600, h: 900, duration: 4.0, mic: true }
+        std.sys.Fs.make_dir_all("/r/$name.bloodshot")?
+        bloodshot.save(bloodshot.Project { dir: "/r/$name.bloodshot", take: take.clone(), events: [], edit: reel.Edit.fresh(take, []) })?
+    }
+    let s = bloodshot.App { deck: bloodshot.deck.Deck.new(bloodshot.deck.Prefs {}) }
+    let p = bloodshot.load("/r/One.bloodshot")?
+    s.desk.push(bloodshot.desk.Desk.open(p.dir, p.take, p.events, p.edit))
+    s.file = bloodshot.Shared.agreed(p.edit, p.dir)
+    s
+}
+
+/// What the Mac was asked for the join, in order.
+priv fn asked() -> Vec<str> needs { lens.Fake } {
+    let out: Vec<Vec<str>> = []
+    lens.Fake.world({ mut w => { out.push([c.clone() for c in w.calls if ["join", "swap", "trash", "close", "open"].any({ k => c.starts_with(k) })]); w.calls.clear() } })
+    out[0].clone()
+}
+priv fn films_made() needs { lens.Fake, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/tmp/x/One.bloodshot")?
+    lens.Fake.world({ mut w => { w.joined.phase = lens.DONE; w.made = "/tmp/x/One.bloodshot" } })
+}
+
+test "a recording comes in whole, in one step, and only one made for it goes to the Trash" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        for own in [true, false] {
+            let s = with_one_open()?
+            let _ = asked()
+            // Changed after the join began.
+            add(mut s, bloodshot.load("/r/Two.bloodshot")?, own)
+            s.desk[0].edit.look.pad = 0.2
+            s.desk[0].edit.music = .Some(reel.Music { file: "music-2.mp3", name: "Two" })
+            std.sys.Fs.write_atomic("/r/One.bloodshot/music-2.mp3", "la la")?
+            lens.Fake.world({ mut w => if w.join is .Some(j) { assert j.end == 4.0 && j.at == 4.0 + reel.SEAM && j.to == 8.0 + reel.SEAM && j.mic_a == 1 && j.mic_b == 1 && j.system_a == 0 } })
+            films_made()?
+            settle(mut s)
+            let said = asked()
+            assert said[0..5] == ["join /r/One.bloodshot /r/Two.bloodshot", "close", "swap /tmp/x/One.bloodshot /r/One.bloodshot", "trash /tmp/x/One.bloodshot", "join_stop"]
+            assert said.contains("trash /r/Two.bloodshot") == own && said[said.len() - 1].starts_with("open /r/One.bloodshot")
+            // The fake Mac does not swap, so the new one is still where it was made.
+            let all = bloodshot.load("/tmp/x/One.bloodshot")?
+            assert all.take.duration == 8.0 + reel.SEAM && all.take.name == "One" && all.edit.clips.len() == 2 && all.edit.look.pad == 0.2
+            assert s.desk[0].take == all.take && s.desk[0].edit == all.edit && s.desk[0].dir == "/r/One.bloodshot"
+            assert all.edit.music is .Some(m) && std.sys.Fs.read_text("/tmp/x/One.bloodshot/${m.file}")? == "la la"
+            assert bloodshot.load("/r/One.bloodshot")?.edit.clips.len() == 1
+        }
+    }
+}
+
+test "a movie comes in from where it was made, and is let go of then" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        std.sys.Fs.make_dir_all("/tmp/y/movie.bloodshot")?
+        lens.Fake.world({ mut w => { w.made = "/tmp/y/movie.bloodshot"; w.calls.clear() } })
+        add_film(mut s, "Two.mov", lens.Adopted { seconds: 6.0, phase: lens.DONE, progress: 1.0, w: 800, h: 600, sound: 0 }, bloodshot.Settings {})
+        lens.Fake.world({ mut w => assert w.calls == ["join /r/One.bloodshot /tmp/y/movie.bloodshot"] })
+        films_made()?
+        settle(mut s)
+        assert [p.source for p in s.desk[0].take.parts] == [reel.Source.Display, .Movie] && s.desk[0].edit.clips.len() == 2
+        // It is in both of the films now, and never was in the list.
+        lens.Fake.world({ mut w => assert w.calls.contains("adopt_stop") && !w.calls.any({ c => c == "trash /tmp/y/movie.bloodshot" }) })
+        assert bloodshot.recent().is_empty()
+    }
+}
+
+test "the voices over both come along, and none takes the file of another" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let voice = reel.Over { n: 1, at: 1.0, length: 2.0, part: reel.Span { a: 0.0, b: 2.0 } }
+        let s = with_one_open()?
+        let _ = s.desk[0].edit.add_over(voice)
+        // The second voice was taken back, and undo may still bring it.
+        s.desk[0].voice.count = 2
+        for n in 1..3 { std.sys.Fs.write_atomic("/r/One.bloodshot/over-$n.m4a", "first $n")? }
+        std.sys.Fs.write_atomic("/r/Two.bloodshot/over-1.m4a", "second 1")?
+        let two = bloodshot.load("/r/Two.bloodshot")?
+        let _ = two.edit.add_over(voice)
+        bloodshot.save(two)?
+        add(mut s, move two, false)
+        films_made()?
+        settle(mut s)
+        let all = bloodshot.load("/tmp/x/One.bloodshot")?.edit
+        assert [o.at for o in all.overs] == [1.0, 5.0 + reel.SEAM]
+        assert [std.sys.Fs.read_text("/tmp/x/One.bloodshot/${bloodshot.desk.voice_file(o.n)}")? for o in all.overs] == ["first 1", "second 1"]
+        assert std.sys.Fs.read_text("/tmp/x/One.bloodshot/over-2.m4a")? == "first 2" && s.desk[0].voice.count == 3
+    }
+}
+
+test "what was said in both is there at once, and otherwise nothing claims to be" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        std.sys.Fs.write_atomic("/r/One.bloodshot/words.json", "{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"One\"}]}")?
+        s.desk[0].learn(std.sys.Fs.read_text("/r/One.bloodshot/words.json")?)
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, false)
+        films_made()?
+        settle(mut s)
+        // What was said in the first is not lost, and says how far it goes.
+        let half = std.sys.Fs.read_text("/tmp/x/One.bloodshot/words.json")?
+        assert reel.Transcript.decode(half)?.words.len() == 1 && reel.Transcript.decode(half)?.until == 4.0
+        lens.Fake.world({ mut w => { assert w.calls.any({ c => c.starts_with("hear /r/One.bloodshot en-US") }); w.calls.clear() } })
+        // Opened again before the rest was heard, it goes on. A third one does not make it whole either.
+        let p = bloodshot.load("/tmp/x/One.bloodshot")?
+        let d = bloodshot.desk.Desk.open(p.dir, p.take, p.events, p.edit)
+        d.learn(half)
+        d.catch_up()
+        lens.Fake.world({ mut w => assert w.calls.any({ c => c.starts_with("hear /tmp/x/One.bloodshot en-US") }) })
+        assert both_told(p, bloodshot.load("/r/Two.bloodshot")?) is .None
+        let s = with_one_open()?
+        std.sys.Fs.write_atomic("/r/Two.bloodshot/words.json", "{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"two\"}]}")?
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, false)
+        films_made()?
+        settle(mut s)
+        let t = reel.Transcript.decode(std.sys.Fs.read_text("/tmp/x/One.bloodshot/words.json")?)?
+        assert [w.text.clone() for w in t.words] == ["One", "two"] && t.words[1].a == 5.0 + reel.SEAM
+    }
+}
+
+test "a join that fails leaves both as they were and the editor open" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, true)
+        let _ = asked()
+        // Its folder is gone, so nothing can be written there.
+        lens.Fake.world({ mut w => { w.joined.phase = lens.DONE; w.made = "/gone/One.bloodshot" } })
+        settle(mut s)
+        assert asked() == ["join_stop"] && s.desk[0].adding is .None && s.desk[0].edit.clips.len() == 1
+        // The disk does not do it.
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, true)
+        films_made()?
+        lens.Fake.world({ mut w => w.error = "No." })
+        let _ = asked()
+        settle(mut s)
+        let said = asked()
+        assert said[0..3] == ["close", "swap /tmp/x/One.bloodshot /r/One.bloodshot", "join_stop"] && said[3].starts_with("open /r/One.bloodshot") && !said.any({ c => c.starts_with("trash") })
+        assert s.desk[0].edit.clips.len() == 1 && bloodshot.load("/r/One.bloodshot")?.edit.clips.len() == 1 && bloodshot.load("/r/Two.bloodshot")?.take.duration == 4.0
+    }
+}
+
+test "what an agent did in the last moment before a join is in the joined recording" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, false)
+        films_made()?
+        let e = s.desk[0].edit.clone()
+        assert e.cut(reel.Span { a: 1.0, b: 2.0 })
+        bloodshot.keep("/r/One.bloodshot", e)?
+        settle(mut s)
+        assert bloodshot.load("/tmp/x/One.bloodshot")?.edit.clips.len() == 3 && s.desk[0].edit.clips.len() == 3
+    }
+}
+
+test "a recording whose edit nobody can read does not come in with what it hid" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        std.sys.Fs.write_atomic("/r/Two.bloodshot/edit.json", "{ not json")?
+        let _ = asked()
+        for _ in 0..2 {
+            bring(mut s, bloodshot.load("/r/Two.bloodshot")?)
+            assert asked().is_empty() && s.desk[0].adding is .None && s.desk[0].note is .Some(_)
+        }
+    }
+}
+
+test "words on the second recording can be taken hold of as soon as it is in" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        let two = bloodshot.load("/r/Two.bloodshot")?
+        let _ = two.edit.add_callout(reel.Callout { at: reel.Span { a: 0.0, b: 4.0 }, rgb: 0xFFFFFF, says: .Text(reel.Phrase { x: 0.5, y: 0.5, size: 0.1, words: "Here" }) })
+        bloodshot.keep(two.dir, two.edit)?
+        add(mut s, move two, false)
+        films_made()?
+        settle(mut s)
+        assert s.desk[0].callout_at(0.5, 0.5) is .Some(.Callout { i: 0, by: .Whole })
+    }
+}
+
+test "what was hidden in the second recording while the films were made is hidden in both" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, true)
+        films_made()?
+        let e = bloodshot.load("/r/Two.bloodshot")?.edit
+        e.hide_over(reel.Span { a: 0.0, b: 4.0 }, 0.3, 0.3, 0.2, 0.2)
+        bloodshot.keep("/r/Two.bloodshot", e)?
+        settle(mut s)
+        assert bloodshot.load("/tmp/x/One.bloodshot")?.edit.covers.len() == 1 && s.desk[0].edit.covers.len() == 1
+    }
+}
+
+test "a second recording that is not what was joined any more does not come in" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        for how in 0..4u32 {
+            let s = with_one_open()?
+            add(mut s, bloodshot.load("/r/Two.bloodshot")?, true)
+            films_made()?
+            let _ = asked()
+            match how {
+                0 => std.sys.Fs.write_atomic("/r/Two.bloodshot/edit.json", "{ not json")?
+                1 => std.sys.Fs.rename("/r/Two.bloodshot", "/r/Gone.bloodshot")?
+                // Its clicks and keys would be missing without a word.
+                2 => std.sys.Fs.write_atomic("/r/Two.bloodshot/events.bin", "torn")?
+                // Something came in behind it.
+                _ => { let p = bloodshot.load("/r/Two.bloodshot")?; p.take.duration = 9.0; bloodshot.save(p)? }
+            }
+            settle(mut s)
+            assert asked() == ["join_stop"] && s.desk[0].adding is .None && s.desk[0].note is .Some(_) && s.desk[0].edit.clips.len() == 1
+        }
+    }
+}
+
+test "a join waits for an agent that is changing one of the two" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, false)
+        films_made()?
+        let _ = asked()
+        let l = bloodshot.agent.lock(0)?
+        settle(mut s)
+        assert asked().is_empty() && s.desk[0].adding is .Some(_) && s.desk[0].edit.clips.len() == 1
+        std.sys.Fs.close_quiet(move l)
+        settle(mut s)
+        assert s.desk[0].edit.clips.len() == 2
+    }
+}
+
+test "an agent takes nothing back from before a join" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        let before = s.desk[0].edit.encode()
+        let e = s.desk[0].edit.clone()
+        e.hide_over(reel.Span { a: 0.0, b: 4.0 }, 0.3, 0.3, 0.2, 0.2)
+        bloodshot.keep("/r/One.bloodshot", e)?
+        bloodshot.agent.Trail { steps: [bloodshot.agent.Step { did: "hid a part", before: before.clone(), after: e.encode() }], news: [bloodshot.agent.News { who: "Claude", did: "hid a part" }], was: move before }.keep("/r/One.bloodshot")?
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, false)
+        films_made()?
+        // The first folder's own went along.
+        std.sys.Fs.write_atomic("/tmp/x/One.bloodshot/agent.json", std.sys.Fs.read_text("/r/One.bloodshot/agent.json")?)?
+        settle(mut s)
+        assert s.desk[0].edit.covers.len() == 1
+        let t = bloodshot.agent.Trail.load("/tmp/x/One.bloodshot")
+        assert t.steps.is_empty() && t.news.is_empty() && t.was == "" && t.lost.len() == 1 && std.text.contains(t.lost[0], "put behind")
+    }
+}
+
+test "what is recorded for a recording whose edit cannot be read does not go behind it" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory } {
+        for readable in [true, false] {
+            let s = with_one_open()?
+            let one = bloodshot.load("/r/One.bloodshot")?.edit
+            one.hide_over(reel.Span { a: 0.0, b: 4.0 }, 0.3, 0.3, 0.2, 0.2)
+            bloodshot.keep("/r/One.bloodshot", one)?
+            if !readable { std.sys.Fs.write_atomic("/r/One.bloodshot/edit.json", "{ from a later Bloodshot }")? }
+            let _ = asked()
+            recorded(mut s, bloodshot.load("/r/Two.bloodshot")?, "/r/One.bloodshot", bloodshot.Settings {})
+            assert asked().contains("join /r/One.bloodshot /r/Two.bloodshot") == readable
+            if readable { assert s.desk[0].dir == "/r/One.bloodshot" && s.desk[0].edit.covers.len() == 1 } else {
+                assert s.desk[0].dir == "/r/Two.bloodshot" && s.desk[0].note is .Some(n) && std.text.contains(n.text, "was hidden") && std.text.contains(n.text, "kept on its own")
+                // It is still known that something was hidden there.
+                assert bloodshot.load("/r/One.bloodshot")?.lost && std.sys.Fs.read_text("/r/One.bloodshot/edit-unreadable.json")? == "{ from a later Bloodshot }"
+            }
+        }
+    }
+}
+
+test "a recording whose clicks and keys cannot be read does not lose them for good in a join" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        std.sys.Fs.write_atomic("/r/One.bloodshot/events.bin", "torn")?
+        add(mut s, bloodshot.load("/r/Two.bloodshot")?, false)
+        films_made()?
+        let _ = asked()
+        settle(mut s)
+        assert asked() == ["join_stop"] && s.desk[0].adding is .None && s.desk[0].note is .Some(_) && s.desk[0].edit.clips.len() == 1
+    }
+}

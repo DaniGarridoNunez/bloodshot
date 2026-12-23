@@ -254,7 +254,7 @@ static void over_killed(void) {
     kill(t.processIdentifier, SIGKILL);
     double spoke = clock_now() - from;
     [t waitUntilExit];
-    [NSFileManager.defaultManager removeItemAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", t.processIdentifier]] error:NULL];
+    [NSFileManager.defaultManager removeItemAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"bloodshot-compose-%d", t.processIdentifier]] error:NULL];
     double left = sound_of(said_as(7)).length / 4 / 48000.0;
     check(spoke - left < 1.5 && left <= spoke, @"killed after %.1f s, %.1f s of it are still there", spoke, left);
     Cut whole = { 0, 12, 1 };

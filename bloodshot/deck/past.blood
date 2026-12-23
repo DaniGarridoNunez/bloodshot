@@ -1,0 +1,107 @@
+/// The latest recordings, as the more menu shows them.
+namespace bloodshot.deck
+
+/// What the more menu can do with a recording besides opening it.
+@derive(Copy, Eq, Show)
+pub enum Tool { Reveal, Trash }
+
+/// An earlier recording.
+pub struct Past {
+    pub dir: str
+    pub name: str
+    /// Seconds.
+    pub length: f64
+    /// A small picture of it, RGBA8, `w` wide. Empty when there is none, and once it was uploaded.
+    pub face: Vec<u8> = []
+    pub w: u32 = 0
+    pub h: u32 = 0
+    image: ui.ImageId = ui.ImageId.none()
+    /// Thrown away since the menu opened.
+    gone: bool = false
+}
+
+/// The latest recordings, newest first. A picture that is on show already stays.
+pub fn Deck.shelve(mut d: bloodshot.deck.Deck, move all: Vec<bloodshot.deck.Past>) {
+    for i in 0..all.len() {
+        for old in d.recent { if old.dir == all[i].dir && !old.image.is_none() { all[i].image = old.image; all[i].face.clear() } }
+    }
+    d.recent = move all
+}
+
+pub struct Upload {
+    pub index: u64
+    pub rgba: Vec<u8>
+    pub w: u32
+    pub h: u32
+}
+
+/// Pictures for the menu's window, which must be open. The app answers each with `uploaded`.
+pub fn Deck.uploads(mut d: bloodshot.deck.Deck) -> Vec<bloodshot.deck.Upload> {
+    let out: Vec<bloodshot.deck.Upload> = []
+    if !(d.stage is .Ready(.Menu { of: .More, .. })) { return out }
+    for i in 0..d.recent.len() {
+        let rgba = std.mem.take(mut d.recent[i].face)
+        if rgba.len() > 0 { out.push(bloodshot.deck.Upload { index: i, rgba: move rgba, w: d.recent[i].w, h: d.recent[i].h }) }
+    }
+    out
+}
+pub fn Deck.uploaded(mut d: bloodshot.deck.Deck, index: u64, image: ui.ImageId) { d.recent[index].image = image }
+
+fn Deck.handle(mut d: bloodshot.deck.Deck, tool: bloodshot.deck.Tool, i: u64) {
+    if d.recent[i].gone { return }
+    let dir = d.recent[i].dir.clone()
+    match tool {
+        .Trash => { d.recent[i].gone = true; d.wishes.push(.Trash(dir)) }
+        .Reveal => { d.stage = .Ready(.Bare); d.wishes.push(.Reveal(dir)) }
+    }
+}
+
+/// The picture's box in a line of the menu.
+priv const FACE_W: f32 = 50.0
+priv const FACE_H: f32 = 32.0
+priv const TOOL: f32 = 26.0
+/// From the buttons to the end of the line.
+const PAST_PAD: f32 = 8.0
+
+/// What stands in line `i` of the menu, for `recent[n]`. `lit` when the pointer or the keys are on it.
+fn past(d: bloodshot.deck.Deck, i: u64, n: u64, lit: bool, mut v: ui.View<bloodshot.deck.Msg>) {
+    let p = d.recent[n]
+    let tools = lit && !p.gone
+    v.stack("face", ui.Box { w: .Fixed { pt: FACE_W }, h: .Fixed { pt: FACE_H }, align: .Center, justify: .Center, style: v.style(ui.Style {
+        radius: 6.0, squircle: true, clip_children: true, bg: .Some(bloodshot.kit.white(0.1)), opacity: if p.gone { 0.4 } else { 1.0 }
+    }) }) { mut v =>
+        if p.image.is_none() {
+            v.row("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol("s", "film", 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: bloodshot.kit.white(bloodshot.kit.HALF) })
+            }
+        } else {
+            // Fills the box, whatever its shape.
+            let k = std.num.max<f32>(FACE_W / p.w.to_f32(), FACE_H / p.h.to_f32())
+            v.image("picture", ui.Size { w: p.w.to_f32() * k, h: p.h.to_f32() * k }, p.image)
+        }
+    }
+    let under = if p.gone { "Moved to the Trash" } else if tools && d.reach is .Some(tool) { name_of(tool) } else { clock(p.length) }
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 1.0, style: v.style(ui.Style { pad: ui.Insets { left: 5.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.text("name", short(p.name, MENU_W - 100.0 - if tools { 2.0 * TOOL } else { 0.0 }), v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(bloodshot.kit.white(if p.gone { bloodshot.kit.HALF } else if lit { bloodshot.kit.FULL } else { 0.85 })) }))
+        v.text("under", under, v.style(ui.Style { font: bloodshot.kit.small(), color: .Some(bloodshot.kit.white(if lit && !p.gone { 0.85 } else { bloodshot.kit.HALF })) }))
+    }
+    if tools { for tool in [Tool.Reveal, Tool.Trash] {
+        bloodshot.kit.icon_with(mut v, "$tool", name_of(tool), if tool == .Trash { "trash" } else { "folder" }, TOOL, 12.0, false, .Handle(tool, n)) { mut v => reach(d, i, tool, if tool == .Trash { PAST_PAD } else { TOOL + PAST_PAD }, mut v) }
+    } }
+}
+
+/// Says when the pointer is on the button just drawn, which takes it from the line. `i` is the line,
+/// `right` how far the button is from its end.
+priv fn reach(d: bloodshot.deck.Deck, i: u64, tool: bloodshot.deck.Tool, right: f32, mut v: ui.View<bloodshot.deck.Msg>) {
+    let on = d.reach == .Some(tool)
+    v.on_input { move e => match e.kind {
+        .Move => if on { .Take } else { .Send(.Reach(i, tool)) }
+        .Leave => {
+            let over = (PAST_H - TOOL) / 2.0
+            if e.y >= -over && e.y < TOOL + over && e.x < TOOL + right { .Pass } else { .Send(.Row(.None)) }
+        }
+        _ => .Pass
+    } }
+}
+
+priv fn name_of(tool: bloodshot.deck.Tool) -> str { match tool { .Reveal => "Show in Finder", .Trash => "Move to Trash" } }

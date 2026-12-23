@@ -1,4 +1,4 @@
-// What is around Vial's own windows: the screens, the pointer, the room on the disk.
+// What is around Bloodshot's own windows: the screens, the pointer, the room on the disk.
 #define Style MacStyle // MacTypes.h has a `Style` of its own
 #import <AppKit/AppKit.h>
 #undef Style

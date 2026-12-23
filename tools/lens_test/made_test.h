@@ -695,10 +695,10 @@ static void search_beside(void) {
     lens_search_stop();
     lens_searched(&f);
     check(f.phase == IDLE, @"a search can be stopped");
-    NSString *nothing = in_folder(@"nothing.vial");
+    NSString *nothing = in_folder(@"nothing.bloodshot");
     lens_search(bytes(nothing), strlen(nothing.UTF8String));
     __block Found g;
     bool over = spin(5, ^bool { lens_searched(&g); return g.phase != WORKING; });
-    check(over && g.phase == FAILED && [last_error() hasPrefix:@"“nothing.vial” could not be searched."], @"a recording that is not there fails with: %@", last_error());
+    check(over && g.phase == FAILED && [last_error() hasPrefix:@"“nothing.bloodshot” could not be searched."], @"a recording that is not there fails with: %@", last_error());
     lens_search_stop();
 }

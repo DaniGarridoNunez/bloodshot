@@ -17,8 +17,8 @@ priv fn mended(text: str, cuts: Vec<u64>) -> str {
 }
 
 test "captions end where sentences do, and never with a little word" {
-    assert captioned("Hello everyone. Today I want to show you how the new editor of Vial works, and why you will never open another one.")
-        == "0.0-3.7 Hello everyone. Today I want to show/you how the new editor of Vial works,\n3.7-6.1 and why you will never open another one."
+    assert captioned("Hello everyone. Today I want to show you how the new editor of Reel works, and why you will never open another one.")
+        == "0.0-3.7 Hello everyone. Today I want to show/you how the new editor of Reel works,\n3.7-6.1 and why you will never open another one."
 }
 
 test "a pause ends a caption, a gap too short to see is closed" {
@@ -42,16 +42,16 @@ test "a sentence is still one after a word is cut out of it" {
 test "corrected words are what is shown" {
     let words = speech_of("We put Vile on Git Hub. It helps.")
     let e = whole()
-    e.correct(words[2], "Vial for Mac")
+    e.correct(words[2], "Reel for Mac")
     e.correct(words[4], "GitHub")
     e.correct(words[5], "")
-    assert std.text.join([l.text.clone() for l in reel.captions(take_of(60.0), e, words)], "|") == "We put Vial for Mac on GitHub.|It helps."
+    assert std.text.join([l.text.clone() for l in reel.captions(take_of(60.0), e, words)], "|") == "We put Reel for Mac on GitHub.|It helps."
 }
 
 test "titles and small letters do not end a sentence, Chinese has no spaces" {
     assert captioned("Dr. Smith met Mr. Jones at 5 p.m. in the lobby. They talked.") == "0.0-2.3 Dr. Smith met Mr. Jones/at 5 p.m. in the lobby.\n2.3-3.4 They talked."
-    assert captioned("我们 今天 看 一下 新的 编辑器。 它 非常 简单， 每个人 都 可以 使用 Vial 来 录制 屏幕 而且 不用 学习 任何 东西。")
-        == "0.0-1.6 我们今天看一下新的编辑器。\n1.6-5.9 它非常简单，每个人都可以使用 Vial/来录制屏幕而且不用学习任何东西。"
+    assert captioned("我们 今天 看 一下 新的 编辑器。 它 非常 简单， 每个人 都 可以 使用 Reel 来 录制 屏幕 而且 不用 学习 任何 东西。")
+        == "0.0-1.6 我们今天看一下新的编辑器。\n1.6-5.9 它非常简单，每个人都可以使用 Reel/来录制屏幕而且不用学习任何东西。"
 }
 
 test "the file has the times of the finished video" {

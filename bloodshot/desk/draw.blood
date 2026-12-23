@@ -1,0 +1,122 @@
+/// Draws the editor's window and listens for its shortcuts.
+namespace bloodshot.desk
+
+pub fn draw(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    if d.speaking() { speech_keys(d, mut v) } else if !d.ship.open && d.typing is .None && d.pen is .None && !d.keys && d.menu is .None && d.marks is .None && !d.plus { keys(d, mut v) }
+    v.stack("desk", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(bloodshot.kit.room()) }) }) { mut v =>
+        glow(d, mut v)
+        // A click beside everything ends winding too.
+        if d.winding() { v.stack("beside", ui.Box { w: .Fill, h: .Fill }) { mut v => v.on_click(.Wind(0.0)) } }
+        draw_stage(d, mut v)
+        draw_pen(d, mut v)
+        draw_count(d, mut v)
+        draw_note(d, mut v)
+        draw_line(d, mut v)
+        if d.typing is .Some(_) && d.marks is .None { type_guard(mut v) }
+        draw_side(d, mut v)
+        draw_top(d, mut v)
+        draw_hush(d, mut v)
+        draw_export(d, mut v)
+        draw_menu(d, mut v)
+        draw_marks(d, mut v)
+        draw_add(d, mut v)
+        draw_keys(d, mut v)
+    }
+}
+
+/// The backdrop of the video shines into the room, and through the glass of the panels. A bright one
+/// shines less, so that the ink on the panels reads the same on all of them.
+priv fn glow(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let backdrop = d.edit.look.backdrop
+    let there = match backdrop {
+        .Mesh { index } => !d.swatches[index.to_u64() % d.swatches.len()].is_none()
+        .Color => true
+        .Image { path } => !d.pictured(path, true).is_none()
+    }
+    if !there { return }
+    let much = std.num.min<f32>(GLOW, SHINE / std.num.max<f32>(d.light(backdrop), 0.001))
+    v.stack("glow", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
+        v.decorative()
+        let whole = ui.Size { w: v.width(), h: d.h }
+        v.stack("dim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: much }) }) { mut v => shine(d, mut v, backdrop, whole, true) }
+    }
+}
+priv const GLOW: f32 = 0.3
+/// The most light that the glow adds to the room, of 1 for white.
+priv const SHINE: f32 = 0.025
+
+/// The shortcuts. While Export or a menu is open that declares them, because nothing behind a panel hears a key.
+fn keys(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let none = ui.Mods {}
+    let shift = ui.Mods { shift: true }
+    let cmd = ui.Mods { cmd: true }
+    stroke(mut v, .Space, none, .Play)
+    stroke(mut v, .Char { ch: 'j' }, none, .Wind(-1.0))
+    stroke(mut v, .Char { ch: 'k' }, none, .Play)
+    stroke(mut v, .Char { ch: 'l' }, none, .Wind(1.0))
+    if d.pointed() { stroke(mut v, .Char { ch: 't' }, none, .Tighten) }
+    stroke(mut v, .Char { ch: 's' }, none, .Split)
+    stroke(mut v, .Char { ch: 'x' }, none, .Shear(.Start))
+    stroke(mut v, .Char { ch: 'x' }, shift, .Shear(.End))
+    stroke(mut v, .Char { ch: 'z' }, none, .AddZoom)
+    stroke(mut v, .Char { ch: 'c' }, none, .AddScene)
+    stroke(mut v, .Char { ch: 'w' }, none, .Mark(.Text))
+    stroke(mut v, .Char { ch: 'p' }, none, .Mark(.Arrow))
+    stroke(mut v, .Char { ch: 'h' }, none, .Mark(.Blur))
+    stroke(mut v, .Char { ch: 'u' }, none, .Mark(.Light))
+    stroke(mut v, .Char { ch: 'm' }, none, .Mark(.Loupe))
+    stroke(mut v, .Char { ch: 'v' }, none, .Speak(.Toggle))
+    stroke(mut v, .Char { ch: 'f' }, cmd, .Find)
+    stroke(mut v, .Char { ch: 'r' }, none, .Crop(.Toggle))
+    stroke(mut v, .Char { ch: 'a' }, none, .Add(.Menu(true)))
+    stroke(mut v, .Char { ch: 'f' }, none, .Fit)
+    let head = d.axis.x(d.at)
+    stroke(mut v, .Char { ch: '=' }, cmd, .Scale { by: 1.5, x: head })
+    stroke(mut v, .Char { ch: '-' }, cmd, .Scale { by: 1.0 / 1.5, x: head })
+    stroke(mut v, .Backspace, none, .Delete)
+    stroke(mut v, .Delete, none, .Delete)
+    stroke(mut v, .Char { ch: 'z' }, cmd, .Undo)
+    stroke(mut v, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
+    stroke(mut v, .Char { ch: 'e' }, cmd, .Ship(if d.ship.open { d.next() } else { .Open(true) }))
+    stroke(mut v, .Char { ch: 'c' }, ui.Mods { cmd: true, shift: true }, .Ship(.Copy))
+    if d.ship.open {
+        stroke(mut v, .Enter, none, .Ship(d.next()))
+        stroke(mut v, .Char { ch: 'c' }, cmd, .Ship(.Copy))
+    } else {
+        stroke(mut v, .Enter, none, .Rewrite(.None))
+        stroke(mut v, .Char { ch: 'c' }, cmd, .CopyPicture)
+    }
+    stroke(mut v, .Char { ch: 's' }, ui.Mods { cmd: true, shift: true }, .SavePicture)
+    stroke(mut v, .Char { ch: 'w' }, cmd, .Close)
+    stroke(mut v, .Escape, none, .Escape)
+    stroke(mut v, .Char { ch: '?' }, none, .Keys(true))
+    stroke(mut v, .Char { ch: '?' }, shift, .Keys(true))
+    let frame = 1.0 / FPS.to_f64()
+    if d.crop.open {
+        stroke(mut v, .Enter, none, .Crop(.Accept))
+        for mods in [none, shift] {
+            let by: f32 = if mods.shift { 20.0 } else { 2.0 }
+            stroke(mut v, .Left, mods, .Crop(.Nudge { x: -by, y: 0.0 }))
+            stroke(mut v, .Right, mods, .Crop(.Nudge { x: by, y: 0.0 }))
+            stroke(mut v, .Up, mods, .Crop(.Nudge { x: 0.0, y: -by }))
+            stroke(mut v, .Down, mods, .Crop(.Nudge { x: 0.0, y: by }))
+        }
+    } else {
+        stroke(mut v, .Left, none, .Step(-frame))
+        stroke(mut v, .Right, none, .Step(frame))
+        stroke(mut v, .Left, shift, .Step(-1.0))
+        stroke(mut v, .Right, shift, .Step(1.0))
+    }
+    stroke(mut v, .Home, none, .Go(0.0))
+    stroke(mut v, .End, none, .Go(d.edit.duration()))
+    let opt = ui.Mods { opt: true }
+    stroke(mut v, .Left, opt, .Nudge { part: .Body, by: -0.1 })
+    stroke(mut v, .Right, opt, .Nudge { part: .Body, by: 0.1 })
+    let both = ui.Mods { opt: true, shift: true }
+    stroke(mut v, .Left, both, .Nudge { part: .End, by: -0.1 })
+    stroke(mut v, .Right, both, .Nudge { part: .End, by: 0.1 })
+    // A key that does nothing else.
+    if d.winding() { for ch in 33u32..127u32 { stroke(mut v, .Char { ch }, none, .Wind(0.0)) } }
+}
+
+fn stroke(mut v: ui.View<bloodshot.desk.Msg>, key: ui.KeyIn, mods: ui.Mods, move msg: bloodshot.desk.Msg) { v.key(key, mods, .Stroke(std.Box.new(move msg))) }

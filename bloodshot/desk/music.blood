@@ -1,0 +1,143 @@
+/// The song under the video: brought into the recording, turned up and down, and taken away.
+namespace bloodshot.desk
+
+/// What goes on with the song. Which one it is stands in the edit.
+struct Tune {
+    /// The one on its way into the recording's folder, and how far it is, 0 to 1.
+    coming: Option<reel.Music> = .None
+    progress: f32 = 0.0
+    /// The number in the name of the latest file. Each song gets one of its own, so that undo finds the one before.
+    count: u64 = 0
+    /// The host still listens to the one in the edit.
+    unheard: bool = false
+    /// How long the one in the edit is. 0 while nobody knows.
+    seconds: f64 = 0.0
+    /// The one in the edit cannot be read.
+    lost: bool = false
+}
+
+/// How the name of every song in a recording's folder begins.
+const SONG: str = "music-"
+
+fn Tune.start(e: reel.Edit) -> bloodshot.desk.Tune {
+    let .Some(m) = e.music else { return bloodshot.desk.Tune {} }
+    bloodshot.desk.Tune { count: try { std.num.parse_u64(std.text.split(std.text.replace(m.file, SONG, ""), ".")[0])? } catch { _ => 0 } }
+}
+
+/// Brings the song at `path` into the recording. It is in the video once it was listened to.
+fn Desk.sing(mut d: bloodshot.desk.Desk, path: str) needs { lens.Host } {
+    let parts = std.text.split(bloodshot.desk.file_name(path), ".")
+    let ending = std.text.lower(parts.pop() ?? "")
+    d.tune.count += 1
+    let file = "$SONG${d.tune.count}.$ending"
+    lens.Host.bring(path, "${d.dir}/$file")
+    d.tune.coming = .Some(reel.Music { file, name: std.text.join(parts, ".") })
+    d.tune.progress = 0.0
+}
+
+/// Takes the song away, or stops the one that is on its way.
+fn Desk.hush(mut d: bloodshot.desk.Desk) {
+    if d.tune.coming is .Some(_) { d.tune.coming = .None } else { d.edit.music = .None }
+}
+
+/// Tells the host which song the video has now.
+fn Desk.hum(mut d: bloodshot.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    match e.music {
+        .Some(m) => lens.Host.music("${d.dir}/${m.file}", m.level)
+        .None => lens.Host.music("", 1.0)
+    }
+    d.tune.unheard = e.music is .Some(_)
+    d.tune.seconds = 0.0
+    d.tune.lost = d.tune.lost && d.tune.unheard
+}
+
+/// Looks how far the host is with the songs it was given.
+fn Desk.listen(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    if d.tune.coming.clone() is .Some(m) {
+        lens.Host.brought(mut j)
+        d.tune.progress = j.progress
+        if j.phase == lens.FAILED { d.tune.coming = .None; d.say(reason(), .None) }
+        // A hand that drags something else ends its own step first.
+        if j.phase == lens.DONE && !d.changing {
+            d.tune.coming = .None
+            d.begin()
+            d.edit.music = .Some(reel.Music { level: if d.edit.music is .Some(old) { old.level } else { 1.0 }, ..m })
+            d.keep()
+        }
+    }
+    if !d.tune.unheard { return }
+    lens.Host.song(mut j)
+    if j.phase == lens.WORKING { return }
+    d.tune.unheard = false
+    d.tune.seconds = lens.Host.song_seconds()
+    let lost = j.phase == lens.FAILED
+    if lost && !d.tune.lost && d.edit.music is .Some(m) { d.say("“${m.name}” can't be read any more. The video has no music.", .None) }
+    d.tune.lost = lost
+}
+
+/// The song is over before the video is.
+fn Desk.song_repeats(d: bloodshot.desk.Desk) -> bool { d.tune.seconds > 0.0 && d.tune.seconds < d.edit.duration() }
+
+/// The row of a song, without the button beside it.
+priv const SONG_W: f32 = FULL_W - SONG_H
+priv const SONG_H: f32 = 34.0
+
+fn music(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    bloodshot.kit.heading(mut v, "song", "Music")
+    if d.tune.coming is .Some(m) {
+        // As wide as the slider that it becomes.
+        beside(mut v, "Stop adding music") { mut v => still(mut v, m.name, "Adding, ${(d.tune.progress * 100.0).to_u32()}%", 118.0, false) }
+        return
+    }
+    let .Some(m) = d.edit.music else { deed(mut v, "add", "music.note", "Add music", .PickMusic); return }
+    if d.tune.lost {
+        beside(mut v, "Remove the music") { mut v => still(mut v, m.name, "", 44.0, true) }
+        hint(mut v, "The song can't be read any more.")
+        deed(mut v, "again", "music.note", "Choose a song", .PickMusic)
+        return
+    }
+    beside(mut v, "Remove the music") { mut v =>
+        let name = one_line(mut v, m.name, SONG_W - 72.0)
+        bloodshot.kit.slider_with(mut v, "level", name, bloodshot.desk.Knob.Music.show(m.level), SONG_W, m.level, 0.0, 2.0, { to, hold => bloodshot.desk.Msg.Turn { knob: .Music, to, hold } }, { move ev => match ev.kind {
+            .Down { button: .Left, .. } if !ev.mods.ctrl => .Pass
+            .Down { button: .Left | .Right, .. } => .Send(.AboutSong(ev.rect.x + ev.x, ev.rect.y + ev.y))
+            _ => .Pass
+        } })
+    }
+    if d.take.mic || d.take.system || !d.edit.overs.is_empty() { hint(mut v, "Gets quieter while somebody speaks.") }
+    if d.song_repeats() { hint(mut v, "Starts again when it ends.", "again") }
+}
+
+/// The song, and beside it the cross that takes it away.
+@inline
+priv fn beside(mut v: ui.View<bloodshot.desk.Msg>, move away: str, song: |mut ui.View<bloodshot.desk.Msg>| -> ()) {
+    v.row("one", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        song(mut v)
+        bloodshot.kit.tool(mut v, "x", bloodshot.kit.Tool { symbol: "xmark", label: away, side: SONG_H, pt: 11.0, names: .Below, lean: .Right }, .Choose(.Silence))
+    }
+}
+
+/// The song where its slider will be or was, while there is nothing to turn. What stands beside its name takes
+/// `rest` points.
+priv fn still(mut v: ui.View<bloodshot.desk.Msg>, name: str, shown: str, rest: f32, lost: bool) {
+    let line = one_line(mut v, name, SONG_W - rest)
+    v.row("still", ui.Box { w: .Fixed { pt: SONG_W }, h: .Fixed { pt: SONG_H }, gap: 7.0, align: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(bloodshot.kit.white(0.06)), pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+        if lost { v.system_symbol("s", "exclamationmark.triangle.fill", 15.0, 11.0, ui.FACE_MEDIUM, .Color { color: bloodshot.kit.amber() }) }
+        v.text("l", line, v.style(ui.Style { font: bloodshot.kit.body(), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }))
+        v.space()
+        v.text("n", shown, v.style(ui.Style { font: bloodshot.kit.digits(12.0), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }))
+    }
+}
+
+/// `text` in `room` points, cut with an ellipsis when it is longer. Blood would wrap it.
+priv fn one_line(mut v: ui.View<bloodshot.desk.Msg>, text: str, room: f32) -> str {
+    if v.measure_text(text, bloodshot.kit.body()) <= room { return text.clone() }
+    let out = ""
+    for c in std.text.chars(text) {
+        let more = "$out${std.text.from_scalar(c)}"
+        if v.measure_text("$more…", bloodshot.kit.body()) > room { break }
+        out = more
+    }
+    "${std.text.trim(out)}…"
+}

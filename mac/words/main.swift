@@ -1,7 +1,7 @@
 // Hears the words in a recording with the speech engine that comes with macOS. Only Swift can reach it,
 // so this is a program of its own, which lens/mac/words.m runs. Nothing leaves the Mac.
 //
-//   vial-words <movie> <language, or empty for the Mac's own>
+//   bloodshot-words <movie> <language, or empty for the Mac's own>
 //
 // It says one thing on each line:
 //   model <share>   the language is being fetched from Apple
@@ -9,7 +9,7 @@
 //   words <json>    the last line when all went well
 //   fail <sentence> the last line when it did not
 // Whoever runs it watches the clock, because the engine can hang where nothing in here gets a turn.
-// It ends when its stdin closes, so it never outlives Vial.
+// It ends when its stdin closes, so it never outlives Bloodshot.
 import AVFoundation
 import Speech
 
@@ -130,7 +130,7 @@ func hear(_ movie: URL, _ language: String) async throws {
         } catch {
             // Only the first line: the engine adds its whole stack.
             let e = error as NSError
-            fputs("vial-words: \(e.domain) \(e.code) \(e.localizedDescription.prefix { $0 != "\n" })\n", stderr)
+            fputs("bloodshot-words: \(e.domain) \(e.code) \(e.localizedDescription.prefix { $0 != "\n" })\n", stderr)
             say("fail The speech engine of this Mac does not answer. Restarting the Mac usually helps.")
         }
         _exit(0) // the engine's own threads may be stuck

@@ -1,0 +1,301 @@
+/// The picture under the pointer: the point a zoom looks at, and the camera, both moved where they
+/// are seen. Lengths here are shares of the picture's height, so a square is a square.
+namespace bloodshot.desk
+
+/// The camera bubble as it is on the picture now.
+@derive(Copy, Eq, Show)
+pub struct Bubble {
+    /// Its middle, size and corner radius.
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub r: f32
+    /// Points to the side that stays put when it is resized: -1 or 1.
+    pub out_x: f32
+    pub out_y: f32
+}
+
+/// The handle sits on the curve of the corner that faces the middle of the picture.
+pub fn Bubble.handle(b: bloodshot.desk.Bubble) -> (f32, f32) {
+    let cut = b.r * 0.293
+    (b.x - b.out_x * (b.w / 2.0 - cut), b.y - b.out_y * (b.h / 2.0 - cut))
+}
+
+/// Points around the resize handle that take hold of it.
+priv const HANDLE: f32 = 14.0
+/// Points within which the camera settles into a corner, an edge or the middle.
+priv const SETTLE: f32 = 9.0
+/// Between a settled camera and the edge of the picture.
+priv const MARGIN: f32 = 0.045
+
+/// Of the canvas, width divided by height.
+fn Desk.aspect(d: bloodshot.desk.Desk) -> f32 { shape_of(d.take, d.edit) }
+fn shape_of(take: reel.Take, e: reel.Edit) -> f32 { reel.aspect(take.through(e.crop), e.look) }
+
+/// The frame shown now.
+fn Desk.frame(d: bloodshot.desk.Desk) -> Option<reel.Frame> {
+    let n = d.frames.len()
+    if n == 0 { return .None }
+    .Some(d.frames[std.num.min<u64>((d.at * FPS.to_f64() + 0.01).to_u64(), n - 1)])
+}
+
+/// `None` while there is nothing to take hold of: no camera, hidden, filling the picture or beside it.
+fn Desk.bubble(d: bloodshot.desk.Desk) -> Option<bloodshot.desk.Bubble> {
+    if d.take.cam_w == 0 || !d.edit.camera.show { return .None }
+    let .Some(f) = d.frame() else { return .None }
+    for s in d.edit.scenes { if s.shot == .Side && f.src >= s.at.a && f.src < s.at.b { return .None } }
+    if f.cam_alpha < 0.5 || f.cam_h > 0.7 { return .None }
+    let wide = d.aspect()
+    .Some(bloodshot.desk.Bubble {
+        x: f.cam_x * wide, y: f.cam_y, w: f.cam_w * wide, h: f.cam_h, r: f.cam_r
+        // In the middle it counts as right and low, whatever its last digit.
+        out_x: if f.cam_x < 0.499 { -1.0 } else { 1.0 }, out_y: if f.cam_y < 0.499 { -1.0 } else { 1.0 }
+    })
+}
+
+/// One axis of where the camera's middle stands, on the side `out` points to. While it makes way for
+/// the pointer that is the mirror image of its home, and a hand takes it from there.
+priv fn stand(home: f32, out: f32) -> f32 { if (home < 0.5) == (out < 0.0) { home } else { 1.0 - home } }
+
+/// The camera's middle, 0..1, when it stands in column `col` and row `row` of three.
+fn Desk.place(d: bloodshot.desk.Desk, col: u64, row: u64) -> (f32, f32) {
+    let (w, h) = d.cam_size()
+    let wide = d.aspect()
+    let x: [f32; 3] = [(MARGIN + w / 2.0) / wide, 0.5, 1.0 - (MARGIN + w / 2.0) / wide]
+    let y: [f32; 3] = [MARGIN + h / 2.0, 0.5, 1.0 - MARGIN - h / 2.0]
+    (x[col], y[row])
+}
+
+/// Goes to where a change of the camera can be seen, unless it shows here. A scene may fill the picture with it,
+/// or hide it.
+fn Desk.look_at_camera(mut d: bloodshot.desk.Desk, what: bloodshot.desk.Seen) {
+    if d.playing || what is .Nothing { return }
+    if (if what is .Corner { d.corner_at(d.at) } else { d.camera_at(d.at) }) is .Some(t) && t != d.at { d.seek(t); d.reveal() }
+}
+/// The output second nearest to `t` at which the camera stands in its corner, or at which there is one at all.
+fn Desk.corner_at(d: bloodshot.desk.Desk, t: f64) -> Option<f64> { d.clear_of(t, [.Full, .Side, .Hidden]) }
+fn Desk.camera_at(d: bloodshot.desk.Desk, t: f64) -> Option<f64> { d.clear_of(t, [.Hidden]) }
+
+/// The output second nearest to `t` that is outside of every scene of these kinds, and of its way out.
+priv fn Desk.clear_of(d: bloodshot.desk.Desk, t: f64, shots: [reel.Shot]) -> Option<f64> {
+    let busy: Vec<reel.Span> = []
+    for i in 0..d.edit.scenes.len() {
+        let s = bloodshot.desk.span(d.edit, bloodshot.desk.Pick { lane: .Scenes, i })
+        if shots.any({ x => x == d.edit.scenes[i].shot }) { busy.push(reel.Span { a: s.a - 0.05, b: s.b + LEAVES }) }
+    }
+    let best: Option<f64> = .None
+    let tries: Vec<f64> = [t]
+    for s in busy { tries.push(s.a); tries.push(s.b) }
+    for at in tries {
+        if at < 0.0 || at > d.edit.duration() || busy.any({ s => at > s.a && at < s.b }) { continue }
+        if best is .None || (at - t).abs() < ((best ?? t) - t).abs() { best = .Some(at) }
+    }
+    best
+}
+/// Seconds until nothing is left of a scene after its end.
+priv const LEAVES: f64 = 1.0
+
+/// The camera's size when nothing is zoomed.
+fn Desk.cam_size(d: bloodshot.desk.Desk) -> (f32, f32) { bubble_size(d.edit.camera, d.aspect()) }
+
+fn bubble_size(c: reel.Camera, wide: f32) -> (f32, f32) {
+    let ratio: f32 = match c.shape { .Circle | .Squircle => 1.0, .Wide => 16.0 / 9.0, .Portrait => 0.75 }
+    let h = std.num.min<f32>(c.size, 0.9 * wide / ratio)
+    (h * ratio, h)
+}
+
+/// `to`, moved so that it stays as far from its nearest edges as `was` in a picture `wide` before
+/// and `now_wide` after. A camera in the corner stays in the corner whatever its size and shape.
+pub fn keep_place(was: reel.Camera, wide: f32, to: reel.Camera, now_wide: f32) -> reel.Camera {
+    let (w, h) = bubble_size(was, wide)
+    let (now_w, now_h) = bubble_size(to, now_wide)
+    reel.Camera { x: keep_side(was.x, w, wide, now_w, now_wide), y: keep_side(was.y, h, 1.0, now_h, 1.0), ..to }
+}
+
+/// One axis of `keep_place`: the new middle of something `size` long in a room `room` long.
+priv fn keep_side(at: f32, size: f32, room: f32, now: f32, now_room: f32) -> f32 {
+    let before = at * room - size / 2.0
+    let after = room - at * room - size / 2.0
+    if (before - after).abs() < 0.02 { return 0.5 }
+    let mid = if before < after { before + now / 2.0 } else { now_room - after - now / 2.0 }
+    let half = std.num.min<f32>(now / now_room / 2.0, 0.5)
+    std.num.clamp<f32>(mid / now_room, half, 1.0 - half)
+}
+
+/// After the camera or the picture changed shape or size.
+fn Desk.hug(mut d: bloodshot.desk.Desk) {
+    let (was, c) = (d.old.camera, d.edit.camera)
+    if was.size == c.size && was.shape == c.shape && d.old.look.aspect == d.edit.look.aspect && d.old.crop == d.edit.crop { return }
+    d.edit.camera = keep_place(was, reel.aspect(d.take.through(d.old.crop), d.old.look), c, d.aspect())
+}
+
+/// The recorded picture on the canvas: x, y, w, h, where 0..1 is on it. All of it, also what a crop cuts away,
+/// because the document counts in shares of all of it.
+fn Desk.card(d: bloodshot.desk.Desk) -> ui.Rect { if d.aiming() { d.card_in(d.shown(true)) } else { d.card_in(d.edit) } }
+priv fn Desk.card_in(d: bloodshot.desk.Desk, e: reel.Edit) -> ui.Rect {
+    let (c, crop) = (reel.style(d.take, e).card.to_array(), e.crop)
+    let (w, h) = (c[2] / crop.w, c[3] / crop.h)
+    ui.Rect.new(c[0] - crop.x * w, c[1] - crop.y * h, w, h)
+}
+
+/// What the selected zoom will show: the middle and half the size of its view, 0..1 of the canvas.
+fn Desk.view(d: bloodshot.desk.Desk) -> Option<(f32, f32, f32)> {
+    if !d.aiming() { return .None }
+    let .Some(p) = d.pick else { return .None }
+    let z = d.edit.zooms[p.i]
+    let .At { x, y } = z.focus else { return .None }
+    let c = d.card()
+    // How much smaller all of the picture is than in a video that it fills.
+    let k = c.h / d.card_in(d.edit).h
+    let (far_x, far_y) = reel.roam(d.take, d.edit, z.level.to_f64())
+    let (far_x, far_y) = (far_x.to_f32() * k, far_y.to_f32() * k)
+    .Some((std.num.clamp<f32>(c.x + x * c.w, 0.5 - far_x, 0.5 + far_x), std.num.clamp<f32>(c.y + y * c.h, 0.5 - far_y, 0.5 + far_y), 0.5 / z.level * k))
+}
+
+/// What a press at `x, y` of the picture would take hold of.
+fn Desk.reach(d: bloodshot.desk.Desk, x: f32, y: f32) -> bloodshot.desk.Held {
+    if d.aiming() { return .Aim }
+    let (box, said) = (d.box_at(x, y), d.callout_at(x, y))
+    if said is .Some(.Callout { by: .Corner { .. } | .Tail | .Tip, .. }) { return said ?? .Picture }
+    // The handles of what is in hand lie on top of the camera.
+    if box is .Some(.Box { x: sx, y: sy, .. }) && (sx != 0.0 || sy != 0.0) { return box ?? .Picture }
+    if d.caption_at(x, y) is .Some(held) { return held }
+    if d.bubble() is .Some(b) {
+        let px = d.picture().h
+        let (hx, hy) = b.handle()
+        let (cx, cy) = (x * d.aspect(), y)
+        if (cx - hx).abs() * px < HANDLE && (cy - hy).abs() * px < HANDLE { return .Corner { out_x: b.out_x, out_y: b.out_y } }
+        if (cx - b.x).abs() < b.w / 2.0 && (cy - b.y).abs() < b.h / 2.0 { return .Camera }
+    }
+    said ?? box ?? .Picture
+}
+
+fn Desk.touch(mut d: bloodshot.desk.Desk, touch: bloodshot.desk.Touch, x: f32, y: f32) needs { lens.Host } {
+    if touch is .Down | .Move { d.said = d.caption_now() }
+    match touch {
+        .Down => {
+            let held = d.reach(x, y)
+            if d.marking is .Some(mark) {
+                if mark is .Text { d.write_at(held, x, y); return }
+                d.begin()
+                if mark.cover() is .Some(kind) {
+                    let .Some(i) = d.mark(kind, x, y) else { d.keep(); return }
+                    held = .Box { i, x: 1.0, y: 1.0 }
+                } else { held = .Callout { i: d.put_arrow(x, y), by: .Tip } }
+            }
+            let resume = d.playing
+            if resume && !(held is .Picture) { d.play(false) }
+            let (dx, dy): (f32, f32) = match held {
+                .Camera => match d.bubble() {
+                    .Some(b) => (stand(d.edit.camera.x, b.out_x) - x, stand(d.edit.camera.y, b.out_y) - y)
+                    .None => (0.0, 0.0)
+                }
+                .Corner { .. } => match d.bubble() {
+                    .Some(b) => { let (hx, hy) = b.handle(); (hx / d.aspect() - x, hy - y) }
+                    .None => (0.0, 0.0)
+                }
+                // Inside the view it is taken where it is. Outside, it comes to the pointer.
+                .Aim => match d.view() {
+                    .Some((cx, cy, half)) => if (x - cx).abs() < half && (y - cy).abs() < half { (cx - x, cy - y) } else { (0.0, 0.0) }
+                    .None => (0.0, 0.0)
+                }
+                _ => (0.0, 0.0)
+            }
+            if !(held is .Picture) { d.begin() }
+            let box: Option<reel.Cover> = .None
+            if held is .Box { i, .. } {
+                // A new one has no size yet, though the document gives it the least there is.
+                box = .Some(if d.marking is .Some(_) { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
+                d.pick = .Some(bloodshot.desk.Pick { lane: .Covers, i })
+            }
+            let was: Option<bloodshot.desk.Seat> = .None
+            if held is .Callout { i, .. } {
+                was = .Some(seat(d.edit.callouts[i]))
+                d.pick = .Some(bloodshot.desk.Pick { lane: .Callouts, i })
+            }
+            d.grip = .Some(bloodshot.desk.Grip { held, x, y, dx, dy, resume, box, said: d.said, seat: was })
+        }
+        .Move => if d.grip is .Some(_) { d.steer(x, y) } else { d.near = .Some(d.reach(x, y)) }
+        .Up => { d.release(); d.near = .Some(d.reach(x, y)) }
+        .Leave => d.near = .None
+        .Cancel => d.cancel()
+    }
+}
+
+/// The pointer moved over the picture with something in hand.
+priv fn Desk.steer(mut d: bloodshot.desk.Desk, x: f32, y: f32) needs { lens.Host } {
+    let g = match d.grip { .Some(g) => g, .None => return }
+    let box = d.picture()
+    let moved = g.moved || (x - g.x).abs() * box.w > 4.0 || (y - g.y).abs() * box.h > 4.0
+    if moved && !g.moved {
+        // With a zoom in hand, a drag shows it where to look.
+        if g.held is .Picture && d.pick is .Some(p) && p.lane is .Zooms {
+            d.play(false)
+            d.begin()
+            g = bloodshot.desk.Grip { held: .Aim, resume: false, ..g }
+        }
+        g = bloodshot.desk.Grip { moved, ..g }
+        d.grip = .Some(g)
+    }
+    let (at_x, at_y) = (x + g.dx, y + g.dy)
+    match g.held {
+        .Aim => if moved && d.pick is .Some(p) {
+            let c = d.card()
+            d.edit.set_zoom(p.i, d.edit.zooms[p.i].level, .At { x: (at_x - c.x) / c.w, y: (at_y - c.y) / c.h })
+        }
+        .Camera => if moved {
+            d.placed = true
+            d.edit.camera.x = settle(at_x, [d.place(0, 0).0, 0.5, d.place(2, 0).0], SETTLE / box.w)
+            d.edit.camera.y = settle(at_y, [d.place(0, 0).1, 0.5, d.place(0, 2).1], SETTLE / box.h)
+            d.fence()
+        }
+        .Corner { out_x, out_y } => if moved {
+            d.placed = true
+            // The outer corner stays. The hand's travel along the diagonal is the change in size.
+            let c = d.old.camera
+            let wide = d.aspect()
+            let (w, h) = d.cam_size()
+            let (half_w, half_h) = (w / h * c.size / 2.0, c.size / 2.0)
+            let (ox, oy) = (stand(c.x, out_x) * wide + out_x * half_w, stand(c.y, out_y) + out_y * half_h)
+            let (rx, ry) = ((g.x + g.dx) * wide - ox, g.y + g.dy - oy)
+            let k = ((at_x * wide - ox) * rx + (at_y - oy) * ry) / (rx * rx + ry * ry)
+            let spec = bloodshot.desk.Knob.CamSize.spec()
+            let size = std.num.clamp<f32>(c.size * k, spec.lo, spec.hi)
+            d.edit.camera.size = size
+            d.edit.camera.x = (ox - out_x * half_w * size / c.size) / wide
+            d.edit.camera.y = oy - out_y * half_h * size / c.size
+            d.fence()
+        }
+        .Caption | .CaptionCorner => if moved { if g.said is .Some(was) { d.shift_caption(g, was, x, y) } }
+        .Box { i, x: sx, y: sy } => if moved { if g.box is .Some(b) { d.pull(i, b, sx, sy, x - g.x, y - g.y) } }
+        .Callout { i, by } => if moved { if g.seat is .Some(s) { d.pose(i, s, by, x - g.x, y - g.y) } }
+        _ => {}
+    }
+}
+
+priv fn settle(x: f32, to: [f32; 3], reach: f32) -> f32 {
+    for t in to { if (x - t).abs() < reach { return t } }
+    x
+}
+
+/// Keeps all of the camera on the picture.
+fn Desk.fence(mut d: bloodshot.desk.Desk) {
+    let (w, h) = d.cam_size()
+    let half = std.num.min<f32>(w / d.aspect() / 2.0, 0.5)
+    d.edit.camera.x = std.num.clamp<f32>(d.edit.camera.x, half, 1.0 - half)
+    d.edit.camera.y = std.num.clamp<f32>(d.edit.camera.y, h / 2.0, 1.0 - h / 2.0)
+}
+
+/// Where a zoom that followed the pointer should rest: on the pointer, at the moment shown.
+fn Desk.gaze(d: bloodshot.desk.Desk, z: reel.Zoom) -> reel.Focus {
+    let now = d.edit.to_src(d.at)
+    let t = if now >= z.at.a && now < z.at.b { now } else { z.at.a + 1.0 }
+    let c = d.edit.crop
+    let (x, y) = (c.x + c.w / 2.0, c.y + c.h / 2.0)
+    for ev in d.events {
+        if ev.t > t { break }
+        if ev.x >= c.x && ev.x <= c.x + c.w && ev.y >= c.y && ev.y <= c.y + c.h { x = ev.x; y = ev.y }
+    }
+    .At { x, y }
+}

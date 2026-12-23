@@ -42,7 +42,7 @@ static NSColor *hex(int c) {
     static const int inks[3] = {0xC41A16, 0x1C1C1E, 0x0B4F79};
     for (int i = 0; TEXT_Y + (i + 1) * LINE < self.bounds.size.height; i++) {
         CATextLayer *t = CATextLayer.layer;
-        t.string = [@"" stringByPaddingToLength:(NSUInteger)(w / 7) withString:@"The quick brown fox jumps over the lazy dog 0123456789. Vial keeps text crisp. " startingAtIndex:0];
+        t.string = [@"" stringByPaddingToLength:(NSUInteger)(w / 7) withString:@"The quick brown fox jumps over the lazy dog 0123456789. Bloodshot keeps text crisp. " startingAtIndex:0];
         t.font = (__bridge CFTypeRef)[NSFont systemFontOfSize:13];
         t.fontSize = 13;
         t.foregroundColor = hex(inks[i % 3]).CGColor;
@@ -82,7 +82,7 @@ static void run_stage(NSArray<NSString *> *a) {
     NSSet *words = [NSSet setWithArray:[a[5] componentsSeparatedByString:@","]];
     NSRect r = NSMakeRect(x, NSScreen.screens[0].frame.size.height - y - h, w, h);
     NSWindow *window = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
-    window.title = @"VialStage";
+    window.title = @"BloodshotStage";
     window.releasedWhenClosed = NO;
     if ([words containsObject:@"top"]) window.level = NSScreenSaverWindowLevel;
     Stage *stage = [[Stage alloc] initWithFrame:NSMakeRect(0, 0, w, h)];
@@ -741,7 +741,7 @@ static void test_lists(void) {
         if (t[i].kind == WINDOW && t[i].id == id) found = (int)i;
         mine += t[i].kind == WINDOW && t[i].id == (uint64_t)own.windowNumber;
     }
-    check(found > 0 && t[found].x == X && t[found].y == Y && t[found].w == W && t[found].h == H && !strcmp((char *)t[found].name, "VialStage") && t[found].display == t[0].id, @"the stage is target %d, \"%s\" of %s", found, found > 0 ? (char *)t[found].name : "", found > 0 ? (char *)t[found].app : "");
+    check(found > 0 && t[found].x == X && t[found].y == Y && t[found].w == W && t[found].h == H && !strcmp((char *)t[found].name, "BloodshotStage") && t[found].display == t[0].id, @"the stage is target %d, \"%s\" of %s", found, found > 0 ? (char *)t[found].name : "", found > 0 ? (char *)t[found].app : "");
     check(!mine, @"our own window is not listed");
     [own close];
     [s terminate];
@@ -1116,9 +1116,9 @@ int main(int argc, char **argv) {
         [NSFileManager.defaultManager createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil];
         NSString *script = [root stringByAppendingPathComponent:@"pointer.script"];
         write_script(script);
-        setenv("VIAL_FAKE", "1", 1);
-        setenv("VIAL_POINTER", script.UTF8String, 1);
-        if ([mode isEqual:@"load"] && args.count > 4) unsetenv("VIAL_POINTER"); // the real one, to see what it costs
+        setenv("BLOODSHOT_FAKE", "1", 1);
+        setenv("BLOODSHOT_POINTER", script.UTF8String, 1);
+        if ([mode isEqual:@"load"] && args.count > 4) unsetenv("BLOODSHOT_POINTER"); // the real one, to see what it costs
         [NSApp finishLaunching];
         lens_boot();
         if ([mode isEqual:@"load"]) return load(args[1].doubleValue, args[2].doubleValue, args[3].doubleValue), 0;

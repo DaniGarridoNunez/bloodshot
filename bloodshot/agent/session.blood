@@ -1,0 +1,218 @@
+/// Working on a recording the way the editor does, with the editor's own `Desk` and no window. So an agent sees and
+/// exports what the person would.
+namespace bloodshot.agent
+
+/// What a tool says, and a picture it shows, as JPEG in base64.
+struct Answer {
+    text: str
+    jpeg: str = ""
+}
+
+/// A recording on the disk, with a name that no other one has.
+struct Kept {
+    dir: str
+    take: reel.Take
+    name: str
+}
+
+/// All recordings, newest first.
+fn shelf() -> Vec<Kept> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let all: Vec<Kept> = []
+    for e in try { std.sys.Fs.list(bloodshot.movies())? } catch { _ => [] } {
+        let dir = "${bloodshot.movies()}/${e.name}"
+        // A folder without a take was never finished.
+        try { let take = reel.Take.decode(std.sys.Fs.read_text("$dir/take.json")?)?; all.push(Kept { name: bloodshot.stem(dir, take), dir, take }) } catch { _ => {} }
+    }
+    all.sort_by_key({ k => -k.take.created_ms.to_i64() })
+    let names = [k.name.clone() for k in all]
+    for i in 0..all.len() { if names.count({ n => n == names[i] }) > 1 { all[i].name = bloodshot.deck.title(all[i].dir) } }
+    all
+}
+
+/// The recording that is meant: by its name or a part of it that only one has, or the newest.
+fn find(asked: Option<str>) -> Kept needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused } {
+    let all = shelf()
+    if all.is_empty() { fail Refused { why: "There are no recordings yet. The person makes them with Bloodshot." } }
+    let want = std.text.lower(std.text.trim(asked ?? ""))
+    let near = [i for i in 0..all.len() if want == "" && i == 0 || want != "" && std.text.contains(std.text.lower(all[i].name), want)]
+    for i in 0..all.len() { if std.text.lower(all[i].name) == want || std.text.lower(bloodshot.deck.title(all[i].dir)) == want { near = [i] } }
+    if near.len() == 1 { let found = all.try_remove(near[0]); if found is .Some(k) { return k.clone() } }
+    let names = std.text.join(["“${k.name}”" for k in all], ", ")
+    fail Refused { why: "${if near.is_empty() { "No recording is called" } else { "More than one recording is called" }} “${asked ?? ""}”. There ${if all.len() == 1 { "is 1 recording" } else { "are ${all.len()} recordings" }}: $names." }
+}
+
+fn Server.now(s: Server) -> f64 needs { std.sys.Clock } { (std.sys.Clock.now() - s.start).to_f64() / 1e9 + 0.001 }
+
+/// Opens `k`, or goes on with it as it is on the disk now.
+fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Clock } fails { Refused } {
+    // The app may have given it another name since it was found, or put another one behind it.
+    let take = try { reel.Take.decode(std.sys.Fs.read_text("${k.dir}/take.json")?)? } catch { _ => fail Refused { why: "“${k.name}” was just moved or renamed. Look at the recordings again." } }
+    let events = try { reel.unpack_events(std.sys.Fs.read("${k.dir}/events.bin")?)? } catch { _ => [] }
+    let edit = try { bloodshot.kept(k.dir)? } catch { _ => fail Refused { why: "Bloodshot cannot read how “${k.name}” was edited. What was hidden in it would show, so you can neither see nor change it. The person can open it in the Bloodshot that edited it, or in this one, where the edit starts over." } }
+    let text = edit.encode()
+    let same = s.desk.len() > 0 && s.desk[0].dir == k.dir && s.desk[0].take == take
+    if !same {
+        if s.desk.len() > 0 { lens.Host.close(); s.desk.clear() }
+        s.desk.push(bloodshot.desk.Desk.open(k.dir, take, events, edit))
+        s.words = ""
+    } else if text != s.seen {
+        s.aside.push("The person has changed this recording since your last call.")
+    }
+    s.seen = move text
+    let words = try { std.sys.Fs.read_text("${k.dir}/words.json")? } catch { _ => "" }
+    if words != s.words { s.desk[0].learn(words); s.words = move words }
+    s.desk[0].edit = move edit
+    s.desk[0].prose.recount(s.desk[0].edit)
+    s.desk[0].prose.respell(s.desk[0].edit)
+    // The last change may have ended half way.
+    s.desk[0].changing = false
+    s.desk[0].wishes.clear()
+}
+
+/// How long an agent waits for the app or for another agent.
+priv const PATIENCE_MS: u64 = 1000
+
+/// Changes `k` as it is on the disk now, as one step, and says what came of it. `change` answers what it did, to go
+/// on after a name, or why it did nothing.
+fn Server.change(mut s: Server, k: Kept, change: |mut bloodshot.desk.Desk| -> str fails E) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, E } {
+    let l = try { lock(PATIENCE_MS)? } catch { std.sys.IoError { .. } => fail Refused { why: "Bloodshot is changing its recordings right now. Try again." } }
+    defer std.sys.Fs.close_quiet(move l)
+    folded(k.dir)?
+    let old = if s.desk.len() > 0 && s.desk[0].dir == k.dir { s.words.clone() } else { "" }
+    s.open(k)?
+    let words = if s.words == old { "" } else { move old }
+    let before = s.desk[0].edit.encode()
+    let did = change(mut s.desk[0])?
+    let after = s.desk[0].edit.encode()
+    if after == before { return "Nothing changed. ${sentence(did)}" }
+    write(k.dir, s.desk[0].edit)?
+    s.seen = after.clone()
+    let t = Trail.load(k.dir)
+    t.add(s.who, Step { did: did.clone(), before: move before, after: move after, words: move words })
+    s.leave(k.dir, move t)
+    s.desk[0].sit()
+    "${sentence(did)} “${k.name}” is now ${secs(s.desk[0].edit.duration())} s of video."
+}
+
+/// Puts what waits beside the edit into it. An agent's change can go into nothing else.
+priv fn folded(dir: str) needs { std.sys.Fs } fails { Refused } {
+    try { let _ = bloodshot.fold(dir)? } catch {
+        // `open` says more.
+        bloodshot.Lost {} => {}
+        std.sys.IoError { .. } => if try { let _ = bloodshot.kept(dir)?; true } catch { _ => false } { fail Refused { why: UNSAVED } }
+    }
+}
+
+priv const UNSAVED: str = "The change could not be saved. The disk may be full."
+priv fn write(dir: str, e: reel.Edit) needs { std.sys.Fs } fails { Refused } {
+    try { bloodshot.keep(dir, e)? } catch { std.sys.IoError { .. } => fail Refused { why: UNSAVED } }
+}
+
+/// Keeps `t`, and has the agent told what of its changes did not last. Without the file a change stands, and only
+/// cannot be taken back.
+priv fn Server.leave(mut s: Server, dir: str, move t: Trail) needs { std.sys.Fs } {
+    let lost: Vec<str> = std.mem.take(mut t.lost)
+    for l in move lost { s.aside.push(move l) }
+    try { t.keep(dir)? } catch { std.sys.IoError { .. } => {} }
+}
+
+/// Takes back the last change that an agent made to `k`, and leaves what the person did since.
+fn Server.take_back(mut s: Server, k: Kept) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused } {
+    let l = try { lock(PATIENCE_MS)? } catch { std.sys.IoError { .. } => fail Refused { why: "Bloodshot is changing its recordings right now. Try again." } }
+    defer std.sys.Fs.close_quiet(move l)
+    folded(k.dir)?
+    s.open(k)?
+    let t = Trail.load(k.dir)
+    let .Some(step) = t.steps.try_pop() else {
+        s.leave(k.dir, move t)
+        fail Refused { why: "No agent has changed anything in “${k.name}” that is not taken back already." }
+    }
+    let (before, after) = try { (reel.Edit.decode(step.before)?, reel.Edit.decode(step.after)?) } catch { reel.Unreadable {} => fail Refused { why: "That change cannot be taken back." } }
+    let clash: Vec<str> = []
+    let now = s.desk[0].edit.clone()
+    let back = reel.merge(after, now, before, mut clash)
+    if !clash.is_empty() { fail Refused { why: "“${sentence(step.did)}” cannot be taken back: the person has changed the ${std.text.join(clash, " and the ")} since. Change what is wrong instead." } }
+    let did = if back == now { "the person had taken this back already: ${step.did}" } else { "took back: ${step.did}" }
+    if back != now {
+        if back.language != now.language && step.words != "" { try { std.sys.Fs.write_atomic("${k.dir}/words.json", step.words)? } catch { std.sys.IoError { .. } => {} } }
+        write(k.dir, back)?
+        t.tell(s.who, did, s.seen)
+        s.seen = back.encode()
+        s.desk[0].edit = move back
+        s.desk[0].sit()
+    }
+    s.leave(k.dir, move t)
+    sentence(did)
+}
+
+/// Goes on with the editor and what the host does for it until `share` answers `None`. Before that it answers how
+/// far it is.
+fn Server.wait(mut s: Server, share: |mut bloodshot.desk.Desk| -> Option<(str, f32)>) needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Stopped } {
+    while true {
+        let now = s.now()
+        s.desk[0].tick(now)
+        let .Some((what, p)) = share(mut s.desk[0]) else { return }
+        s.progress(what, p)
+        s.listen(.Some(20))
+        if s.over || s.stopped { fail Stopped {} }
+    }
+}
+
+/// Seconds that a picture waits for the face to be found, which the camera is framed by.
+priv const PATIENCE: f64 = 10.0
+
+/// A new place for what is only needed for a moment. The app clears its own when it starts.
+fn scratch() -> str needs { std.sys.Env, std.sys.Clock } { "${std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"}/bloodshot-${std.sys.Clock.now()}" }
+
+/// The finished video at output second `t`, on its longer side `long` pixels.
+fn Server.picture(mut s: Server, t: f64, long: u32) -> str needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
+    let until = s.now() + PATIENCE
+    s.wait { mut d => if d.seeking_face() && d.now < until { .Some(("Finding the face", d.face.share)) } else { .None } }?
+    let d = s.desk[0]
+    let wide = d.aspect()
+    let (w, h) = reel.canvas(d.take.through(d.edit.crop), d.edit.look, if wide > 1.0 { (long.to_f32() / wide).round().to_u32() } else { long })
+    let path = "${scratch()}.jpg"
+    lens.Host.still(t, w, h, path)
+    let j = lens.Job { bytes: 0, phase: lens.WORKING, progress: 0.0 }
+    while j.phase == lens.WORKING { std.sys.Clock.sleep(std.time.millis(5)); lens.Host.stilled(mut j) }
+    if j.phase == lens.FAILED { fail Refused { why: bloodshot.desk.reason() } }
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => {} }
+    std.enc.base64_str(bytes, .Standard)
+}
+
+/// Where the video shows source second `at`.
+fn shown_at(d: bloodshot.desk.Desk, at: f64) -> f64 fails { Refused } {
+    let start: f64 = 0.0
+    for c in d.edit.clips {
+        if at >= c.at.a && at < c.at.b { return start + (at - c.at.a) / c.speed }
+        start += c.length()
+    }
+    // The end of the last one is meant for its last picture.
+    let last = d.edit.clips[d.edit.clips.len() - 1].at.b
+    if at == last { return std.num.max<f64>(start - 0.02, 0.0) }
+    fail Refused { why: "Second ${secs(at)} is not in the video. It has ${std.text.join(["${secs(c.at.a)}–${secs(c.at.b)}" for c in d.edit.clips], ", ")}." }
+}
+
+/// `12.4`: hundredths, without noughts at the end.
+fn secs(t: f64) -> str {
+    let c = (t * 100.0).round().to_u64()
+    let (whole, part) = (c / 100, c % 100)
+    if part == 0 { "$whole" } else if part % 10 == 0 { "$whole.${part / 10}" } else { "$whole.${if part < 10 { "0" } else { "" }}$part" }
+}
+
+/// `text` with a large or a small letter first.
+fn begun(text: str, large: bool) -> str {
+    let out = ""
+    for c in text.chars() {
+        if out != "" { out.push_char(c); continue }
+        out.push_char(c)
+        out = if large { std.text.upper(out) } else { std.text.lower(out) }
+    }
+    out
+}
+
+/// `did` as a sentence of its own.
+fn sentence(did: str) -> str {
+    if did == "" { "" } else { "${begun(did, true)}." }
+}

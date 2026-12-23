@@ -1,0 +1,115 @@
+/// The person in the camera picture: where the face is, so that it stays in the middle, and the looks
+/// their picture can have.
+namespace bloodshot.desk
+
+/// Seconds between two framings while the host is still looking for the face.
+priv const REFRAMES: f64 = 0.5
+
+/// Where the face is, as far as the host has looked.
+pub struct Face {
+    rows: Vec<reel.Face> = []
+    /// How many of `rows` the frames were baked with, and when.
+    framed: u64 = 0
+    at: f64 = 0.0
+    /// How far the host has looked, 0 to 1.
+    share: f32 = 0.0
+    /// It has looked at all of the camera film, or gave up.
+    over: bool = false
+}
+
+/// Whether the frames, or those of an export that waits, may still change because of a face that is not
+/// found yet.
+fn Desk.seeking_face(d: bloodshot.desk.Desk) -> bool {
+    let c = d.edit.camera
+    d.take.cam_w > 0 && !d.face.over && (c.show && c.follow || d.ship.held is .Some(_))
+}
+
+/// Reads what the host found, and frames the camera by it: around the playhead while it still looks, which
+/// costs nothing anybody would notice, and all of the video at the end.
+fn Desk.see_face(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if !d.seeking_face() { return }
+    // Before the rows, which are all there once it is done.
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.faced(mut j)
+    d.face.share = j.progress
+    let part: [reel.Face; 256] = [reel.Face { t: 0.0, x: 0.0, y: 0.0, w: 0.0, h: 0.0 }; 256]
+    let n: u64 = 256
+    while n == 256 {
+        n = lens.Host.faces(d.face.rows.len(), mut part)
+        for f in part[0..n] { d.face.rows.push(f) }
+    }
+    // A hand that drags frames by what is there anyway.
+    if d.changing || !d.sent_any { return }
+    d.face.over = j.phase != lens.WORKING
+    if d.face.over {
+        if !d.face.rows.is_empty() { d.bake(d.sent) }
+    } else if d.face.rows.len() > d.face.framed && d.now > d.face.at + REFRAMES {
+        reel.bake_near(d.take, d.events, d.sent, FPS, d.at, mut d.frames, d.face.rows)
+        d.present()
+    }
+}
+
+/// Hands the frames to the host.
+fn Desk.present(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    d.face.framed = d.face.rows.len()
+    d.face.at = d.now
+    lens.Host.frames(d.frames, FPS)
+    d.awake = std.num.max<f64>(d.awake, d.now + 1.0)
+}
+
+/// Pixels of one picture of a camera look: twice the points it is drawn in.
+priv const GRADE_W: u32 = 124u32
+priv const GRADE_H: u32 = 100u32
+/// Points of one.
+const GRADE: ui.Size = ui.Size { w: 62.0, h: 50.0 }
+
+/// The camera picture in small, once in each of `reel.grades()`.
+pub struct Grades {
+    /// `none` until it arrived.
+    images: Vec<ui.ImageId>
+    /// What the pictures were framed by.
+    of: Option<bloodshot.desk.Framing> = .None
+    /// How many the host still has to make.
+    due: u64 = 0
+}
+
+/// What decides which part of the camera picture shows, which way round, and when.
+@derive(Copy, Eq)
+struct Framing {
+    mirror: bool
+    crop: f32
+    follow: bool
+    /// The face was found since.
+    found: bool
+    /// The output second they are from.
+    at: f64
+}
+
+/// Has the pictures made once somebody looks at the page that shows them, and again when they are framed
+/// another way. Until the new ones are there the old ones stay.
+fn Desk.portray(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    let c = d.edit.camera
+    if !(d.page is .Camera) || !c.show || !d.live || d.changing { return }
+    // They follow the playhead once it rests.
+    let at = if d.grades.of is .Some(f) && (d.playing || d.busy()) { f.at } else { d.at.floor() }
+    let now = bloodshot.desk.Framing { mirror: c.mirror, crop: c.crop, follow: c.follow, found: d.face.over, at }
+    if d.grades.of == .Some(now) { return }
+    d.grades.of = .Some(now)
+    d.grades.due = d.grades.images.len()
+    let styles = [reel.style(d.take, reel.Edit { camera: reel.Camera { tone: g.tone, ..c } }) for g in reel.grades()]
+    lens.Host.portraits(d.at, styles, GRADE_W, GRADE_H)
+}
+
+fn Grades.take(mut g: bloodshot.desk.Grades) -> Vec<bloodshot.desk.Upload> needs { lens.Host } {
+    let out: Vec<bloodshot.desk.Upload> = []
+    while g.due > 0 {
+        let rgba: Vec<u8> = [0u8 for _ in 0..GRADE_W * GRADE_H * 4]
+        let i = lens.Host.portrait_take(mut rgba)
+        // One that cannot be made leaves the old one where it is.
+        if i == lens.NO_MORE { g.due = 0 }
+        if i < 0 { break }
+        g.due -= 1
+        out.push(bloodshot.desk.Upload { index: PORTRAIT + i.to_u32(), rgba: move rgba, w: GRADE_W, h: GRADE_H })
+    }
+    out
+}

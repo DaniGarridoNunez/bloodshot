@@ -31,7 +31,7 @@ static AVAssetTrack *clicks(void) {
         vDSP_maxmgv(v, 1, &top, all.frameLength);
         float by = level / top;
         vDSP_vsmul(v, 1, &by, v, 1, all.frameLength);
-        NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"vial-click.wav"]];
+        NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"bloodshot-click.wav"]];
         [[[AVAudioFile alloc] initForWriting:file settings:mono.settings error:NULL] writeFromBuffer:all error:NULL];
         asset = [AVURLAsset assetWithURL:file];
         track = heard(asset).firstObject;

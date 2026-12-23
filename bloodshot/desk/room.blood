@@ -1,0 +1,136 @@
+/// Where things stand in the window and along the timeline. Points and output seconds only.
+namespace bloodshot.desk
+
+/// Space between the panels and around them.
+pub const EDGE: f32 = 12.0
+/// The row that holds the traffic lights, the name and Export.
+pub const TOP: f32 = 52.0
+pub const SIDE: f32 = 300.0
+
+/// The timeline's rows, from its top.
+pub const TOOLS: f32 = 44.0
+pub const RULER: f32 = 22.0
+pub const CLIP_H: f32 = 54.0
+pub const BLOCK_H: f32 = 30.0
+pub const LANE_GAP: f32 = 6.0
+/// Empty space before the lanes, for the handle of the film's start, and behind them, for that of its end and the
+/// plus.
+pub const INSET: f32 = 16.0
+pub const OUTSET: f32 = 46.0
+/// The lowest window that has the lane for covers also when nothing lies in it.
+const ROOMY: f32 = 700.0
+
+pub struct Room {
+    pub stage: ui.Rect
+    pub side: ui.Rect
+    pub line: ui.Rect
+}
+
+/// `rows` is how many lanes stand below the zooms. One on its way in or out is a part of one.
+pub fn Room.of(w: f32, h: f32, rows: f32) -> bloodshot.desk.Room {
+    let line_h = ROWS + rows * (BLOCK_H + LANE_GAP) + EDGE - LANE_GAP
+    let mid = h - TOP - line_h - EDGE * 2.0
+    bloodshot.desk.Room {
+        stage: ui.Rect.new(EDGE, TOP, w - SIDE - EDGE * 3.0, mid)
+        side: ui.Rect.new(w - SIDE - EDGE, TOP, SIDE, mid)
+        line: ui.Rect.new(EDGE, h - line_h - EDGE, w - EDGE * 2.0, line_h)
+    }
+}
+
+/// The largest box of `aspect` in the middle of `r`, on whole points.
+pub fn fit(r: ui.Rect, aspect: f32) -> ui.Rect {
+    let w = std.num.min<f32>(r.w, r.h * aspect).round()
+    let h = (w / aspect).round()
+    ui.Rect.new(r.x + ((r.w - w) / 2.0).round(), r.y + ((r.h - h) / 2.0).round(), w, h)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Lane {
+    Clips, Zooms, Scenes, Covers
+    /// Words and arrows. They lie in the lane of the covers.
+    Callouts
+    /// What somebody said over the video.
+    Overs
+}
+
+/// Top of the first lane below the zooms.
+priv const ROWS: f32 = TOOLS + RULER + CLIP_H + BLOCK_H + LANE_GAP * 2.0
+
+/// Top of a lane inside the timeline. Without a camera there is no lane for its scenes.
+fn Desk.lane_y(d: bloodshot.desk.Desk, lane: bloodshot.desk.Lane) -> f32 {
+    match lane {
+        .Clips => TOOLS + RULER
+        .Zooms => TOOLS + RULER + CLIP_H + LANE_GAP
+        .Scenes => ROWS
+        .Covers | .Callouts => ROWS + if d.take.cam_w > 0 { BLOCK_H + LANE_GAP } else { 0.0 }
+        // The last one, wherever that is.
+        .Overs => d.lane_y(.Covers) + d.deep.x.to_f32() * (BLOCK_H + LANE_GAP)
+    }
+}
+
+/// The lanes there are, from the top. In a low window that for covers comes with the first one, or with the first word
+/// or arrow. That for voices comes when somebody is about to speak.
+fn Desk.lanes(d: bloodshot.desk.Desk) -> Vec<bloodshot.desk.Lane> {
+    let out: Vec<bloodshot.desk.Lane> = [.Clips, .Zooms]
+    if d.take.cam_w > 0 { out.push(.Scenes) }
+    if d.h >= ROOMY || d.edit.covers.len() + d.edit.callouts.len() > 0 { out.push(.Covers) }
+    if d.voice_depth() > 0.0 { out.push(.Overs) }
+    out
+}
+
+pub fn lane_h(lane: bloodshot.desk.Lane) -> f32 { if lane is .Clips { CLIP_H } else { BLOCK_H } }
+
+/// Output seconds to points across the timeline, and back.
+@derive(Copy, Eq, Show)
+pub struct Axis {
+    /// The output second at `INSET`.
+    pub from: f64
+    /// Points for one second.
+    pub pps: f64
+}
+
+pub fn Axis.x(a: bloodshot.desk.Axis, t: f64) -> f32 { INSET + ((t - a.from) * a.pps).to_f32() }
+pub fn Axis.t(a: bloodshot.desk.Axis, x: f32) -> f64 { a.from + (x - INSET).to_f64() / a.pps }
+
+/// The axis that shows `len` seconds in `w` points.
+pub fn Axis.whole(len: f64, w: f32) -> bloodshot.desk.Axis {
+    bloodshot.desk.Axis { from: 0.0, pps: (w - INSET - OUTSET).to_f64() / std.num.max<f64>(len, 0.1) }
+}
+
+/// Closest scale: a frame is then 10 points wide.
+pub const MAX_PPS: f64 = 600.0
+
+/// `a` scaled by `k` with the second under `x` held in place, never showing more than the whole.
+pub fn Axis.scaled(a: bloodshot.desk.Axis, k: f64, x: f32, len: f64, w: f32) -> bloodshot.desk.Axis {
+    let least = bloodshot.desk.Axis.whole(len, w).pps
+    let pps = std.num.clamp<f64>(a.pps * k, least, std.num.max<f64>(least, MAX_PPS))
+    bloodshot.desk.Axis { from: a.t(x) - (x - INSET).to_f64() / pps, pps }.held(len, w)
+}
+
+/// `a` moved the least so that no empty space shows beyond either end.
+pub fn Axis.held(a: bloodshot.desk.Axis, len: f64, w: f32) -> bloodshot.desk.Axis {
+    let most = len - (w - INSET - OUTSET).to_f64() / a.pps
+    bloodshot.desk.Axis { from: std.num.max<f64>(std.num.min<f64>(a.from, most), 0.0), pps: a.pps }
+}
+
+/// Seconds between two labels of the ruler so that they stay about 80 points apart.
+pub fn Axis.step(a: bloodshot.desk.Axis) -> f64 {
+    let steps: [f64; 13] = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0]
+    for s in steps { if s * a.pps >= 80.0 { return s } }
+    1800.0
+}
+
+/// What the ruler says at `t`: the time at each second, and between them only the tenth.
+pub fn tick(t: f64) -> str {
+    let tenth = (t * 10.0 + 0.5).to_u64() % 10
+    if tenth == 0 { clock(t, false) } else { ".$tenth" }
+}
+
+/// `1:02.3`. With `fine`, tenths are shown.
+pub fn clock(t: f64, fine: bool) -> str {
+    let tenths = (std.num.max<f64>(t, 0.0) * 10.0 + if fine { 0.0001 } else { 5.0 }).to_u64()
+    let sec = tenths / 10
+    let s = sec % 60
+    let pad = if s < 10 { "0" } else { "" }
+    if fine { "${sec / 60}:$pad$s.${tenths % 10}" } else { "${sec / 60}:$pad$s" }
+}

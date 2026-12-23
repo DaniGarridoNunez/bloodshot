@@ -1,6 +1,6 @@
 /// Searches a recording as the editor does and prints a line for each cover: from, to, x, y, width, height and the
 /// number of the face in it, 0 for a secret.
-///   secrets <folder.vial> <seconds>
+///   secrets <folder.bloodshot> <seconds>
 namespace tools.secrets_test
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {

@@ -1,0 +1,106 @@
+/// What the app does to real windows between two turns of the loop.
+namespace bloodshot
+
+/// Lays Liquid Glass behind each window that wants it, once, and gives every window the hotkey.
+pub fn dress(mut r: ui.app.Runner<bloodshot.Win, bloodshot.Msg>, s: bloodshot.App, mut done: Vec<(bloodshot.Win, f32)>) needs { ui.WindowHost } {
+    let want: Vec<(bloodshot.Win, f32)> = []
+    if s.desk.len() > 0 {
+        want.push((bloodshot.Win.Desk, 0.0))
+    } else {
+        for p in s.deck.panes() { want.push((bloodshot.Win.Deck(p.win), p.glass ?? 0.0)) }
+    }
+    for w in want {
+        if !r.is_open(w.0) || done.contains(w) { continue }
+        done.retain({ d => d.0 != w.0 })
+        let ok = r.with_window(w.0) { mut win =>
+            let _ = win.font_features(ui.FACE_MEDIUM, "tnum")
+            if w.1 > 0.0 {
+                let _ = win.set_glass(ui.GlassKnobs.glass(.Regular, w.1))
+                // Over the veils of the deck, which are over the menu bar and the Dock.
+                if w.0 is .Deck(_) { let _ = win.set_window_level(.PopUp) }
+            }
+            let _ = win.register_hotkey(bloodshot.HOTKEY, bloodshot.HOTKEY_CODE, ui.Mods { cmd: true, shift: true })
+        }
+        if ok { done.push(w) }
+    }
+    done.retain({ d => r.is_open(d.0) })
+}
+
+/// Takes the key for marks when a recording begins and gives it back to the Mac after. `taken` says
+/// whether Bloodshot has it.
+pub fn lend_mark_key(mut r: ui.app.Runner<bloodshot.Win, bloodshot.Msg>, s: bloodshot.App, mut taken: bool) needs { ui.WindowHost } {
+    let want = s.deck.stage is .Tape { .. }
+    if want == taken { return }
+    let done = r.with_window(bloodshot.Win.Deck(.Bar)) { mut w =>
+        let _ = if want { w.register_hotkey(bloodshot.MARK_KEY, bloodshot.MARK_CODE, ui.Mods { cmd: true, shift: true }) } else { w.unregister_hotkey(bloodshot.MARK_KEY) }
+    }
+    // Without the bar's window the editor is open, and the key went with the window.
+    if done || !want { taken = want }
+}
+
+/// Does for the speaker notes what `ui` does for its own fields: it measures their letters, tells
+/// input methods where the caret is, and changes the pointer.
+pub fn assist(mut r: ui.app.Runner<bloodshot.Win, bloodshot.Msg>, mut s: bloodshot.App) needs { ui.WindowHost } {
+    let (asked, size) = s.deck.unmeasured()
+    if asked.len() > 0 {
+        let widths: Vec<f32> = []
+        let done = r.with_window(bloodshot.Win.Deck(.Bar)) { mut w => for a in asked { widths.push(w.measure_text(a, size, ui.FACE_MEDIUM, "")) } }
+        if done { s.deck.measured(asked, widths); r.invalidate_all() }
+    }
+    for i in 0..s.desk.len() {
+        let words = s.desk[i].unmeasured()
+        if words.is_empty() { continue }
+        let widths: Vec<f32> = []
+        let f = bloodshot.kit.body()
+        let done = r.with_window(bloodshot.Win.Desk) { mut w => for a in words { widths.push(w.measure_text(a, f.size_pt, f.face, "")) } }
+        if done { s.desk[i].measured(words, widths); r.invalidate_all() }
+    }
+    for d in s.desk { if d.caret() is .Some(c) { let _ = r.with_window(bloodshot.Win.Desk) { mut w => let _ = w.set_ime_cursor(ime(c)) } } }
+    for win in [bloodshot.deck.Win.Notes, bloodshot.deck.Win.Prompter] {
+        let _ = r.with_window(bloodshot.Win.Deck(win)) { mut w =>
+            let _ = w.set_cursor(s.deck.cursor())
+            if s.deck.caret() is .Some(c) { let _ = w.set_ime_cursor(ime(c)) }
+        }
+    }
+}
+priv fn ime(c: ui.Rect) -> ui.ImeCursor { ui.ImeCursor { x: c.x, y: c.y, w: c.w, h: c.h, active: 1, ..ui.ImeCursor.inactive() } }
+
+/// Passes on the clicks of the right button, which `ui` has a name for but does not hear of.
+pub fn right_clicks(mut r: ui.app.Runner<bloodshot.Win, bloodshot.Msg>) needs { ui.WindowHost, lens.Host } {
+    let at: [f32; 2] = [0.0, 0.0]
+    while lens.Host.right_click(mut at) {
+        let (x, y) = ((at[0] * 16.0).to_i32(), (at[1] * 16.0).to_i32())
+        let _ = r.with_window(bloodshot.Win.Desk) { mut w =>
+            for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { let _ = w.post_event(kind, 1u32 << ui.engine.BUTTON_SHIFT, x, y) }
+        }
+    }
+}
+
+/// Hands the host's newest pictures to the windows that show them.
+pub fn bind(mut r: ui.app.Runner<bloodshot.Win, bloodshot.Msg>, mut s: bloodshot.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host, std.sys.Fs } {
+    for t in s.deck.textures() { show(mut r, bloodshot.Win.Deck(t.win), t.slot, t.buffer) }
+    let menu = bloodshot.Win.Deck(.Menu)
+    if r.is_open(menu) { for up in s.deck.uploads() {
+        let _ = r.with_window(menu) { mut w => s.deck.uploaded(up.index, w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
+        r.invalidate(menu)
+    } }
+    // The desk hands each picture over once, so not before there is a window to take it.
+    if !r.is_open(bloodshot.Win.Desk) { return }
+    for i in 0..s.desk.len() {
+        for t in s.desk[i].textures() { show(mut r, bloodshot.Win.Desk, t.slot, t.buffer) }
+        for id in s.desk[i].rubbish() { let _ = r.with_window(bloodshot.Win.Desk) { mut w => w.release_image(id) } }
+        for up in s.desk[i].uploads() {
+            if s.desk[i].is_face(up) { bloodshot.keep_face(s.desk[i].dir, up.rgba) }
+            let image: Vec<ui.ImageId> = []
+            let _ = r.with_window(bloodshot.Win.Desk) { mut w => image.push(w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
+            for id in image { s.desk[i].uploaded(up.index, id) }
+        }
+    }
+}
+
+priv fn show(mut r: ui.app.Runner<bloodshot.Win, bloodshot.Msg>, w: bloodshot.Win, slot: u32, buffer: u64) needs { ui.WindowHost, ui.MacUnsafeHost } {
+    let _ = r.with_window(w) { mut win =>
+        if ui.ExternalSlot.new(slot) is .Some(slot) { let _ = win.bind_external(slot, .PixelBuffer, buffer, true) }
+    }
+    r.invalidate(w)
+}

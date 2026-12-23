@@ -7,7 +7,7 @@
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
 [ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
@@ -15,12 +15,12 @@ work=$(mktemp -d)
 pids=
 trap 'for p in $pids; do kill -9 $p 2>/dev/null || true; done; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
 
-# Starts Vial at home in $1 with the settings $2 and the made up devices $3. The script and the pointer are in that
+# Starts Bloodshot at home in $1 with the settings $2 and the made up devices $3. The script and the pointer are in that
 # folder.
-vial() {
-    mkdir -p "$1/Library/Application Support/Vial"
-    printf '%s' "$2" > "$1/Library/Application Support/Vial/settings.json"
-    HOME=$1 VIAL_FAKE="$3" VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$1/pointer VIAL_DRIVE=$1/drive "$app" 2>"$1/err.txt" &
+bloodshot() {
+    mkdir -p "$1/Library/Application Support/Bloodshot"
+    printf '%s' "$2" > "$1/Library/Application Support/Bloodshot/settings.json"
+    HOME=$1 BLOODSHOT_FAKE="$3" BLOODSHOT_SCREEN=$PWD/build/clock.mov BLOODSHOT_POINTER=$1/pointer BLOODSHOT_DRIVE=$1/drive "$app" 2>"$1/err.txt" &
     pids="$pids $!"
 }
 mkdir "$work/clock" "$work/zoom"
@@ -49,15 +49,15 @@ cat > "$work/zoom/drive" <<E2
 9.0 target $work/zoom/out.mp4
 E2
 plain='"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}'
-vial "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}" "right=9:720,737"
-vial "$work/zoom" '{"deck":{"camera":"fake:camera","mic":""}}' 1
+bloodshot "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}" "right=9:720,737"
+bloodshot "$work/zoom" '{"deck":{"camera":"fake:camera","mic":""}}' 1
 sleep 10
 for i in $(seq 100); do
     for w in clock zoom; do [ -f "$work/$w/done" ] || { ffprobe -v error "$work/$w/out.mp4" 2>/dev/null && : > "$work/$w/done"; }; done
     [ -f "$work/clock/done" ] && [ -f "$work/zoom/done" ] && break
     sleep 0.5
 done
-for p in $pids; do kill -0 "$p" 2>/dev/null || echo "FAIL Vial died"; done
+for p in $pids; do kill -0 "$p" 2>/dev/null || echo "FAIL Bloodshot died"; done
 python3 - "$work" <<'P'
 import glob, json, subprocess, sys
 work, bad = sys.argv[1], 0
@@ -65,7 +65,7 @@ def check(ok, what):
     global bad
     bad += not ok
     print("ok  " if ok else "FAIL", what)
-def load(w, name): return json.load(open(glob.glob(f"{work}/{w}/Movies/Vial/*/{name}.json")[0]))
+def load(w, name): return json.load(open(glob.glob(f"{work}/{w}/Movies/Bloodshot/*/{name}.json")[0]))
 def seconds(w, kind):
     return float(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", kind, "-show_entries", "stream=duration", "-of", "csv=p=0", f"{work}/{w}/out.mp4"]).split()[0])
 
@@ -78,7 +78,7 @@ def clock(name):
     """The (frame time, clock) pairs of a video of the clock."""
     out = subprocess.check_output([sys.executable, "tools/stage/read.py", glob.glob(f"{work}/clock/{name}")[0], "0.1527777", "0.1418979", "0.6944444", "0.7162041"], text=True)
     return [(float(t), float(c)) for t, c in (l.split() for l in out.splitlines()) if c != "-"]
-film, read = clock("Movies/Vial/*/screen.mov"), clock("out.mp4")
+film, read = clock("Movies/Bloodshot/*/screen.mov"), clock("out.mp4")
 # The last one is held until the end, so it may show less than its time.
 early = max(abs(c - film[0][1] - at) for at, c in film[:-1])
 check(early < 0.018, f"every recorded picture is at its own moment, at most {1000 * early:.0f} ms off")
@@ -103,7 +103,7 @@ wide, near = pixel(0.5, 0.02, 0.5), pixel(3.0, 0.02, 0.5)
 check(max(abs(a - b) for a, b in zip(wide, near)) > 12, f"the backdrop at the left edge {wide} makes way for the picture {near}")
 check(abs(seconds("zoom", "v:0") - load("zoom", "take")["duration"]) < 0.03, "all of it is exported")
 # The lights on the clock behind the drawn person count thirtieths of a second.
-camera = glob.glob(f"{work}/zoom/Movies/Vial/*/camera.mov")[0]
+camera = glob.glob(f"{work}/zoom/Movies/Bloodshot/*/camera.mov")[0]
 times = [float(t.strip(",")) for t in subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "frame=pts_time", "-of", "csv=p=0", camera], text=True).split()]
 lights = subprocess.check_output(["ffmpeg", "-v", "error", "-i", camera, "-fps_mode", "passthrough", "-vf", "crop=144:144:258:562,scale=4:4:flags=area", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
 counts = [int("".join(str(int(v > 90)) for v in lights[i:i + 16]), 2) for i in range(0, len(lights), 16)]

@@ -1,5 +1,5 @@
 // Checks lens/mac/words.m against helpers that behave, fail, hang, die and never stop talking. They are
-// shell scripts, written beside this program where a bare Vial looks for `vial-words`.
+// shell scripts, written beside this program where a bare Bloodshot looks for `bloodshot-words`.
 //   hear_test done | fails | stops | stand_in   runs those checks
 //   hear_test run <take>                        runs the helper that is there until it is over
 #import "capture.h"
@@ -23,7 +23,7 @@ static void check(bool ok, NSString *what) {
 }
 
 static void helper(NSString *body) {
-    NSString *tool = [here stringByAppendingPathComponent:@"vial-words"];
+    NSString *tool = [here stringByAppendingPathComponent:@"bloodshot-words"];
     [NSFileManager.defaultManager removeItemAtPath:tool error:NULL];
     if (!body) return;
     [[@"#!/bin/sh\n" stringByAppendingString:body] writeToFile:tool atomically:NO encoding:NSUTF8StringEncoding error:NULL];
@@ -100,12 +100,12 @@ static void fail(void) {
     fails(@"the download hangs", @"echo model 0.2; exec sleep 60", @"The language could not be downloaded. Check the internet connection.", GIVE_UP, GIVE_UP + 3);
     fails(@"it dies", @"echo listen 0.5; kill -SEGV $$", @"The speech engine stopped before it was done. Try it again.", 0, 1);
     fails(@"it dies within the words", @"printf 'words {\"language\"'", @"The speech engine stopped before it was done. Try it again.", 0, 1);
-    fails(@"it is not there", nil, @"A part of Vial is missing. Install Vial again.", 0, 1);
+    fails(@"it is not there", nil, @"A part of Bloodshot is missing. Install Bloodshot again.", 0, 1);
 
     helper(@"echo 'words {}'");
-    hear([here stringByAppendingPathComponent:@"gone.vial"]);
+    hear([here stringByAppendingPathComponent:@"gone.bloodshot"]);
     NSString *way = watch(2);
-    check([way hasSuffix:@"6"] && [why isEqual:@"The words could not be saved in “gone.vial”."], [@"a folder that is gone: " stringByAppendingString:why ?: way]);
+    check([way hasSuffix:@"6"] && [why isEqual:@"The words could not be saved in “gone.bloodshot”."], [@"a folder that is gone: " stringByAppendingString:why ?: way]);
 }
 
 static void stops(void) {
@@ -136,11 +136,11 @@ static void stops(void) {
 static void stand_in(void) {
     NSString *json = [here stringByAppendingPathComponent:@"stand_in.json"];
     [@"{\"words\":[]}" writeToFile:json atomically:NO encoding:NSUTF8StringEncoding error:NULL];
-    setenv("VIAL_WORDS", json.fileSystemRepresentation, 1);
+    setenv("BLOODSHOT_WORDS", json.fileSystemRepresentation, 1);
     hear(take);
     NSString *way = watch(5);
-    check([way hasSuffix:@"8 9 5"] && [words() isEqual:@"{\"words\":[]}"], [@"VIAL_WORDS goes the same way: " stringByAppendingString:way]);
-    setenv("VIAL_WORDS", "/nowhere", 1);
+    check([way hasSuffix:@"8 9 5"] && [words() isEqual:@"{\"words\":[]}"], [@"BLOODSHOT_WORDS goes the same way: " stringByAppendingString:way]);
+    setenv("BLOODSHOT_WORDS", "/nowhere", 1);
     hear(take);
     way = watch(5);
     check([way hasSuffix:@"8 9 6"] && [why isEqual:stuck], @"and fails like a stuck engine without its file");
@@ -155,7 +155,7 @@ int main(int argc, char **argv) {
             printf("%s %s\n", way.UTF8String, why.UTF8String ?: "");
             return 0;
         }
-        take = [here stringByAppendingPathComponent:@"Größe \"1\".vial"];
+        take = [here stringByAppendingPathComponent:@"Größe \"1\".bloodshot"];
         [NSFileManager.defaultManager createDirectoryAtPath:take withIntermediateDirectories:YES attributes:nil error:NULL];
         NSString *group = @(argv[1]);
         if ([group isEqual:@"done"]) done();

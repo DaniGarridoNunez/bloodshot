@@ -4,7 +4,7 @@
 # scrolled, flicked past and dragged, in the second one drawn people are in a chat, a call and a photo, and in the
 # third one somebody in a call looks away for seconds. Then it searches them and looks at every picture.
 #   scripts/test_secrets.sh
-#   scripts/test_secrets.sh <folder.vial> <seconds>   prints what to cover in a real recording
+#   scripts/test_secrets.sh <folder.bloodshot> <seconds>   prints what to cover in a real recording
 set -eu
 cd "$(dirname "$0")/.."
 PATH="$PWD/.toolchain/blood:$PATH"
@@ -15,7 +15,7 @@ if [ $# -gt 0 ]; then
     exec build/secrets "$@"
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/vial-secrets.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/bloodshot-secrets.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 tool & all=$!
 clang -std=c23 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Ilens/mac tools/secrets_test/screen.m lens/mac/person.m -o "$work/screen" \

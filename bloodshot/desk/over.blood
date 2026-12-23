@@ -1,0 +1,356 @@
+/// Speaking over the finished video: from the press of the button to a voice in a lane of its own.
+namespace bloodshot.desk
+
+@derive(Copy, Eq, Show)
+pub enum SpeakMsg {
+    /// From the playhead on. While somebody speaks, that ends it.
+    Toggle
+    /// The selected voice, in its place.
+    Again
+    /// Ends the countdown now.
+    Skip
+    /// Asks the Mac to let Bloodshot hear the microphone.
+    Allow
+}
+
+/// How far somebody is who speaks over the video.
+@derive(Copy, Eq, Show)
+enum Speech {
+    Silent
+    /// The Mac asks whether Bloodshot may use the microphone.
+    Asks
+    /// Three, two, one, since this second.
+    Counts(f64)
+    Speaks
+    /// The last of it is on its way to the disk.
+    Ends
+}
+
+struct Voice {
+    now: bloodshot.desk.Speech = .Silent
+    /// The microphone picked in the bar.
+    pub mic: str = ""
+    /// The one that is used, and what it is called.
+    id: str = ""
+    name: str = ""
+    /// Where there is room to speak, in output seconds.
+    room: reel.Span = reel.Span { a: 0.0, b: 0.0 }
+    /// The one that is said again, by its place in `Edit.overs`.
+    again: Option<u64> = .None
+    /// The number of the latest file. Each voice gets one of its own, so that undo finds the one before.
+    pub count: u32 = 0
+    /// Where the new one is in `Edit.overs`, once something of it was heard.
+    i: Option<u64> = .None
+    /// How many seconds of it the disk knows of.
+    kept: f64 = 0.0
+    /// What to say when it is over.
+    sorry: str = ""
+    /// The editor closes then.
+    leaves: bool = false
+    /// The playhead and the selection before, for whoever thinks better of it.
+    back: f64 = 0.0
+    was: Option<bloodshot.desk.Pick> = .None
+    /// The host has yet to hear which voices there are.
+    untold: bool = false
+    /// How much of the lane for voices is there, 0 to 1.
+    deep: bloodshot.desk.Spring = bloodshot.desk.Spring {}
+    /// The loudness of each file, `RATE` numbers a second, by its number.
+    waves: Vec<(u32, Vec<f32>)> = []
+    /// When the host was first asked for one that it does not have.
+    asked: f64 = 0.0
+}
+
+fn Voice.start(e: reel.Edit) -> bloodshot.desk.Voice { bloodshot.desk.Voice { count: e.next_over() - 1, deep: bloodshot.desk.Spring { x: if e.overs.is_empty() { 0.0 } else { 1.0 } } } }
+
+/// How the name of every voice in a recording's folder begins.
+priv const VOICE: str = "over-"
+/// Where voice `n` is in the folder of its recording.
+pub fn voice_file(n: u32) -> str { "$VOICE$n.m4a" }
+/// The number in such a name, 0 when it is not the name of a voice.
+pub fn voice_number(file: str) -> u32 { try { std.num.parse_u64(std.text.replace(std.text.replace(file, VOICE, ""), ".m4a", ""))?.to_u32() } catch { _ => 0 } }
+/// Whether the editor put a file of this name beside the recording: a song or a voice.
+pub fn is_ours(name: str) -> bool { name.starts_with(VOICE) || name.starts_with(SONG) }
+
+/// Seconds. Whoever stops sooner has pressed by mistake.
+priv const SLIP: f64 = 0.3
+/// Seconds after the countdown until a microphone that gives nothing is given up.
+priv const WAITS: f64 = 8.0
+/// Seconds after which a file that the host has not listened to cannot be read.
+priv const LISTENS: f64 = 20.0
+/// Points a voice keeps to be taken by, also where the video has no time left for it.
+const STUB: f32 = 16.0
+
+fn Desk.speaking(d: bloodshot.desk.Desk) -> bool { !(d.voice.now is .Silent) }
+
+/// How much of the lane for voices there should be. It is there before the first word, so that nothing moves meanwhile.
+fn Desk.voice_depth(d: bloodshot.desk.Desk) -> f64 { if d.edit.overs.is_empty() && !d.speaking() { 0.0 } else { 1.0 } }
+
+/// Whether it goes through while somebody speaks. All else would pull the video away from under the words.
+fn Msg.hushed(m: bloodshot.desk.Msg) -> bool { m is .Stroke(_) | .PictureCopied(_) | .Ship(.Copied(_)) | .Speak(_) | .Escape | .Play | .Kept(_) | .Sized { .. } | .Close | .Quit | .CloseAnyway | .Pan(_) | .Scale { .. } | .Fit | .Prose(.Read(_)) | .Prose(.Wrote(_)) }
+
+fn Desk.speak(mut d: bloodshot.desk.Desk, m: bloodshot.desk.SpeakMsg) needs { lens.Host } {
+    match m {
+        .Toggle => if d.speaking() { d.fall_silent() } else { d.speak_from(d.at, .None) }
+        .Again => if d.pick is .Some(p) && p.lane is .Overs { d.speak_from(d.edit.voice(p.i).at.a, .Some(p.i)) }
+        .Skip => if d.voice.now is .Counts(_) { d.voice.now = .Counts(d.now - 3.0 * bloodshot.kit.STEP) } else { d.fall_silent() }
+        .Allow => lens.Host.ask(lens.MIC)
+    }
+}
+
+/// Gets ready to speak from output second `t`, in place of voice `again`.
+fn Desk.speak_from(mut d: bloodshot.desk.Desk, t: f64, again: Option<u64>) needs { lens.Host } {
+    d.finish()
+    if d.playing { d.play(false) }
+    d.note = .None
+    let e = d.edit.clone()
+    if again is .Some(i) { e.remove_over(i) }
+    let .Some(room) = e.room_to_speak(if t >= e.duration() - 0.02 { 0.0 } else { t }) else { d.say("There is no room to speak here. Go where nobody speaks yet.", .None); return }
+    let list: [lens.Device; 32] = [lens.Device { id: [0u8; 128], name: [0u8; 96] }; 32]
+    let n = lens.Host.devices(lens.MIC, mut list)
+    if n == 0 { d.say("No microphone is connected.", .None); return }
+    // The first is the Mac's own choice.
+    let one = list[0]
+    for m in list[0..n] { if lens.text(m.id) == d.voice.mic { one = m } }
+    d.voice.id = lens.text(one.id)
+    d.voice.name = lens.text(one.name)
+    d.voice.room = room
+    d.voice.again = again
+    d.voice.back = d.at
+    d.voice.was = d.pick
+    d.voice.sorry = ""
+    d.pick = .None
+    d.hover = bloodshot.desk.Hover {}
+    d.voice.now = .Asks
+    d.seek(room.a)
+    d.reveal()
+    if lens.Host.allowed(lens.MIC) == lens.UNKNOWN { lens.Host.ask(lens.MIC) }
+    d.mouth()
+}
+
+/// Ends it. What was said stays, and before the first word all is as it was.
+fn Desk.fall_silent(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    match d.voice.now {
+        .Asks | .Counts(_) => { lens.Host.mic_close(); d.voice.now = .Silent; d.pick = d.voice.was; d.seek(d.voice.back) }
+        .Speaks => { lens.Host.hush(); d.voice.now = .Ends }
+        .Silent | .Ends => {}
+    }
+}
+
+/// Goes on with whatever somebody who speaks is waiting for.
+fn Desk.mouth(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    match d.voice.now {
+        .Silent => {}
+        .Asks => match lens.Host.allowed(lens.MIC) {
+            lens.GRANTED => { lens.Host.mic_open(d.voice.id); d.voice.now = .Counts(d.now) }
+            lens.DENIED => { d.fall_silent(); d.say("Bloodshot may not use the microphone.", .Allow) }
+            _ => {}
+        }
+        .Counts(since) => {
+            let over = d.now - since - 3.0 * bloodshot.kit.STEP
+            if over < 0.0 { return }
+            let health = lens.Host.state(lens.MIC)
+            if health == lens.LIVE { d.begin_to_speak() } else if health == lens.DEAD || health == lens.MUTE || over > WAITS { d.fall_silent(); d.say(d.voice.no_sound(), .None) }
+        }
+        .Speaks | .Ends => d.take_down()
+    }
+}
+
+priv fn Voice.no_sound(o: bloodshot.desk.Voice) -> str { "No sound from ${o.name}." }
+
+priv fn Desk.begin_to_speak(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    d.begin()
+    if d.voice.again is .Some(i) { d.edit.remove_over(i) }
+    d.voice.count += 1
+    d.voice.i = .None
+    d.voice.kept = 0.0
+    d.voice.now = .Speaks
+    d.send(false)
+    lens.Host.speak(d.voice.count, d.voice.room.a, d.voice.room.b)
+    d.trial = .None
+    d.playing = true
+    d.rate = 1.0
+    d.follow = true
+}
+
+/// Lets the voice grow with what is heard, and keeps it when it is over. The disk hears of it every second, so that
+/// a crash costs no more than that.
+priv fn Desk.take_down(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    let s = lens.Spoken { seconds: 0.0, phase: lens.IDLE }
+    lens.Host.spoken(mut s)
+    if s.seconds > 0.0 {
+        let level: f32 = if d.voice.again is .Some(i) { d.old.overs[i].level } else { 1.0 }
+        let o = reel.Over { n: d.voice.count, at: d.edit.to_src(d.voice.room.a), length: s.seconds, part: reel.Span { a: 0.0, b: s.seconds }, level }
+        if d.voice.i is .Some(i) { d.edit.overs[i] = o } else { d.voice.i = .Some(d.edit.add_over(o)) }
+    }
+    if s.phase == lens.ROLLING {
+        if d.voice.i is .Some(i) && s.seconds >= d.voice.kept + 1.0 {
+            d.voice.kept = s.seconds
+            // With the one that is said again, whose file is only let go of once the new one is whole.
+            let e = d.old.clone()
+            let _ = e.add_over(d.edit.overs[i])
+            d.wishes.push(.Keep(e))
+        }
+        let health = lens.Host.state(lens.MIC)
+        if d.voice.now is .Speaks && (health == lens.DEAD || health == lens.MUTE) { d.voice.sorry = d.voice.no_sound(); d.fall_silent() }
+        return
+    }
+    if s.phase == lens.FINISHING { return }
+    lens.Host.mic_close()
+    // Not the health of the microphone, which counts as live until it was silent for three seconds.
+    let wave: Vec<f32> = [0.0 for _ in 0..(s.seconds * RATE).ceil().to_u64()]
+    let _ = lens.Host.over_wave(d.voice.count, mut wave)
+    let heard = wave.any({ v => v > 0.0 })
+    let failed = s.phase == lens.FAILED
+    if failed { d.voice.sorry = reason() } else if s.seconds >= SLIP && !heard { d.voice.sorry = d.voice.no_sound() }
+    d.voice.now = .Silent
+    // What is left of one that failed is better than nothing, but not better than the one it was to replace.
+    let said = d.voice.i.filter({ _ => s.seconds >= SLIP && heard && !(failed && d.voice.again is .Some(_)) })
+    if said is .Some(i) {
+        d.pick = .Some(bloodshot.desk.Pick { lane: .Overs, i })
+        d.keep()
+    } else {
+        d.changing = false
+        d.edit = d.old.clone()
+        d.pick = d.voice.was
+        d.seek(d.voice.back)
+        if d.voice.kept > 0.0 { d.wishes.push(.Keep(d.edit.clone())) }
+    }
+    // One that ended too soon stays, and the one that it replaced is a press away.
+    if d.voice.sorry != "" { d.say(d.voice.sorry.clone(), if said is .Some(_) && d.voice.again is .Some(_) { .Undo } else { .None }) }
+    // Whoever loses words has to read it, and can close after that.
+    if std.mem.replace(mut d.voice.leaves, false) && !failed { d.leave() }
+}
+
+/// Tells the host which voices there are and when, unless one is being spoken: nothing else is heard then.
+fn Desk.pass_on(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    if !d.voice.untold || d.speaking() { return }
+    d.voice.untold = false
+    let list: Vec<lens.Over> = []
+    for s in d.edit.voices() { let o = d.edit.overs[s.i]; if s.at.b > s.at.a { list.push(lens.Over { at: s.at.a, from: o.part.a, length: s.at.b - s.at.a, level: o.level, n: o.n }) } }
+    lens.Host.overs(list)
+}
+
+/// Fetches how loud each voice is, once the host has listened to it, and all the time to the one that is spoken.
+fn Desk.murmur(mut d: bloodshot.desk.Desk) needs { lens.Host } {
+    for o in d.edit.overs.clone() {
+        let k = [k for k in 0..d.voice.waves.len() if d.voice.waves[k].0 == o.n].get_cloned(0)
+        let live = d.speaking() && o.n == d.voice.count
+        if k is .Some(_) && !live { continue }
+        let wave: Vec<f32> = [0.0 for _ in 0..(o.length * RATE).ceil().to_u64()]
+        let n = lens.Host.over_wave(o.n, mut wave)
+        if n == 0 && !live {
+            if d.voice.asked == 0.0 { d.voice.asked = d.now }
+            if d.now < d.voice.asked + LISTENS { continue }
+            wave.clear()
+            d.say("One of the voices can't be read any more. Say it again, or delete it.", .None)
+        }
+        if k is .Some(k) { d.voice.waves[k] = (o.n, wave) } else { d.voice.waves.push((o.n, wave)) }
+    }
+}
+/// The host still listens to one of them.
+fn Desk.murmurs(d: bloodshot.desk.Desk) -> bool { d.edit.overs.any({ o => !d.voice.waves.any({ w => w.0 == o.n }) }) }
+
+/// Seconds of voices that nobody hears, because the video is over.
+fn unheard(e: reel.Edit) -> f64 {
+    let all: f64 = 0.0
+    for s in e.voices() { all += s.lost }
+    all
+}
+
+// Drawing it.
+
+/// The number, over the middle of the picture.
+fn draw_count(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let .Counts(since) = d.voice.now else { return }
+    let r = d.picture()
+    let side: f32 = 168.0
+    bloodshot.kit.at(mut v, "count", 0, ui.Rect.new(r.x + (r.w - side) / 2.0, r.y + (r.h - side) / 2.0, side, side)) { mut v =>
+        v.stack("disc", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(bloodshot.kit.black(0.78)), fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
+            bloodshot.kit.count(mut v, side, d.now - since)
+            v.rect("skip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle }) })
+            v.on_click(.Speak(.Skip))
+            v.describe(0u8, "Skip the countdown")
+        }
+    }
+}
+
+/// Dims the panel, which does nothing while somebody speaks.
+fn draw_hush(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    if !d.speaking() { return }
+    bloodshot.kit.at(mut v, "hush", 0, d.room().side) { mut v =>
+        v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 16.0, squircle: true, bg: .Some(ui.Color { a: 0.62, ..bloodshot.kit.room() }), fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter) }) })
+    }
+}
+
+/// What the keys do while somebody speaks, or is about to.
+fn speech_keys(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    for key in [ui.KeyIn.Enter, .Space] { stroke(mut v, key, ui.Mods {}, .Speak(.Skip)) }
+    for key in [ui.KeyIn.Escape, .Char { ch: 'v' }] { stroke(mut v, key, ui.Mods {}, .Speak(.Toggle)) }
+    stroke(mut v, .Char { ch: 'w' }, ui.Mods { cmd: true }, .Close)
+}
+
+/// In the place of Play: ends it, and says how long it has been.
+fn stop(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    v.row("stop", ui.Box { w: .Fixed { pt: 92.0 }, h: .Fixed { pt: 34.0 }, gap: 7.0, align: .Center, justify: .Center, style: v.style(ui.Style {
+        corners: .Capsule, bg: .Some(bloodshot.kit.blood(1.0)), hover_bg: .Some(ui.Color.srgb(255, 74, 101, 1.0)), pressed_bg: .Some(ui.Color.srgb(214, 30, 60, 1.0)), focus_for: v.scope_id().child("stop")
+    }) }) { mut v =>
+        v.on_click(.Speak(.Toggle))
+        v.describe(0u8, "Stop")
+        v.system_symbol("s", "stop.fill", 14.0, 12.0, ui.FACE_SEMIBOLD, .Color { color: bloodshot.kit.white(bloodshot.kit.FULL) })
+        let long = if d.voice.i is .Some(i) && d.voice.now is .Speaks | .Ends { d.edit.overs[i].length } else { 0.0 }
+        v.text("t", clock(long, true), v.style(ui.Style { font: bloodshot.kit.digits(13.0), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+    }
+    bloodshot.kit.ringed(mut v)
+}
+
+/// A voice on the timeline. `r` is what shows of it, and `a` where it begins.
+fn voice_block(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, i: u64, r: ui.Rect, a: f32, picked: bool, over: bool) {
+    let o = d.edit.overs[i]
+    let live = d.speaking() && d.voice.i == .Some(i)
+    let at = d.edit.voice(i)
+    bloodshot.kit.at(mut v, "voice", i, r) { mut v =>
+        let fill = if live { bloodshot.kit.blood(0.62) } else { bloodshot.kit.white(if picked { 0.3 } else if over { 0.24 } else { 0.18 }) }
+        v.button_box("b", "Voice at ${clock(at.at.a, true)}", .Fill, .Fill, v.style(ui.Style {
+            focus_for: v.scope_id().child("b"), radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill)
+            glass: .Surface, glass_rim: .Some(bloodshot.kit.rim()), border_w: if picked { 1.5 } else { 0.5 }, border: .Some(bloodshot.kit.white(if picked { 0.95 } else { 0.22 }))
+        }), .Take(bloodshot.desk.Pick { lane: .Overs, i }))
+        v.stack("wave", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+            for w in d.voice.waves { if w.0 == o.n { murmur_bars(d, mut v, w.1, o.part.a, r, a) } }
+        }
+        // The video is over before the voice is.
+        if at.lost > 0.05 { bloodshot.kit.mark(mut v, "lost", 0, ui.Rect.new(r.w - 5.0, 0.0, 5.0, r.h), bloodshot.kit.amber(), 2.5) }
+        if (picked || over) && !live { handles(mut v, r, true, true) }
+    }
+}
+/// Bars around the middle, as tall as it is loud there. A soft voice is as tall as a loud one, because it is made as loud.
+priv fn murmur_bars(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, wave: Vec<f32>, from: f64, r: ui.Rect, a: f32) {
+    let top: f32 = 0.2
+    for x in wave { top = std.num.max<f32>(top, x) }
+    let k = std.num.max<f32>(((r.x - a) / BAR_STEP).ceil(), 0.0)
+    let x = a + k * BAR_STEP - r.x + 3.0
+    while x < r.w - 4.0 {
+        let t = from + (k * BAR_STEP).to_f64() / d.axis.pps
+        let loud: f32 = 0.0
+        for i in (t * RATE).to_u64()..std.num.min<u64>(((t + BAR_STEP.to_f64() / d.axis.pps) * RATE).to_u64() + 1, wave.len()) { loud = std.num.max<f32>(loud, wave[i]) }
+        let h = std.num.max<f32>(loud / top * (r.h - 10.0), 1.5)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, (r.h - h) / 2.0, BAR, h), fill: bloodshot.kit.white(if h > 4.0 { 0.9 } else { 0.4 }), radius: 1.0 })
+        x += BAR_STEP
+        k += 1.0
+    }
+}
+
+/// The page of the selected voice.
+fn about_voice(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, i: u64) {
+    knob(d, mut v, .Voice)
+    let lost = d.edit.voice(i).lost
+    if lost > 0.05 { hint(mut v, "The video ends ${tenths(lost)} before this voice does. Move it, or make the video longer.") }
+    deed(mut v, "again", "mic", "Say it again", .Speak(.Again))
+    deed(mut v, "drop", "trash", "Delete", .Delete)
+    if d.take.mic { hint(mut v, "The microphone of the recording is silent here.", "quiet") }
+}
+/// `1.2 seconds`.
+priv fn tenths(t: f64) -> str {
+    let n = std.num.max<u64>((t * 10.0).round().to_u64(), 1)
+    if n == 10 { "1 second" } else if n % 10 == 0 { "${n / 10} seconds" } else { "${n / 10}.${n % 10} seconds" }
+}

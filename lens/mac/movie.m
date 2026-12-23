@@ -126,7 +126,7 @@ static CMTime at(double t) { return CMTimeMakeWithSeconds(t, 60000); }
     pictures = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:nil];
     writer = [AVAssetWriter assetWriterWithURL:file fileType:AVFileTypeQuickTimeMovie error:&error];
     refused = error;
-    writer.movieFragmentInterval = CMTimeMake(1, 1); // what is on disk plays even if Vial dies
+    writer.movieFragmentInterval = CMTimeMake(1, 1); // what is on disk plays even if Bloodshot dies
     [writer addInput:video];
     for (Sound *s in sound) [writer addInput:s.input];
     if (writer && ![writer startWriting]) refused = writer.error;

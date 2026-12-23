@@ -1,0 +1,919 @@
+/// Everything up to the moment a recording stops.
+///
+/// The deck draws, listens and talks to `lens`. It cannot touch files or open panels: it puts a
+/// `Wish` in `wishes` and the app grants it.
+///
+/// `Stage` says where the person is, and nothing else does. `update` moves it on what the person
+/// does, `tick` on what the Mac does and on time. Only `tick` knows the time, so only `tick` starts
+/// clocks and springs.
+namespace bloodshot.deck
+
+@derive(Copy, Eq, Show)
+pub enum Win {
+    Bar, Menu
+    /// The name and the key of the control under the pointer.
+    Tip
+    Bubble
+    /// The speaker notes, to write and to read.
+    Notes, Prompter
+    /// Over the whole display with this index while choosing.
+    Picker(u32)
+    Count
+    /// Around the area while it is recorded.
+    Edge
+}
+
+@derive(Copy, Eq, Show)
+pub enum Stage {
+    /// The editor is open. The deck has no windows and holds no device.
+    Away
+    /// Put aside with Escape. The bar's window is there, unseen, because the hotkey hangs on it.
+    Hidden
+    Ready(bloodshot.deck.Over)
+    /// Choosing a display or a window. The one under the pointer is lit.
+    Screens(Option<u64>)
+    Windows(Option<u64>)
+    Area(bloodshot.deck.Marquee)
+    /// Counting down, since the first tick that saw it.
+    Count { shot: bloodshot.deck.Shot, since: Option<f64> }
+    /// Waiting for `Msg.Folder`.
+    Folder(bloodshot.deck.Shot)
+    Tape { shot: bloodshot.deck.Shot, ask: Option<bloodshot.deck.Ask> }
+    /// Stopped, files still being closed.
+    Closing(bloodshot.deck.Shot)
+    /// The movie `Deck.film` is being made a recording. This much of it is one.
+    Opening(f32)
+    /// It went wrong, as `Deck.trouble` says. `saved` when there is a recording to open all the same.
+    Broken { saved: Option<bloodshot.deck.Shot> }
+}
+
+/// What lies over the bar while nothing is happening.
+@derive(Copy, Eq, Show)
+pub enum Over {
+    Bare
+    /// `row` is lit.
+    Menu { of: bloodshot.deck.Menu, row: Option<u64> }
+    /// `lens.SCREEN`, `lens.CAMERA` or `lens.MIC` may not be used yet.
+    Need(u32)
+    /// A recording would start without a device that was picked. Is that meant?
+    Lacks
+    /// `Deck.found` is a recording that Bloodshot did not get to finish the last time it ran.
+    Found
+}
+
+@derive(Copy, Eq, Show)
+pub enum Menu { Camera, Mic, More }
+
+/// Asked once, in place, before something is lost.
+@derive(Copy, Eq, Show)
+pub enum Ask { Restart, Discard }
+
+/// What is about to be recorded, or is.
+@derive(Copy, Eq, Show)
+pub struct Shot {
+    pub source: reel.Source
+    /// The display, the window or the phone. For an area, its display.
+    pub id: u64
+    pub at: bloodshot.deck.Rect
+    /// The display it is on. A phone is on none, so for one both are the display with the bar.
+    pub home: bloodshot.deck.Rect
+}
+
+/// The area being drawn on the display with index `screen`.
+@derive(Copy, Eq, Show)
+pub struct Marquee {
+    pub screen: u32 = 0
+    pub at: Option<bloodshot.deck.Rect> = .None
+    pub pull: Option<bloodshot.deck.Pull> = .None
+    /// Where the pointer is, while nothing is pulled.
+    pub aim: Option<bloodshot.deck.Spot> = .None
+}
+
+/// A drag on the area: `grip` of `was` was taken at `from`. `old` comes back after a slip.
+@derive(Copy, Eq, Show)
+pub struct Pull {
+    pub grip: bloodshot.deck.Grip
+    pub from: bloodshot.deck.Spot
+    pub was: bloodshot.deck.Rect
+    pub old: Option<bloodshot.deck.Rect>
+}
+
+/// Controls that say what they are when the pointer rests on them.
+@derive(Copy, Eq, Show)
+pub enum Part { Return, Camera, Mic, Sound, Record, More, Mark, Pause, Restart, Discard, Stop }
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// The answer to `Wish.Folder`: an empty folder to record into, or none when it could not be made.
+    Folder(Option<str>)
+    /// The global hotkey or the menu bar item: start when idle, stop when recording.
+    Toggle
+    /// Bring the bar back.
+    Show
+    /// A recording is finished and saved first.
+    Quit
+    /// The bar became the window that keys go to, or stopped being it.
+    Focus(bool)
+
+    /// A letter that stands for this. Blood would then show the keyboard ring on what was clicked last.
+    Key(std.Box<bloodshot.deck.Msg>)
+    /// Return, or the button it stands for.
+    Go
+    /// Escape, or the button it stands for.
+    Back
+    Source(reel.Source)
+    /// Record the phone with this id.
+    Phone(u64)
+    Sound
+    Browse
+    Open(bloodshot.deck.Menu)
+    Row(Option<u64>)
+    Step(i32)
+    Choose(u64)
+    /// The pointer is on this button of a recording's line.
+    Reach(u64, bloodshot.deck.Tool)
+    /// That button, for this one of `Deck.recent`.
+    Handle(bloodshot.deck.Tool, u64)
+
+    /// Choosing what to record. Spots are points of the whole desktop.
+    Light(Option<u64>)
+    Aim(bloodshot.deck.Spot)
+    Press(u32, bloodshot.deck.Spot)
+    Haul(bloodshot.deck.Spot)
+    Release
+
+    Pause
+    Ask(bloodshot.deck.Ask)
+    Stop
+    /// "Zoom here", with the button if so and not with a key.
+    Mark(bool)
+
+    /// The bubble's controls.
+    Size
+    Shape
+    Mirror
+    Tuck
+
+    /// Opens or closes the speaker notes.
+    Notes
+    /// The notes became the window that keys go to, or stopped being it.
+    Typing(bool)
+    Write(str)
+    /// What an input method has so far, not text yet.
+    Compose(str)
+    Stroke(bloodshot.kit.Stroke)
+    /// Copies what is selected, and cuts it out if so.
+    Copy(bool)
+    Paste
+    /// Escape in the notes: the keys go back to the bar.
+    Leave
+    /// A press on the words, the number of presses in a row, and whether Shift was down. Then the drag.
+    Touch(bloodshot.deck.Spot, u32, bool)
+    Sweep(bloodshot.deck.Spot)
+    Lift
+    /// The wheel over the notes, in points down.
+    Scroll(f32)
+    Bigger(i32)
+    /// Stops the words, or lets them go on.
+    Hold
+    /// What the pointer over the notes should look like.
+    Aims(ui.PointerCursor)
+
+    /// Dragging the bar, the bubble or the notes. Spots are inside that window, times in nanoseconds.
+    Grab(bloodshot.deck.Win, bloodshot.deck.Spot, u64)
+    Drag(bloodshot.deck.Spot, u64)
+    Drop(u64)
+
+    /// The pointer came to a control, whose middle is `x` points into the bar, or left it.
+    Hint(bloodshot.deck.Part, f32)
+    Unhint(bloodshot.deck.Part)
+}
+
+/// Remembered between launches.
+@derive(Eq, Show, std.Json)
+pub struct Prefs {
+    /// What to record of the Mac.
+    pub source: reel.Source = .Display
+    /// The phone that was chosen after that, 0 for none. While it is not there `source` counts.
+    pub phone: u64 = 0
+    pub phone_name: str = ""
+    /// Device ids. Empty for none.
+    pub camera: str = ""
+    pub mic: str = ""
+    /// What they were called when they were last seen.
+    pub camera_name: str = ""
+    pub mic_name: str = ""
+    pub system: bool = true
+    /// Leave notifications and the widgets on the desktop out of the picture.
+    pub quiet: bool = true
+    /// Leave the icons on the desktop out as well.
+    pub bare: bool = false
+    /// How the bubble looks while recording, and how a new edit starts. Its place is a share of the display.
+    pub look: reel.Camera = reel.Camera {}
+    /// The middle of the bar, once it was moved.
+    pub bar: Option<bloodshot.deck.Spot> = .None
+    /// The last recorded area and its display. Points from that display's top left.
+    pub area: Option<bloodshot.deck.Kept> = .None
+    pub notes: bloodshot.deck.Notes = bloodshot.deck.Notes {}
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Kept {
+    pub display: u64
+    pub at: bloodshot.deck.Rect
+}
+
+/// A finished recording.
+pub struct Done {
+    pub dir: str
+    pub take: reel.Take
+    pub events: Vec<reel.Event>
+    /// `Prefs.look` as it sat over what was recorded.
+    pub look: reel.Camera
+}
+
+/// Something only the app can do.
+pub enum Wish {
+    /// A new, empty recording folder. Answered with `Msg.Folder`.
+    Folder
+    /// Note what is known of a recording that goes on, so it can be opened even if Bloodshot dies. It has
+    /// no events and no length yet.
+    Draft(bloodshot.deck.Done)
+    /// Open this in the editor.
+    Edit(bloodshot.deck.Done)
+    /// The movie of this name is a recording now. Keep it and open it in the editor.
+    Brought(str, lens.Adopted)
+    /// Let the person choose an earlier recording.
+    Browse
+    Open(str)
+    /// The more menu opens: bring `Deck.recent` up to date with `Deck.shelve`.
+    Recent
+    /// Show this in the Finder.
+    Reveal(str)
+    /// Move this to the Trash.
+    Trash(str)
+    /// Put this on the clipboard.
+    Copy(str)
+    /// Answered with `Msg.Write`.
+    Paste
+    /// Let the bar have the keys.
+    Keys
+    Quit
+}
+
+/// A drag on one of our own windows.
+@derive(Copy)
+pub struct Held {
+    pub win: bloodshot.deck.Win
+    /// What of the window follows the pointer. Only the notes have edges to take.
+    pub grip: bloodshot.deck.Grip
+    pub was: bloodshot.deck.Rect
+    /// It has left the place where it was pressed, so it is not a click.
+    pub far: bool
+    /// The pointer as it really is, or as the window heard of it. Only the first is exact while the
+    /// window moves, but a drive script presses where the pointer is not.
+    pub real: bool
+    /// From the window's top left to the pointer.
+    pub off: bloodshot.deck.Spot
+    pub at: bloodshot.deck.Spot
+    /// Points a second, over the last few moves.
+    pub v: bloodshot.deck.Spot
+    pub t: u64
+}
+
+@derive(Copy)
+pub struct Hint {
+    pub part: bloodshot.deck.Part
+    /// The middle of the control, from the right side of the bar.
+    pub x: f32
+    /// When it shows, known after the first tick.
+    pub due: Option<f64>
+}
+
+pub struct Deck {
+    pub prefs: bloodshot.deck.Prefs
+    pub wishes: Vec<bloodshot.deck.Wish> = []
+    /// The latest recordings, newest first.
+    recent: Vec<bloodshot.deck.Past> = []
+    reach: Option<bloodshot.deck.Tool> = .None
+    pub found: str = ""
+    /// The folder of the recording that the next one goes behind. Empty when it is one of its own.
+    pub adds: str = ""
+    pub stage: bloodshot.deck.Stage = .Ready(.Bare)
+    /// Why it went wrong, in one sentence.
+    pub trouble: str = ""
+    /// The name of the movie that is being opened.
+    film: str = ""
+
+    /// Seconds, as of the last tick.
+    now: f64 = 0.0
+    /// When `look` is next due.
+    glance: f64 = 0.0
+    screens: Vec<lens.Screen> = []
+    gen: u64 = 0
+    targets: Vec<lens.Target> = []
+    /// The phones the bar shows.
+    phones: Vec<bloodshot.deck.Phone> = []
+    cameras: Vec<lens.Device> = []
+    mics: Vec<lens.Device> = []
+    /// `lens.allowed` for the screen, the camera and the microphone.
+    may: [u32; 3] = [lens.UNKNOWN, lens.UNKNOWN, lens.UNKNOWN]
+    /// The devices that are running now. Empty for none.
+    camera: str = ""
+    mic: str = ""
+    level: f32 = 0.0
+    /// By `lens.CAMERA` and `lens.MIC`: `lens.state`, since when a picked one gives nothing, and when
+    /// to open it again.
+    health: [u32; 3] = [lens.CLOSED, lens.CLOSED, lens.CLOSED]
+    ill: [Option<f64>; 3] = [.None, .None, .None]
+    retry: [f64; 3] = [0.0, 0.0, 0.0]
+    /// This recording goes without these, as the person said. By device, like `health`.
+    waived: [bool; 3] = [false, false, false]
+    /// The host still takes a discarded recording apart.
+    dropping: bool = false
+
+    bar: bloodshot.deck.Slab
+    bubble: bloodshot.deck.Slab
+    notes: bloodshot.deck.Slab
+    /// Where the three were put before the events of this turn.
+    laid_bar: bloodshot.deck.Rect
+    /// How far the capsule stands from its usual place, for want of room.
+    pushed: f32 = 0.0
+    laid_bubble: bloodshot.deck.Rect
+    laid_notes: bloodshot.deck.Rect
+    held: Option<bloodshot.deck.Held> = .None
+    hint: Option<bloodshot.deck.Hint> = .None
+    /// How far the menu has grown, 0..1.
+    grow: bloodshot.deck.Glide
+    /// Until then the next control's hint need not wait, because the last one's was on show.
+    warm: f64 = 0.0
+    /// Whether keys go to the bar.
+    keys: bool = true
+    /// The shade over the bar's glass, on its way to 0 or `DARK`.
+    dark: bloodshot.deck.Glide
+
+    page: bloodshot.kit.Page
+    read: bloodshot.deck.Read
+    /// Whether keys go to the notes.
+    typing: bool = false
+    /// When the last key or press came to the notes, and whether the text is still to be remembered.
+    touched: f64 = 0.0
+    fresh: bool = false
+    /// How far the page is scrolled while writing, in points.
+    scroll: f32 = 0.0
+    /// A press on the words that has not been let go.
+    sweeping: bool = false
+    aim: ui.PointerCursor = .Default
+    /// While reading: how many lines the words still stand above their place, and how much of the
+    /// fading there is. Both ease the change from writing.
+    slide: f64 = 0.0
+    calm: f32 = 0.0
+
+    /// The bubble's window is open, and has a picture to draw.
+    open: bool = false
+    lit: bool = false
+    /// The bubble was closed during this recording.
+    tucked: bool = false
+    dir: str = ""
+    /// When the host was asked to start.
+    begun: f64 = 0.0
+    /// Quit once the recording is saved.
+    leaving: bool = false
+    /// The camera width in the last `Wish.Draft`. The camera may start later than the screen.
+    drafted: Option<u32> = .None
+    rec: lens.Rec
+    events: Vec<reel.Event> = []
+    /// When the last mark was made, and the marks whose place is yet to be found.
+    marked: Option<f64> = .None
+    asides: Vec<bloodshot.deck.Aside> = []
+    dropped: u32 = 0
+    /// Until when to say that frames were lost.
+    slow: f64 = 0.0
+    space: u64 = 0
+}
+
+pub fn Deck.new(prefs: bloodshot.deck.Prefs) -> bloodshot.deck.Deck needs { lens.Host } {
+    let none = bloodshot.deck.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let d = bloodshot.deck.Deck { prefs: prefs.clone(), bar: bloodshot.deck.Slab.still(none), bubble: bloodshot.deck.Slab.still(none), laid_bar: none, laid_bubble: none, grow: bloodshot.deck.Glide.still(0.0), dark: bloodshot.deck.Glide.still(0.0), rec: lens.blank(), notes: bloodshot.deck.Slab.still(none), laid_notes: none, page: bloodshot.kit.Page.new(prefs.notes.text, prefs.notes.size, prefs.notes.w), read: bloodshot.deck.Read { pace: prefs.notes.pace } }
+    lens.Host.scan()
+    look(mut d)
+    d.bar = bloodshot.deck.Slab.still(d.bar_rect())
+    d.bubble = bloodshot.deck.Slab.still(d.bubble_rect())
+    d.laid_bar = d.bar_rect()
+    d.laid_bubble = d.bubble_rect()
+    d.notes = bloodshot.deck.Slab.still(d.notes_rect())
+    d.laid_notes = d.notes_rect()
+    d.set_type()
+    d
+}
+
+/// Whether a recording is on its way, going on, or not yet in the editor.
+pub fn Deck.busy(d: bloodshot.deck.Deck) -> bool {
+    match d.stage { .Count { .. } | .Folder(_) | .Tape { .. } | .Closing(_) | .Opening(_) | .Broken { saved: .Some(_) } => true, _ => false }
+}
+
+/// Says what went wrong elsewhere, in the bar.
+pub fn Deck.complain(mut d: bloodshot.deck.Deck, why: str) {
+    d.trouble = why.clone()
+    d.stage = .Broken { saved: .None }
+}
+
+/// The movie of this name is being made a recording, and is opened then.
+pub fn Deck.fetch(mut d: bloodshot.deck.Deck, film: str) {
+    d.film = film.clone()
+    d.stage = .Opening(0.0)
+}
+
+/// Offers a recording that was cut short, once, before anything else.
+pub fn Deck.offer(mut d: bloodshot.deck.Deck, dir: str) {
+    d.found = dir.clone()
+    if d.stage is .Ready(.Bare) { d.stage = .Ready(.Found) }
+}
+
+/// The next recording goes behind the one in `dir`, which was made of this. The way back is there too.
+pub fn Deck.extend(mut d: bloodshot.deck.Deck, dir: str, source: reel.Source) {
+    d.adds = dir.clone()
+    if !source.points() { return }
+    d.prefs.source = source
+    d.prefs.phone = 0
+}
+
+/// Gives the screen to the editor.
+pub fn Deck.leave(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    d.stage = .Away
+    d.adds = ""
+    sync(mut d)
+}
+
+pub fn Deck.update(mut d: bloodshot.deck.Deck, move m: bloodshot.deck.Msg, mut c: ui.Cmds<bloodshot.deck.Msg>) needs { lens.Host } {
+    match m { .Focus(_) | .Hint(_, _) | .Unhint(_) | .Folder(_) | .Aims(_) | .Typing(_) => {}, _ => d.hint = .None }
+    match m {
+        .Write(_) | .Compose(_) | .Stroke(_) | .Touch(_, _, _) | .Sweep(_) => d.touched = d.now
+        _ => {}
+    }
+    match move m {
+        .Quit => {
+            keep_words(mut d)
+            match d.stage {
+                .Tape { .. } => { d.leaving = true; stop(mut d) }
+                .Closing(_) => d.leaving = true
+                .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
+                .Opening(_) => { lens.Host.adopt_stop(); d.wishes.push(.Quit) }
+                _ => if d.dropping { d.leaving = true } else { d.wishes.push(.Quit) }
+            }
+        }
+        .Show => if d.stage is .Away || d.stage is .Hidden { d.stage = .Ready(.Bare); d.ill = [.None, .None, .None] }
+        .Toggle => match d.stage {
+            .Hidden => { d.stage = .Ready(.Bare); go(mut d) }
+            .Tape { .. } => stop(mut d)
+            .Count { .. } => back(mut d)
+            .Ready(.Menu { .. }) => record(mut d, false)
+            _ => go(mut d)
+        }
+        .Folder(dir) => if d.stage is .Folder(shot) { roll(mut d, shot, move dir) }
+        .Focus(on) => {
+            d.keys = on
+            // The person went to do something else.
+            if !on && d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
+        }
+        .Key(letter) => { c.focus(ui.Id.none()); d.update(letter.get(), mut c); return }
+        .Go => go(mut d)
+        .Back => back(mut d)
+        .Source(s) => if d.stage is .Ready(_) { d.prefs.source = s; d.prefs.phone = 0; d.stage = .Ready(.Bare) }
+        .Phone(id) => if d.stage is .Ready(_) {
+            d.phones = d.attached()
+            d.prefs.phone = id
+            d.stage = .Ready(.Bare)
+            match d.phone() {
+                .Some(p) => { d.prefs.phone_name = p.name.clone(); need(mut d, lens.CAMERA) }
+                .None => d.complain(GONE)
+            }
+        }
+        .Sound => if d.stage is .Ready(_) { d.prefs.system = !d.prefs.system }
+        .Browse => if d.stage is .Ready(_) { d.stage = .Ready(.Bare); d.wishes.push(.Browse) }
+        .Open(of) => if d.stage is .Ready(o) {
+            let shut = o is .Menu { of: was, .. } && was == of
+            d.stage = .Ready(if shut { .Bare } else { .Menu { of, row: d.chosen(of) } })
+            d.reach = .None
+            if of == .More && !shut {
+                // The window that had them is gone.
+                for p in mut d.recent { p.image = ui.ImageId.none() }
+                d.wishes.push(.Recent)
+            }
+        }
+        .Row(row) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row }); d.reach = .None }
+        .Reach(i, tool) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row: .Some(i) }); d.reach = .Some(tool) }
+        .Handle(tool, i) => if d.stage is .Ready(.Menu { .. }) { d.handle(tool, i) }
+        .Step(by) => if d.stage is .Ready(.Menu { of, row }) {
+            let n = d.rows(of).len().to_i64()
+            let at = match row { .Some(i) => i.to_i64() + by.to_i64(), .None => if by > 0 { 0i64 } else { n - 1 } }
+            d.stage = .Ready(.Menu { of, row: .Some(std.num.clamp<i64>(at, 0, n - 1).to_u64()) })
+        }
+        .Choose(i) => if d.stage is .Ready(.Menu { of, .. }) { choose(mut d, of, i) }
+        .Light(id) => match d.stage {
+            .Screens(_) => d.stage = .Screens(id)
+            .Windows(_) => d.stage = .Windows(id)
+            _ => {}
+        }
+        .Aim(p) => if d.stage is .Area(a) { d.stage = .Area(bloodshot.deck.Marquee { aim: .Some(p), ..a }) }
+        .Press(screen, p) => if d.stage is .Area(a) { d.stage = .Area(a.press(screen, p)) }
+        .Haul(p) => if d.stage is .Area(a) { d.stage = .Area(a.haul(p, d.screen(a.screen))) }
+        .Release => if d.stage is .Area(a) { d.stage = .Area(a.release()) }
+        .Pause => if d.stage is .Tape { ask: .None, .. } {
+            if d.rec.phase == lens.PAUSED { lens.Host.rec_pause(false) } else if d.rec.phase == lens.ROLLING { lens.Host.rec_pause(true) }
+        }
+        .Ask(ask) => if d.stage is .Tape { shot, .. } { d.stage = .Tape { shot, ask: .Some(ask) } }
+        .Stop => if d.stage is .Tape { .. } { stop(mut d) }
+        .Mark(by_hand) => d.mark(by_hand)
+        .Size => d.prefs.look.size = larger(d.prefs.look.size)
+        .Shape => d.prefs.look.shape = match d.prefs.look.shape { .Circle => .Squircle, .Squircle => .Wide, .Wide => .Portrait, .Portrait => .Circle }
+        .Mirror => d.prefs.look.mirror = !d.prefs.look.mirror
+        // The recording keeps its camera: the editor can still bring it back.
+        .Tuck => if d.stage is .Tape { .. } { d.tucked = true } else { d.prefs.camera = "" }
+        .Notes => if d.stage is .Ready(_) || d.stage is .Tape { .. } {
+            d.prefs.notes.open = !d.prefs.notes.open
+            if d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
+        }
+        .Typing(on) => { d.typing = on; d.sweeping = false; if on { d.touched = d.now; c.focus(notes_id()) } }
+        .Write(said) => { d.page.write(bloodshot.kit.plain(said)); d.fresh = true; d.show_caret() }
+        .Compose(said) => { d.page.compose(said); d.show_caret() }
+        .Stroke(s) => { d.page.stroke(s); d.fresh = true; d.show_caret() }
+        .Copy(cut) => {
+            let (a, b) = d.page.picked()
+            if a < b { d.wishes.push(.Copy(d.page.text[a..b].clone())) }
+            if a < b && cut { d.page.write(""); d.fresh = true; d.show_caret() }
+        }
+        .Paste => d.wishes.push(.Paste)
+        .Leave => d.wishes.push(.Keys)
+        .Touch(at, clicks, more) => {
+            let to = d.place_at(at)
+            if clicks == 1 { d.page.place(to, more); d.sweeping = true } else { d.page.grab(to, clicks > 2) }
+        }
+        .Sweep(at) => { d.page.place(d.place_at(at), true); d.show_caret() }
+        .Lift => d.sweeping = false
+        .Scroll(by) => d.scroll_notes(by)
+        // A button takes the keys from the words when it is pressed.
+        .Bigger(by) => { d.bigger(by); if d.writes() { c.focus(notes_id()) } }
+        .Hold => d.read.held = !d.read.held
+        .Aims(to) => d.aim = to
+        .Grab(win, at, t) => d.grab(win, at, t)
+        .Drag(at, t) => d.drag(at, t)
+        .Drop(t) => d.drop(t)
+        .Hint(part, x) => d.hint = .Some(bloodshot.deck.Hint { part, x: x - d.laid_bar.w, due: .None })
+        .Unhint(part) => if d.hint is .Some(h) && h.part == part { d.hint = .None }
+    }
+    // The window that had the keys is gone, and the bar is where Return and Escape mean something.
+    if d.typing && !d.writes() { d.typing = false; d.wishes.push(.Keys) }
+    if !d.typing { keep_words(mut d) }
+    sync(mut d)
+}
+
+/// Remembers the notes. While they are written that waits for a pause, because it goes to disk.
+priv fn keep_words(mut d: bloodshot.deck.Deck) {
+    if d.fresh { d.prefs.notes.text = d.page.words() }
+    d.fresh = false
+}
+
+/// What Return means here.
+priv fn go(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    match d.stage {
+        .Ready(.Bare) => record(mut d, false)
+        .Ready(.Lacks) => record(mut d, true)
+        .Ready(.Menu { of, row: .Some(i) }) => choose(mut d, of, i)
+        .Ready(.Need(what)) => lens.Host.ask(what)
+        .Ready(.Found) => { d.stage = .Ready(.Bare); d.wishes.push(.Open(d.found.clone())) }
+        .Screens(.Some(id)) => for i in 0..d.screens.len() {
+            if d.screens[i].id == id { d.stage = .Count { shot: d.whole(i), since: .None } }
+        }
+        .Windows(.Some(id)) => for t in d.targets {
+            if t.kind == lens.WINDOW && t.id == id { d.stage = .Count { shot: bloodshot.deck.Shot { source: .Window, id, at: rect_of(t), home: d.home_of(rect_of(t).middle()) }, since: .None } }
+        }
+        .Area(a) => if a.at is .Some(at) {
+            let s = d.screens[a.screen.to_u64()]
+            d.prefs.area = .Some(bloodshot.deck.Kept { display: s.id, at: bloodshot.deck.Rect { x: at.x - s.x, y: at.y - s.y, ..at } })
+            d.stage = .Count { shot: bloodshot.deck.Shot { source: .Area, id: s.id, at, home: bounds(s) }, since: .None }
+        }
+        .Count { shot, .. } => fetch(mut d, shot)
+        .Tape { shot, ask: .Some(ask) } => {
+            lens.Host.rec_cancel()
+            d.dropping = true
+            d.rewind()
+            d.stage = if ask == .Restart { .Count { shot, since: .None } } else { .Ready(.Bare) }
+        }
+        .Broken { saved: .Some(shot) } => finish(mut d, shot)
+        .Broken { saved: .None } => d.stage = .Ready(.Bare)
+        _ => {}
+    }
+}
+
+/// What Escape means here.
+priv fn back(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    match d.stage {
+        .Ready(.Bare) if d.adds != "" => d.wishes.push(.Open(d.adds.clone()))
+        .Ready(.Bare) | .Ready(.Need(lens.SCREEN)) => { d.stage = .Hidden; d.adds = "" }
+        .Ready(.Menu { .. }) | .Ready(.Lacks) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
+        .Ready(.Need(what)) => {
+            if what == lens.CAMERA { d.prefs.camera = ""; d.prefs.phone = 0 } else { d.prefs.mic = "" }
+            d.stage = .Ready(.Bare)
+        }
+        .Tape { shot, ask: .Some(_) } => d.stage = .Tape { shot, ask: .None }
+        .Opening(_) => { lens.Host.adopt_stop(); d.stage = .Ready(.Bare) }
+        .Broken { saved: .Some(_) } => go(mut d)
+        _ => {}
+    }
+}
+
+/// The bar can still show a phone that went.
+priv const GONE: str = "It is not connected any more. Check the cable."
+
+/// Starts choosing what to record, or counts down at once when there is nothing to choose. `waived`
+/// when it may lack a device that was picked for it.
+priv fn record(mut d: bloodshot.deck.Deck, waived: bool) needs { lens.Host } {
+    for what in [lens.MIC, lens.CAMERA] { if d.plight(what) == .Some(.Barred) { need(mut d, what); return } }
+    for what in [lens.MIC, lens.CAMERA] { d.waived[what.to_u64()] = waived && d.plight(what) == .Some(.Lost) }
+    if d.phone() is .Some(p) && !d.attached().contains(p) { d.complain(GONE); return }
+    // To macOS a phone is one more camera.
+    if d.phone() is .Some(_) && d.may[lens.CAMERA.to_u64()] != lens.GRANTED { need(mut d, lens.CAMERA); return }
+    if d.lacks() { d.stage = .Ready(.Lacks); return }
+    if d.phone() is .Some(p) {
+        let home = bounds(d.screen_at(d.bar.at(d.now).middle()))
+        d.stage = .Count { shot: bloodshot.deck.Shot { source: .Phone, id: p.id, at: home, home }, since: .None }
+        return
+    }
+    let p = pointer()
+    d.stage = match d.prefs.source {
+        .Display => if d.screens.len() == 1 { .Count { shot: d.whole(0), since: .None } } else { .Screens(d.screen_under(p)) }
+        .Window => .Windows(d.window_under(p))
+        _ => .Area(d.last_area())
+    }
+    lens.Host.scan()
+}
+
+priv fn choose(mut d: bloodshot.deck.Deck, of: bloodshot.deck.Menu, i: u64) needs { lens.Host } {
+    let was = d.stage
+    d.stage = .Ready(.Bare)
+    match d.rows(of)[i].does {
+        .Without => if of == .Camera { d.prefs.camera = "" } else { d.prefs.mic = "" }
+        .Use(n) => {
+            let (what, one) = if of == .Camera { (lens.CAMERA, d.cameras[n]) } else { (lens.MIC, d.mics[n]) }
+            let (id, name) = (lens.text(one.id), lens.text(one.name))
+            if what == lens.CAMERA { d.prefs.camera = id; d.prefs.camera_name = name } else { d.prefs.mic = id; d.prefs.mic_name = name }
+            d.health[what.to_u64()] = lens.CLOSED
+            d.retry[what.to_u64()] = 0.0
+            need(mut d, what)
+        }
+        .Wait => {}
+        .Notes => d.prefs.notes.open = !d.prefs.notes.open
+        .Browse => d.wishes.push(.Browse)
+        .Recent(n) => if d.recent[n].gone { d.stage = was } else { d.wishes.push(.Open(d.recent[n].dir.clone())) }
+        .Quiet => d.prefs.quiet = !d.prefs.quiet
+        .Bare => d.prefs.bare = !d.prefs.bare
+        .Hide => { d.stage = .Hidden; d.adds = "" }
+        .Quit => d.wishes.push(.Quit)
+    }
+}
+
+/// Asks for a device the moment it is chosen, never before.
+priv fn need(mut d: bloodshot.deck.Deck, what: u32) needs { lens.Host } {
+    d.may[what.to_u64()] = lens.Host.allowed(what)
+    if d.may[what.to_u64()] == lens.GRANTED { return }
+    d.stage = .Ready(.Need(what))
+    if d.may[what.to_u64()] == lens.UNKNOWN { lens.Host.ask(what) }
+}
+
+/// The countdown is over.
+priv fn fetch(mut d: bloodshot.deck.Deck, shot: bloodshot.deck.Shot) {
+    if d.lacks() { d.stage = .Ready(.Lacks); return }
+    d.stage = .Folder(shot)
+    d.wishes.push(.Folder)
+}
+
+priv fn roll(mut d: bloodshot.deck.Deck, shot: bloodshot.deck.Shot, move dir: Option<str>) needs { lens.Host } {
+    match move dir {
+        .None => {
+            d.trouble = "Bloodshot could not make a folder in Movies. Check that the disk is not full."
+            d.stage = .Broken { saved: .None }
+        }
+        .Some(dir) => {
+            d.dir = move dir
+            d.begun = d.now
+            d.events.clear()
+            d.asides.clear()
+            d.rec = lens.blank()
+            d.dropped = 0
+            d.dropping = false
+            d.tucked = false
+            d.drafted = .None
+            let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 }, quiet: if d.prefs.quiet { 1 } else { 0 }, bare: if d.prefs.bare { 1 } else { 0 }, mic: if d.prefs.mic != "" { 1 } else { 0 } }
+            lens.Host.rec_start(match shot.source {
+                .Display | .Movie => c
+                .Window => lens.Capture { kind: lens.WINDOW, ..c }
+                .Area => lens.Capture { kind: lens.AREA, x: shot.at.x - shot.home.x, y: shot.at.y - shot.home.y, w: shot.at.w, h: shot.at.h, ..c }
+                .Phone => lens.Capture { kind: lens.PHONE, ..c }
+            }, d.dir)
+            d.stage = .Tape { shot, ask: .None }
+        }
+    }
+}
+
+priv fn stop(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    if d.stage is .Tape { shot, .. } {
+        lens.Host.rec_stop()
+        d.stage = .Closing(shot)
+    }
+}
+
+/// Hands the recording to the editor.
+priv fn finish(mut d: bloodshot.deck.Deck, shot: bloodshot.deck.Shot) needs { lens.Host } {
+    drain(mut d)
+    let done = d.so_far(shot)
+    done.events = std.mem.take(mut d.events)
+    aim_marks(mut done.events, d.asides)
+    d.wishes.push(.Edit(move done))
+    d.stage = .Away
+    if d.leaving { d.wishes.push(.Quit) }
+}
+
+/// The recording as it is now, without its events.
+priv fn Deck.so_far(d: bloodshot.deck.Deck, shot: bloodshot.deck.Shot) -> bloodshot.deck.Done {
+    let r = d.rec
+    let look = place_in(d.prefs.look, shot)
+    look.show = !d.tucked
+    bloodshot.deck.Done {
+        dir: d.dir.clone(), look, events: []
+        take: reel.Take {
+            name: title(d.dir), source: shot.source, w: r.w, h: r.h, scale: r.scale, duration: r.elapsed
+            cam_w: r.cam_w, cam_h: r.cam_h, cam_start: r.cam_start, system: r.system == 1, mic: r.mic == 1
+        }
+    }
+}
+
+/// Takes what happened since the last time, so the end of a long recording has nothing to wait for.
+priv fn drain(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    let some: [reel.Event; 256] = [reel.Event { t: 0.0, x: 0.0, y: 0.0, kind: 0, arg: 0 }; 256]
+    while true {
+        let n = lens.Host.rec_events(d.events.len(), mut some)
+        for i in 0..n { d.events.push(some[i]) }
+        if n < 256 { break }
+    }
+}
+
+/// Reads what the Mac has to say. `now` is in seconds and only ever grows.
+pub fn Deck.tick(mut d: bloodshot.deck.Deck, now: f64) needs { lens.Host } {
+    let dt = std.num.min<f64>(now - d.now, 0.1)
+    d.now = now
+    if d.fresh && now >= d.touched + 1.0 { keep_words(mut d) }
+    if d.dropping {
+        let r = lens.blank()
+        lens.Host.rec(mut r)
+        d.dropping = r.phase != lens.IDLE
+        if !d.dropping && d.leaving { d.wishes.push(.Quit) }
+    }
+    if d.stage is .Away || d.stage is .Hidden { return }
+    if now >= d.glance {
+        look(mut d)
+        greet(mut d)
+        d.glance = now + 0.5
+    }
+    match d.stage {
+        .Count { shot, since: .None } => d.stage = .Count { shot, since: .Some(now) }
+        .Count { shot, since: .Some(t) } => if now - t >= 3.0 * STEP && (d.waits_for() is .None || now - t >= PATIENCE) { fetch(mut d, shot) }
+        .Tape { .. } | .Closing(_) => follow(mut d)
+        .Opening(_) => watch(mut d)
+        _ => {}
+    }
+    if d.hint is .Some(h) {
+        if h.due is .None { d.hint = .Some(bloodshot.deck.Hint { due: .Some(if now < d.warm { now } else { now + 0.5 }), ..h }) }
+        if d.hinted() { d.warm = now + 0.3 }
+    }
+    d.feel()
+    if d.stage is .Ready(.Lacks) && !d.lacks() { d.stage = .Ready(.Bare) }
+    // Words that wait for a voice nobody can hear would wait for ever.
+    let heard: Option<f32> = if d.mic == "" || d.plight(lens.MIC) is .Some(_) { .None } else { .Some(lens.Host.mic_level()) }
+    // Up at once, down slowly: a voice reads as one swell and not as a flicker.
+    if heard is .Some(l) { d.level = if l > d.level { l } else { d.level + (l - d.level) * 0.18 } }
+    d.turn(heard, dt)
+    sync(mut d)
+    d.settle()
+}
+
+/// Follows a recording to its end.
+priv fn follow(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    lens.Host.rec(mut d.rec)
+    drain(mut d)
+    if d.rec.dropped > d.dropped {
+        d.dropped = d.rec.dropped
+        d.slow = d.now + 4.0
+    }
+    let shot = match d.stage { .Tape { shot, .. } | .Closing(shot) => shot, _ => return }
+    if d.rec.phase == lens.FINISHING { d.stage = .Closing(shot) }
+    if d.rec.phase == lens.ROLLING && d.drafted != .Some(d.rec.cam_w) {
+        d.drafted = .Some(d.rec.cam_w)
+        d.wishes.push(.Draft(d.so_far(shot)))
+    }
+    if d.rec.phase == lens.DONE || d.rec.phase == lens.FAILED {
+        let why: [u8; 400] = [0u8; 400]
+        let n = lens.Host.error(mut why)
+        d.trouble = lens.text(why[0..n])
+        // It can be saved and still have ended for a reason worth telling.
+        if d.rec.phase == lens.FAILED { d.stage = .Broken { saved: .None }; if d.leaving { d.wishes.push(.Quit) } }
+            else if n > 0 && !d.leaving { d.stage = .Broken { saved: .Some(shot) } }
+            else { finish(mut d, shot) }
+    }
+}
+
+/// Follows a movie until it is a recording.
+priv fn watch(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    let a = lens.nothing()
+    lens.Host.adopted(mut a)
+    d.stage = .Opening(a.progress)
+    if a.phase == lens.FAILED {
+        let why: [u8; 400] = [0u8; 400]
+        let n = lens.Host.error(mut why)
+        d.complain(lens.text(why[0..n]))
+    }
+    if a.phase == lens.DONE { d.stage = .Away; d.wishes.push(.Brought(d.film.clone(), a)) }
+}
+
+/// Notices displays, windows and devices that came or went, and permissions.
+priv fn look(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    let choosing = d.stage is .Screens(_) || d.stage is .Windows(_) || d.stage is .Area(_)
+    let screens: [lens.Screen; 16] = [lens.Screen { id: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0, free_x: 0.0, free_y: 0.0, free_w: 0.0, free_h: 0.0 }; 16]
+    let n = lens.Host.screens(mut screens)
+    // There are none for a moment while they are plugged in.
+    if n > 0 && std.slice.to_vec(screens[0..n]) != d.screens {
+        d.screens = std.slice.to_vec(screens[0..n])
+        if choosing { d.stage = .Ready(.Bare) }
+    }
+    for i in 0..3 { d.may[i] = lens.Host.allowed(i.to_u32()) }
+    if d.stage is .Ready(o) {
+        if d.may[0] != lens.GRANTED { d.stage = .Ready(.Need(lens.SCREEN)) }
+            else if o is .Need(what) && d.may[what.to_u64()] == lens.GRANTED { d.stage = .Ready(.Bare) }
+    }
+    if d.stage is .Windows(_) { lens.Host.scan() }
+    if d.stage is .Tape { .. } { d.space = lens.Host.space() } else { d.space = MUCH }
+
+    let gen = lens.Host.scan_gen()
+    if gen == d.gen { return }
+    d.gen = gen
+    let targets: [lens.Target; 256] = [lens.Target { id: 0, kind: 0, display: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0, scale: 0.0, name: [0u8; 96], app: [0u8; 64] }; 256]
+    d.targets = std.slice.to_vec(targets[0..lens.Host.targets(mut targets)])
+    let devices: [lens.Device; 32] = [lens.Device { id: [0u8; 128], name: [0u8; 96] }; 32]
+    d.cameras = std.slice.to_vec(devices[0..lens.Host.devices(lens.CAMERA, mut devices)])
+    d.mics = std.slice.to_vec(devices[0..lens.Host.devices(lens.MIC, mut devices)])
+    if d.device(lens.CAMERA) is .Some(i) { d.prefs.camera_name = lens.text(d.cameras[i].name) }
+    if d.device(lens.MIC) is .Some(i) { d.prefs.mic_name = lens.text(d.mics[i].name) }
+}
+
+/// Shows the phones that came and drops those that went. That moves the buttons beside them, so it
+/// waits while a hand is near.
+priv fn greet(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    let near = d.held is .Some(_) || d.stage is .Ready(.Menu { .. }) || d.bar.at(d.now).inset(-40.0).holds(pointer())
+    if !(d.stage is .Ready(_)) || !near { d.phones = d.attached() }
+}
+
+/// Runs exactly the devices that should run.
+priv fn sync(mut d: bloodshot.deck.Deck) needs { lens.Host } {
+    let idle = d.stage is .Away || d.stage is .Hidden || d.stage is .Broken { .. } || d.stage is .Opening(_)
+    let camera = if !idle && d.on(lens.CAMERA) { d.prefs.camera.clone() } else { "" }
+    if camera != d.camera {
+        if camera == "" { lens.Host.cam_close() } else { lens.Host.cam_open(camera) }
+        d.camera = move camera
+        d.health[1] = lens.CLOSED
+    }
+    let mic = if !idle && d.on(lens.MIC) { d.prefs.mic.clone() } else { "" }
+    if mic != d.mic {
+        if mic == "" { lens.Host.mic_close() } else { lens.Host.mic_open(mic) }
+        d.mic = move mic
+        d.health[2] = lens.CLOSED
+        d.level = 0.0
+    }
+}
+
+/// Milliseconds the deck would like between two `tick`s, 0 for none.
+pub fn Deck.beat(d: bloodshot.deck.Deck) -> u64 {
+    if d.dropping { return 33 }
+    if d.stage is .Away || d.stage is .Hidden { return 0 }
+    if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() || d.waves() { return 16 }
+    if d.reads() && d.read.moves() { return 16 }
+    if d.stage is .Tape { .. } || d.stage is .Closing(_) || d.stage is .Opening(_) || d.mic != "" { return 33 }
+    if d.stage is .Ready(.Menu { .. }) || (d.hint is .Some(_) && !d.hinted()) { return 60 }
+    // The caret blinks.
+    if d.typing { return 250 }
+    500
+}
+
+/// New pictures to bind this turn.
+pub fn Deck.textures(mut d: bloodshot.deck.Deck) -> Vec<bloodshot.kit.Texture<bloodshot.deck.Win>> needs { lens.Host } {
+    d.laid_bar = d.bar.at(d.now)
+    d.laid_bubble = d.bubble.at(d.now)
+    d.laid_notes = d.notes.at(d.now)
+    // A window that was asked for this turn opens in the next one.
+    let ready = d.open && d.shows_bubble()
+    d.open = d.shows_bubble()
+    if !ready { d.lit = false; return [] }
+    let buffer = lens.Host.cam_frame(d.bubble_mask())
+    if buffer == 0 { return [] }
+    d.lit = true
+    [bloodshot.kit.Texture { win: .Bubble, slot: FACE, buffer }]
+}

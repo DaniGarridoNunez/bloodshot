@@ -1,0 +1,45 @@
+namespace bloodshot.deck
+
+test "a mark is made while it records, and only then" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Mark(false)])
+        rolls(mut d)
+        did(mut d, [.Mark(false)])
+        assert d.waves()
+        phase(lens.PAUSED, "")
+        d.tick(11.0)
+        did(mut d, [.Mark(false)])
+        // Nothing was marked, so nothing answers.
+        assert !d.waves()
+        let marks: u64 = 0
+        for c in calls() { if c == "rec_mark" { marks += 1 } }
+        assert marks == 1
+    }
+}
+
+priv fn seen(t: f64, x: f32, y: f32, kind: u32) -> reel.Event { reel.Event { t, x, y, kind, arg: 0 } }
+
+test "the button marks where the pointer was before it came to the bar" {
+    let bar = Rect { x: 0.4, y: 0.9, w: 0.2, h: 0.06 }
+    let events: Vec<reel.Event> = [
+        seen(1.0, 0.2, 0.3, reel.MOVE), seen(1.8, 0.2, 0.3, reel.MOVE)
+        seen(1.9, 0.3, 0.6, reel.MOVE), seen(2.0, 0.5, 0.93, reel.MOVE), seen(2.6, 0.5, 0.93, reel.MOVE)
+        seen(2.61, 0.5, 0.93, reel.MARK)
+        // Another one, with the key, is left where it is.
+        seen(4.0, 0.7, 0.7, reel.MARK)
+    ]
+    aim_marks(mut events, [Aside { t: 2.58, bar }])
+    assert (events[5].x, events[5].y, events[5].t) == (0.2, 0.3, 2.61)
+    assert (events[6].x, events[6].y) == (0.7, 0.7)
+}
+
+test "a click counts as a place too, and without one the mark stays" {
+    let bar = Rect { x: 0.4, y: 0.9, w: 0.2, h: 0.06 }
+    let events: Vec<reel.Event> = [seen(1.0, 0.8, 0.1, reel.DOWN), seen(1.05, 0.7, 0.5, reel.MOVE), seen(1.2, 0.5, 0.93, reel.MARK)]
+    aim_marks(mut events, [Aside { t: 1.2, bar }])
+    assert (events[2].x, events[2].y) == (0.8, 0.1)
+    let alone: Vec<reel.Event> = [seen(1.2, 0.5, 0.93, reel.MARK)]
+    aim_marks(mut alone, [Aside { t: 1.2, bar }])
+    assert (alone[0].x, alone[0].y) == (0.5, 0.93)
+}

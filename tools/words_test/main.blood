@@ -1,6 +1,6 @@
 /// Goes the whole way as the editor does: hears the words in a recording, takes out the fillers, and
 /// prints the captions and the `.srt` file.
-///   captions <folder.vial> [<language>]
+///   captions <folder.bloodshot> [<language>]
 namespace tools.words_test
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, reel.Unreadable } {

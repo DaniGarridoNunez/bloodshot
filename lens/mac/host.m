@@ -42,7 +42,7 @@ size_t lens_error(uint8_t *out, size_t cap) {
 }
 
 // The toolkit does not know the pinch. It arrives as a scroll with Option held, 100 points for each
-// time it grows by e, which `vial.desk` turns back into the same scale.
+// time it grows by e, which `bloodshot.desk` turns back into the same scale.
 static NSEvent *pinch(NSEvent *e) {
     static double owed;
     owed += log1p(e.magnification) * 100;
@@ -107,10 +107,10 @@ bool fake_during(NSString *word) {
     return false;
 }
 
-// Vial may see the screen. A program that may not could start Vial with a script and borrow that, so only what
+// Bloodshot may see the screen. A program that may not could start Bloodshot with a script and borrow that, so only what
 // `scripts/bundle.sh --test` builds obeys the switches. The test tools are other programs, and may see nothing by themselves.
 __attribute__((constructor)) static void guard_switches(void) {
-    static const char *const names[] = { "VIAL_FAKE", "VIAL_POINTER", "VIAL_SCREEN", "VIAL_CAMERA", "VIAL_PHONE", "VIAL_WORDS", "VIAL_TRASH", "VIAL_DRIVE" };
+    static const char *const names[] = { "BLOODSHOT_FAKE", "BLOODSHOT_POINTER", "BLOODSHOT_SCREEN", "BLOODSHOT_CAMERA", "BLOODSHOT_PHONE", "BLOODSHOT_WORDS", "BLOODSHOT_TRASH", "BLOODSHOT_DRIVE" };
     const char *used = NULL;
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) if (getenv(names[i])) used = names[i];
     if (!used) return;
@@ -123,13 +123,13 @@ __attribute__((constructor)) static void guard_switches(void) {
         if (file) SecCodeCopySigningInformation(file, kSecCSSigningInformation, &found);
         NSDictionary *signature = CFBridgingRelease(found);
         NSString *name = signature[(__bridge NSString *)kSecCodeInfoIdentifier];
-        bool test = [signature[(__bridge NSString *)kSecCodeInfoPList][@"VialTestSwitches"] boolValue]
+        bool test = [signature[(__bridge NSString *)kSecCodeInfoPList][@"BloodshotTestSwitches"] boolValue]
             && SecCodeCheckValidity(me, kSecCSDefaultFlags, NULL) == errSecSuccess;
         if (file) CFRelease(file);
         if (me) CFRelease(me);
-        if (test || (name && ![name isEqualToString:@"app.vial.Vial"])) return;
+        if (test || (name && ![name isEqualToString:@"app.bloodshot.Bloodshot"])) return;
     }
-    fprintf(stderr, "%s works only in a Vial that scripts/bundle.sh --test has built\n", used);
+    fprintf(stderr, "%s works only in a Bloodshot that scripts/bundle.sh --test has built\n", used);
     _exit(78);
 }
 
@@ -139,18 +139,18 @@ void lens_boot(void) {
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown handler:^NSEvent *(NSEvent *e) { return right(e); }];
     listen_for_files();
     NSDictionary *env = NSProcessInfo.processInfo.environment;
-    set_fakes(env[@"VIAL_FAKE"]);
-    pointer_script = env[@"VIAL_POINTER"];
-    screen_movie = env[@"VIAL_SCREEN"];
-    camera_movie = env[@"VIAL_CAMERA"];
-    phone_movie = env[@"VIAL_PHONE"];
+    set_fakes(env[@"BLOODSHOT_FAKE"]);
+    pointer_script = env[@"BLOODSHOT_POINTER"];
+    screen_movie = env[@"BLOODSHOT_SCREEN"];
+    camera_movie = env[@"BLOODSHOT_CAMERA"];
+    phone_movie = env[@"BLOODSHOT_PHONE"];
     screen_allowed = CGPreflightScreenCaptureAccess();
 }
 
 // Permissions
 
 static AVMediaType media(uint32_t what) { return what == CAMERA ? AVMediaTypeVideo : AVMediaTypeAudio; }
-static NSString *const asked = @"vial.asked.screen";
+static NSString *const asked = @"bloodshot.asked.screen";
 static uint32_t fake_answer[3]; // to `lens_ask`
 
 uint32_t lens_allowed(uint32_t what) {
@@ -337,8 +337,8 @@ size_t lens_devices(uint32_t what, Device *out, size_t cap) {
 
 bool lens_trash(Bytes path, size_t n) {
     // A check must not fill the Trash of whoever runs it.
-    if (getenv("VIAL_TRASH")) {
-        NSString *to = [@(getenv("VIAL_TRASH")) stringByAppendingPathComponent:text(path, n).lastPathComponent];
+    if (getenv("BLOODSHOT_TRASH")) {
+        NSString *to = [@(getenv("BLOODSHOT_TRASH")) stringByAppendingPathComponent:text(path, n).lastPathComponent];
         return [NSFileManager.defaultManager moveItemAtPath:text(path, n) toPath:to error:nil];
     }
     return [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:text(path, n)] resultingItemURL:nil error:nil];

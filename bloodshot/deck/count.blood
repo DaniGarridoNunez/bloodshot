@@ -1,0 +1,19 @@
+/// Three, two, one.
+namespace bloodshot.deck
+
+fn count(d: bloodshot.deck.Deck, mut v: ui.View<bloodshot.deck.Msg>) {
+    let since = match d.stage { .Count { since, .. } => since, _ => return }
+    let t = d.now - (since ?? d.now)
+    v.stack("count", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(bloodshot.kit.shade(DARK)) }) }) { mut v =>
+        bloodshot.kit.count(mut v, DISC, t)
+        if t >= 3.0 * STEP - 0.001 && d.waits_for() is .Some(what) {
+            v.col("wait", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+                v.text("for", "Waiting for", v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(bloodshot.kit.white(bloodshot.kit.HALF)) }))
+                v.text("name", d.named(what, DISC - 44.0), v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(bloodshot.kit.white(bloodshot.kit.FULL)) }))
+            }
+        }
+        v.rect("skip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle }) })
+        v.on_click(.Go)
+        v.describe(0u8, "Skip the countdown")
+    }
+}

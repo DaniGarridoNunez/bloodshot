@@ -39,7 +39,7 @@ static NSString *save(Hearing *h, NSData *words) {
     return [NSString stringWithFormat:@"The words could not be saved in “%@”.", h->folder.lastPathComponent];
 }
 
-// VIAL_WORDS: a file in place of the helper, at a pace that can be watched.
+// BLOODSHOT_WORDS: a file in place of the helper, at a pace that can be watched.
 static NSString *stand_in(Hearing *h, const char *file) {
     for (uint32_t phase = FETCHING; phase <= LISTENING; phase++)
         for (int i = 0; i <= 10 && !h->stop; i++) {
@@ -52,17 +52,17 @@ static NSString *stand_in(Hearing *h, const char *file) {
 
 static NSString *run(Hearing *h) {
     NSBundle *app = NSBundle.mainBundle;
-    NSString *tool = [app.bundlePath stringByAppendingPathComponent:@"Contents/Helpers/vial-words"];
+    NSString *tool = [app.bundlePath stringByAppendingPathComponent:@"Contents/Helpers/bloodshot-words"];
     if (![NSFileManager.defaultManager isExecutableFileAtPath:tool])
-        tool = [app.executablePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"vial-words"];
+        tool = [app.executablePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"bloodshot-words"];
     NSTask *task = NSTask.new;
-    // The helper ends when its stdin closes, so it goes when Vial goes, however that happens.
+    // The helper ends when its stdin closes, so it goes when Bloodshot goes, however that happens.
     NSPipe *leash = NSPipe.pipe, *said = NSPipe.pipe;
     task.executableURL = [NSURL fileURLWithPath:tool];
     task.arguments = @[[h->folder stringByAppendingPathComponent:@"screen.mov"], h->language];
     task.standardInput = leash;
     task.standardOutput = said;
-    if (![task launchAndReturnError:NULL]) return @"A part of Vial is missing. Install Vial again.";
+    if (![task launchAndReturnError:NULL]) return @"A part of Bloodshot is missing. Install Bloodshot again.";
 
     int fd = said.fileHandleForReading.fileDescriptor;
     NSMutableData *text = NSMutableData.new;
@@ -106,7 +106,7 @@ void lens_hear(Bytes dir, size_t n, Bytes language, size_t m) {
     h->language = text(language, m);
     h->phase = LISTENING;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        const char *file = getenv("VIAL_WORDS");
+        const char *file = getenv("BLOODSHOT_WORDS");
         NSString *why = file ? stand_in(h, file) : run(h);
         if (h->stop) return;
         if (why) lens_fail(why.UTF8String);

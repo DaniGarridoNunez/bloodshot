@@ -79,7 +79,7 @@ static double seen_at;            // The second of the take that the preview sho
 dispatch_queue_t loading(void) {
     static dispatch_queue_t q;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ q = dispatch_queue_create("vial.load", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
+    dispatch_once(&once, ^{ q = dispatch_queue_create("bloodshot.load", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
     return q;
 }
 
@@ -206,7 +206,7 @@ static void prepare_sound(void) {
         player.sourceClock = CMClockGetHostTimeClock();
         player.automaticallyWaitsToMinimizeStalling = NO;
         // A script may press play while somebody sleeps beside the Mac.
-        player.muted = getenv("VIAL_DRIVE") != NULL;
+        player.muted = getenv("BLOODSHOT_DRIVE") != NULL;
     }
 }
 

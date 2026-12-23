@@ -1,0 +1,41 @@
+/// The live camera, floating where it will be in the video.
+namespace bloodshot.deck
+
+fn bubble(d: bloodshot.deck.Deck, mut v: ui.View<bloodshot.deck.Msg>) {
+    let r = d.bubble.at(d.now)
+    let look = d.prefs.look
+    let round = ui.Style {
+        radius: std.num.min<f32>(r.w, r.h) / 2.0 * look.round, squircle: true, corners: if look.shape == .Circle { .Circle } else { .Rounded }
+    }
+    v.stack("bubble", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let over = v.hover_within(v.scope_id())
+        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.stack("face", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h } }) { mut v =>
+                // The host rounds the picture its own way, so what casts the shadow hides well inside it.
+                v.row("under", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets.all(if d.lit { 6.0 } else { 0.0 }) }) }) { mut v =>
+                    v.decorative()
+                    v.rect("shade", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.srgb(24, 24, 27, 1.0)), shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.5, ..round }) })
+                }
+                if d.lit && ui.ExternalSlot.new(FACE) is .Some(slot) { v.image("picture", ui.Size { w: r.w, h: r.h }, ui.ImageId.external(slot)) }
+                v.rect("grip", ui.Box { w: .Fill, h: .Fill, style: v.style(round) })
+                grip(d, .Bubble, mut v)
+            }
+        }
+        let seen = v.spring("seen", if over && d.held is .None { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+        if seen > 0.01 {
+            v.col("low", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { opacity: seen, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: HALO + 8.0 } }) }) { mut v =>
+                v.row("controls", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { corners: .Capsule, bg: .Some(bloodshot.kit.black(0.62)), pad: ui.Insets.all(3.0) }) }) { mut v =>
+                    small(mut v, "size", "Size", "arrow.up.left.and.arrow.down.right", 12.0, false, .Size)
+                    small(mut v, "shape", "Shape", match look.shape { .Circle => "circle", .Squircle => "app", .Wide => "rectangle", .Portrait => "rectangle.portrait" }, 13.0, false, .Shape)
+                    small(mut v, "mirror", "Mirror", "arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right", 13.0, look.mirror, .Mirror)
+                    small(mut v, "close", if d.stage is .Tape { .. } { "Hide" } else { "Turn off" }, "xmark", 12.0, false, .Tuck)
+                }
+            }
+        }
+    }
+}
+
+/// A small button on a panel of its own, which has the room to name it.
+fn small(mut v: ui.View<bloodshot.deck.Msg>, key: str, label: str, symbol: str, pt: f32, on: bool, move msg: bloodshot.deck.Msg) {
+    bloodshot.kit.tool(mut v, key, bloodshot.kit.Tool { symbol: symbol.clone(), label: label.clone(), side: 28.0, pt, on }, move msg)
+}

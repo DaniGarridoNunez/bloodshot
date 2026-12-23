@@ -32,7 +32,7 @@ static NSString *file;
     [self entry:@"New Recording" pick:PICK_NEW];
     [self entry:@"Open Recording or Video…" pick:PICK_OPEN];
     [menu addItem:NSMenuItem.separatorItem];
-    [self entry:@"Quit Vial" pick:PICK_QUIT];
+    [self entry:@"Quit Bloodshot" pick:PICK_QUIT];
     return self;
 }
 
@@ -56,8 +56,8 @@ static NSString *file;
     item.menu = nil;
 }
 
-// A stoppered vial, tipped, one third full.
-static NSImage *vial(void) {
+// A stoppered bloodshot, tipped, one third full.
+static NSImage *bloodshot(void) {
     NSImage *image = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect r) {
         NSAffineTransform *tip = NSAffineTransform.transform;
         [tip translateXBy:9 yBy:9];
@@ -86,7 +86,7 @@ static NSImage *vial(void) {
         return YES;
     }];
     image.template = YES;
-    image.accessibilityDescription = @"Vial";
+    image.accessibilityDescription = @"Bloodshot";
     return image;
 }
 
@@ -103,7 +103,7 @@ static NSImage *dot(bool paused) {
 }
 
 - (void)show:(uint32_t)to seconds:(uint32_t)s {
-    if (to != state) item.button.image = to == TRAY_IDLE ? vial() : dot(to == TRAY_PAUSED);
+    if (to != state) item.button.image = to == TRAY_IDLE ? bloodshot() : dot(to == TRAY_PAUSED);
     if (to != state || s != seconds) item.button.title = to == TRAY_IDLE ? @"" : [NSString stringWithFormat:@"%u:%02u", s / 60, s % 60];
     state = to, seconds = s;
 }
@@ -111,7 +111,7 @@ static NSImage *dot(bool paused) {
 @end
 
 // Blood's window layer answers Command Q, the Dock and a logout by closing every window, which would
-// lose a recording. Vial hears of it as if Quit was picked, and finishes what it is doing first.
+// lose a recording. Bloodshot hears of it as if Quit was picked, and finishes what it is doing first.
 static void quit_picked(id self, SEL _cmd, id sender) { picked = PICK_QUIT; }
 
 static NSApplicationTerminateReply may_quit(id self, SEL _cmd, NSApplication *app) {

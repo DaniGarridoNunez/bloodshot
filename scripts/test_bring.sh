@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opens movies that Vial did not record with the real app: stops one half way, tries one without a picture, opens
+# Opens movies that Bloodshot did not record with the real app: stops one half way, tries one without a picture, opens
 # one and cuts, zooms and exports it, and puts another one behind it. Then it reads everything back: every frame of
 # the export has to show the picture of its time, the beeps have to be where the cut left them, the movies have to
 # be as they were, and the list may hold only the one that was opened. Works on a locked Mac. Needs ffmpeg.
@@ -7,15 +7,15 @@
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
 scripts/movies.sh "$work/films"
 mv "$work/films/plain.mp4" "$work/films/Launch.mp4"
 before=$(cd "$work/films" && shasum Launch.mp4 turned.mov onekey.mp4 sound.mp4)
-mkdir -p "$work/Library/Application Support/Vial" "$work/trash"
-echo '{"deck":{"camera":"","mic":""},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Vial/settings.json"
+mkdir -p "$work/Library/Application Support/Bloodshot" "$work/trash"
+echo '{"deck":{"camera":"","mic":""},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Bloodshot/settings.json"
 cat > "$work/drive" <<D
 0.8 open $work/films/onekey.mp4
 1.6 shot Bar $work/1-opening.png
@@ -43,11 +43,11 @@ cat > "$work/drive" <<D
 13.0 shot Desk $work/6-added.png
 13.2 target $work/out.mp4
 D
-HOME=$work VIAL_TRASH=$work/trash VIAL_FAKE=1 VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work BLOODSHOT_TRASH=$work/trash BLOODSHOT_FAKE=1 BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
 sleep 14
 for i in $(seq 60); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
-kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
+kill -0 $pid 2>/dev/null || echo "FAIL Bloodshot died"
 cat "$work/err.txt"
 [ "$before" = "$(cd "$work/films" && shasum Launch.mp4 turned.mov onekey.mp4 sound.mp4)" ] && echo "ok   the movies are as they were" || { echo "FAIL a movie was changed"; exit 1; }
 python3 - "$work" <<'P'
@@ -57,9 +57,9 @@ def check(ok, what):
     global bad
     bad += not ok
     print("ok  " if ok else "FAIL", what)
-names = [d.split("/")[-1] for d in glob.glob(f"{work}/Movies/Vial/*")]
-check(names == ["Launch.vial"], f"only the one that was opened is in the list: {names}")
-def load(name): return json.load(open(f"{work}/Movies/Vial/Launch.vial/{name}.json"))
+names = [d.split("/")[-1] for d in glob.glob(f"{work}/Movies/Bloodshot/*")]
+check(names == ["Launch.bloodshot"], f"only the one that was opened is in the list: {names}")
+def load(name): return json.load(open(f"{work}/Movies/Bloodshot/Launch.bloodshot/{name}.json"))
 take, edit = load("take"), load("edit")
 parts = [(p["at"]["a"], p["at"]["b"]) for p in take["parts"]]
 check((take["name"], take["source"], take["w"], take["h"], take["mic"], take["system"]) == ("Launch", "Movie", 1728, 1116, True, False), f"it is a recording with sound, called {take['name']}")

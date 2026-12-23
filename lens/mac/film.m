@@ -192,7 +192,7 @@ static void end(VTDecompressionSessionRef vt) {
     broken = calloc(f->count, 1);
     retried = calloc(f->count, 1);
     dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
-    dispatch_async(dispatch_queue_create("vial.decode", attr), ^{ [self run]; });
+    dispatch_async(dispatch_queue_create("bloodshot.decode", attr), ^{ [self run]; });
     return self;
 }
 

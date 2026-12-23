@@ -1,7 +1,7 @@
-# What building Vial says about Blood
+# What building Bloodshot says about Blood
 
-Vial was also a test of [Blood](https://blood-lang.org) 0.0.19, a pre-alpha language. This page keeps
-what the test showed. Everything here came up while Vial was built. Numbers are from one M4 Pro.
+Bloodshot was also a test of [Blood](https://blood-lang.org) 0.0.19, a pre-alpha language. This page keeps
+what the test showed. Everything here came up while Bloodshot was built. Numbers are from one M4 Pro.
 
 ## Can it make a real Mac app?
 
@@ -17,7 +17,7 @@ second.
 
 - **It builds fast.** From nothing, `check` takes 2.3 s, a development build 12 s and a release build 17 s, for
   22,000 lines and with a third of the Mac busy with other work. After a change to one file a build takes 2 s.
-- **It ships small.** The release program is 5.0 MB, with its user interface library and all of Vial inside.
+- **It ships small.** The release program is 5.0 MB, with its user interface library and all of Bloodshot inside.
 - **C fits in without a tool.** A flat record goes over as a struct pointer and `[T]` as a pointer
   and a length. `blood` compiles the Objective-C files itself. `scripts/abi.sh` writes the header.
 - **Effects are part of a function's type.** `needs { std.sys.Fs }` says that a function touches
@@ -57,7 +57,7 @@ User interface library:
 - A picture that is uploaded before its window exists is lost.
 - Colours are blended in linear light, so a white of 10 % is far brighter than in other Mac apps.
 - A Mac window never hears the right button or a pinch. The toolkit knows the button, its Mac half does not send
-  it. Vial takes both from its own event monitor and hands them in.
+  it. Bloodshot takes both from its own event monitor and hands them in.
 - What lies over everything else (`overlay`) hears all keys. Nothing under it does.
 - Only the first `on_input` of a node is called.
 - `on_input` goes to the node that was just closed, while `on_click` and `on_drag` go to the last one

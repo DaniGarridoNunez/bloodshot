@@ -7,15 +7,15 @@
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
 cd "$(dirname "$0")/.."
-app=${1:-build/Vial.app/Contents/MacOS/Vial}
+app=${1:-build/Bloodshot.app/Contents/MacOS/Bloodshot}
 mkdir -p build
 [ -x build/stage ] && [ build/stage -nt tools/stage/main.swift ] || swiftc -O tools/stage/main.swift -o build/stage
 [ build/clock.mov -nt tools/stage/main.swift ] || build/stage build/clock.mov 8
 work=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || { kill -9 $pid; wait $pid; } 2>/dev/null || true; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
-mkdir -p "$work/Library/Application Support/Vial"
-echo '{"deck":{"camera":"","mic":""},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Vial/settings.json"
+mkdir -p "$work/Library/Application Support/Bloodshot"
+echo '{"deck":{"camera":"","mic":""},"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}}' > "$work/Library/Application Support/Bloodshot/settings.json"
 # A click would make a zoom.
 printf '0 700 900 move\n' > "$work/pointer"
 cat > "$work/drive" <<D
@@ -36,11 +36,11 @@ cat > "$work/drive" <<D
 12.2 shot Desk $work/desk.png
 12.4 target $work/out.mp4
 D
-HOME=$work VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$work/pointer VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
+HOME=$work BLOODSHOT_FAKE=1 BLOODSHOT_SCREEN=$PWD/build/clock.mov BLOODSHOT_POINTER=$work/pointer BLOODSHOT_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
 pid=$!
 sleep 13
 for _ in $(seq 60); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
-kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
+kill -0 $pid 2>/dev/null || echo "FAIL Bloodshot died"
 python3 - "$work" <<'P'
 import glob, json, subprocess, sys
 work, bad = sys.argv[1], 0
@@ -48,7 +48,7 @@ def check(ok, what):
     global bad
     bad += not ok
     print("ok  " if ok else "FAIL", what)
-notes = json.load(open(glob.glob(f"{work}/Movies/Vial/*/edit.json")[0]))["callouts"]
+notes = json.load(open(glob.glob(f"{work}/Movies/Bloodshot/*/edit.json")[0]))["callouts"]
 check([list(c["says"]) for c in notes] == [["Text"], ["Arrow"]], f"the edit has a text and an arrow: {notes}")
 (text, arrow), (words, line) = [c["at"] for c in notes], [list(c["says"].values())[0]["0"] for c in notes]
 check(words["words"] == "Hi", "the text says what was typed")

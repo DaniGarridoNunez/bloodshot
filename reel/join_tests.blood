@@ -9,7 +9,7 @@ test "the first keeps its edit, and the second comes behind it" (seed: u64) {
     let (e, f) = (reel.Edit.fresh(a, p), reel.Edit.fresh(b, q))
     for _ in 0..40 { poke(mut e, a, p, mut r); poke(mut f, b, q, mut r) }
     e.correct(reel.Word { a: 3.0, b: 3.5, text: "blood" }, "Blood")
-    f.correct(reel.Word { a: 1.0, b: 1.5, text: "vile" }, "Vial")
+    f.correct(reel.Word { a: 1.0, b: 1.5, text: "real" }, "Reel")
     f.look.pad = 0.2
     let all = reel.join(a, p, e, b, q, f)
     assert near(all.take.duration, 33.25) && all.take.name == "a"
@@ -35,7 +35,7 @@ test "the first keeps its edit, and the second comes behind it" (seed: u64) {
         // No two of them have one file.
         assert near(o.at, f.overs[i].at + 21.25) && o.n == f.overs[i].n + e.next_over() - 1
     }
-    assert all.edit.fixes[1] == reel.Fix { at: 22.5, text: "Vial" }
+    assert all.edit.fixes[1] == reel.Fix { at: 22.5, text: "Reel" }
     assert edit_fault(all.edit, all.take.duration) == ""
     assert reel.Edit.decode(all.edit.encode())? == all.edit
 }

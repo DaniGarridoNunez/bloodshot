@@ -1,0 +1,20 @@
+/// What the deck and the desk tell the app about their windows. The app owns the real ones.
+namespace bloodshot.kit
+
+/// One window that should exist now.
+pub struct Pane<W> {
+    pub win: W
+    pub title: str
+    pub spec: ui.app.WindowSpec
+    /// Real Liquid Glass behind the whole window with this corner radius.
+    pub glass: Option<f32> = .None
+}
+
+/// A picture from the host for one window. `buffer` is a `CVPixelBufferRef`. Draw it with
+/// `ui.ImageId.external` of the same slot.
+@derive(Copy)
+pub struct Texture<W> {
+    pub win: W
+    pub slot: u32
+    pub buffer: u64
+}

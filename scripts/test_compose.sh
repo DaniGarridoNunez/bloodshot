@@ -16,7 +16,7 @@ test $# -eq 0 || exec build/compose_test "$@"
 # Speaking it takes as long as listening to it.
 [ -f build/speech.wav ] || say -v Samantha -o build/speech.wav --data-format=LEF32@48000 \
     "Hello, and welcome. Today I will show you how the new editor works. First, open a recording. [[slnc 2500]] Then drag the edge of a clip to make it shorter, and press play. That is all there is to it."
-take=$(mktemp -d "${TMPDIR:-/tmp}/vial-take.XXXXXX")
+take=$(mktemp -d "${TMPDIR:-/tmp}/bloodshot-take.XXXXXX")
 trap 'rm -rf "$take"' EXIT
 build/compose_test make "$take"
 # These judge pixels, so they may share the machine. `play`, `spoken` and `unspoken` judge time and get it to
