@@ -16,6 +16,8 @@ priv const GAP: f32 = 8.0
 /// Laid over the glass of a window without the keys, which is pale: white words must read over a white
 /// page. With the keys the glass alone is dark enough.
 pub const DARK: f32 = 0.42
+/// Words that are read at a glance from the corner of the eye need more.
+pub const READ_DARK: f32 = 0.55
 /// Around the camera picture, for its shadow.
 pub const HALO: f32 = 20.0
 pub const DISC: f32 = 168.0
@@ -27,6 +29,8 @@ pub const BUTTON: f32 = 32.0
 pub const NEAR: f32 = 6.0
 pub const FAR: f32 = 14.0
 pub const RECORD_W: f32 = 98.0
+/// The middle of the recording light in the capsule.
+pub const LIGHT: f32 = 23.0
 priv const DEVICES: f32 = PAD + 3.0 * SEG_W + 4.0 + FAR
 priv const FULL_W: f32 = DEVICES + 3.0 * BUTTON + 2.0 * NEAR + FAR + RECORD_W + NEAR + BUTTON + PAD
 pub const MENU_W: f32 = 288.0
@@ -58,7 +62,7 @@ fn Slab.rests(s: vial.deck.Slab, to: vial.deck.Rect, now: f64) -> bool {
 }
 
 fn bounds(s: lens.Screen) -> vial.deck.Rect { vial.deck.Rect { x: s.x, y: s.y, w: s.w, h: s.h } }
-priv fn free(s: lens.Screen) -> vial.deck.Rect { vial.deck.Rect { x: s.free_x, y: s.free_y, w: s.free_w, h: s.free_h } }
+fn free(s: lens.Screen) -> vial.deck.Rect { vial.deck.Rect { x: s.free_x, y: s.free_y, w: s.free_w, h: s.free_h } }
 
 // Screens and windows
 
@@ -158,12 +162,12 @@ pub struct Row {
 
 /// What choosing a line does. The numbers count in `Deck.cameras` or `mics`, and in `recent`.
 @derive(Copy, Eq, Show)
-pub enum Does { Without, Use(u64), Browse, Recent(u64), Quiet, Hide, Quit }
+pub enum Does { Without, Use(u64), Notes, Browse, Recent(u64), Quiet, Hide, Quit }
 
 fn Deck.rows(d: vial.deck.Deck, of: vial.deck.Menu) -> Vec<vial.deck.Row> {
     let what = match of {
         .More => {
-            let out: Vec<vial.deck.Row> = [vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O", does: .Browse }]
+            let out: Vec<vial.deck.Row> = [vial.deck.Row { symbol: "text.alignleft", label: "Speaker Notes", keys: "N", does: .Notes }, vial.deck.Row { symbol: "folder", label: "Open Recording…", keys: "⌘O", does: .Browse }]
             for i in 0..d.recent.len() { out.push(vial.deck.Row { symbol: "film", label: title(d.recent[i]), does: .Recent(i) }) }
             out.push(vial.deck.Row { symbol: "bell.slash", label: "Hide Notifications", keys: if d.prefs.quiet { "On" } else { "Off" }, does: .Quiet })
             out.push(vial.deck.Row { symbol: "eye.slash", label: "Hide This Bar", keys: "esc", does: .Hide })
@@ -282,7 +286,7 @@ fn Deck.bar_size(d: vial.deck.Deck) -> (f32, f32) {
         _ => {
             let word = d.word()
             let hour = if d.rec.elapsed >= 3600.0 { 18.0 } else { 0.0 }
-            (286.0 + hour + if word == "" { 0.0 } else { wide(word) + 14.0 }, 48.0)
+            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + 14.0 }, 48.0)
         }
     }
 }
@@ -328,7 +332,7 @@ fn Deck.shows_bubble(d: vial.deck.Deck) -> bool {
 }
 
 /// The screen the bubble lives on: the recorded one, or the bar's.
-priv fn Deck.stage_screen(d: vial.deck.Deck) -> lens.Screen {
+fn Deck.stage_screen(d: vial.deck.Deck) -> lens.Screen {
     if d.shot() is .Some(shot) { d.screen_at(shot.home.middle()) } else { d.screen_at(d.bar.at(d.now).middle()) }
 }
 
@@ -375,7 +379,7 @@ fn Deck.hinted(d: vial.deck.Deck) -> bool { d.hint is .Some(h) && h.due is .Some
 /// Everything is where it should be.
 fn Deck.settled(d: vial.deck.Deck) -> bool {
     d.bar.rests(d.bar_rect(), d.now) && (!d.shows_bubble() || d.bubble.rests(d.bubble_rect(), d.now))
-        && d.grow.rests(if d.stage is .Ready(.Menu { .. }) { 1.0 } else { 0.0 }, d.now) && d.dark.rests(if d.keys { 0.0 } else { DARK }, d.now)
+        && (!(d.writes() || d.reads()) || d.notes.rests(d.notes_rect(), d.now)) && d.grow.rests(if d.stage is .Ready(.Menu { .. }) { 1.0 } else { 0.0 }, d.now) && d.dark.rests(if d.keys { 0.0 } else { DARK }, d.now)
 }
 
 /// Sends every window to where it should be, except one that is being held.
@@ -385,35 +389,53 @@ fn Deck.settle(mut d: vial.deck.Deck) {
     // Nobody saw it move while it was away.
     if !d.shows_bubble() { d.bubble = vial.deck.Slab.still(d.bubble_rect()) }
         else if held != .Some(.Bubble) { d.bubble.go(d.bubble_rect(), d.now) }
+    if !d.writes() && !d.reads() { d.notes = vial.deck.Slab.still(d.notes_rect()) }
+        else if held != .Some(.Notes) && held != .Some(.Prompter) { d.notes.go(d.notes_rect(), d.now) }
+    d.set_type()
     if d.stage is .Ready(.Menu { .. }) { d.grow.go(1.0, d.now) } else { d.grow = vial.deck.Glide.still(0.0) }
     d.dark.go(if d.keys { 0.0 } else { DARK }, d.now)
 }
 
-// Dragging the bar and the bubble
+// Dragging the bar, the bubble and the notes
+
+priv fn Deck.laid(d: vial.deck.Deck, win: vial.deck.Win) -> vial.deck.Rect { match win { .Bar => d.laid_bar, .Bubble => d.laid_bubble, _ => d.laid_notes } }
+
+/// Puts a window at `r`, at once.
+priv fn Deck.put(mut d: vial.deck.Deck, win: vial.deck.Win, r: vial.deck.Rect) {
+    let there = vial.deck.Slab.still(r)
+    match win { .Bar => d.bar = there, .Bubble => d.bubble = there, _ => d.notes = there }
+}
 
 fn Deck.grab(mut d: vial.deck.Deck, win: vial.deck.Win, at: vial.deck.Spot, t: u64) needs { lens.Host } {
-    let r = if win == .Bar { d.laid_bar } else { d.laid_bubble }
+    let r = d.laid(win)
     let heard = d.heard(win, at)
     let p = pointer()
     let real = std.f32.abs(p.x - heard.x) < 4.0 && std.f32.abs(p.y - heard.y) < 4.0
     let from = if real { p } else { heard }
-    d.held = .Some(vial.deck.Held { win, real, off: vial.deck.Spot { x: from.x - r.x, y: from.y - r.y }, at: vial.deck.Spot { x: r.x, y: r.y }, v: vial.deck.Spot { x: 0.0, y: 0.0 }, t })
-    let still = vial.deck.Slab.still(r)
-    if win == .Bar { d.bar = still } else { d.bubble = still }
+    let grip = if win == .Notes || win == .Prompter { rim_at(r, heard) } else { WHOLE }
+    d.held = .Some(vial.deck.Held { win, grip, was: r, far: false, real, off: vial.deck.Spot { x: from.x - r.x, y: from.y - r.y }, at: vial.deck.Spot { x: r.x, y: r.y }, v: vial.deck.Spot { x: 0.0, y: 0.0 }, t })
+    d.put(win, r)
 }
 
 fn Deck.drag(mut d: vial.deck.Deck, at: vial.deck.Spot, t: u64) needs { lens.Host } {
     if d.held is .Some(h) {
         let p = if h.real { pointer() } else { d.heard(h.win, at) }
         let to = vial.deck.Spot { x: p.x - h.off.x, y: p.y - h.off.y }
+        let far = h.far || length(vial.deck.Spot { x: to.x - h.was.x, y: to.y - h.was.y }) > 3.0
+        if h.grip != WHOLE {
+            let from = vial.deck.Spot { x: h.was.x + h.off.x, y: h.was.y + h.off.y }
+            d.put(h.win, reshape(h.was, h.grip, from, held_back(h.was, h.grip, from, p), free(d.screen_at(h.was.middle())).inset(GAP)))
+            d.held = .Some(vial.deck.Held { far, ..h })
+            return
+        }
+        // A click that trembles is still a click.
+        if h.win == .Prompter && !far { return }
         let dt = (t - h.t).to_f32() / 1e9
         // The last 30 ms of the hand, whatever the rate of the events.
         let k = if dt > 0.0 { 1.0 - (-(dt / 0.03)).exp() } else { 0.0 }
         let v = if dt > 0.0 { vial.deck.Spot { x: h.v.x + ((to.x - h.at.x) / dt - h.v.x) * k, y: h.v.y + ((to.y - h.at.y) / dt - h.v.y) * k } } else { h.v }
-        d.held = .Some(vial.deck.Held { at: to, v, t, ..h })
-        let r = if h.win == .Bar { d.laid_bar } else { d.laid_bubble }
-        let there = vial.deck.Slab.still(vial.deck.Rect { x: to.x, y: to.y, ..r })
-        if h.win == .Bar { d.bar = there } else { d.bubble = there }
+        d.held = .Some(vial.deck.Held { at: to, v, t, far, ..h })
+        d.put(h.win, vial.deck.Rect { x: to.x, y: to.y, ..d.laid(h.win) })
     }
 }
 
@@ -422,6 +444,10 @@ fn Deck.drop(mut d: vial.deck.Deck, t: u64) {
     d.held = .None
     if h.win == .Bar {
         d.prefs.bar = .Some(d.bar.at(d.now).middle())
+        return
+    }
+    if h.win != .Bubble {
+        if h.far { d.settle_notes(d.notes.at(d.now)) } else if h.win == .Prompter && d.stage is .Tape { .. } { d.read.held = !d.read.held }
         return
     }
     let r = d.bubble.at(d.now)
@@ -443,7 +469,7 @@ fn Deck.drop(mut d: vial.deck.Deck, t: u64) {
 
 /// Where on the desktop a window of ours heard the pointer.
 priv fn Deck.heard(d: vial.deck.Deck, win: vial.deck.Win, at: vial.deck.Spot) -> vial.deck.Spot {
-    let w = if win == .Bar { d.laid_bar } else { bubble_window(d.laid_bubble) }
+    let w = if win == .Bubble { bubble_window(d.laid_bubble) } else { d.laid(win) }
     vial.deck.Spot { x: w.x + at.x, y: w.y + at.y }
 }
 
@@ -468,6 +494,8 @@ pub fn Deck.panes(d: vial.deck.Deck) -> Vec<vial.kit.Pane<vial.deck.Win>> {
     if choosing { for i in 0..d.screens.len() { out.push(d.overlay(.Picker(i.to_u32()), bounds(d.screens[i]), .Status, false)) } }
     if d.stage is .Tape { shot, .. } && shot.source == .Area { out.push(d.overlay(.Edge, shot.at.inset(-3.0), .Status, true)) }
     if d.shows_bubble() { out.push(d.overlay(.Bubble, bubble_window(d.bubble.at(d.now)), .Status, false)) }
+    if d.writes() { out.push(d.glass(.Notes, d.notes.at(d.now), NOTES_ROUND, .NonActivating, true)) }
+    if d.reads() { out.push(d.glass(.Prompter, d.notes.at(d.now), NOTES_ROUND, .NoKey, true)) }
     let bar = d.bar.at(d.now)
     out.push(d.glass(.Bar, bar, bar.h / 2.0, .NonActivating, !(d.stage is .Hidden)))
     if d.stage is .Ready(.Menu { of, .. }) { out.push(d.glass(.Menu, d.menu_rect(of), 16.0, .NoKey, true)) }

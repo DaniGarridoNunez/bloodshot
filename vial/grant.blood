@@ -22,6 +22,14 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
             }
             .Browse => vial.browse(mut r, mut s)
             .Open(dir) => tell(mut r, mut s, .Open(dir))
+            .Copy(text) => { let _ = r.with_window(vial.Win.Deck(.Bar)) { mut w => let _ = w.clipboard_write(text) } }
+            .Paste => {
+                let had: Vec<str> = []
+                let _ = r.with_window(vial.Win.Deck(.Bar)) { mut w => if w.clipboard_read() is .Some(text) { had.push(text) } }
+                for text in had { tell(mut r, mut s, .Deck(.Write(text.clone()))) }
+            }
+            // A panel that is shown takes the keys.
+            .Keys => { let _ = r.with_window(vial.Win.Deck(.Bar)) { mut w => w.set_visible(true) } }
             .Quit => r.request_quit()
         }
     }

@@ -7,6 +7,8 @@ pub fn draw(w: vial.deck.Win, d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) 
         .Menu => menu(d, mut v)
         .Tip => tip(d, mut v)
         .Bubble => bubble(d, mut v)
+        .Notes => notes(d, false, mut v)
+        .Prompter => notes(d, true, mut v)
         .Picker(i) => picker(d, i, mut v)
         .Count => count(d, mut v)
         // Red alone is lost on red.
@@ -21,6 +23,7 @@ priv fn bar(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
     v.stack("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(vial.kit.shade(d.dark.at(d.now))) }) }) { mut v =>
         v.rect("grip", ui.Box { w: .Fill, h: .Fill })
         grip(d, .Bar, mut v)
+        wave(d, mut v)
         // Laid out for the size it is heading for, so the bar opens and closes over it from the middle.
         let (w, _) = d.bar_size()
         v.col("shape", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
@@ -47,13 +50,16 @@ priv fn keys(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         v.key(letter('c'), ui.Mods {}, .Open(.Camera))
         v.key(letter('m'), ui.Mods {}, .Open(.Mic))
         v.key(letter('s'), ui.Mods {}, .Sound)
+        v.key(letter('n'), ui.Mods {}, .Notes)
         if o is .Menu { .. } {
             v.key(.Down, ui.Mods {}, .Step(1))
             v.key(.Up, ui.Mods {}, .Step(-1))
         }
     }
     if d.stage is .Tape { ask: .None, .. } {
+        v.key(letter('z'), ui.Mods {}, .Mark(false))
         v.key(letter('p'), ui.Mods {}, .Pause)
+        v.key(letter('n'), ui.Mods {}, .Notes)
         v.key(letter('r'), ui.Mods {}, .Ask(.Restart))
         v.key(.Backspace, ui.Mods {}, .Ask(.Discard))
     }
@@ -117,6 +123,7 @@ priv fn reel_time(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
         }
         v.space()
         if live {
+            tool(d, mut v, .Mark, "mark", "Zoom here", "plus.magnifyingglass", d.waves(), .Mark(true))
             tool(d, mut v, .Pause, "pause", if paused { "Resume" } else { "Pause" }, if paused { "play.fill" } else { "pause.fill" }, paused, .Pause)
             tool(d, mut v, .Restart, "restart", "Start over", "arrow.counterclockwise", false, .Ask(.Restart))
             tool(d, mut v, .Discard, "discard", "Discard", "trash", false, .Ask(.Discard))
@@ -185,6 +192,7 @@ fn Deck.hint_text(d: vial.deck.Deck, part: vial.deck.Part) -> (str, str) {
         .Record => ("Start", "↩")
         .More => ("More", "")
         .Pause => (if d.rec.phase == lens.PAUSED { "Resume" } else { "Pause" }, "P")
+        .Mark => ("Zoom here", "⇧⌘1")
         .Restart => ("Start over", "R")
         .Discard => ("Discard", "⌫")
         .Stop => ("Stop", "⇧⌘2")
