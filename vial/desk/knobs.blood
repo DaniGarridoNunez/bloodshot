@@ -178,6 +178,9 @@ pub enum Choice {
     Cover(reel.CoverKind)
     /// The selected cover stays from the first second to the last, or only for a moment from the playhead on.
     Lasting(bool)
+    /// The colour of words or an arrow, and whether words stand on a plate of it.
+    Ink(u32)
+    Plate(bool)
     Speed(f64)
 }
 
@@ -226,6 +229,8 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
             if k is .Blur { let _ = d.last(i, 0.0, d.take.duration) } else if d.lasting(i) { let _ = d.last_here(i) }
         }
         .Lasting(on) => { let _ = if on { d.last(i, 0.0, d.take.duration) } else { d.last_here(i) } }
+        .Ink(rgb) => { d.edit.callouts[i].rgb = rgb; d.taste.ink = .Some(rgb) }
+        .Plate(on) => if d.edit.callouts[i].says is .Text(p) { d.edit.callouts[i].says = .Text(reel.Phrase { plate: on, ..p.clone() }); d.taste.plate = .Some(on) }
         .Speed(x) => d.edit.set_speed(i, x)
     }
 }

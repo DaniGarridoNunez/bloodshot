@@ -508,7 +508,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             if d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
         }
         .Typing(on) => { d.typing = on; d.sweeping = false; if on { d.touched = d.now; c.focus(notes_id()) } }
-        .Write(said) => { d.page.write(plain(said)); d.fresh = true; d.show_caret() }
+        .Write(said) => { d.page.write(vial.kit.plain(said)); d.fresh = true; d.show_caret() }
         .Compose(said) => { d.page.compose(said); d.show_caret() }
         .Stroke(s) => { d.page.stroke(s); d.fresh = true; d.show_caret() }
         .Copy(cut) => {

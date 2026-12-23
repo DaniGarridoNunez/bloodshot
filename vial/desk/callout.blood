@@ -1,0 +1,384 @@
+/// Words and arrows on the recorded picture, under a hand. They belong to the recording as covers do, so they stay
+/// on what they point at when the video zooms. Writing is in pen.blood.
+namespace vial.desk
+
+/// What the next press on the picture begins.
+@derive(Copy, Eq, Show)
+pub enum Mark { Blur, Light, Loupe, Text, Arrow }
+
+/// The kind of cover it begins, if it is one.
+fn Mark.cover(m: vial.desk.Mark) -> Option<reel.CoverKind> {
+    match m { .Blur => .Some(.Blur), .Light => .Some(.Light), .Loupe => .Some(.Loupe), .Text | .Arrow => .None }
+}
+
+/// What of a callout a hand has: all of it, a corner of words, which is -1 or 1 on each axis, or an end of an arrow.
+@derive(Copy, Eq, Show)
+pub enum Hook { Whole, Corner { x: f32, y: f32 }, Tail, Tip }
+
+/// Where a callout is, and how large its type.
+@derive(Copy, Eq, Show)
+struct Seat {
+    x: f32
+    y: f32
+    to_x: f32
+    to_y: f32
+    size: f32
+}
+
+fn seat(c: reel.Callout) -> vial.desk.Seat {
+    match c.says {
+        .Text(p) => vial.desk.Seat { x: p.x, y: p.y, to_x: p.x, to_y: p.y, size: p.size }
+        .Arrow(a) => vial.desk.Seat { x: a.x, y: a.y, to_x: a.to_x, to_y: a.to_y, size: 0.0 }
+    }
+}
+
+/// Words as the host has set them.
+@derive(Eq, Show)
+struct Set {
+    words: str
+    /// Ems that a line may be long.
+    wide: f32
+    block: lens.Block
+}
+
+/// What was chosen last, which the next one starts with.
+@derive(Copy, Eq, Show)
+struct Taste {
+    ink: Option<u32> = .None
+    plate: Option<bool> = .None
+    /// Size of the type as it was seen, in shares of the picture without its zoom.
+    size: Option<f32> = .None
+}
+
+/// The lines on which words in hand settle, 0..1 of the recorded picture.
+@derive(Copy, Eq, Show)
+struct Guides {
+    x: Option<f32> = .None
+    y: Option<f32> = .None
+}
+
+pub const INKS: [u32; 5] = [0xFFFFFF, 0x1D1D20, 0xFF453A, 0xFFD60A, 0x0A84FF]
+priv const INK_NAMES: [str; 5] = ["White", "Black", "Red", "Yellow", "Blue"]
+
+/// Ems between the words and the edges of their plate. `SIDE` and `ABOVE` of lens/mac/callout.m.
+const PLATE_X: f32 = 0.46
+const PLATE_Y: f32 = 0.2
+/// Points around a corner or an end that take hold of it.
+priv const NEAR: f32 = 11.0
+/// Points within which words settle in the middle of the picture, or in line with others.
+priv const MEET: f32 = 6.0
+
+/// How much wider than high the recorded picture is.
+priv fn Desk.screen(d: vial.desk.Desk) -> f32 {
+    let c = d.card()
+    c.w * d.aspect() / c.h
+}
+
+/// Ems that a line of type of this size may be long and still leave a little of the picture on both sides.
+fn Desk.wide(d: vial.desk.Desk, size: f32) -> f32 { std.num.max<f32>(d.screen() * 0.94 / size - PLATE_X * 2.0, 1.0) }
+
+/// Has the host set the words that have changed.
+fn Desk.set_words(mut d: vial.desk.Desk) needs { lens.Host } {
+    let was = std.mem.replace(mut d.set, [])
+    for c in d.edit.callouts {
+        let (words, wide): (str, f32) = match c.says { .Text(p) => (p.words.clone(), d.wide(p.size)), .Arrow(_) => ("", 1.0) }
+        let same = was.find_index({ s => s.wide == wide && s.words == words })
+        let block = if same is .Some(k) { was[k].block } else { let none: Vec<lens.Caret> = []; lens.Host.letters(words, wide, mut none) }
+        d.set.push(vial.desk.Set { words: move words, wide, block })
+    }
+}
+
+/// Hands the host all words and arrows of `e`.
+fn Desk.show_callouts(d: vial.desk.Desk, e: reel.Edit) needs { lens.Host } {
+    let bytes: Vec<u8> = []
+    let list: Vec<lens.Callout> = []
+    for c in e.callouts {
+        let from = bytes.len().to_u32()
+        let s = seat(c)
+        let (wide, kind): (f32, u32) = match c.says {
+            .Text(p) => { bytes.push_bytes(std.bytes.of_str(p.words)); (d.wide(p.size), if p.plate { lens.CALL_PLATE } else { lens.CALL_TEXT }) }
+            .Arrow(_) => (0.0, lens.CALL_ARROW)
+        }
+        list.push(lens.Callout { a: c.at.a, b: c.at.b, x: s.x, y: s.y, to_x: s.to_x, to_y: s.to_y, size: s.size, wide, from, len: bytes.len().to_u32() - from, rgb: c.rgb, kind })
+    }
+    lens.Host.callouts(list, bytes)
+}
+
+// Where they are
+
+/// Half the size of words with their plate, in shares of the picture.
+priv fn Desk.half(d: vial.desk.Desk, b: lens.Block, size: f32) -> (f32, f32) { (b.w * size / d.screen() / 2.0, b.h * size / 2.0) }
+
+/// All of a callout, 0..1 of the picture.
+fn Desk.extent(d: vial.desk.Desk, i: u64) -> ui.Rect {
+    let s = seat(d.edit.callouts[i])
+    let (w, h) = if s.size > 0.0 { d.half(d.set[i].block, s.size) } else { (0.0f32, 0.0f32) }
+    let (x, y) = (std.num.min<f32>(s.x, s.to_x) - w, std.num.min<f32>(s.y, s.to_y) - h)
+    ui.Rect.new(x, y, std.num.max<f32>(s.x, s.to_x) + w - x, std.num.max<f32>(s.y, s.to_y) + h - y)
+}
+
+/// The same in points of the stage.
+fn Desk.seen_at(d: vial.desk.Desk, i: u64) -> ui.Rect {
+    let (r, w, e) = (d.picture(), d.window(), d.extent(i))
+    ui.Rect.new((w.x + e.x * w.w) * r.w, (w.y + e.y * w.h) * r.h, e.w * w.w * r.w, e.h * w.h * r.h)
+}
+
+/// A place on the picture in points of the stage.
+priv fn Desk.stage_point(d: vial.desk.Desk, x: f32, y: f32) -> (f32, f32) {
+    let (r, w) = (d.picture(), d.window())
+    ((w.x + x * w.w) * r.w, (w.y + y * w.h) * r.h)
+}
+
+fn Desk.shows_callout(d: vial.desk.Desk, i: u64) -> bool {
+    let (now, at) = (d.edit.to_src(d.at), d.edit.callouts[i].at)
+    now >= at.a && now <= at.b && d.on_screen()
+}
+
+/// The end or corner of the selected callout, or the topmost one, under a point of the stage, while it shows.
+fn Desk.callout_at(d: vial.desk.Desk, x: f32, y: f32) -> Option<vial.desk.Held> {
+    if d.playing || d.edit.callouts.is_empty() { return .None }
+    let r = d.picture()
+    let (px, py) = (x * r.w, y * r.h)
+    if d.pick is .Some(p) && p.lane is .Callouts && d.shows_callout(p.i) { if d.hook(p.i, px, py) is .Some(by) { return .Some(.Callout { i: p.i, by }) } }
+    // Words lie over arrows.
+    for words in [true, false] {
+        for back in 0..d.edit.callouts.len() {
+            let i = d.edit.callouts.len() - 1 - back
+            if d.is_text(i) == words && d.shows_callout(i) && d.lies_under(i, px, py) { return .Some(.Callout { i, by: .Whole }) }
+        }
+    }
+    .None
+}
+fn Desk.is_text(d: vial.desk.Desk, i: u64) -> bool { d.edit.callouts[i].says is .Text(_) }
+
+priv fn Desk.hook(d: vial.desk.Desk, i: u64, px: f32, py: f32) -> Option<vial.desk.Hook> {
+    if d.is_text(i) {
+        let b = d.seen_at(i)
+        // The middle of small words stays free to be moved.
+        let reach = std.num.min<f32>(NEAR, b.h * 0.4)
+        for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let (x, y) = (b.x + if sx < 0.0 { 0.0 } else { b.w }, b.y + if sy < 0.0 { 0.0 } else { b.h })
+            if (px - x).abs() < reach && (py - y).abs() < reach { return .Some(.Corner { x: sx, y: sy }) }
+        }
+        return .None
+    }
+    let s = seat(d.edit.callouts[i])
+    let ((x0, y0), (x1, y1)) = (d.stage_point(s.x, s.y), d.stage_point(s.to_x, s.to_y))
+    // The ends of a short one lie close together, and the tip is what gets moved.
+    if far(px - x1, py - y1) < NEAR { return .Some(.Tip) }
+    if far(px - x0, py - y0) < NEAR { return .Some(.Tail) }
+    .None
+}
+priv fn far(x: f32, y: f32) -> f32 { std.f32.sqrt(x * x + y * y) }
+
+priv fn Desk.lies_under(d: vial.desk.Desk, i: u64, px: f32, py: f32) -> bool {
+    if d.is_text(i) {
+        let b = d.seen_at(i)
+        return px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h
+    }
+    let s = seat(d.edit.callouts[i])
+    let ((x0, y0), (x1, y1)) = (d.stage_point(s.x, s.y), d.stage_point(s.to_x, s.to_y))
+    // It bends as `lay_arrow` in lens/mac/callout.m has it.
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let bend = 0.17 * dx / std.num.max<f32>(far(dx, dy), 1.0)
+    let (bx, by) = ((x0 + x1) / 2.0 + dy * bend, (y0 + y1) / 2.0 - dx * bend)
+    let (was_x, was_y) = (x0, y0)
+    for k in 1..17 {
+        let t = k.to_f32() / 16.0
+        let (x, y) = (mix(mix(x0, bx, t), mix(bx, x1, t), t), mix(mix(y0, by, t), mix(by, y1, t), t))
+        if off_line(px, py, was_x, was_y, x, y) < NEAR { return true }
+        was_x = x
+        was_y = y
+    }
+    false
+}
+priv fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+priv fn off_line(px: f32, py: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let t = ui.clamp01(((px - x0) * dx + (py - y0) * dy) / std.num.max<f32>(dx * dx + dy * dy, 0.001))
+    far(px - x0 - dx * t, py - y0 - dy * t)
+}
+
+// Putting them there
+
+/// The colour the next one gets. Words stand on white and arrows are red until somebody chooses.
+priv fn Desk.next_ink(d: vial.desk.Desk, text: bool) -> u32 {
+    if d.taste.ink is .Some(rgb) { return rgb }
+    let rgb = if text { INKS[0] } else { INKS[2] }
+    for i in 0..d.edit.callouts.len() { if d.is_text(i) == text { rgb = d.edit.callouts[i].rgb } }
+    rgb
+}
+
+/// Puts empty words around a press on the stage. Returns which callout that is.
+fn Desk.put_words(mut d: vial.desk.Desk, x: f32, y: f32) -> u64 needs { lens.Host } {
+    let w = d.window()
+    // As large to the eye as ever, however close the video is.
+    let size = (d.taste.size ?? 0.046 * std.f32.sqrt(d.screen())) * d.card().h / w.h
+    let plate = true
+    for c in d.edit.callouts { if c.says is .Text(p) { plate = p.plate } }
+    let i = d.edit.add_callout(reel.Callout { at: d.moment(), rgb: d.next_ink(true), says: .Text(reel.Phrase {
+        x: ui.clamp01((x - w.x) / w.w), y: ui.clamp01((y - w.y) / w.h), size: std.num.clamp<f32>(size, reel.MIN_TYPE, reel.MAX_TYPE), words: "", plate: d.taste.plate ?? plate
+    }) })
+    d.set_words()
+    i
+}
+
+/// Puts an arrow that starts under a press on the stage, for the hand to point it. Returns which callout that is.
+fn Desk.put_arrow(mut d: vial.desk.Desk, x: f32, y: f32) -> u64 needs { lens.Host } {
+    let w = d.window()
+    let (x, y) = (ui.clamp01((x - w.x) / w.w), ui.clamp01((y - w.y) / w.h))
+    let i = d.edit.add_callout(reel.Callout { at: d.moment(), rgb: d.next_ink(false), says: .Arrow(reel.Arrow { x, y, to_x: x, to_y: y }) })
+    d.set_words()
+    i
+}
+
+/// After a press with hardly a pull: an arrow of a useful length that points there, from where there is more room.
+fn Desk.stretch(mut d: vial.desk.Desk, i: u64) {
+    let s = seat(d.edit.callouts[i])
+    let ((x0, y0), (x1, y1)) = (d.stage_point(s.x, s.y), d.stage_point(s.to_x, s.to_y))
+    if far(x1 - x0, y1 - y0) > NEAR * 2.0 { return }
+    let long = 0.2 * d.card().h / d.window().h
+    let (dx, dy) = (long / d.screen(), long * 0.7)
+    d.edit.callouts[i].says = .Arrow(reel.Arrow {
+        x: if s.x < 0.5 { s.x + dx } else { s.x - dx }, y: if s.y < 0.5 { s.y + dy } else { s.y - dy }, to_x: s.x, to_y: s.y
+    })
+}
+
+/// The hand has moved by `dx, dy` of the stage since it took callout `i`, which was at `s` then.
+fn Desk.pose(mut d: vial.desk.Desk, i: u64, s: vial.desk.Seat, by: vial.desk.Hook, dx: f32, dy: f32) needs { lens.Host } {
+    let w = d.window()
+    let (dx, dy) = (dx / w.w, dy / w.h)
+    d.guides = vial.desk.Guides {}
+    let .Text(p) = d.edit.callouts[i].says.clone() else {
+        let (x0, y0) = (ui.clamp01(s.x + dx), ui.clamp01(s.y + dy))
+        let (x1, y1) = (ui.clamp01(s.to_x + dx), ui.clamp01(s.to_y + dy))
+        d.edit.callouts[i].says = .Arrow(match by {
+            .Tail => reel.Arrow { x: x0, y: y0, to_x: s.to_x, to_y: s.to_y }
+            .Tip => reel.Arrow { x: s.x, y: s.y, to_x: x1, to_y: y1 }
+            // It keeps its shape at the edge of the picture.
+            _ => {
+                let mx = std.num.clamp<f32>(dx, -std.num.min<f32>(s.x, s.to_x), 1.0 - std.num.max<f32>(s.x, s.to_x))
+                let my = std.num.clamp<f32>(dy, -std.num.min<f32>(s.y, s.to_y), 1.0 - std.num.max<f32>(s.y, s.to_y))
+                reel.Arrow { x: s.x + mx, y: s.y + my, to_x: s.to_x + mx, to_y: s.to_y + my }
+            }
+        })
+        return
+    }
+    if by is .Corner { x: cx, y: cy } {
+        // The far corner stays. The hand's travel along the diagonal is the change in size.
+        let none: Vec<lens.Caret> = []
+        let was = lens.Host.letters(p.words, d.wide(s.size), mut none)
+        let (vx, vy) = (was.w * s.size * cx, was.h * s.size * cy)
+        let k = 1.0 + (dx * d.screen() * vx + dy * vy) / (vx * vx + vy * vy)
+        p.size = std.num.clamp<f32>(s.size * k, reel.MIN_TYPE, reel.MAX_TYPE)
+        let now = lens.Host.letters(p.words, d.wide(p.size), mut none)
+        let ((w0, h0), (w1, h1)) = (d.half(was, s.size), d.half(now, p.size))
+        p.x = s.x + cx * (w1 - w0)
+        p.y = s.y + cy * (h1 - h0)
+        d.edit.callouts[i].says = .Text(move p)
+        d.set_words()
+        d.seat_words(i)
+        return
+    }
+    let (half_w, half_h) = d.half(d.set[i].block, p.size)
+    let r = d.picture()
+    let others: Vec<ui.Rect> = [d.extent(k) for k in 0..d.edit.callouts.len() if k != i && d.is_text(k) && d.shows_callout(k)]
+    let (x, line_x) = meet(inside(s.x + dx, half_w), half_w, [(o.x, o.x + o.w) for o in others], MEET / (w.w * r.w))
+    let (y, line_y) = meet(inside(s.y + dy, half_h), half_h, [(o.y, o.y + o.h) for o in others], MEET / (w.h * r.h))
+    p.x = x
+    p.y = y
+    d.guides = vial.desk.Guides { x: line_x, y: line_y }
+    d.edit.callouts[i].says = .Text(move p)
+}
+
+/// The nearest middle that keeps something of half this size all on the picture.
+priv fn inside(at: f32, half: f32) -> f32 { if half >= 0.5 { 0.5 } else { std.num.clamp<f32>(at, half, 1.0 - half) } }
+
+/// Brings words back that reach beyond the picture.
+fn Desk.seat_words(mut d: vial.desk.Desk, i: u64) {
+    let .Text(p) = d.edit.callouts[i].says.clone() else { return }
+    let (w, h) = d.half(d.set[i].block, p.size)
+    p.x = inside(p.x, w)
+    p.y = inside(p.y, h)
+    d.edit.callouts[i].says = .Text(move p)
+}
+
+/// One axis: where something `half` as long around `at` settles, and the line on which it then lies.
+priv fn meet(at: f32, half: f32, others: Vec<(f32, f32)>, reach: f32) -> (f32, Option<f32>) {
+    let tries: Vec<(f32, f32)> = [(at, 0.5)]
+    for (a, b) in others { tries.push((at - half, a)); tries.push((at + half, b)); tries.push((at, (a + b) / 2.0)) }
+    let (best, to, line): (f32, f32, Option<f32>) = (reach, at, .None)
+    for (own, there) in tries { if (there - own).abs() < best { best = (there - own).abs(); to = at + there - own; line = .Some(there) } }
+    (to, line)
+}
+
+/// Remembers what was made of callout `i` for the next one.
+fn Desk.like(mut d: vial.desk.Desk, i: u64) {
+    if d.edit.callouts[i].says is .Text(p) { d.taste.size = .Some(p.size * d.window().h / d.card().h) }
+}
+
+// Drawing
+
+fn mark_look(m: vial.desk.Mark) -> (str, str) {
+    if m.cover() is .Some(kind) { cover_look(kind) } else if m is .Text { ("textformat", "Text") } else { ("arrow.up.right", "Arrow") }
+}
+
+/// What a callout is called where there is room for this many points of small type.
+fn Desk.callout_name(d: vial.desk.Desk, i: u64, room: f32) -> str {
+    let .Text(p) = d.edit.callouts[i].says else { return "Arrow" }
+    let words = std.text.replace(p.words, "\n", " ")
+    let most = std.num.max<f32>(room / 6.0, 3.0).to_u64()
+    let at: u64 = 0
+    for _ in 0..most { if at < words.len { at = std.text.next_grapheme(words, at) } }
+    if at < words.len { "${words[0..at]}…" } else { words }
+}
+
+/// The frame of the callout in hand, of the one under the pointer, and the lines on which words settle.
+fn draw_callouts(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    if d.playing || d.marking is .Some(_) && d.grip is .None { return }
+    let r = d.picture()
+    let picked: Option<u64> = if d.pick is .Some(p) && p.lane is .Callouts && d.shows_callout(p.i) { .Some(p.i) } else { .None }
+    if d.near is .Some(.Callout { i, .. }) && picked != .Some(i) && i < d.edit.callouts.len() {
+        if d.is_text(i) { frame(mut v, 10, d.seen_at(i), d.words_corner(i), 0.6) } else { ends(d, mut v, i, 7.0) }
+    }
+    if d.guides.x is .Some(x) { let (px, _) = d.stage_point(x, 0.0); vial.kit.mark(mut v, "guide", 0, ui.Rect.new(px - 0.5, 0.0, 1.0, r.h), ui.Color.srgb(255, 196, 64, 1.0), 0.0) }
+    if d.guides.y is .Some(y) { let (_, py) = d.stage_point(0.0, y); vial.kit.mark(mut v, "guide", 1, ui.Rect.new(0.0, py - 0.5, r.w, 1.0), ui.Color.srgb(255, 196, 64, 1.0), 0.0) }
+    let .Some(i) = picked else { return }
+    if !d.is_text(i) { ends(d, mut v, i, 11.0); return }
+    let b = d.seen_at(i)
+    frame(mut v, 11, b, d.words_corner(i), 0.95)
+    if d.pen is .Some(_) { return }
+    let big = std.num.clamp<f32>(b.h / 4.0, 5.0, 10.0)
+    dots(mut v, 10, b, big)
+}
+
+priv fn ends(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, big: f32) {
+    let s = seat(d.edit.callouts[i])
+    let ((x0, y0), (x1, y1)) = (d.stage_point(s.x, s.y), d.stage_point(s.to_x, s.to_y))
+    dot(mut v, 20, x0, y0, big)
+    dot(mut v, 21, x1, y1, big)
+}
+
+/// How round the host draws the plate of words, in points.
+priv fn Desk.words_corner(d: vial.desk.Desk, i: u64) -> f32 { 0.34 * d.em(i) }
+
+/// Points of one em of words on the stage.
+fn Desk.em(d: vial.desk.Desk, i: u64) -> f32 { seat(d.edit.callouts[i]).size * d.window().h * d.picture().h }
+
+/// The panel for words or an arrow.
+fn about_callout(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
+    let c = d.edit.callouts[i]
+    let gap: f32 = 8.0
+    let side = (FULL_W - gap * (INKS.len - 1).to_f32()) / INKS.len.to_f32()
+    v.row("inks", ui.Box { w: .Fill, h: .Hug, gap }) { mut v =>
+        for k in 0..INKS.len {
+            well(mut v, k, side, 34.0, c.rgb == INKS[k], INK_NAMES[k], .Choose(.Ink(INKS[k]))) { mut v =>
+                v.rect("c", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.rgb(INKS[k])) }) })
+            }
+        }
+    }
+    if c.says is .Text(p) { vial.kit.switch(mut v, "plate", "On a plate", FULL_W, p.plate, .Choose(.Plate(!p.plate))) }
+    hint(mut v, if d.is_text(i) { "Double-click the words to change them. Pull a corner to make them larger." } else { "Pull an end to start or point somewhere else." })
+    let p = vial.desk.Pick { lane: .Callouts, i }
+    steps(mut v, "At the same time", p, d.pile(p))
+}

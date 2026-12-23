@@ -99,11 +99,6 @@ fn stroke(key: ui.KeyIn, m: ui.Mods) -> Option<vial.deck.Msg> {
     }
 }
 
-/// Text from elsewhere, as a page can hold it.
-fn plain(text: str) -> str {
-    std.text.replace(std.text.replace(std.text.replace(text, "\r\n", "\n"), "\r", "\n"), "\t", " ")
-}
-
 /// The place in the text for a press at `at`, a spot in the window.
 fn Deck.place_at(d: vial.deck.Deck, at: vial.deck.Spot) -> u64 {
     let row = (at.y - TOP + d.scroll) / line_h(d.page.size)

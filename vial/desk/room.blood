@@ -41,7 +41,11 @@ pub fn fit(r: ui.Rect, aspect: f32) -> ui.Rect {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Lane { Clips, Zooms, Scenes, Covers }
+pub enum Lane {
+    Clips, Zooms, Scenes, Covers
+    /// Words and arrows. They lie in the lane of the covers.
+    Callouts
+}
 
 /// Top of the first lane below the zooms.
 priv const ROWS: f32 = TOOLS + RULER + CLIP_H + BLOCK_H + LANE_GAP * 2.0
@@ -52,15 +56,15 @@ fn Desk.lane_y(d: vial.desk.Desk, lane: vial.desk.Lane) -> f32 {
         .Clips => TOOLS + RULER
         .Zooms => TOOLS + RULER + CLIP_H + LANE_GAP
         .Scenes => ROWS
-        .Covers => ROWS + if d.take.cam_w > 0 { BLOCK_H + LANE_GAP } else { 0.0 }
+        .Covers | .Callouts => ROWS + if d.take.cam_w > 0 { BLOCK_H + LANE_GAP } else { 0.0 }
     }
 }
 
-/// The lanes there are, from the top. That for covers comes with the first one.
+/// The lanes there are, from the top. That for covers comes with the first one, or with the first word or arrow.
 fn Desk.lanes(d: vial.desk.Desk) -> Vec<vial.desk.Lane> {
     let out: Vec<vial.desk.Lane> = [.Clips, .Zooms]
     if d.take.cam_w > 0 { out.push(.Scenes) }
-    if d.edit.covers.len() > 0 { out.push(.Covers) }
+    if d.edit.covers.len() + d.edit.callouts.len() > 0 { out.push(.Covers) }
     out
 }
 

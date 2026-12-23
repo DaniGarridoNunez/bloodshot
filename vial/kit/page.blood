@@ -113,6 +113,11 @@ pub fn Page.words(p: vial.kit.Page) -> str { "${p.text[0..p.caret - p.raw]}${p.t
 /// The selected bytes, in order.
 pub fn Page.picked(p: vial.kit.Page) -> (u64, u64) { (std.num.min<u64>(p.anchor, p.caret), std.num.max<u64>(p.anchor, p.caret)) }
 
+/// Text from elsewhere, as a page can hold it.
+pub fn plain(text: str) -> str {
+    std.text.replace(std.text.replace(std.text.replace(text, "\r\n", "\n"), "\r", "\n"), "\t", " ")
+}
+
 // Changing
 
 /// Puts `said` in place of the selection.

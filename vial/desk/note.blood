@@ -27,11 +27,13 @@ fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
 
 /// What the picture waits for comes before what has happened, and that before what still goes on.
 priv fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
-    if d.marking is .Some(kind) && d.grip is .None {
-        let (text, offer): (str, vial.desk.Offer) = match kind {
+    if d.marking is .Some(mark) && d.grip is .None {
+        let (text, offer): (str, vial.desk.Offer) = match mark {
             .Blur => ("Drag over what nobody should see.", if d.finding is .None { .Find } else { .None })
             .Light => ("Drag over what to light up.", .None)
             .Loupe => ("Drag over what to magnify.", .None)
+            .Text => ("Click where the words should stand.", .None)
+            .Arrow => ("Drag to what it should point at.", .None)
         }
         return .Some(vial.desk.Note { text: text.clone(), offer, until: 0.0 })
     }
