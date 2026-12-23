@@ -221,6 +221,8 @@ should see: mail addresses, phone and card numbers, keys, tokens and passwords. 
   text was read, ends with the look that no longer finds it, and holds the whole way of text that moved.
 - Text goes where the lines around it go. That tells where a key was before it could be read, half
   behind the edge of a page.
+- Lines that are on the screen only once say how far the page went. Rows of a list look alike, and after
+  a flick each of them seems to have gone a few rows.
 - A key that is misread later keeps its cover, and one that was typed gets it from its first letter on.
 - What was found has `Cover.found`. In the timeline all of it is one bar, "16 secrets hidden", with dashes where
   something is hidden. A click takes the one at that moment, shows each in the lane, and the panel goes from one to
