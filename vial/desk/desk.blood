@@ -756,7 +756,8 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         }
         .Add(m) => d.extend(move m)
         .Target(path) => match std.mem.replace(mut d.asked, .None) {
-            .Some(.Video) => d.land(move path)
+            // Copy asks nobody.
+            .Some(.Video) => d.land(move path, !d.ship.copying)
             .Some(.Srt) => if path != "" { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) }
             .Some(.Picture) => if path != "" { d.snap(.File, path) }
             .None => {}

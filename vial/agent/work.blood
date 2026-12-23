@@ -588,7 +588,7 @@ priv fn Server.ship(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
         try { vial.place("${vial.stem(k.dir, k.take)}.$ending")? } catch { std.sys.IoError { .. } => fail Refused { why: "Nothing can be written to ${vial.movies()}/Exports. Say where with “to”." } }
     }
     s.desk[0].shipping(.Start)
-    s.desk[0].land(path.clone())
+    s.desk[0].land(move path, false)
     try {
         s.wait { mut d => if d.ship.phase is .Working { .Some(if d.waits() is .Some((what, _)) { (what, 0.0) } else { ("Exporting", d.ship.progress) }) } else { .None } }?
     } catch { Stopped {} => {
@@ -598,7 +598,7 @@ priv fn Server.ship(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
         fail Stopped {}
     } }
     match s.desk[0].ship.phase {
-        .Done { bytes, .. } => {
+        .Done { path, bytes, .. } => {
             let (w, h) = s.desk[0].pixels(s.desk[0].size())
             Answer { text: "Exported to $path: ${secs(s.desk[0].edit.duration())} s, $w × $h, ${s.desk[0].ship.fps} frames a second, ${vial.desk.weight(bytes.to_f64())}." }
         }

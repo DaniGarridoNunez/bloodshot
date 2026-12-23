@@ -535,6 +535,9 @@ bottom, and make way for a caption that is there too.
 - J, K and L play backwards, pause and play. J and L double the speed with each press, up to 8 times. Beyond the
   normal speed there is no sound, and any other key or a click stops. Scrolling the timeline does not.
 - The export begins when Export is pressed, behind the save panel, whose answer only says where the file goes.
+- Only what the person chose in the save panel replaces a file. "Copy video" and agents ask nobody, so `lens` takes a
+  name that no file has once the video is whole, with a number behind it when another export was quicker, and says
+  which one it is.
   Cancel leaves nothing. An older file of that name stays until the new one is whole.
 - Nothing behind an overlay hears a key. A panel or menu that wants the shortcuts declares them itself.
 - A click on a zoom or a camera scene goes to the pointer, but no earlier than its first second, in

@@ -538,10 +538,13 @@ pub service Host {
     /// made for this and gone afterwards. One that was cancelled and is still being taken apart is waited for.
     fn export(e: lens.Export, bench: str)
     /// Where the finished file goes, which nobody has to know before. The export is `FINISHING` until this is
-    /// said. A file that is there already is replaced once the new one is whole. On another disk than `bench` it
+    /// said. A file that is there already is replaced once the new one is whole, if `over`. Otherwise the new one
+    /// gets a number behind its name, also when the other file came only meanwhile. On another disk than `bench` it
     /// is copied, and `Job.progress` then starts again and says how far that is. A disk without room for `bench`
     /// makes it wait for this, and the video is made on the disk it goes to.
-    fn export_to(path: str)
+    fn export_to(path: str, over: bool)
+    /// Where the finished file is, once the export is `DONE`. Returns how many bytes that takes.
+    fn export_path(mut out: [u8]) -> u64
     fn export_cancel()
     fn job(mut out: lens.Job)
     /// Starts writing the composed picture at output second `at`, `w` by `h` pixels, to `path`: as a

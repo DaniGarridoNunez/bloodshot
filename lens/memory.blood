@@ -71,6 +71,8 @@ pub struct World {
     pub said: Vec<u8> = []
     /// What `words` was when the last export began.
     pub exported: Vec<u8> = []
+    /// Where the finished file is. `export_to` says so, unless the test then says that the name was taken.
+    pub landed: str = ""
     /// An export that is stopped keeps running until the test ends it, as a slow one does.
     pub clings: bool = false
     /// A picture is made until the test says in `stilled` that it is there.
@@ -310,8 +312,12 @@ pub layer Host.Memory: Host, Fake {
             w.job = lens.Job { bytes: 0, phase: WORKING, progress: 0.0 }
         })
     }
-    fn export_to(path: str) {
-        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_to $path") })
+    fn export_to(path: str, over: bool) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_to $path${if over { " over" } else { "" }}"); w.landed = path.clone() })
+    }
+    fn export_path(mut out: [u8]) -> u64 {
+        let path = std.sync.Shared.with_mutex<World, str>(mac, { mut w => w.landed.clone() })
+        fill(std.bytes.of_str(path), mut out)
     }
     fn export_cancel() {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("export_cancel"); if !w.clings { w.job.phase = IDLE } })

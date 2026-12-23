@@ -398,7 +398,7 @@ static bool on_bench(void) { return [NSFileManager.defaultManager fileExistsAtPa
 
 static void begin_export(const Export *e, NSString *path) {
     lens_export(e, bytes(bench_dir()), strlen(bench_dir().UTF8String));
-    if (path) lens_export_to(bytes(path), strlen(path.UTF8String));
+    if (path) lens_export_to(bytes(path), strlen(path.UTF8String), true);
 }
 
 static void export_to(NSString *path, Export e, Job *last) {

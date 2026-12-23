@@ -455,7 +455,7 @@ test "the export runs while the panel asks where it goes" {
         assert d.ship.phase is .Working && d.waits() is .None
         send(mut d, .Target("/out/Mine.mp4"))
         // Somebody chose another disk.
-        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "export_to /out/Mine.mp4"; w.job.progress = 0.4 } })
+        lens.Fake.world({ mut w => { assert w.calls[w.calls.len() - 1] == "export_to /out/Mine.mp4 over"; w.job.progress = 0.4 } })
         d.tick(2.1)
         assert d.waits() is .Some(w) && w.0 == "Copying it over" && w.1 == 0.4
         lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 7 } })
@@ -1685,11 +1685,12 @@ test "Copy makes the video without asking where, and says when it can be pasted"
         send(mut d, .Ship(.Copy))
         d.tick(2.0)
         assert d.wishes.is_empty() && d.ship.phase is .Working
-        lens.Fake.world({ mut w => { w.job.phase = lens.DONE; w.job.bytes = 1000 } })
+        // Nobody was asked about that name, and an agent took it meanwhile.
+        lens.Fake.world({ mut w => { assert w.calls.contains("export_to /out/Demo.mp4"); w.job.phase = lens.DONE; w.job.bytes = 1000; w.landed = "/out/Demo (2).mp4" } })
         d.tick(2.1)
-        assert d.wishes.len() == 1 && d.wishes[0] is .Copy(path) && path == "/out/Demo.mp4"
+        assert d.wishes.len() == 1 && d.wishes[0] is .Copy(path) && path == "/out/Demo (2).mp4"
         send(mut d, .Ship(.Copied(true)))
-        assert d.ship.open && d.ship.phase == .Done { path: "/out/Demo.mp4", bytes: 1000, copied: true }
+        assert d.ship.open && d.ship.phase == .Done { path: "/out/Demo (2).mp4", bytes: 1000, copied: true }
         // Another size is another file, and Export does not touch the clipboard.
         d.wishes.clear()
         send(mut d, .Ship(.Again))

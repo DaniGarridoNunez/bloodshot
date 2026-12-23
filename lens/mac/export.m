@@ -12,7 +12,8 @@
     NSString *bench;           // Where it is to be made.
     NSString *folder;          // Where it is made.
     NSString *file;
-    NSString *path;            // Where the finished file goes. Read only after `placed`.
+    NSString *path;            // Where the finished file goes, and once it is there, where it is. Read only after `placed`.
+    bool over;                 // It replaces what is there.
     dispatch_semaphore_t placed;
     NSString *refused;         // Why it cannot go there. Read only after `stop`.
     Plan *plan;
@@ -343,7 +344,19 @@ static int copying(int what, int stage, copyfile_state_t state, const char *from
     return j->stop ? COPYFILE_QUIT : COPYFILE_CONTINUE;
 }
 
-// Puts the finished video where it goes. What is there already is replaced in one step, by a whole video.
+// Takes the name at `path` with an empty file, or the next one with a number that nobody has. Works on every disk,
+// unlike a rename that refuses to replace. Nil when none can be made, and `errno` says why.
+static NSString *reserve(NSString *path) {
+    NSString *name = path;
+    for (int n = 2;; n++) {
+        int file = open(name.fileSystemRepresentation, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
+        if (file >= 0) return close(file), name;
+        if (errno != EEXIST) return nil;
+        name = [NSString stringWithFormat:@"%@ (%d).%@", path.stringByDeletingPathExtension, n, path.pathExtension];
+    }
+}
+
+// Puts the finished video where it goes, in one step and whole.
 static NSString *deliver(Work *j) {
     NSString *why = refusal(j, j->folder), *there = nil, *file = j->file;
     if (why) return why;
@@ -359,7 +372,13 @@ static NSString *deliver(Work *j) {
         if (copyfile(j->file.fileSystemRepresentation, file.fileSystemRepresentation, state, COPYFILE_DATA | COPYFILE_STAT) && !j->stop) why = trouble(errno);
         copyfile_state_free(state);
     }
-    if (!why && !j->stop && rename(file.fileSystemRepresentation, j->path.fileSystemRepresentation)) why = trouble(errno);
+    if (!why && !j->stop) {
+        NSString *place = j->over ? j->path : reserve(j->path);
+        if (!place || rename(file.fileSystemRepresentation, place.fileSystemRepresentation)) {
+            why = trouble(errno);
+            if (place && !j->over) unlink(place.fileSystemRepresentation);
+        } else j->path = place;
+    }
     if (there) [NSFileManager.defaultManager removeItemAtPath:there error:NULL];
     return why;
 }
@@ -411,16 +430,23 @@ void lens_export(const Export *e, Bytes bench, size_t n) {
     });
 }
 
-void lens_export_to(Bytes path, size_t n) {
+void lens_export_to(Bytes path, size_t n, bool over) {
     Work *j = job;
     if (!j) return;
     NSString *to = text(path, n);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        j->path = to;
+        j->path = to, j->over = over;
         // Better now than after all of the work.
         if ((j->refused = refusal(j, j->bench))) j->stop = true;
         dispatch_semaphore_signal(j->placed);
     });
+}
+
+size_t lens_export_path(uint8_t *out, size_t cap) {
+    NSData *path = job && job->phase == DONE ? [job->path dataUsingEncoding:NSUTF8StringEncoding] : nil;
+    if (path.length > cap) return 0;
+    memcpy(out, path.bytes, path.length);
+    return path.length;
 }
 
 void lens_export_cancel(void) {
