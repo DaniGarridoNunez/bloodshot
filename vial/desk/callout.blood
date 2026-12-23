@@ -250,9 +250,8 @@ fn Desk.stretch(mut d: vial.desk.Desk, i: u64) {
     let c = d.edit.crop
     let long = 0.2 * c.h / d.nearness()
     let (dx, dy) = (long / d.screen(), long * 0.7)
-    d.edit.callouts[i].says = .Arrow(reel.Arrow {
-        x: if s.x < c.x + c.w / 2.0 { s.x + dx } else { s.x - dx }, y: if s.y < c.y + c.h / 2.0 { s.y + dy } else { s.y - dy }, to_x: s.x, to_y: s.y
-    })
+    let (x, y) = c.nearest(if s.x < c.x + c.w / 2.0 { s.x + dx } else { s.x - dx }, if s.y < c.y + c.h / 2.0 { s.y + dy } else { s.y - dy })
+    d.edit.callouts[i].says = .Arrow(reel.Arrow { x, y, to_x: s.x, to_y: s.y })
 }
 
 /// The hand has moved by `dx, dy` of the stage since it took callout `i`, which was at `s` then.

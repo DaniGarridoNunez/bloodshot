@@ -23,13 +23,14 @@ pub fn Edit.decode(text: str) -> reel.Edit fails { Unreadable } {
         && starts_in_order([c.at for c in e.covers]) && starts_in_order([c.at for c in e.callouts])
     // Nothing can be shown of no clips.
     if !ordered || e.clips.is_empty() || e.clips.any({ c => c.speed < 0.25 || c.speed > 16.0 }) || e.zooms.any({ z => z.level < reel.MIN_LEVEL || z.level > reel.MAX_LEVEL })
-        || e.covers.any({ c => c.w <= 0.0 || c.w > 1.0 || c.h <= 0.0 || c.h > 1.0 }) || e.callouts.any({ c => !c.sound() })
-        || e.overs.any({ o => !o.sound() })
+        || e.covers.any({ c => c.w <= 0.0 || c.w > 1.0 || c.h <= 0.0 || c.h > 1.0 }) || e.overs.any({ o => !o.sound() })
         || !(fits(e.crop.x, e.crop.w) && fits(e.crop.y, e.crop.h)) {
         fail reel.Unreadable {}
     }
     e.fixes.sort_by { p, q => p.at.cmp(q.at) }
     e.overs.sort_by { p, q => p.at.cmp(q.at) }
+    // An arrow beside the picture is no reason to lose what was cut and hidden.
+    e.callouts = [c.mended() for c in e.callouts]
     e
 }
 

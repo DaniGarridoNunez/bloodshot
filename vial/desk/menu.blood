@@ -1,5 +1,5 @@
 /// The menu of a right click on the timeline, and the one of the tool that marks a part of the picture. Each row is
-/// a shortcut, so the menus teach them. The song has one too.
+/// a shortcut, so the menus teach them. The song and the video at the playhead have one too.
 namespace vial.desk
 
 priv const ITEM_H: f32 = 26.0
@@ -20,7 +20,7 @@ fn Desk.offer(mut d: vial.desk.Desk, x: f32, y: f32) needs { lens.Host } {
 
 fn draw_menu(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let .Some((x, y)) = d.menu else { return }
-    let rows: f32 = match d.pick { .Some(p) => match p.lane { .Clips => 4.0, .Overs => 2.0, _ => 1.0 }, .None => 2.0 }
+    let rows: f32 = if d.on_picture { 2.0 } else { match d.pick { .Some(p) => match p.lane { .Clips => 4.0, .Overs => 2.0, _ => 1.0 }, .None => 2.0 } }
     v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
         keys(d, mut v)
         // A press anywhere else closes it, and does nothing more.
@@ -29,6 +29,11 @@ fn draw_menu(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         let h = ITEM_H * rows + MENU_PAD * 2.0
         vial.kit.at(mut v, "box", 0, ui.Rect.new(std.num.min<f32>(x, d.w - MENU_W - EDGE), if y + h > d.h - EDGE { y - h } else { y }, MENU_W, h)) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Fill, style: v.style(sheet()) }) { mut v =>
+                if d.on_picture {
+                    item(mut v, "copy", "doc.on.doc", "Copy picture", "⌘C", false, .CopyPicture)
+                    item(mut v, "save", "square.and.arrow.down", "Save picture", "⇧⌘S", false, .SavePicture)
+                    return
+                }
                 let .Some(p) = d.pick else {
                     item(mut v, "other", "music.note", "Choose another song", "", false, .PickMusic)
                     item(mut v, "hush", "trash", "Remove the music", "", false, .Choose(.Silence))
@@ -59,7 +64,7 @@ fn draw_marks(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         let (r, h) = (d.room().line, ITEM_H * 8.0 + MENU_PAD * 2.0)
         vial.kit.at(mut v, "box", 0, ui.Rect.new(r.x + mark_x(d), r.y - h + 2.0, MENU_W, h)) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Fill, style: v.style(sheet()) }) { mut v =>
-                let keys = ["W", "P", "H", "L", "M"]
+                let keys = ["W", "P", "H", "U", "M"]
                 for (i, mark) in [(0u64, vial.desk.Mark.Text), (1, .Arrow), (2, .Blur), (3, .Light), (4, .Loupe)] {
                     let (symbol, name) = mark_look(mark)
                     item(mut v, name, symbol, name, keys[i], false, .Mark(mark))

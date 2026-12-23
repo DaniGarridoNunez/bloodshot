@@ -69,6 +69,15 @@ pub fn place(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys
     unused("$folder/${std.text.replace(name, ".$ending", "")}", ending)?
 }
 
+/// The hidden folder in which `lens` makes an export. It is there only while one is made.
+pub fn bench() -> str needs { std.sys.Env } { "${vial.movies()}/.export" }
+
+/// Drops the export and the picture that Vial did not get to finish.
+pub fn clear_bench() needs { std.sys.Fs, std.sys.Env } {
+    try { std.sys.Fs.remove_tree(vial.bench())? } catch { std.sys.IoError { .. } => {} }
+    try { std.sys.Fs.remove("${vial.bench()}.png")? } catch { std.sys.IoError { .. } => {} }
+}
+
 /// What a recording is called in words. A folder that got another name in the Finder counts as named.
 pub fn called(dir: str, take: reel.Take) -> str needs { std.sys.Clock } {
     let (own, named) = (vial.deck.title(dir), take.clone())

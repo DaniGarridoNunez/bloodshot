@@ -121,7 +121,7 @@ void lens_speak(uint32_t n, double at, double end) {
 
 void lens_hush(void) {
     if (!speech || speech->phase != ROLLING) return;
-    lens_play(false);
+    lens_play(0);
     Play p;
     lens_player(&p);
     [speech stopAt:p.at];

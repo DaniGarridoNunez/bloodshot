@@ -103,5 +103,7 @@ test "captions keep the rules whatever is said and cut" (seed: u64) {
     }
     assert end <= take.duration
     assert shown == left.count({ ok => ok })
-    assert reel.srt(e, words).split(" --> ").len() == list.len() + 1
+    // The file has the breaks of a video that is not cropped.
+    e.crop = reel.Crop {}
+    assert reel.srt(e, words).split(" --> ").len() == reel.captions(take, e, words).len() + 1
 }

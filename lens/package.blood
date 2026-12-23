@@ -36,6 +36,7 @@ Package {
                 "mac/callout.m"
                 "mac/player.m"
                 "mac/strip.m"
+                "mac/still.m"
                 "mac/edges.m"
                 "mac/encode.m"
                 "mac/export.m"

@@ -336,7 +336,7 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
             d.keep()
             d.say("Took out ${if n == 1 { "1 “um”" } else { "$n “ums”" }}. ${shorter(before - d.edit.duration())}", .Undo)
         }
-        .Srt => { d.asked = .Srt; d.wishes.push(.SaveAs("${d.file}.srt")) }
+        .Srt => { d.asked = .Some(.Srt); d.wishes.push(.SaveAs("${d.file}.srt")) }
         .Wrote(ok) => if std.mem.replace(mut d.subtitling, false) { d.say(if ok { "The captions are saved." } else { "The captions can't be saved there." }, .None) }
             else if !ok { d.say("The words can't be saved. The disk may be full.", .None) }
     }

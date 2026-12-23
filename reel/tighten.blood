@@ -5,7 +5,8 @@
 /// to be worth the jump. What it does depends on the take alone, so doing it twice is doing it once.
 ///
 /// `loud` is the microphone's loudness as `lens.Host.wave` tells it, `rate` numbers a second, at best
-/// 50 or more. It is empty when there is no microphone.
+/// 50 or more. It is empty when there is no microphone. Where a voice is heard that was spoken over the video,
+/// somebody speaks too.
 namespace reel
 
 /// Air around speech, in source seconds. A voice starts more sharply than it dies away.
@@ -45,7 +46,7 @@ priv const PATIENCE: f64 = 6.0
 
 /// Cuts the pauses out of the clips. Returns how many. An edit that shows nothing but a pause stays.
 pub fn tighten(mut e: reel.Edit, take: reel.Take, events: [reel.Event], loud: [f32], rate: f64) -> u32 {
-    let list = pauses(take, events, loud, rate)
+    let list = pauses(take, events, speech(loud, rate), e.spoken_over())
     let kept: Vec<reel.Clip> = []
     let cuts: u32 = 0
     let last: Option<u64> = .None
@@ -67,7 +68,7 @@ pub fn tighten(mut e: reel.Edit, take: reel.Take, events: [reel.Event], loud: [f
 
 /// Speeds up long typing in clips that play at normal speed. Returns how many stretches.
 pub fn hurry(mut e: reel.Edit, events: [reel.Event], loud: [f32], rate: f64) -> u32 {
-    let list = typing(events, speech(loud, rate))
+    let list = typing(events, voices(e, loud, rate))
     let clips: Vec<reel.Clip> = []
     let count: u32 = 0
     for c in e.clips {
@@ -87,6 +88,20 @@ pub fn hurry(mut e: reel.Edit, events: [reel.Event], loud: [f32], rate: f64) -> 
     }
     e.clips = clips
     count
+}
+
+/// Where nobody speaks for as long as a pause has to be, the longest first. The hands may be at work there.
+pub fn silences(e: reel.Edit, take: reel.Take, loud: [f32], rate: f64) -> Vec<reel.Span> {
+    let out: Vec<reel.Span> = []
+    if loud.len == 0 { return out }
+    let end: f64 = 0.0
+    for p in voices(e, loud, rate) {
+        if p.a - end >= WORTH { out.push(reel.Span { a: end, b: p.a }) }
+        end = std.f64.max(end, p.b)
+    }
+    if take.duration - end >= WORTH { out.push(reel.Span { a: end, b: take.duration }) }
+    out.sort_by { p, q => (q.b - q.a).cmp(p.b - p.a) }
+    out
 }
 
 /// Splits `at` along the spans it shares at least `least` seconds with. Each piece comes with the span
@@ -110,12 +125,13 @@ priv fn carve(at: reel.Span, spans: Vec<reel.Span>, least: f64) -> Vec<(reel.Spa
 /// The spans worth cutting: sorted, apart. None when nothing ever happens, because then the picture
 /// itself must be what matters. None on a phone either: a finger on it is not in the events, so a
 /// silence there may be the very thing to see.
-priv fn pauses(take: reel.Take, events: [reel.Event], loud: [f32], rate: f64) -> Vec<reel.Span> {
+priv fn pauses(take: reel.Take, events: [reel.Event], said: Vec<reel.Span>, over: Vec<reel.Span>) -> Vec<reel.Span> {
     let busy = handled(take, events)
     // The viewer looks at the whole picture first.
     if busy.len() > 0 { busy[0].a -= INTRO }
-    for v in speech(loud, rate) { busy.push(reel.Span { a: v.a - BEFORE_VOICE, b: v.b + AFTER_VOICE }) }
-    if busy.is_empty() { return [] }
+    if busy.is_empty() && said.is_empty() { return [] }
+    for v in said { busy.push(aired(v)) }
+    for v in over { busy.push(aired(v)) }
     for p in made_of(take) { if p.source == .Phone { busy.push(p.at) } }
     busy.sort_by { p, q => p.a.cmp(q.a) }
     let out: Vec<reel.Span> = []
@@ -127,6 +143,8 @@ priv fn pauses(take: reel.Take, events: [reel.Event], loud: [f32], rate: f64) ->
     if take.duration - end >= WORTH_AT_EDGE { out.push(reel.Span { a: end, b: take.duration }) }
     out
 }
+
+priv fn aired(v: reel.Span) -> reel.Span { reel.Span { a: v.a - BEFORE_VOICE, b: v.b + AFTER_VOICE } }
 
 /// When the hands did something, with air around it.
 priv fn handled(take: reel.Take, events: [reel.Event]) -> Vec<reel.Span> {
@@ -168,7 +186,15 @@ priv fn leaving(take: reel.Take, events: [reel.Event]) -> f64 {
     from
 }
 
-/// When somebody speaks. The room and the voice are both told from the take itself, because
+/// When somebody speaks, in the take or over it.
+priv fn voices(e: reel.Edit, loud: [f32], rate: f64) -> Vec<reel.Span> {
+    let out = speech(loud, rate)
+    for p in e.spoken_over() { out.push(p) }
+    out.sort_by { p, q => p.a.cmp(q.a) }
+    out
+}
+
+/// When somebody speaks in the take. The room and the voice are both told from the take itself, because
 /// microphones differ by more than a whisper and a shout. Speech gets half the way from one to the
 /// other in decibels, which a breath seldom does, and lasts until it is back near the room, so the
 /// soft end of a word is kept.
