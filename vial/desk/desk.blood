@@ -673,6 +673,9 @@ priv const SWATCH: u32 = 1000u32
 /// `Upload.index` of the first of `pictures`.
 priv const PICTURE: u32 = 2000u32
 
+/// Whether this one can stand for the whole recording: it is from its middle.
+pub fn Desk.is_face(d: vial.desk.Desk, up: vial.desk.Upload) -> bool { up.index.to_u64() == d.strip.images.len() / 2 }
+
 pub struct Upload {
     pub index: u32
     pub rgba: Vec<u8>

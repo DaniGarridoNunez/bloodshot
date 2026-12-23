@@ -33,6 +33,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `cursor-<n>.png`, `cursors.txt` | `lens` | Each pointer picture seen. A line `<n> <hot x> <hot y> <w> <h>` in points for each |
 | `events.bin` | Vial | Packed `reel.Event` |
 | `take.json` | Vial | `reel.Take` |
+| `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
 | `edit.json` | Vial | `reel.Edit` |
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
@@ -149,6 +150,32 @@ that looks 5 ms ahead keeps the peaks under -1 dB. The gain listens to the speec
 seconds, so it does not pump, and a pause keeps the gain of the words around it, so silence stays silent.
 An export of the microphone alone comes out at -16 LUFS.
 
+## Devices that fail
+
+`lens.Host.state` says whether the open camera or microphone gives anything. What somebody picked and does
+not work is told when it happens, never only at the end:
+
+- The idle bar marks the control and says in one sentence what is wrong and what to do.
+- A recording that would lack a picked device asks first, also when it is lost during the countdown.
+- While recording the capsule says so until the device is back. Vial opens it again every two seconds, and
+  it goes on in the same recording. One the recording started without is not said again.
+- A microphone that has given perfect silence since it was opened is probably muted by its own switch. That
+  is said and keeps nobody from recording.
+
+## Speaker notes
+
+A glass panel under the camera holds the words somebody wants to say. It is out while the bar is
+idle, for writing. While recording it is a teleprompter that cannot take the keys. Neither is in the
+video, like every window of Vial.
+
+- With a microphone the words move while somebody speaks and wait while they are silent. A voice is
+  7 dB louder than the quietest moments of the last seconds, and a gap of 0.6 s is a breath. Without
+  a microphone they go by at a steady pace.
+- A line takes as long as its letters need. An empty line is a breath.
+- Scrolling always wins. A small correction also teaches the pace: half of the way to how fast the
+  words were really said since the last one. Four lines and more only look for another place.
+- A click stops the words and another lets them go on.
+
 ## Words
 
 `lens.Host.hear` writes down what was said. Apple's speech engine does it on the Mac itself, and no sound
@@ -168,20 +195,6 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   and in Portuguese. "like", "pues" or "alors" are often meant, so they stay.
 - `reel.captions` is in source seconds for the host, `reel.srt` in output seconds for the file.
 
-## Speaker notes
-
-A glass panel under the camera holds the words somebody wants to say. It is out while the bar is
-idle, for writing. While recording it is a teleprompter that cannot take the keys. Neither is in the
-video, like every window of Vial.
-
-- With a microphone the words move while somebody speaks and wait while they are silent. A voice is
-  7 dB louder than the quietest moments of the last seconds, and a gap of 0.6 s is a breath. Without
-  a microphone they go by at a steady pace.
-- A line takes as long as its letters need. An empty line is a breath.
-- Scrolling always wins. A small correction also teaches the pace: half of the way to how fast the
-  words were really said since the last one. Four lines and more only look for another place.
-- A click stops the words and another lets them go on.
-
 ## Presets
 
 A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
@@ -200,7 +213,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 
 | Variable | Effect |
 | --- | --- |
-| `VIAL_FAKE=1` | Adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. Vision sees nobody in a drawing, so the background work takes the outline from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone |
+| `VIAL_FAKE=<words>` | `1` adds a camera `fake:camera` (a drawn person in a room, 1920x1080 at 30 a second; sixteen lights on the clock at the left count the pictures in binary, thirty to a second of the host clock, and a square crop leaves them out. Vision sees nobody in a drawing, so the background work takes the outline from the drawing itself) and a microphone `fake:mic` (a 440 Hz beep for 100 ms at each whole second). Both keep to whole seconds of the host clock, come first in the lists, and need no permission: `allowed` answers granted for camera and microphone. More words, with spaces between them: `fail` cannot open them, `mute` gives perfect silence, `unplug=3-6` takes them away from second 3 to second 6, `alone` leaves the real devices out of the lists, `ask` wants every permission asked for first and grants it a second later, `refuse` refuses it |
 | `VIAL_POINTER=<file>` | Reads the pointer from a script in place of the real one. Lines `<seconds> <x> <y> <what>` with global points and `move`, `down`, `up`, `scroll`, `mark` or `key`. After `key` may come what is kept of it, such as `⇧⌘P` or `⏎`. Without that it is a letter. Seconds count from the first recorded frame and run on during a pause. Straight lines between points |
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |

@@ -2,7 +2,7 @@
 namespace vial.desk
 
 /// Pixel height of one picture: twice the clip lane.
-const TALL: u32 = 108u32
+pub const TALL: u32 = 108u32
 /// Loudness heard for each second of the take.
 const RATE: f64 = 50.0
 /// So many of them make one of `Loud.rough`.

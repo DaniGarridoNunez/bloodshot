@@ -240,7 +240,7 @@ fn notes(d: vial.deck.Deck, reading: bool, mut v: ui.View<vial.deck.Msg>) {
     v.key(ui.KeyIn.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
     let win: vial.deck.Win = if reading { .Prompter } else { .Notes }
     let at = d.notes.at(d.now)
-    let dark = v.spring("dark", if reading { READ_DARK } else if d.typing { 0.0 } else { DARK }, ui.motion.SWIFT)
+    let dark = v.spring("dark", if d.typing { 0.0 } else { DARK }, ui.motion.SWIFT)
     v.stack("notes", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: NOTES_ROUND, squircle: true, clip_children: true, bg: .Some(vial.kit.shade(dark)) }) }) { mut v =>
         let over = v.hover_within(v.scope_id()) || d.held is .Some(_)
         if d.page.text == "" { empty(d, mut v) }
@@ -302,10 +302,10 @@ priv fn foot(d: vial.deck.Deck, over: bool, reading: bool, mut v: ui.View<vial.d
     let told = v.spring("told", if say != "" && !over { 1.0 } else { 0.0 }, ui.motion.SWIFT)
     if seen > 0.01 {
         low(mut v, "tools", seen) { mut v =>
-            vial.kit.icon_sized(mut v, "smaller", "Smaller", "textformat.size.smaller", 28.0, 13.0, false, .Bigger(-1))
-            vial.kit.icon_sized(mut v, "larger", "Larger", "textformat.size.larger", 28.0, 13.0, false, .Bigger(1))
-            if reading && d.stage is .Tape { .. } { vial.kit.icon_sized(mut v, "hold", if d.read.held { "Go on" } else { "Pause" }, if d.read.held { "play.fill" } else { "pause.fill" }, 28.0, 12.0, d.read.held, .Hold) }
-            vial.kit.icon_sized(mut v, "close", "Close", "xmark", 28.0, 12.0, false, .Notes)
+            small(mut v, "smaller", "Smaller", "textformat.size.smaller", 13.0, false, .Bigger(-1))
+            small(mut v, "larger", "Larger", "textformat.size.larger", 13.0, false, .Bigger(1))
+            if reading && d.stage is .Tape { .. } { small(mut v, "hold", if d.read.held { "Go on" } else { "Pause" }, if d.read.held { "play.fill" } else { "pause.fill" }, 12.0, d.read.held, .Hold) }
+            small(mut v, "close", "Close", "xmark", 12.0, false, .Notes)
         }
     }
     if told > 0.01 && say != "" {

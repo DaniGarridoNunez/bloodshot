@@ -10,13 +10,17 @@
 
 enum { SCREEN, CAMERA, MIC };
 enum { UNKNOWN, DENIED, GRANTED };
+enum { CLOSED, OPENING, LIVE, MUTE, DEAD };
 enum { DISPLAY, WINDOW, AREA };
 enum { IDLE, STARTING, ROLLING, PAUSED, FINISHING, DONE, FAILED };
 enum { MOVE, DOWN, UP, SCROLL, KEY, MARK };
 
 #define RATE 48000
 
-// VIAL_POINTER and VIAL_SCREEN.
+// VIAL_FAKE, VIAL_POINTER and VIAL_SCREEN.
+void set_fakes(NSString *words);
+bool fake(NSString *word);
+bool fake_unplugged(void);
 extern NSString *pointer_script, *screen_movie;
 
 double host_now(void);
@@ -29,7 +33,12 @@ void put_text(uint8_t *out, size_t cap, NSString *s);
 // Any queue. The recording takes what it can use.
 void rec_camera(CVPixelBufferRef picture, double at);
 void rec_mic(const float *samples, size_t n, double at);
-bool mic_is_open(void);
+uint32_t camera_state(void);
+uint32_t mic_state(void);
+// A device that has been open for so long without a sign of life has failed. An iPhone takes seconds.
+#define PATIENCE 8.0
+// And so has one that went quiet for so long after it worked.
+#define STALLED 2.0
 
 // The movie `screen_movie`, playing in place of the main display. `show` gets each picture and its host time.
 @interface StandIn : NSObject

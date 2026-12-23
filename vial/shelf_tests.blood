@@ -54,18 +54,34 @@ test "settings start as defaults and survive a launch" {
     }
 }
 
-test "the latest three recordings come newest first, without unfinished ones" {
+test "the latest four recordings come newest first with their pictures, without unfinished ones" {
     let home = std.sys.EnvMap.from_in(.Exact, [("HOME", "/h")])?
-    provide { std.sys.Env.Fixed(move home), std.sys.MemFs() } {
-        for name in ["B", "C", "A", "D"] {
+    provide { std.sys.Env.Fixed(move home), std.sys.Clock.Fixed, std.sys.MemFs() } {
+        let made: u64 = 1000
+        for name in ["E", "B", "C", "A", "D"] {
             let p = sample()
             p.dir = "/h/Movies/Vial/$name.vial"
+            p.take.created_ms = made
+            made += 1000
             std.sys.Fs.make_dir_all(p.dir)?
             vial.save(p)?
-            std.sys.Fs.set_times("${p.dir}/take.json", .Omit, .Now)?
         }
         std.sys.Fs.make_dir_all("/h/Movies/Vial/Never.vial")?
-        assert vial.recent() == ["/h/Movies/Vial/D.vial", "/h/Movies/Vial/A.vial", "/h/Movies/Vial/C.vial"]
+        vial.keep_face("/h/Movies/Vial/A.vial", [7u8 for _ in 0..192u64 * 108 * 4])
+        let past = vial.recent()
+        assert [vial.deck.title(p.dir) for p in past] == ["D", "A", "C", "B"]
+        assert past[1].w == 192 && past[1].h == 108 && past[0].face.is_empty()
+    }
+}
+
+test "a recording is called by what a person named it, in Vial or in the Finder, or by when it was made" {
+    provide { std.sys.Clock.Fixed } {
+        let ours = "Recording 2026-12-23 at 00.18.04"
+        let take = reel.Take { name: ours.clone(), ..sample().take }
+        assert vial.called("/r/$ours.vial", take).starts_with("Today at ")
+        assert vial.called("/r/Launch.vial", take) == "Launch"
+        take.name = "Demo"
+        assert vial.called("/r/$ours.vial", take) == "Demo"
     }
 }
 
@@ -85,7 +101,7 @@ priv fn cut_short(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError
 }
 
 test "a recording that was cut short is made whole at the next launch" {
-    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), lens.Host.Memory } {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory } {
         let _ = cut_short("A")?
         let dir = cut_short("B")?
         let s = vial.Settings {}
@@ -122,12 +138,11 @@ test "a new name reads the same in Vial and in the Finder, and without one it is
     }
 }
 
-test "a recording that Vial named is called by its day, and by its folder once the Finder renamed it" {
+test "the files of a recording that Vial named are called like its folder" {
     provide { std.sys.Clock.Fixed } {
         let take = reel.Take { name: "Recording 2026-01-02 at 10.00.00", ..sample().take }
-        assert vial.called("/r/Recording 2026-01-02 at 10.00.00.vial", take).starts_with("Today at")
         assert vial.stem("/r/Recording 2026-01-02 at 10.00.00.vial", take) == "Recording 2026-01-02 at 10.00.00"
-        assert vial.called("/r/Launch.vial", take) == "Launch" && vial.stem("/r/Launch.vial", take) == "Launch"
+        assert vial.stem("/r/Launch.vial", take) == "Launch"
     }
 }
 

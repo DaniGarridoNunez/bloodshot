@@ -30,10 +30,11 @@ Package {
                 "mac/strip.m"
                 "mac/export.m"
                 "mac/gif.m"
+                "mac/share.m"
             ]
             include_dirs: ["mac"]
             c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
-            frameworks: ["Accelerate", "AppKit", "AudioToolbox", "AVFoundation", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreML", "CoreText", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox", "Vision"]
+            frameworks: ["AppKit", "AVFoundation", "Accelerate", "AudioToolbox", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreML", "CoreText", "CoreVideo", "ImageIO", "IOSurface", "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "VideoToolbox", "Vision"]
         }
     }
 }

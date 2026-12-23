@@ -144,18 +144,33 @@ pub fn load(dir: str) -> vial.Project needs { std.sys.Fs } fails { NotARecording
     } catch { _ => fail vial.NotARecording {} }
 }
 
-/// The folders of the latest three recordings, newest first.
-pub fn recent() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
-    let all: Vec<(i64, str)> = []
+/// How many recordings the recorder's menu shows.
+priv const SHOWN: u64 = 4
+
+/// The latest recordings, newest first.
+pub fn recent() -> Vec<vial.deck.Past> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let all: Vec<(u64, str, reel.Take)> = []
     for e in try { std.sys.Fs.list(vial.movies())? } catch { _ => [] } {
         let dir = "${vial.movies()}/${e.name}"
         // A folder without a take was never finished.
-        try { all.push((std.sys.Fs.stat("$dir/take.json")?.modified.ns, dir)) } catch { _ => {} }
+        try { let t = reel.Take.decode(std.sys.Fs.read_text("$dir/take.json")?)?; all.push((t.created_ms, dir, t)) } catch { _ => {} }
     }
-    all.sort_by_key({ r => -r.0 })
-    let out: Vec<str> = []
-    for r in all { if out.len() < 3 { out.push(r.1.clone()) } }
+    all.sort_by_key({ r => -r.0.to_i64() })
+    let out: Vec<vial.deck.Past> = []
+    for r in all { if out.len() < SHOWN {
+        let face = try { std.sys.Fs.read("${r.1}/$FACE")? } catch { _ => [] }
+        let w = (face.len() / 4).to_u32() / vial.desk.TALL
+        out.push(vial.deck.Past { dir: r.1.clone(), name: vial.called(r.1, r.2), length: r.2.duration, face: move face, w, h: vial.desk.TALL })
+    } }
     out
+}
+
+/// A small picture of a recording: rows of RGBA8, `vial.desk.TALL` of them.
+priv const FACE: str = "face.rgba"
+
+/// A list can do without it, so a disk that refuses it is not worth a word.
+pub fn keep_face(dir: str, rgba: Vec<u8>) needs { std.sys.Fs } {
+    try { if !std.sys.Fs.exists("$dir/$FACE")? { std.sys.Fs.write_atomic("$dir/$FACE", rgba)? } } catch { std.sys.IoError { .. } => {} }
 }
 
 pub fn load_settings() -> vial.Settings needs { std.sys.Fs, std.sys.Env } {

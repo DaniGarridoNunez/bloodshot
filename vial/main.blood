@@ -110,7 +110,6 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std
         let kept = vial.load_settings()
         let s = vial.App { deck: vial.deck.Deck.new(kept.deck) }
         let found = vial.rescue(kept)
-        s.deck.recent = vial.recent()
         if found is .Some(dir) { s.deck.offer(dir) }
         let r = ui.app.Runner.open<vial.Win, vial.Msg>()
         defer r.close()

@@ -53,6 +53,8 @@ pub enum Over {
     Menu { of: vial.deck.Menu, row: Option<u64> }
     /// `lens.SCREEN`, `lens.CAMERA` or `lens.MIC` may not be used yet.
     Need(u32)
+    /// A recording would start without a device that was picked. Is that meant?
+    Lacks
     /// `Deck.found` is a recording that Vial did not get to finish the last time it ran.
     Found
 }
@@ -111,6 +113,8 @@ pub enum Msg {
     /// The bar became the window that keys go to, or stopped being it.
     Focus(bool)
 
+    /// A letter that stands for this. Blood would then show the keyboard ring on what was clicked last.
+    Key(std.Box<vial.deck.Msg>)
     /// Return, or the button it stands for.
     Go
     /// Escape, or the button it stands for.
@@ -122,6 +126,10 @@ pub enum Msg {
     Row(Option<u64>)
     Step(i32)
     Choose(u64)
+    /// The pointer is on this button of a recording's line.
+    Reach(u64, vial.deck.Tool)
+    /// That button, for this one of `Deck.recent`.
+    Handle(vial.deck.Tool, u64)
 
     /// Choosing what to record. Spots are points of the whole desktop.
     Light(Option<u64>)
@@ -184,6 +192,9 @@ pub struct Prefs {
     /// Device ids. Empty for none.
     pub camera: str = ""
     pub mic: str = ""
+    /// What they were called when they were last seen.
+    pub camera_name: str = ""
+    pub mic_name: str = ""
     pub system: bool = true
     /// Leave notifications and the widgets on the desktop out of the picture.
     pub quiet: bool = true
@@ -222,8 +233,13 @@ pub enum Wish {
     Edit(vial.deck.Done)
     /// Let the person choose an earlier recording.
     Browse
-    /// Open this one of `Deck.recent`.
     Open(str)
+    /// The more menu opens: bring `Deck.recent` up to date with `Deck.shelve`.
+    Recent
+    /// Show this in the Finder.
+    Reveal(str)
+    /// Move this to the Trash.
+    Trash(str)
     /// Put this on the clipboard.
     Copy(str)
     /// Answered with `Msg.Write`.
@@ -264,8 +280,9 @@ pub struct Hint {
 pub struct Deck {
     pub prefs: vial.deck.Prefs
     pub wishes: Vec<vial.deck.Wish> = []
-    /// The folders of the latest recordings, newest first. The app keeps it.
-    pub recent: Vec<str> = []
+    /// The latest recordings, newest first.
+    recent: Vec<vial.deck.Past> = []
+    reach: Option<vial.deck.Tool> = .None
     pub found: str = ""
     pub stage: vial.deck.Stage = .Ready(.Bare)
     /// Why it went wrong, in one sentence.
@@ -286,6 +303,13 @@ pub struct Deck {
     camera: str = ""
     mic: str = ""
     level: f32 = 0.0
+    /// By `lens.CAMERA` and `lens.MIC`: `lens.state`, since when a picked one gives nothing, and when
+    /// to open it again.
+    health: [u32; 3] = [lens.CLOSED, lens.CLOSED, lens.CLOSED]
+    ill: [Option<f64>; 3] = [.None, .None, .None]
+    retry: [f64; 3] = [0.0, 0.0, 0.0]
+    /// This recording goes without what is lost, as the person said.
+    waived: bool = false
 
     bar: vial.deck.Slab
     bubble: vial.deck.Slab
@@ -394,12 +418,12 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
             _ => d.wishes.push(.Quit)
         }
-        .Show => if d.stage is .Away || d.stage is .Hidden { d.stage = .Ready(.Bare) }
+        .Show => if d.stage is .Away || d.stage is .Hidden { d.stage = .Ready(.Bare); d.ill = [.None, .None, .None] }
         .Toggle => match d.stage {
             .Hidden => { d.stage = .Ready(.Bare); go(mut d) }
             .Tape { .. } => stop(mut d)
             .Count { .. } => back(mut d)
-            .Ready(.Menu { .. }) => record(mut d)
+            .Ready(.Menu { .. }) => record(mut d, false)
             _ => go(mut d)
         }
         .Folder(dir) => if d.stage is .Folder(shot) { roll(mut d, shot, move dir) }
@@ -408,6 +432,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             // The person went to do something else.
             if !on && d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
         }
+        .Key(letter) => { c.focus(ui.Id.none()); d.update(letter.get(), mut c); return }
         .Go => go(mut d)
         .Back => back(mut d)
         .Source(s) => if d.stage is .Ready(_) { d.prefs.source = s; d.stage = .Ready(.Bare) }
@@ -416,8 +441,16 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
         .Open(of) => if d.stage is .Ready(o) {
             let shut = o is .Menu { of: was, .. } && was == of
             d.stage = .Ready(if shut { .Bare } else { .Menu { of, row: d.chosen(of) } })
+            d.reach = .None
+            if of == .More && !shut {
+                // The window that had them is gone.
+                for p in mut d.recent { p.image = ui.ImageId.none() }
+                d.wishes.push(.Recent)
+            }
         }
-        .Row(row) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row }) }
+        .Row(row) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row }); d.reach = .None }
+        .Reach(i, tool) => if d.stage is .Ready(.Menu { of, .. }) { d.stage = .Ready(.Menu { of, row: .Some(i) }); d.reach = .Some(tool) }
+        .Handle(tool, i) => if d.stage is .Ready(.Menu { .. }) { d.handle(tool, i) }
         .Step(by) => if d.stage is .Ready(.Menu { of, row }) {
             let n = d.rows(of).len().to_i64()
             let at = match row { .Some(i) => i.to_i64() + by.to_i64(), .None => if by > 0 { 0i64 } else { n - 1 } }
@@ -491,7 +524,8 @@ priv fn keep_words(mut d: vial.deck.Deck) {
 /// What Return means here.
 priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
     match d.stage {
-        .Ready(.Bare) => record(mut d)
+        .Ready(.Bare) => record(mut d, false)
+        .Ready(.Lacks) => record(mut d, true)
         .Ready(.Menu { of, row: .Some(i) }) => choose(mut d, of, i)
         .Ready(.Need(what)) => lens.Host.ask(what)
         .Ready(.Found) => { d.stage = .Ready(.Bare); d.wishes.push(.Open(d.found.clone())) }
@@ -522,7 +556,7 @@ priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
 priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
     match d.stage {
         .Ready(.Bare) | .Ready(.Need(lens.SCREEN)) => d.stage = .Hidden
-        .Ready(.Menu { .. }) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
+        .Ready(.Menu { .. }) | .Ready(.Lacks) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
         .Ready(.Need(what)) => {
             if what == lens.CAMERA { d.prefs.camera = "" } else { d.prefs.mic = "" }
             d.stage = .Ready(.Bare)
@@ -533,8 +567,12 @@ priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
     }
 }
 
-/// Starts choosing what to record, or counts down at once when there is nothing to choose.
-priv fn record(mut d: vial.deck.Deck) needs { lens.Host } {
+/// Starts choosing what to record, or counts down at once when there is nothing to choose. `waived`
+/// when it may lack a device that was picked for it.
+priv fn record(mut d: vial.deck.Deck, waived: bool) needs { lens.Host } {
+    for what in [lens.MIC, lens.CAMERA] { if d.plight(what) == .Some(.Barred) { need(mut d, what); return } }
+    d.waived = waived
+    if d.lacks() && !waived { d.stage = .Ready(.Lacks); return }
     let p = pointer()
     d.stage = match d.prefs.source {
         .Display => if d.screens.len() == 1 { .Count { shot: d.whole(0), since: .None } } else { .Screens(d.screen_under(p)) }
@@ -545,14 +583,22 @@ priv fn record(mut d: vial.deck.Deck) needs { lens.Host } {
 }
 
 priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.Host } {
+    let was = d.stage
     d.stage = .Ready(.Bare)
     match d.rows(of)[i].does {
         .Without => if of == .Camera { d.prefs.camera = "" } else { d.prefs.mic = "" }
-        .Use(n) => if of == .Camera { d.prefs.camera = lens.text(d.cameras[n].id); need(mut d, lens.CAMERA) }
-            else { d.prefs.mic = lens.text(d.mics[n].id); need(mut d, lens.MIC) }
+        .Use(n) => {
+            let (what, one) = if of == .Camera { (lens.CAMERA, d.cameras[n]) } else { (lens.MIC, d.mics[n]) }
+            let (id, name) = (lens.text(one.id), lens.text(one.name))
+            if what == lens.CAMERA { d.prefs.camera = id; d.prefs.camera_name = name } else { d.prefs.mic = id; d.prefs.mic_name = name }
+            d.health[what.to_u64()] = lens.CLOSED
+            d.retry[what.to_u64()] = 0.0
+            need(mut d, what)
+        }
+        .Wait => {}
         .Notes => d.prefs.notes.open = !d.prefs.notes.open
         .Browse => d.wishes.push(.Browse)
-        .Recent(n) => d.wishes.push(.Open(d.recent[n].clone()))
+        .Recent(n) => if d.recent[n].gone { d.stage = was } else { d.wishes.push(.Open(d.recent[n].dir.clone())) }
         .Quiet => d.prefs.quiet = !d.prefs.quiet
         .Hide => d.stage = .Hidden
         .Quit => d.wishes.push(.Quit)
@@ -569,6 +615,7 @@ priv fn need(mut d: vial.deck.Deck, what: u32) needs { lens.Host } {
 
 /// The countdown is over.
 priv fn fetch(mut d: vial.deck.Deck, shot: vial.deck.Shot) {
+    if d.lacks() && !d.waived { d.stage = .Ready(.Lacks); return }
     d.stage = .Folder(shot)
     d.wishes.push(.Folder)
 }
@@ -660,7 +707,10 @@ pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
         if h.due is .None { d.hint = .Some(vial.deck.Hint { due: .Some(if now < d.warm { now } else { now + 0.5 }), ..h }) }
         if d.hinted() { d.warm = now + 0.3 }
     }
-    let heard: Option<f32> = if d.mic == "" { .None } else { .Some(lens.Host.mic_level()) }
+    d.feel()
+    if d.stage is .Ready(.Lacks) && !d.lacks() { d.stage = .Ready(.Bare) }
+    // Words that wait for a voice nobody can hear would wait for ever.
+    let heard: Option<f32> = if d.mic == "" || d.plight(lens.MIC) is .Some(_) { .None } else { .Some(lens.Host.mic_level()) }
     // Up at once, down slowly: a voice reads as one swell and not as a flicker.
     if heard is .Some(l) { d.level = if l > d.level { l } else { d.level + (l - d.level) * 0.18 } }
     d.turn(heard, dt)
@@ -719,6 +769,8 @@ priv fn look(mut d: vial.deck.Deck) needs { lens.Host } {
     let devices: [lens.Device; 32] = [lens.Device { id: [0u8; 128], name: [0u8; 96] }; 32]
     d.cameras = std.slice.to_vec(devices[0..lens.Host.devices(lens.CAMERA, mut devices)])
     d.mics = std.slice.to_vec(devices[0..lens.Host.devices(lens.MIC, mut devices)])
+    if d.device(lens.CAMERA) is .Some(i) { d.prefs.camera_name = lens.text(d.cameras[i].name) }
+    if d.device(lens.MIC) is .Some(i) { d.prefs.mic_name = lens.text(d.mics[i].name) }
 }
 
 /// Runs exactly the devices that should run.
@@ -728,11 +780,13 @@ priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
     if camera != d.camera {
         if camera == "" { lens.Host.cam_close() } else { lens.Host.cam_open(camera) }
         d.camera = move camera
+        d.health[1] = lens.CLOSED
     }
     let mic = if !idle && d.on(lens.MIC) { d.prefs.mic.clone() } else { "" }
     if mic != d.mic {
         if mic == "" { lens.Host.mic_close() } else { lens.Host.mic_open(mic) }
         d.mic = move mic
+        d.health[2] = lens.CLOSED
         d.level = 0.0
     }
 }

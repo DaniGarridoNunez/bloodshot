@@ -64,13 +64,19 @@ pub fn assist(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs {
 }
 
 /// Hands the host's newest pictures to the windows that show them.
-pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host } {
+pub fn bind(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App) needs { ui.WindowHost, ui.MacUnsafeHost, lens.Host, std.sys.Fs } {
     for t in s.deck.textures() { show(mut r, vial.Win.Deck(t.win), t.slot, t.buffer) }
+    let menu = vial.Win.Deck(.Menu)
+    if r.is_open(menu) { for up in s.deck.uploads() {
+        let _ = r.with_window(menu) { mut w => s.deck.uploaded(up.index, w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
+        r.invalidate(menu)
+    } }
     // The desk hands each picture over once, so not before there is a window to take it.
     if !r.is_open(vial.Win.Desk) { return }
     for i in 0..s.desk.len() {
         for t in s.desk[i].textures() { show(mut r, vial.Win.Desk, t.slot, t.buffer) }
         for up in s.desk[i].uploads() {
+            if s.desk[i].is_face(up) { vial.keep_face(s.desk[i].dir, up.rgba) }
             let image: Vec<ui.ImageId> = []
             let _ = r.with_window(vial.Win.Desk) { mut w => image.push(w.upload_image(up.rgba, up.w.to_u64(), up.h.to_u64())) }
             for id in image { s.desk[i].uploaded(up.index, id) }

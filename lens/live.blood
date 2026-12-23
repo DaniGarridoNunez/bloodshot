@@ -10,6 +10,7 @@ pub extern service Mac {
     fn screens(mut out: [lens.Screen]) -> u64 = "lens_screens"
     fn pointer(mut out: [f32]) = "lens_pointer"
     fn space() -> u64 = "lens_space"
+    fn trash(path: [u8]) -> bool = "lens_trash"
     fn scan() = "lens_scan"
     fn scan_gen() -> u64 = "lens_scan_gen"
     fn targets(mut out: [lens.Target]) -> u64 = "lens_targets"
@@ -20,6 +21,7 @@ pub extern service Mac {
     fn mic_open(id: [u8]) = "lens_mic_open"
     fn mic_close() = "lens_mic_close"
     fn mic_level() -> f32 = "lens_mic_level"
+    fn state(what: u32) -> u32 = "lens_state"
     fn rec_start(c: lens.Capture, dir: [u8]) = "lens_rec_start"
     fn rec_pause(on: bool) = "lens_rec_pause"
     fn rec_stop() = "lens_rec_stop"
@@ -54,6 +56,7 @@ pub extern service Mac {
     fn hear(dir: [u8], language: [u8]) = "lens_hear"
     fn hear_stop() = "lens_hear_stop"
     fn heard(mut out: lens.Heard) = "lens_heard"
+    fn share(path: [u8]) = "lens_share"
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
     fn tray_file(mut out: [u8]) -> u64 = "lens_tray_file"
@@ -67,6 +70,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn screens(mut out: [lens.Screen]) -> u64 { Mac.screens(mut out) }
     fn pointer(mut out: [f32]) { Mac.pointer(mut out) }
     fn space() -> u64 { Mac.space() }
+    fn trash(path: str) -> bool { Mac.trash(path) }
     fn scan() { Mac.scan() }
     fn scan_gen() -> u64 { Mac.scan_gen() }
     fn targets(mut out: [lens.Target]) -> u64 { Mac.targets(mut out) }
@@ -77,6 +81,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn mic_open(id: str) { Mac.mic_open(id) }
     fn mic_close() { Mac.mic_close() }
     fn mic_level() -> f32 { Mac.mic_level() }
+    fn state(what: u32) -> u32 { Mac.state(what) }
     fn rec_start(c: lens.Capture, dir: str) { Mac.rec_start(c, dir) }
     fn rec_pause(on: bool) { Mac.rec_pause(on) }
     fn rec_stop() { Mac.rec_stop() }
@@ -111,6 +116,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn hear(dir: str, language: str) { Mac.hear(dir, language) }
     fn hear_stop() { Mac.hear_stop() }
     fn heard(mut out: lens.Heard) { Mac.heard(mut out) }
+    fn share(path: str) { Mac.share(path) }
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }
     fn tray_file(mut out: [u8]) -> u64 { Mac.tray_file(mut out) }
