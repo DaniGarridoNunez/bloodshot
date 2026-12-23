@@ -27,6 +27,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #undef Style
+#import "encode.h"
 #import "lens.h"
 
 enum { BG_COLOR, BG_MESH, BG_IMAGE };
@@ -1355,6 +1356,15 @@ static void trouble(void) {
     check(j.phase == FAILED && last_error().length > 0, @"an unwritable folder fails: %@", last_error());
     export_to(in_folder(@"nowhere/no.mp4"), (Export) { 640, 400, 60, HEVC, 0.5f }, &j);
     check(j.phase == FAILED, @"a missing folder fails: %@", last_error());
+    // As when the encoder in hardware is away. Speed is nothing that JPEG knows either.
+    NSDictionary *speed = @{ (id)kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: @YES };
+    NSMutableDictionary *film = [@{ AVVideoCodecKey: AVVideoCodecTypeJPEG, AVVideoWidthKey: @640, AVVideoHeightKey: @400, AVVideoCompressionPropertiesKey: speed } mutableCopy];
+    bool threw = false;
+    @try { (void)[AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:film]; } @catch (NSException *x) { threw = true; }
+    NSError *error = nil;
+    check(threw && picture_input(film, &error) && !error, @"an encoder that cannot hurry is used as it is");
+    film[AVVideoCompressionPropertiesKey] = @{ AVVideoProfileLevelKey: @"none" };
+    check(!picture_input(film, &error) && error.localizedDescription.length, @"no encoder at all fails: %@", error.localizedDescription);
 }
 
 static void strip_and_wave(void) {

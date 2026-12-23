@@ -36,6 +36,17 @@ priv fn news(a: [Shown], b: [Shown]) -> Vec<Shown> {
 priv fn is_face(s: Shown) -> bool { s.text.starts_with(FACE) }
 priv fn high(s: Shown) -> f32 { if is_face(s) { SKULL } else { HIGH } }
 
+/// Where a face was `before` and nothing is `now`.
+priv fn holes(before: [Shown], now: [Shown]) -> Vec<reel.Row> {
+    let out: Vec<reel.Row> = []
+    for s in before {
+        if is_face(s) && !now.any({ o => o.x < s.x + SKULL && s.x < o.x + SKULL && o.y < s.y + SKULL && s.y < o.y + SKULL }) {
+            out.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: reel.LEFT, len: 0 })
+        }
+    }
+    out
+}
+
 /// `misread` is what the reader makes of a line in the look with that number. It overlooks a face by reading nothing.
 priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading {
     let r = reel.Reading {}
@@ -77,6 +88,7 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
             }
             r.rows.push(reel.Row { x: s.x, y: s.y, w: WIDE * text.len.to_f32(), h: HIGH, from, len: text.len.to_u32() })
         }
+        for h in holes(known, film[f]) { r.rows.push(h) }
         r.glances.push(reel.Glance { a, t, top, bottom, first, n: r.rows.len().to_u32() - first })
         known = film[f].clone()
         since = .None
@@ -353,8 +365,9 @@ test "a face that is overlooked at the end stays hidden to the last picture" {
     assert seen(c, FACE, f) == -1.0 && !(c.any { c => c.face != 1 })
 }
 
-test "people whose page goes away at the end leave no cover on the next one" {
-    let f = film(6.0, { t => if t < 5.0 { [talking("ana", 0.5, 0.4, t), talking("ben", 0.2, 0.4, t), written("two people", 0.1, 0.5)] } else { [written("The end", 0.1, 0.4)] } })
+test "people whose photo goes away at the end leave no cover on what is there then" {
+    let page = written("nothing else changes", 0.1, 0.42)
+    let f = film(6.0, { t => if t < 5.0 { [talking("ana", 0.5, 0.4, t), talking("ben", 0.2, 0.4, t), page.clone()] } else { [page.clone()] } })
     let c = covers_for(f)
     assert seen(c, FACE, f) == -1.0 && c.len() == 2 && c.all({ c => c.at.b < 5.2 })
 }
