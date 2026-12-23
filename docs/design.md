@@ -572,7 +572,10 @@ icon, asks for no permission and ends when the agent's program does. Nothing of 
   because a model measures in the picture it sees. The server turns it into a share of the whole recorded picture,
   whatever zoom, crop and border lie between the two. What goes wrong is said so that the next call is right.
 - The list of recordings gives their names, dates and lengths, and nothing of what is in them. A covered
-  part is covered in every picture it gives, and `look` does not say where on the screen covers are. A recording
+  part is covered in every picture it gives, and `look` does not say where on the screen covers are. What the search
+  finds under a cover, beside the crop or in a part that is cut out counts as not found, in the same words, or an
+  agent could ask for one word after the other. Then nothing changes at all, so it has to search again once more of
+  the screen shows. When some of it can be seen, the rest beside the crop is hidden along with it. A recording
   whose edit cannot be read is refused altogether, because what was hidden in it would show, until the person has
   opened it in the app.
 - `server/discover` and the version from 2026-07-28 are answered as well as `initialize` and the four versions

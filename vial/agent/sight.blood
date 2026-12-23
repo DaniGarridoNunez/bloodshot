@@ -1,0 +1,42 @@
+/// What an agent may hear about what is hidden: only what it could see for itself. That there is something under a
+/// cover, beside the crop or in a part that is cut out would tell it what the person has hidden, one word at a time.
+namespace vial.agent
+
+/// Whether the video of `e` would show any of what `c` hides, if `c` were not there. `c` came from a search or a hand,
+/// and lies with some air around what it hides, which nobody needs to cover.
+fn in_sight(e: reel.Edit, c: reel.Cover) -> bool {
+    let over = [o for o in e.covers if o.kind is .Blur && o.at.a < c.at.b && o.at.b > c.at.a]
+    // What the search leaves beside a text or a face. See `patch` in reel/hide.blood.
+    let air = if c.face > 0 { c.w * 0.25 } else { std.num.min<f32>(c.h * 0.3, c.w * 0.25) }
+    for p in e.clips {
+        let (from, to) = (std.num.max<f64>(p.at.a, c.at.a), std.num.min<f64>(p.at.b, c.at.b))
+        if to <= from { continue }
+        // Between two of these the same covers are there all the time.
+        let times: Vec<f64> = [from, to]
+        for o in over { for t in [o.at.a, o.at.b] { if t > from && t < to { times.push(t) } } }
+        times.sort_by { s, t => s.cmp(t) }
+        for k in 1..times.len() {
+            // Less than a picture of the film.
+            if times[k] - times[k - 1] < 0.02 { continue }
+            let now = (times[k] + times[k - 1]) / 2.0
+            for i in 0..5u32 {
+                for j in 1..4u32 {
+                    let (x, y) = (c.x + air + (c.w - 2.0 * air) * i.to_f32() / 4.0, c.y + c.h * j.to_f32() / 4.0)
+                    if e.crop.has(x, y) && !over.any({ o => now >= o.at.a && now < o.at.b && x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h }) { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// When something is hidden, as far as the video shows that, in order.
+fn hidden_parts(e: reel.Edit) -> Vec<reel.Span> {
+    let all = [c for c in e.covers if c.kind is .Blur]
+    // One that lies under a larger one is not to be seen.
+    all.sort_by { p, q => (q.w * q.h).cmp(p.w * p.h) }
+    let out: Vec<reel.Span> = []
+    for i in 0..all.len() { if in_sight(reel.Edit { covers: [all[k] for k in 0..i], ..e.clone() }, all[i]) { out.push(all[i].at) } }
+    out.sort_by { p, q => p.a.cmp(q.a) }
+    out
+}

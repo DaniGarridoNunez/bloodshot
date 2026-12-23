@@ -1,0 +1,81 @@
+namespace vial.agent
+
+/// What the search has read: "Acme" at the top left for two seconds, and at the bottom right for the next two.
+priv fn acme_twice() needs { lens.Fake } {
+    lens.Fake.world({ mut w =>
+        w.reading = reel.Reading {
+            glances: [
+                reel.Glance { a: 2.0, t: 2.0, top: 0.0, bottom: 1.0, first: 0, n: 1 }
+                reel.Glance { a: 4.0, t: 4.0, top: 0.0, bottom: 1.0, first: 1, n: 1 }
+                reel.Glance { a: 6.0, t: 6.0, top: 0.0, bottom: 1.0, first: 2, n: 0 }
+            ]
+            rows: [reel.Row { x: 0.1, y: 0.1, w: 0.1, h: 0.02, from: 0, len: 4 }, reel.Row { x: 0.7, y: 0.8, w: 0.1, h: 0.02, from: 4, len: 9 }]
+            text: std.bytes.of_str("AcmeBill Acme")
+            ends: [if i < 4 { (i + 1).to_f32() / 4.0 } else { (i - 3).to_f32() / 9.0 } for i in 0..13u64]
+        }
+        w.search = lens.DONE
+    })
+}
+/// `hide`, once the search is over.
+priv fn hidden(given: str) -> str needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
+    let s = Server { who: "Claude", start: 0 }
+    s.open(find(.None)?)?
+    s.desk[0].searched = true
+    s.call("hide", std.json.Cursor.new(std.bytes.of_str(given)))?.text
+}
+
+test "an agent is not told what lies under a cover, outside of the crop or in a part that is cut" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        let dir = "/u/Movies/Vial/Demo.vial"
+        for how in 0..5u32 {
+            put("Demo", 1)?
+            acme_twice()
+            let e = edited()?
+            match how {
+                // Drawn close around both.
+                0 => { e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.1, 0.1, 0.1, 0.02); e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.755, 0.8, 0.046, 0.02) }
+                // Two that are there one after the other, each over both.
+                1 => { e.hide_over(reel.Span { a: 0.0, b: 3.0 }, 0.0, 0.0, 1.0, 1.0); e.hide_over(reel.Span { a: 3.0, b: 10.0 }, 0.0, 0.0, 1.0, 1.0) }
+                2 => e.crop = reel.Crop { x: 0.3, y: 0.3, w: 0.3, h: 0.3 }
+                3 => { let _ = e.cut(reel.Span { a: 1.0, b: 7.0 }) }
+                // A search of the person's found both.
+                _ => { let d = vial.desk.Desk.open(dir, vial.load(dir)?.take, [], e); d.searched = true; d.find(.Word("Acme")); d.found(); e = d.edit.clone(); assert e.covers.len() == 2 }
+            }
+            vial.keep(dir, e)?
+            let news = Trail.load(dir)
+            assert hidden("{\"word\":\"Acme\"}")? == std.text.replace(hidden("{\"word\":\"Globex\"}")?, "Globex", "Acme")
+            assert hidden("{\"word\":\"Acme\"}")? == "Nothing changed. “Acme” was not found. It can miss some, so watch it once."
+            // Nor does anything else give it away.
+            assert edited()? == e && Trail.load(dir) == news
+            std.sys.Fs.remove_tree(dir)?
+        }
+    }
+}
+
+test "of what is found an agent hears only what it can see, and all of it is hidden" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        acme_twice()
+        let e = edited()?
+        e.crop = reel.Crop { x: 0.0, y: 0.0, w: 0.5, h: 0.5 }
+        vial.keep("/u/Movies/Vial/Demo.vial", e)?
+        let said = hidden("{\"word\":\"Acme\"}")?
+        assert said.starts_with("Hid “Acme” in 1 place. It can miss some, so watch it once. That is at 1.99–4") && !std.text.contains(said, ", 3")
+        // The other one would show with a larger crop.
+        assert edited()?.covers.len() == 2
+        assert std.text.contains(asks("look", "{}"), "Hidden parts: 1.99–4.01.")
+        assert asks("undo", "{}").starts_with("Took back: hid “Acme” in 1 place.") && edited()? == e
+    }
+}
+
+test "an agent sees one cover where a smaller one lies under it" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, Line.Memory } {
+        put("Demo", 1)?
+        let e = edited()?
+        e.hide_over(reel.Span { a: 3.0, b: 4.0 }, 0.3, 0.3, 0.1, 0.1)
+        e.hide_over(reel.Span { a: 0.0, b: 10.0 }, 0.2, 0.2, 0.5, 0.5)
+        e.hide_over(reel.Span { a: 5.0, b: 6.0 }, 0.6, 0.6, 0.3, 0.3)
+        vial.keep("/u/Movies/Vial/Demo.vial", e)?
+        assert std.text.contains(asks("look", "{}"), "Hidden parts: 0–10, 5–6.")
+    }
+}

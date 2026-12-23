@@ -68,7 +68,7 @@ fn tools() -> Vec<Tool> {
             number("from", "Second of the recording from which it is hidden. From the beginning when left out.")
             number("to", "Second of the recording until which it is hidden. To the end when left out.")
             one_of("find", ["secrets", "faces"], "Searches the whole recording instead of a box: secrets are mail addresses, phones, cards, keys and passwords. It can miss some. Takes a while.")
-            text("word", "A name or a word that nobody should read, such as that of a client. Searches the whole recording for it, however it is written. It can miss some.")
+            text("word", "A name or a word that nobody should read, such as that of a client. Searches the whole recording for it, however it is written. It can miss some. After you show more of the screen or of the recording, call it again.")
         ] }
         Tool { name: "annotate", about: "Puts words or an arrow on the recorded screen for a while, or takes them away. They stand on the recording, not on the backdrop around it, so a zoom moves and enlarges them with it: the answer says when it cuts them off. For words give words, x and y. For an arrow give x and y, where it starts, and to_x and to_y, what it points at. To change one, take it away and put it there again.", params: [
             which.clone()

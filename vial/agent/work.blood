@@ -69,7 +69,7 @@ fn told(k: Kept, d: vial.desk.Desk) -> str needs { std.sys.Clock } {
     let scenes = ["  ${range(c.at)}, ${match c.shot { .Bubble => "camera in its place", .Full => "camera fills the picture", .Hidden => "no camera", .Side => "camera beside the screen" }}" for c in e.scenes if seen(e, c.at)]
     if !scenes.is_empty() { out.push("Camera scenes:\n${std.text.join(scenes, "\n")}") }
     // Not where they are, or an agent would look there.
-    let (hidden, marked) = ([range(c.at) for c in e.covers if c.kind is .Blur], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
+    let (hidden, marked) = ([range(at) for at in hidden_parts(e)], [range(c.at) for c in e.covers if !(c.kind is .Blur)])
     out.push(if hidden.is_empty() { "Nothing is hidden." } else { "Hidden parts: ${std.text.join(hidden, ", ")}." })
     if !marked.is_empty() { out.push("Lit up or enlarged: ${std.text.join(marked, ", ")}.") }
     let notes = ["  ${range(c.at)}, ${match c.says { .Text(p) => std.json.encode(p.words), .Arrow(_) => "an arrow" }}" for c in e.callouts if seen(e, c.at)]
@@ -377,11 +377,14 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
         // The host has read all of it, so this is over at once.
         let fresh: Vec<reel.Span> = []
         let text = s.change(k) { mut d =>
-            let was = d.edit.covers.clone()
+            let was = d.edit.clone()
             d.find(what.clone())
             d.found()
-            fresh = [c.at for c in d.edit.covers if !was.contains(c) && seen(d.edit, c.at)]
-            if fresh.is_empty() { noted(d) } else { "${noted(d)}. That is at ${ranges(fresh)} s" }
+            let open = [c for c in d.edit.covers if !was.covers.contains(c) && in_sight(was, c)]
+            fresh = [c.at for c in open]
+            // Whatever would change now, it could tell from.
+            if fresh.is_empty() { d.edit = move was; return "${vial.desk.none_found(what)}. $MISSES" }
+            "hid ${vial.desk.finds(what, open, open.len())}. $MISSES. That is at ${ranges(fresh)} s"
         }?
         return if fresh.is_empty() { Answer { text } } else { s.with_picture(text, middle(fresh[0]))? }
     }
@@ -394,6 +397,8 @@ priv fn Server.hide(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, le
     }?
     s.with_picture(text, g.number("seen_at") ?? a)?
 }
+
+priv const MISSES: str = "It can miss some, so watch it once"
 
 priv fn Server.annotate(mut s: Server, k: Kept, g: Given) -> Answer needs { Line, lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, Stopped } {
     let (a, b) = span(k, g)?

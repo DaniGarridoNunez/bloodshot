@@ -188,14 +188,25 @@ fn Desk.found(mut d: vial.desk.Desk) needs { lens.Host } {
     }
     d.keep()
     let n = d.edit.covers.len() - before
-    let last: u32 = 0
-    for c in all { last = std.num.max<u32>(last, c.face) }
-    let (none, more, hid): (str, str, str) = match d.seeks {
-        .Faces => ("No faces found", "No other faces found", "Hid ${counted(last, "face")}")
-        .Secrets => ("No $WANTED found", "No other secrets found", "Hid secrets in ${counted(n.to_u32(), "place")}")
-        .Word(w) => ("“$w” was not found", "“$w” was not found anywhere else", "Hid “$w” in ${counted(n.to_u32(), "place")}")
+    let more: str = match d.seeks {
+        .Faces => "No other faces found"
+        .Secrets => "No other secrets found"
+        .Word(w) => "“$w” was not found anywhere else"
     }
-    d.say("${if all.is_empty() { none } else if n == 0 { more } else { hid }}. It can miss some, so watch it once.", if n == 0 { .None } else { .Undo })
+    d.say("${if all.is_empty() { none_found(d.seeks) } else if n == 0 { more } else { "Hid ${finds(d.seeks, all, n)}" }}. It can miss some, so watch it once.", if n == 0 { .None } else { .Undo })
+}
+
+/// That a search found nothing, and what it did find: `n` covers, of `all` that hide the same.
+fn none_found(what: vial.desk.Sought) -> str {
+    match what { .Faces => "No faces found", .Secrets => "No $WANTED found", .Word(w) => "“$w” was not found" }
+}
+fn finds(what: vial.desk.Sought, all: [reel.Cover], n: u64) -> str {
+    match what {
+        // One that moves has a few.
+        .Faces => { let who: Vec<u32> = []; for c in all { if !who.contains(c.face) { who.push(c.face) } }; counted(who.len().to_u32(), "face") }
+        .Secrets => "secrets in ${counted(n.to_u32(), "place")}"
+        .Word(w) => "“$w” in ${counted(n.to_u32(), "place")}"
+    }
 }
 
 /// What the search for secrets knows. See reel/secrets.blood.
