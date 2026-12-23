@@ -295,6 +295,52 @@ test "a zoom that holds a point is aimed on the whole picture, and played with i
     }
 }
 
+/// A press on the picture at `from` that lets go at `to`.
+priv fn swipe(mut d: vial.desk.Desk, from: (f32, f32), to: (f32, f32)) needs { lens.Host } {
+    send(mut d, .Stage { touch: .Down, x: from.0, y: from.1 })
+    send(mut d, .Stage { touch: .Move, x: to.0, y: to.1 })
+    send(mut d, .Stage { touch: .Up, x: to.0, y: to.1 })
+}
+
+test "with a zoom selected a drag on the picture aims it there, in one step" {
+    provide { lens.Host.Memory } {
+        for playing in [false, true] {
+            let d = desk()
+            click(mut d, .Zooms, 12.0)
+            if playing { send(mut d, .Play) }
+            swipe(mut d, (0.3, 0.3), (0.7, 0.6))
+            assert d.aiming() && !d.playing && d.pick == .Some(Pick { lane: .Zooms, i: 0 })
+            let .At { x, y } = d.edit.zooms[0].focus else { assert false; return }
+            let (c, .Some(v)) = (d.card(), d.view()) else { assert false; return }
+            assert close((c.x + x * c.w).to_f64(), 0.7) && close((c.y + y * c.h).to_f64(), 0.6) && close(v.0.to_f64(), 0.7)
+            send(mut d, .Undo)
+            assert d.edit.zooms[0].focus is .Follow
+        }
+    }
+}
+
+test "a click on the picture plays, also with a zoom that holds a spot" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        swipe(mut d, (0.3, 0.3), (0.302, 0.302))
+        assert d.playing && d.edit.zooms[0].focus is .Follow
+        send(mut d, .Choose(.Follow(false)))
+        let was = d.edit.zooms[0].focus
+        swipe(mut d, (0.9, 0.8), (0.9, 0.8))
+        assert d.playing && d.edit.zooms[0].focus == was
+    }
+}
+
+test "without a zoom in hand a drag on the picture does nothing" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        let was = d.edit.clone()
+        swipe(mut d, (0.3, 0.3), (0.7, 0.6))
+        assert !d.playing && d.edit == was && !d.past.can_undo()
+    }
+}
+
 test "an aimed zoom is played on request, and is there to be aimed again after it" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -2018,5 +2064,19 @@ test "a picture of the strip that a sharper one replaces is kept while the windo
         assert d.strip.images[0] == exact && d.rubbish().is_empty()
         d.tick(d.now + 1.0)
         assert d.rubbish() == [rough] && d.rubbish().is_empty()
+    }
+}
+
+test "moving the camera, or pulling at its corner, opens its page as a click does" {
+    provide { lens.Host.Memory } {
+        for corner in [false, true] {
+            let d = desk()
+            d.tick(1.0)
+            let .Some(b) = d.bubble() else { assert false; return }
+            let (hx, hy) = b.handle()
+            let (x, y) = if corner { (hx / d.aspect(), hy) } else { (b.x / d.aspect(), b.y) }
+            swipe(mut d, (x, y), (x - 0.1, y - 0.1))
+            assert d.page is .Camera && d.pick is .None && d.edit.camera != d.old.camera
+        }
     }
 }

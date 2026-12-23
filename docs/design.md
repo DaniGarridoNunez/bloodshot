@@ -458,7 +458,11 @@ bottom, and make way for a caption that is there too.
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
 - A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The pencil
   opens a menu with Hide, Light up, Magnify, "Hide secrets", "Hide faces" and "Hide a word…". H, L, M and ⌘F do the
-  first four. Doing anything else ends the wait for the drag.
+  first four. Doing anything else ends the wait for the drag: one tool is in hand at a time, and a test takes up every
+  pair of them.
+- With a zoom selected a drag of more than 4 points on the picture aims it there, also one that followed the pointer.
+  Without that drag the press is a click, and plays. A camera or caption that was dragged has its page open after it,
+  as after a click.
 - "Hide secrets" and "Hide faces" also stand beside the hint that H shows, and in the inspector of a cover. They are
   two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
   are covers like any other, added in one step. The answer says what was looked for and that something can be missed,

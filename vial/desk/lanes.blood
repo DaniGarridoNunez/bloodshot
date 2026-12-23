@@ -393,12 +393,12 @@ fn Desk.release(mut d: vial.desk.Desk) needs { lens.Host } {
             if d.slide.held is .Some(_) { d.slide_from(d.edit.clone()) }
             if !g.moved { d.show(pick, d.axis.t(g.x)) }
         }
-        .Camera => if !g.moved { d.page = .Camera; d.pick = .None }
-        .Picture => if !g.moved { d.play(!g.resume) }
+        // What a hand has just moved is what it wants to go on with.
+        .Camera | .Corner { .. } => { d.page = .Camera; d.pick = .None }
+        .Caption | .CaptionCorner => { d.page = .Words; d.pick = .None }
+        .Picture | .Aim => if !g.moved { d.play(!g.resume) }
         .Box { i, .. } => if d.marking is .Some(_) && !g.moved { d.plump(i) }
-        .Caption => if !g.moved { d.page = .Words; d.pick = .None }
         .Callout { i, .. } => { d.guides = vial.desk.Guides {}; if d.marking is .Some(_) { d.stretch(i) }; d.like(i) }
-        .CaptionCorner | .Aim | .Corner { .. } => {}
     }
     d.marking = .None
     if d.changing { d.keep() }
