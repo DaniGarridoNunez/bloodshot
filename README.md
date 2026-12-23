@@ -20,18 +20,21 @@ sends nothing anywhere.
 
 ## Install it
 
-There is no ready made download yet. You need macOS 26 on Apple silicon and Xcode 26 or newer.
+**[Download Bloodshot](https://github.com/DaniGarridoNunez/bloodshot/releases/latest/download/Bloodshot.dmg)**, open it and
+drag Bloodshot into Applications. It needs macOS 26 on Apple silicon. Apple has checked it for malware, so it opens like
+any other app. It never looks for updates by itself. To update, download it again.
+
+macOS asks for screen recording once. It asks for the camera and the microphone when you turn them on.
+
+Or build it yourself, with Xcode 26 or newer.
 
     git clone https://github.com/DaniGarridoNunez/bloodshot.git && cd bloodshot
     scripts/blood.sh      # fetches the Blood compiler and its packages, 122 MB
     scripts/install.sh
 
-That builds Bloodshot and puts it into Applications. Press ⌘Space, type Bloodshot, press ⏎. To update, `git pull` and run
-`scripts/install.sh` again.
-
-macOS asks for screen recording once. It asks for the camera and the microphone when you turn them on. If your Mac
-has no developer certificate, it asks again after every update. Signing in to Xcode with an Apple Account and making one
-under Settings, Accounts is free.
+That builds Bloodshot and puts it into Applications. To update, `git pull` and run `scripts/install.sh` again. If your
+Mac has no developer certificate, macOS asks for screen recording again after every update. Signing in to Xcode with an
+Apple Account and making one under Settings, Accounts is free.
 
 ## Use it
 

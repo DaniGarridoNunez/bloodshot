@@ -22,4 +22,6 @@ Faults, ideas and changes are welcome. For anything large, open an issue first, 
   Apple's frameworks.
 - Use made up names, keys and faces in tests and pictures, never real ones.
 
+`scripts/release.sh` makes the download. It needs a paid Apple developer account, so you can leave it alone.
+
 What you send in is under the [MIT licence](LICENSE), like the rest.

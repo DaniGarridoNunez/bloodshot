@@ -6,7 +6,7 @@
 #
 # macOS remembers screen, camera and microphone permission by signature, so the app is signed with
 # the first development certificate on this Mac. Without one it is signed ad hoc and macOS asks
-# again after every build.
+# again after every build. SIGN=<name> takes another certificate, as scripts/release.sh does.
 set -eu
 cd "$(dirname "$0")/.."
 PATH="$PWD/.toolchain/blood:$PATH"
@@ -29,8 +29,18 @@ cp mac/Info.plist "$app/Contents/Info.plist"
 # Full paths, because actool leaves a helper running that takes others from the folder it was first started in.
 xcrun actool "$PWD/mac/Bloodshot.icon" --compile "$PWD/$app/Contents/Resources" --app-icon Bloodshot --platform macosx \
 	--minimum-deployment-target 26.0 --output-partial-info-plist "$PWD/build/icon.plist" >build/icon.log || { cat build/icon.log >&2; exit 1; }
-id=$(security find-identity -v -p codesigning | awk 'NR == 1 && $2 ~ /^[0-9A-F]+$/ { print $2 }')
+# What ends up inside the app wants its licences to go along.
+mkdir "$app/Contents/Resources/Licences"
+cp LICENSE "$app/Contents/Resources/Licences/Bloodshot.txt"
+cp .toolchain/blood/LICENSE "$app/Contents/Resources/Licences/Blood.txt"
+cp .toolchain/blood/THIRD-PARTY-NOTICES.md .toolchain/blood/UNICODE-LICENSE.txt "$app/Contents/Resources/Licences/"
+id=$(security find-identity -v -p codesigning | awk -v who="${SIGN:-Apple Development}" 'index($0, "\"" who) { print $2; exit }')
+stamp=--timestamp=none
+if [ -n "${SIGN:-}" ]; then
+	[ -n "$id" ] || { echo "There is no certificate \"$SIGN\" on this Mac." >&2; exit 1; }
+	stamp=--timestamp
+fi
 # The hardened runtime keeps other programs from putting their code into Bloodshot and using its permissions.
-codesign --force --options runtime --sign "${id:--}" --identifier app.bloodshot.words "$app/Contents/Helpers/bloodshot-words"
-codesign --force --options runtime --entitlements mac/Bloodshot.entitlements --sign "${id:--}" "$app"
+codesign --force --options runtime $stamp --sign "${id:--}" --identifier app.bloodshot.words "$app/Contents/Helpers/bloodshot-words"
+codesign --force --options runtime $stamp --entitlements mac/Bloodshot.entitlements --sign "${id:--}" "$app"
 echo "$app"
