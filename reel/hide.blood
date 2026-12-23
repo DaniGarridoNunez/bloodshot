@@ -62,9 +62,9 @@ pub struct Reading {
 priv struct Area { x0: f32, y0: f32, x1: f32, y1: f32 }
 
 /// A box that must be covered from `a` to `b`, and in it `bare`, the box of the text or the face alone. `high` is the
-/// height of its text, `face` the number of a face. All the time it was `read` there: nothing of it is a guess.
+/// height of its text, `face` the number of a face. From when to when it was `read` there is no guess.
 @derive(Copy)
-priv struct Patch { a: f64, b: f64, at: Area, bare: Area, high: f32, face: u32, read: bool = false }
+priv struct Patch { a: f64, b: f64, at: Area, bare: Area, high: f32, face: u32, read: Option<(f64, f64)> = .None }
 
 /// What was read of one picture. The host tells it in a glance for each stretch of rows that changed, but it is one
 /// moment: what leaves one of them can be in another, and a cut lies before all of them.
@@ -156,7 +156,8 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
 /// that they were there.
 pub fn find_secrets(r: reel.Reading, duration: f64, word: str = "") -> (Vec<reel.Cover>, Vec<reel.Cover>) {
     let all = patches(r, duration, word)
-    let read = [reel.Cover { at: reel.Span { a: p.a, b: p.b }, kind: .Blur, x: p.bare.x0, y: p.bare.y0, w: p.bare.x1 - p.bare.x0, h: p.bare.y1 - p.bare.y0, face: p.face } for p in all if p.read]
+    let read: Vec<reel.Cover> = []
+    for p in all { if p.read is .Some((a, b)) { read.push(reel.Cover { at: reel.Span { a, b }, kind: .Blur, x: p.bare.x0, y: p.bare.y0, w: p.bare.x1 - p.bare.x0, h: p.bare.y1 - p.bare.y0, face: p.face }) } }
     (covers_of(move all, duration), read)
 }
 
@@ -229,9 +230,9 @@ priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
     for s in all {
         // It came and went at some moment of a change, and each picture that was read is there for a moment.
         let (a, b) = (std.f64.max(looks[s.came].t, s.a), if s.left is .Some(n) { looks[n].a } else { s.b })
-        for i in 0..s.own { out.push(Patch { read: true, ..patch(s.row, s.parts[i], a, std.f64.max(b, a + MOMENT), (0.0, 0.0), (0.0, 0.0)) }) }
-        for p in s.parts {
-            out.push(patch(s.row, p, s.a, s.b, (0.0, 0.0), (0.0, 0.0)))
+        for i in 0..s.parts.len() {
+            let p = s.parts[i]
+            out.push(Patch { read: if i < s.own { .Some((a, std.f64.max(b, a + MOMENT))) } else { .None }, ..patch(s.row, p, s.a, s.b, (0.0, 0.0), (0.0, 0.0)) })
             for k in 0..VOICES {
                 if !s.stayed { arrive(looks, k, all, s, p, mut out) }
                 if !s.stays { leave(looks, k, all, s, p, duration, mut out) }
@@ -258,7 +259,7 @@ priv fn unused(all: [Seen]) -> u32 {
 
 priv fn stayed_at(all: [Seen], h: Held, b: f64) -> Patch {
     let row = all[h.i].row
-    Patch { read: true, ..patch(row, (row.x, row.x + row.w), h.a, b, (0.0, 0.0), (0.0, 0.0)) }
+    Patch { read: .Some((h.a, b)), ..patch(row, (row.x, row.x + row.w), h.a, b, (0.0, 0.0), (0.0, 0.0)) }
 }
 
 /// Whether the host says `what` about the place of this face in a look.
