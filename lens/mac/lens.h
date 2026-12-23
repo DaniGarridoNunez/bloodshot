@@ -69,6 +69,10 @@ void lens_hear(Bytes dir, size_t n, Bytes language, size_t m);
 void lens_hear_stop(void);
 void lens_heard(Heard *out);
 
+void lens_search(Bytes dir, size_t n);
+void lens_search_stop(void);
+void lens_searched(Found *out);
+void lens_search_take(Glance *glances, size_t ng, Row *rows, size_t nr, uint8_t *letters, size_t nl, float *ends, size_t ne);
 void lens_share(Bytes path, size_t n);
 void lens_tray(uint32_t state, uint32_t seconds);
 uint32_t lens_tray_took(void);

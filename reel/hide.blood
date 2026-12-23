@@ -331,7 +331,10 @@ priv fn covers_of(move patches: Vec<Patch>, duration: f64) -> Vec<reel.Cover> {
         i += 1
     }
     let out: Vec<reel.Cover> = []
-    for p in done {
+    for p in mut done {
+        // A line that the edge cuts off reads as a lower one than it is.
+        if p.at.y0 < p.high { p.at.y0 = 0.0 }
+        if p.at.y1 > 1.0 - p.high { p.at.y1 = 1.0 }
         let (x, y) = (std.f32.clamp(p.at.x0, 0.0, 1.0 - reel.MIN_COVER), std.f32.clamp(p.at.y0, 0.0, 1.0 - reel.MIN_COVER))
         let a = std.f64.clamp(p.a - 0.01, 0.0, std.f64.max(duration - LEAST, 0.0))
         out.push(reel.Cover {
