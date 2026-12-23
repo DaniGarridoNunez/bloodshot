@@ -1204,6 +1204,55 @@ static void playing(void) {
     check(slowest < 0.008, @"no preview call holds the main thread for more than %.1f ms", slowest * 1000);
 }
 
+// Faster, and backwards. Each picture tells which one it is.
+static void winding(void) {
+    Style s = bare();
+    lens_style(&s);
+    lay(&(Cut) { 0, 11, 1 }, 1, 60, 1, NULL);
+    const float rates[] = { 2, 4, 8, -1, -2, -4, -8 };
+    for (int i = 0; i < 7; i++) {
+        double rate = rates[i], from = rate > 0 ? 0.5 : 10.5;
+        lens_seek(from);
+        free(keep_newest(1280, 800).at);
+        lens_play(1);
+        spin(0.3, NULL);
+        lens_play(rate);
+        Play p;
+        lens_player(&p);
+        double start = clock_now(), at0 = p.at, worst = 0;
+        int shown = 0, wrong = 0, last = -1;
+        while (lens_player(&p), p.playing && clock_now() - start < 1) {
+            uint64_t b = lens_preview(1280, 800);
+            if (b) {
+                Pixels q = pixels_copy((CVPixelBufferRef)b);
+                int n = number_in(q);
+                free(q.at);
+                wrong += last >= 0 && (n - last) * rate < 0;
+                worst = fmax(worst, fabs(n / (double)FPS - p.at) / fabs(rate));
+                last = n;
+                shown++;
+            }
+            spin(0.004, NULL);
+        }
+        double wall = clock_now() - start;
+        check(fabs((p.at - at0) / wall - rate) < 0.05 * fabs(rate) && shown > 0.9 * 60 * wall && wrong == 0 && worst < 0.2,
+              @"at %gx it runs %.2f s a second, shows %.0f pictures, %d in the wrong order, and is %.0f ms behind at most", rate, (p.at - at0) / wall, shown / wall, wrong, worst * 1000);
+        if (i == 0) check(caught.rate == 0, @"without a sound");
+        lens_play(0);
+    }
+    lens_seek(0.5);
+    lens_play(-4);
+    Play p;
+    bool ends = spin(1, ^bool { Play q; lens_player(&q); return !q.playing; });
+    lens_player(&p);
+    check(ends && p.at == 0, @"backwards ends at the start (%.3f)", p.at);
+    lens_seek(10.5);
+    lens_play(8);
+    ends = spin(1, ^bool { Play q; lens_player(&q); return !q.playing; });
+    lens_player(&p);
+    check(ends && p.at == 11, @"forwards ends at the end (%.3f)", p.at);
+}
+
 static double nearest(NSArray<NSNumber *> *list, double t) {
     double best = INFINITY;
     for (NSNumber *n in list) best = fmin(best, fabs(n.doubleValue - t));
@@ -1636,7 +1685,7 @@ static const Group groups[] = {
     { @"ink", { covers } },
     { @"loupe", { loupe } },
     { @"text", { texts } },
-    { @"play", { preview, playing, strip_and_wave, search_beside } },
+    { @"play", { preview, playing, winding, strip_and_wave, search_beside } },
     { @"movie", { exports } },
     { @"rest", { gif, trouble } },
     { @"late", { late, other_disk } },

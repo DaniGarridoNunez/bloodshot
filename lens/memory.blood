@@ -209,8 +209,8 @@ pub layer Host.Memory: Host, Fake {
     fn labels(list: [lens.Text], bytes: [u8]) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.labels = std.slice.to_vec(list); w.words = std.slice.to_vec(bytes) })
     }
-    fn play(on: bool) {
-        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $on"); w.play.playing = if on { 1 } else { 0 } })
+    fn play(rate: f32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("play $rate"); w.play.playing = if rate != 0.0 { 1 } else { 0 } })
     }
     fn seek(at: f64) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("seek $at"); w.play.at = at })

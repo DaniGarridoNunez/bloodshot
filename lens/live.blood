@@ -47,7 +47,7 @@ pub extern service Mac {
     fn backdrop(path: [u8]) = "lens_backdrop"
     fn veils(list: [lens.Veil]) = "lens_veils"
     fn labels(list: [lens.Text], bytes: [u8]) = "lens_labels"
-    fn play(on: bool) = "lens_play"
+    fn play(rate: f32) = "lens_play"
     fn seek(at: f64) = "lens_seek"
     fn player(mut out: lens.Play) = "lens_player"
     fn preview(w: u32, h: u32) -> u64 = "lens_preview"
@@ -128,7 +128,7 @@ pub layer Host.Live: Host needs { Mac } {
     fn backdrop(path: str) { Mac.backdrop(path) }
     fn veils(list: [lens.Veil]) { Mac.veils(list) }
     fn labels(list: [lens.Text], bytes: [u8]) { Mac.labels(list, bytes) }
-    fn play(on: bool) { Mac.play(on) }
+    fn play(rate: f32) { Mac.play(rate) }
     fn seek(at: f64) { Mac.seek(at) }
     fn player(mut out: lens.Play) { Mac.player(mut out) }
     fn preview(w: u32, h: u32) -> u64 { Mac.preview(w, h) }

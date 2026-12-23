@@ -47,6 +47,8 @@ pub enum Msg {
     Sized { w: f32, h: f32, scale: f32 }
 
     Play
+    /// Plays forwards with 1 and backwards with -1, and twice as fast each time. Stops with 0.
+    Wind(f32)
     /// Moves the playhead by seconds.
     Step(f64)
     Go(f64)
@@ -211,6 +213,8 @@ pub struct Desk {
     /// The playhead in output seconds.
     at: f64 = 0.0
     playing: bool = false
+    /// How many times as fast it plays, backwards below 0.
+    rate: f32 = 1.0
     /// The host still has to be told about `at`.
     sought: bool = false
     /// The camera was just put somewhere. It is shown there until the playhead moves, also when it
@@ -400,15 +404,26 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
     d.wishes.push(.Keep(d.edit.clone()))
 }
 
-fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } {
-    if on && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
+fn Desk.play(mut d: vial.desk.Desk, on: bool) needs { lens.Host } { d.run(if on { 1.0 } else { 0.0 }) }
+
+/// Plays `rate` times as fast, backwards below 0, or stops at 0.
+priv fn Desk.run(mut d: vial.desk.Desk, rate: f32) needs { lens.Host } {
+    let on = rate != 0.0
+    if rate > 0.0 && d.at >= d.edit.duration() - 0.02 { d.seek(0.0) }
     d.playing = on
+    d.rate = rate
     d.follow = on
     d.prose.follow = d.prose.follow || on
     d.placed = false
     d.send(d.aiming())
-    lens.Host.play(on)
+    lens.Host.play(rate)
 }
+
+/// Plays forwards or backwards, and twice as fast each time.
+priv fn Desk.wind(mut d: vial.desk.Desk, way: f32) needs { lens.Host } {
+    d.run(if d.playing && d.rate * way > 0.0 { std.num.clamp<f32>(d.rate * 2.0, -8.0, 8.0) } else { way })
+}
+fn Desk.winding(d: vial.desk.Desk) -> bool { d.playing && d.rate != 1.0 }
 
 fn Desk.droppable(d: vial.desk.Desk) -> bool {
     if d.pick is .Some(p) { !(p.lane is .Clips) || d.edit.clips.len() > 1 } else { false }
@@ -536,9 +551,15 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 }
 
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
+    // Winding goes on until something else is done. A look at another part of the timeline is nothing.
+    if d.winding() && !(m is .Stroke(_) | .Play | .Wind(_) | .Pan(_)) && m.stays() {
+        d.play(false)
+        // A click on the picture plays or stops, and that was it.
+        if m is .Stage { touch: .Down, .. } { return }
+    }
     // Whoever does something else no longer waits to mark a part of the picture.
     if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
-    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
+    if d.marking { if m is .Play | .Wind(_) | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
     match move m {
         .Stroke(b) => {
             let m = b.get()
@@ -558,6 +579,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .CloseAnyway => if d.adding is .Some(_) { d.forgo(); d.leave() } else { d.go() }
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
         .Play => { let on = !d.playing; d.play(on) }
+        .Wind(way) => d.wind(way)
         .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
         .Go(t) => { d.seek(t); d.reveal() }
         .Tighten => d.tighten()

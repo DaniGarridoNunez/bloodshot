@@ -416,8 +416,8 @@ pub service Host {
     /// over.
     fn labels(list: [lens.Text], bytes: [u8])
 
-    /// Playing past the end stops there.
-    fn play(on: bool)
+    /// Plays `rate` times as fast, backwards below 0, or stops at 0. With sound at 1 only. Ends at either end.
+    fn play(rate: f32)
     fn seek(at: f64)
     fn player(mut out: lens.Play)
     /// The composed picture at `w` by `h` pixels, opaque BGRA, or 0 when nothing changed since the

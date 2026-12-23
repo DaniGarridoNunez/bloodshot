@@ -250,6 +250,39 @@ static void export_speed(void) {
     }
 }
 
+// Different pictures of the film a second in a window of 2560x1440, at each speed.
+static void speeds(void) {
+    lay(&(Cut) { 0, 10, 1 }, 1, 60, 0, NULL);
+    const float rates[] = { 1, 2, 4, 8, -1, -2, -4, -8 };
+    for (int i = 0; i < 8; i++) {
+        lens_seek(rates[i] > 0 ? 0.2 : 9.8);
+        spin(0.5, ^bool { lens_preview(2560, 1440); return false; });
+        lens_play(rates[i]);
+        __block int shown = 0;
+        __block double last = clock_now(), gap = 0, call = 0;
+        __block uint64_t before = 0;
+        double t0 = last;
+        spin(fmin(3, 9 / fabs(rates[i])), ^bool {
+            double a = clock_now();
+            uint64_t b = lens_preview(2560, 1440);
+            call = fmax(call, clock_now() - a);
+            if (!b) return false;
+            // Text runs through these rows, a few pixels further in each picture.
+            CVPixelBufferRef p = (CVPixelBufferRef)b;
+            CVPixelBufferLockBaseAddress(p, kCVPixelBufferLock_ReadOnly);
+            const uint64_t *row = CVPixelBufferGetBaseAddress(p);
+            uint64_t sum = 0;
+            for (size_t i = CVPixelBufferGetBytesPerRow(p) / 8 * 700, n = i + CVPixelBufferGetBytesPerRow(p) / 8 * 16; i < n; i++) sum = sum * 31 + row[i];
+            CVPixelBufferUnlockBaseAddress(p, kCVPixelBufferLock_ReadOnly);
+            if (sum != before) gap = fmax(gap, a - last), last = a, shown++;
+            before = sum;
+            return false;
+        });
+        printf("at %gx: %.1f pictures a second, longest gap %.0f ms, slowest call %.1f ms\n", rates[i], shown / (clock_now() - t0), gap * 1000, call * 1000);
+        lens_play(0);
+    }
+}
+
 static void bench(NSString *where) {
     take_folder = where;
     enum { SECONDS = 10 };
@@ -276,7 +309,7 @@ static void bench(NSString *where) {
         show_cam(f, 0.24f, 0.55f);
     };
     lay(&all, 1, 60, 0, busy);
-    if (getenv("ONLY")) return export_speed();
+    if (getenv("ONLY")) return strcmp(getenv("ONLY"), "speeds") ? export_speed() : speeds();
 
     double took[64];
     int n = 0;
@@ -329,6 +362,7 @@ static void bench(NSString *where) {
         spin(5, ^bool { Job j; lens_job(&j); return j.phase == IDLE; });
     }
 
+    speeds();
     export_speed();
     lens_close();
 }

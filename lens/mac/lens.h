@@ -57,7 +57,7 @@ void lens_backdrop(Bytes path, size_t n);
 void lens_veils(const Veil *list, size_t n);
 void lens_labels(const Text *list, size_t n, Bytes words, size_t bytes);
 
-void lens_play(bool on);
+void lens_play(float rate);
 void lens_seek(double at);
 void lens_player(Play *out);
 uint64_t lens_preview(uint32_t w, uint32_t h);

@@ -4,7 +4,7 @@
 import random
 import sys
 
-SHIFT, COMMAND = 2, 1
+SHIFT, COMMAND, RIGHT = 2, 1, 1 << 16
 NAMED = [27, 13, 32, 127, 9, 63232, 63233, 63234, 63235, 63272, 63273, 63275]
 window, seed, seconds = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
 r = random.Random(seed)
@@ -50,7 +50,7 @@ def desk():
     # Half of it on the timeline, where most can go wrong.
     y = r.choice([r.randint(1, 859), r.randint(646, 859)])
     if z < 0.42:
-        say(f"click Desk {r.randint(1, 1359)} {y} {r.choice([0] * 9 + [SHIFT])}")
+        say(f"click Desk {r.randint(1, 1359)} {y} {r.choice([0] * 8 + [SHIFT, RIGHT])}")
         t += 0.1
     elif z < 0.62:
         x, long = r.randint(1, 1359), r.uniform(0.08, 0.5)
@@ -58,9 +58,12 @@ def desk():
         # Now and then something happens before the hand lets go.
         t += long + r.choice([-0.05, 0.05])
     elif z < 0.86:
-        say(f"key Desk {r.choice(NAMED + [ord(c) for c in 'zxschtfmbi?1234'])} {r.choice([0, 0, 0, SHIFT])}")
+        say(f"key Desk {r.choice(NAMED + [ord(c) for c in 'zxschtfmbi?1234jjkll'])} {r.choice([0, 0, 0, SHIFT])}")
     elif z < 0.93:
-        say(f"key Desk {ord('z')} {r.choice([COMMAND, COMMAND | SHIFT])}")
+        # Undo, redo, copy a picture or the video, save a picture.
+        say(f"key Desk {ord(r.choice('zzzzcs'))} {r.choice([COMMAND, COMMAND | SHIFT])}")
+        if r.random() < 0.3:
+            say(r.choice(["target", f"target {sys.argv[4]}/../made"]))
     elif z < 0.97:
         say(f"scroll Desk {r.randint(-200, 200)} {r.randint(-200, 200)}")
     elif z < 0.985:

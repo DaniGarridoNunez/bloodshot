@@ -5,6 +5,8 @@ pub fn draw(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     if !d.ship.open && d.typing is .None && !d.keys && d.menu is .None && !d.plus { keys(d, mut v) }
     v.stack("desk", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.room()) }) }) { mut v =>
         glow(d, mut v)
+        // A click beside everything ends winding too.
+        if d.winding() { v.stack("beside", ui.Box { w: .Fill, h: .Fill }) { mut v => v.on_click(.Wind(0.0)) } }
         draw_stage(d, mut v)
         draw_note(d, mut v)
         draw_line(d, mut v)
@@ -39,6 +41,9 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let shift = ui.Mods { shift: true }
     let cmd = ui.Mods { cmd: true }
     stroke(mut v, .Space, none, .Play)
+    stroke(mut v, .Char { ch: 'j' }, none, .Wind(-1.0))
+    stroke(mut v, .Char { ch: 'k' }, none, .Play)
+    stroke(mut v, .Char { ch: 'l' }, none, .Wind(1.0))
     if d.pointed() { stroke(mut v, .Char { ch: 't' }, none, .Tighten) }
     stroke(mut v, .Char { ch: 's' }, none, .Split)
     stroke(mut v, .Char { ch: 'x' }, none, .Shear(.Start))
@@ -79,6 +84,8 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let both = ui.Mods { opt: true, shift: true }
     stroke(mut v, .Left, both, .Nudge { part: .End, by: -0.1 })
     stroke(mut v, .Right, both, .Nudge { part: .End, by: 0.1 })
+    // A key that does nothing else.
+    if d.winding() { for ch in 33u32..127u32 { stroke(mut v, .Char { ch }, none, .Wind(0.0)) } }
 }
 
 priv fn stroke(mut v: ui.View<vial.desk.Msg>, key: ui.KeyIn, mods: ui.Mods, move msg: vial.desk.Msg) { v.key(key, mods, .Stroke(std.Box.new(move msg))) }

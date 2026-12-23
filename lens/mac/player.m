@@ -35,9 +35,10 @@ static Renderer *renderer;
 static Lane *lanes[2];
 static Masks *masks;       // Of the camera.
 
-// Output second while still. While playing it is the host clock less `began`.
+// Output second while still, or where playing began, which it did at `began` on the host clock.
 static double rest;
 static double began;
+static double rate;        // Output seconds a second while playing, below 0 backwards.
 static enum { STILL, STARTING, PLAYING } motion;
 static AVPlayer *player;
 static Start *start;
@@ -194,7 +195,8 @@ static void halt(double at) {
 static double now(void) {
     double clock = CACurrentMediaTime();
     if (motion == STARTING) {
-        bool silent = !player || rest >= CMTimeGetSeconds(player.currentItem.duration) - 0.02 || player.currentItem.status == AVPlayerItemStatusFailed;
+        // Only at its own speed does a video have a sound.
+        bool silent = rate != 1 || !player || rest >= CMTimeGetSeconds(player.currentItem.duration) - 0.02 || player.currentItem.status == AVPlayerItemStatusFailed;
         // Sound that takes this long is not worth waiting for.
         bool late = clock - asked > 1;
         if (!silent && !late) {
@@ -209,21 +211,22 @@ static double now(void) {
             }
         }
         const double lead = 0.02;
-        began = clock + lead - rest;
+        began = clock + lead;
         if (!silent) [player setRate:1 time:CMTimeMakeWithSeconds(rest, 48000) atHostTime:CMTimeMakeWithSeconds(clock + lead, 1000000000)];
         motion = PLAYING;
     }
     if (motion == PLAYING) {
-        double at = fmax(clock - began, rest), end = open_plan.duration;
-        if (at < end) return at;
+        double at = rest + fmax(clock - began, 0) * rate, end = rate > 0 ? open_plan.duration : 0;
+        if (rate > 0 ? at < end : at > end) return at;
         halt(end);
     }
     return rest;
 }
 
-void lens_play(bool on) {
-    if (!open_take() || on == (motion != STILL)) return;
-    if (on) begin(); else halt(now());
+void lens_play(float times) {
+    if (!open_take() || times == (motion == STILL ? 0 : rate)) return;
+    if (motion != STILL) halt(now());
+    if (times) rate = times, begin();
 }
 
 void lens_seek(double at) {
@@ -350,35 +353,58 @@ static CVPixelBufferRef blank(uint32_t w, uint32_t h) {
 
 static double gap(Film *f, uint32_t a, uint32_t b) { return fabs(f->samples[f->order[a]].pts - f->samples[f->order[b]].pts); }
 
+// The pictures that playing at another speed shows from `t` on: as many as are shown at 1x, so every second one
+// at 2x. They are always the same ones, however the display's clock falls. A film can only be decoded forwards
+// from a key picture, so on the way back they are asked for in stretches, each from its latest picture down, and
+// one run of the decoder makes a whole stretch.
+static uint32_t passing(Film *film, double shift, double t, uint32_t *list) {
+    enum { STRETCH = MOST_WANTED / 2 };
+    const Frame *frames = (const Frame *)open_plan->frames.bytes;
+    int64_t step = llround(fabs(rate)), last = [open_plan at:open_plan.duration], k = [open_plan at:t] / step;
+    // The one before `t`, on the way back the one after it.
+    if (rate < 0) k = MIN(([open_plan at:t] + step - 1) / step, last / step);
+    int64_t to = rate > 0 ? MIN(k + STRETCH - 1, last / step) : MAX((k / STRETCH - 1) * STRETCH, 0);
+    uint32_t n = 0;
+    for (int64_t way = rate > 0 ? 1 : -1; (to - k) * way >= 0; k += way) {
+        uint32_t at = [film at:frames[k * step].src - shift];
+        // At -8x that would be more than 480 pictures a second, too many in 4K. The first half after a key picture
+        // costs half.
+        if (rate < -4 && film->order[at] - film->samples[film->order[at]].key > 30) continue;
+        if (!n || list[n - 1] != at) list[n++] = at;
+    }
+    return n;
+}
+
 // Asks for the pictures around `t` and picks the ones to draw there. Under a scrub that outruns the
-// decoder they are the closest there are. False after a leap to where nothing is decoded yet, so that
+// decoder they are the closest there are. At any speed but 1x they are the closest that are due, so that
+// they never go to and fro. False after a leap to where nothing is decoded yet, so that
 // the last picture stays.
 static bool pick(double t) {
     Film *films[] = { take->screen, take->camera };
     double shift[] = { 0, take->cam_start }, dt = 1.0 / open_plan->fps;
-    bool still = motion == STILL;
+    bool still = motion == STILL, winding = !still && rate != 1;
     const Frame *frame = (const Frame *)open_plan->frames.bytes + [open_plan at:t];
     for (int i = 0; i < 2; i++) {
         if (!lanes[i]) continue;
         // A person who is to be cut out is not shown before there is a mask for it.
         bool cut = i == 1 && open_plan->style.cam_back && frame->cam_alpha > 0;
-        uint32_t list[16], n = still ? 3 : 16;
-        n = coming(open_plan, films[i], shift[i], t, dt, 3 * n, list, n);
+        uint32_t here = [films[i] at:frame->src - shift[i]], list[MOST_WANTED], n = still ? 3 : 16;
+        n = winding ? passing(films[i], shift[i], t, list) : coming(open_plan, films[i], shift[i], t, dt, 3 * n, list, n);
         // Behind a still playhead too: decoding passes them anyway, and a scrub may go back.
-        if (still) for (uint32_t back = 1; back <= 4 && back <= list[0]; back++) list[n++] = list[0] - back;
+        if (still) for (uint32_t back = 1; back <= 4 && back <= here; back++) list[n++] = here - back;
         [lanes[i] want:list count:n];
         if (cut) {
             [take->matte make];
             [masks want:list count:n from:lanes[1]];
         }
-        Still *p = [lanes[i] look:list[0]];
+        Still *p = [lanes[i] look:here];
         if (p && cut && ![masks put:p]) p = nil;
-        if (!p && still) {
+        if (!p && (still || winding)) {
             const double close = 1.5;
-            p = [lanes[i] nearest:list[0]];
+            p = [lanes[i] nearest:here side:still ? 0 : rate > 0 ? -1 : 1];
             if (p && cut && ![masks put:p]) p = nil;
-            if (shown[i] && (!cut || [masks put:shown[i]]) && (!p || gap(films[i], shown[i]->at, list[0]) < gap(films[i], p->at, list[0]))) p = shown[i];
-            if (!p || gap(films[i], p->at, list[0]) > close) return false;
+            if (shown[i] && (!cut || [masks put:shown[i]]) && (!p || gap(films[i], shown[i]->at, here) < gap(films[i], p->at, here))) p = shown[i];
+            if (!p || gap(films[i], p->at, here) > close) return false;
         }
         if (p) shown[i] = p;
         else if (!shown[i] || (cut && ![masks put:shown[i]])) return false;
@@ -392,7 +418,7 @@ uint64_t lens_preview(uint32_t w, uint32_t h) {
     if (motion == STILL && CACurrentMediaTime() - cut_at > 0.25) prepare_sound();
     double t = now();
     // This picture is handed over at the next call, about one display frame from now.
-    if (motion == PLAYING) t += 1.0 / 60;
+    if (motion == PLAYING) t = fmax(t + rate / 60, 0);
     if (drawings < MOST_DRAWING && pick(t)) {
         simd_float2 speed;
         renderer->slip = slipped(CACurrentMediaTime(), &speed);

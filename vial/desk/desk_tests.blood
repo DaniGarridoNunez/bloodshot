@@ -636,6 +636,56 @@ test "a video that plays its own sound is not a pause, unless it is muted" {
     }
 }
 
+/// What the last of these keys left the player doing.
+priv fn press(mut d: vial.desk.Desk, list: [f32]) -> str needs { lens.Host, lens.Fake } {
+    for way in list { send(mut d, .Stroke(std.Box.new(if way == 0.0 { vial.desk.Msg.Play } else { vial.desk.Msg.Wind(way) }))) }
+    let last = ""
+    lens.Fake.world({ mut w => for c in w.calls { if c.starts_with("play ") { last = c.clone() } } })
+    last
+}
+
+test "J, K and L play backwards, stop and play, faster each time" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.seek(30.0)
+        assert press(mut d, [1.0]) == "play 1.0" && !d.winding()
+        assert press(mut d, [1.0]) == "play 2.0" && press(mut d, [1.0]) == "play 4.0" && press(mut d, [1.0]) == "play 8.0" && press(mut d, [1.0]) == "play 8.0"
+        assert press(mut d, [-1.0]) == "play -1.0" && press(mut d, [-1.0]) == "play -2.0" && d.playing
+        assert press(mut d, [0.0]) == "play 0.0" && !d.playing
+        assert press(mut d, [0.0]) == "play 1.0" && d.playing
+        // Playing that came to its end starts anew, at its own speed.
+        press(mut d, [1.0, 1.0])
+        lens.Fake.world({ mut w => w.play = lens.Play { at: 60.0, playing: 0, ready: 1 } })
+        d.tick(2.0)
+        assert !d.playing && press(mut d, [1.0]) == "play 1.0" && d.at == 0.0
+    }
+}
+
+test "anything else that is done ends winding, and plain playing goes on" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.seek(30.0)
+        press(mut d, [1.0, 1.0])
+        send(mut d, .Pan(10.0))
+        assert d.winding()
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.AddZoom)))
+        assert !d.playing && d.edit.zooms.len() == 2
+        press(mut d, [-1.0])
+        send(mut d, .Line { touch: .Move, x: 200.0, y: 40.0 })
+        assert d.winding()
+        send(mut d, .Line { touch: .Down, x: 200.0, y: 40.0 })
+        assert !d.playing
+        send(mut d, .Line { touch: .Up, x: 200.0, y: 40.0 })
+        assert !d.playing
+        press(mut d, [-1.0])
+        for touch in [vial.desk.Touch.Down, .Up] { send(mut d, .Stage { touch, x: 0.3, y: 0.3 }) }
+        assert !d.playing
+        press(mut d, [0.0])
+        send(mut d, .AddZoom)
+        assert d.playing
+    }
+}
+
 test "the picture at the playhead goes to the clipboard, as large as the recording" {
     provide { lens.Host.Memory } {
         let d = desk()
