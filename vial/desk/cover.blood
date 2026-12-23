@@ -37,7 +37,11 @@ fn Desk.box_at(d: vial.desk.Desk, x: f32, y: f32) -> Option<vial.desk.Held> {
     }
     .None
 }
-priv fn Desk.shows(d: vial.desk.Desk, i: u64, now: f64) -> bool { now >= d.edit.covers[i].at.a && now < d.edit.covers[i].at.b }
+priv fn Desk.shows(d: vial.desk.Desk, i: u64, now: f64) -> bool {
+    now >= d.edit.covers[i].at.a && now < d.edit.covers[i].at.b && !(if d.frame() is .Some(f) { behind(f) } else { false })
+}
+/// Whether the camera fills the picture, so that nothing of the recording shows.
+priv fn behind(f: reel.Frame) -> bool { f.cam_alpha > 0.5 && f.cam_w > 0.98 && f.cam_h > 0.98 }
 
 /// Which sides of `b` a hand at `x, y` has: -1 and 1 for the first and the last, 0 for neither, which
 /// is the whole box. Half of a small box stays free to be moved.
@@ -92,7 +96,7 @@ fn Desk.best_look(d: vial.desk.Desk, i: u64) -> Option<f64> {
     while k < last {
         let w = d.window_in(d.frames[k])
         let (x, y) = (w.x + c.x * w.w, w.y + c.y * w.h)
-        if x >= 0.0 && y >= 0.0 && x + c.w * w.w <= 1.0 && y + c.h * w.h <= 1.0 { return .Some(k.to_f64() / FPS.to_f64()) }
+        if !behind(d.frames[k]) && x >= 0.0 && y >= 0.0 && x + c.w * w.w <= 1.0 && y + c.h * w.h <= 1.0 { return .Some(k.to_f64() / FPS.to_f64()) }
         k += 6
     }
     .None

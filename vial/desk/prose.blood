@@ -252,6 +252,8 @@ priv fn Prose.stretch(mut p: vial.desk.Prose) {
 /// Words are selected and in sight, so Backspace is about them.
 fn Desk.reading(d: vial.desk.Desk) -> bool { d.page is .Words && d.pick is .None && d.prose.pick is .Some(_) }
 
+fn Prose.picked(p: vial.desk.Prose, i: u64) -> bool { p.pick is .Some((a, b)) && i >= a && i <= b }
+
 /// Whether any selected word is still in the video, or with `gone` whether any is not.
 fn Prose.has_some(p: vial.desk.Prose, gone: bool) -> bool {
     let .Some((a, b)) = p.pick else { return false }

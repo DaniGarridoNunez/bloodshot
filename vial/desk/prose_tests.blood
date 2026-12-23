@@ -143,3 +143,20 @@ test "the text follows the voice until somebody scrolls, and follows again on Pl
         assert d.prose.goal > 0.0
     }
 }
+
+test "shortcuts and captions reach the host as one list in the order of the video" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        // Command and S, in the middle of what is said.
+        let key = reel.Event { t: 3.2, x: 0.5, y: 0.5, kind: reel.KEY, arg: 0x1000053 }
+        d.shortcuts = reel.labels([key])
+        d.learn(SAID)
+        send(mut d, .Prose(.Captions(true)))
+        send(mut d, .Choose(.ShowKeys(true)))
+        d.tick(2.0)
+        lens.Fake.world({ mut w => {
+            assert w.labels.any({ l => l.kind == lens.TEXT_KEYS }) && w.labels.any({ l => l.kind == lens.TEXT_CAPTION })
+            for i in 1..w.labels.len() { assert w.labels[i - 1].a <= w.labels[i].a }
+        } })
+    }
+}
