@@ -34,7 +34,7 @@ pub struct Settings {
 pub struct NotARecording {}
 
 pub fn movies() -> str needs { std.sys.Env } { "${home()}/Movies/Vial" }
-priv fn support() -> str needs { std.sys.Env } { "${home()}/Library/Application Support/Vial" }
+fn support() -> str needs { std.sys.Env } { "${home()}/Library/Application Support/Vial" }
 priv fn home() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") ?? "/tmp" }
 
 /// A new, empty folder named after the time now.

@@ -57,6 +57,7 @@ pub fn merge(base: reel.Edit, mine: reel.Edit, theirs: reel.Edit, mut clash: Vec
     let (b, m, t) = (base.look.clone(), mine.look.clone(), theirs.look.clone())
     let covers = mine.covers.clone()
     for c in theirs.covers { if !base.covers.contains(c) && !covers.contains(c) { let _ = insert(mut covers, c) { x => x.at } } }
+    if mine.covers != base.covers && base.covers.any({ c => !theirs.covers.contains(c) }) { clash.push("hidden parts") }
     let e = reel.Edit {
         clips: either(base.clips, mine.clips, theirs.clips, "cuts", mut clash)
         zooms: either(base.zooms, mine.zooms, theirs.zooms, "zooms", mut clash)

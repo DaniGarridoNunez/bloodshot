@@ -445,7 +445,7 @@ pub service Host {
     fn export(e: lens.Export, path: str) -> bool
     fn export_cancel()
     fn job(mut out: lens.Job)
-    /// Writes one composed frame at output second `at` as a PNG. For tests and "copy frame".
+    /// Writes one composed frame at output second `at` as a PNG, or as a JPEG when `path` ends in ".jpg".
     fn still(at: f64, w: u32, h: u32, path: str) -> bool
 
     /// Writes down the words in the take in `dir`: what the microphone heard, or without one what the
