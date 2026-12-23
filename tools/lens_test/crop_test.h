@@ -108,7 +108,7 @@ static Pixels newest_whole(uint32_t w, uint32_t h, const Veil *veils, size_t n) 
         uint64_t b = lens_whole(w, h, veils, n);
         if (b) newest = b;
         quiet = b || !newest ? 0 : quiet + 1;
-        return quiet > 12;
+        return quiet > 75;
     });
     return newest ? pixels_copy((CVPixelBufferRef)newest) : (Pixels) {};
 }
