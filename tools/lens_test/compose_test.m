@@ -36,7 +36,7 @@
 #import "encode.h"
 #import "lens.h"
 
-enum { BG_COLOR, BG_MESH, BG_IMAGE };
+enum { BG_COLOR, BG_MESH, BG_IMAGE, BG_SILK, BG_WAVES, BG_RAYS, BG_PETALS };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
 enum { CALL_TEXT, CALL_PLATE, CALL_ARROW };
@@ -1749,6 +1749,7 @@ static void unplugged(void) {
     take_folder = before;
 }
 
+#include "backdrop_test.h"
 #include "made_test.h"
 #include "crop_test.h"
 #include "join_test.h"
@@ -1769,6 +1770,7 @@ typedef struct {
 
 static const Group groups[] = {
     { @"look", { colours, geometry, bezel, pointer, bubble, cuts, blur } },
+    { @"behind", { scenes, wallpapers } },
     { @"ink", { covers } },
     { @"loupe", { loupe } },
     { @"crop", { cropped, uncropped, straight } },

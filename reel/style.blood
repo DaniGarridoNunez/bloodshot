@@ -99,11 +99,10 @@ pub fn style(take: reel.Take, e: reel.Edit) -> reel.Style {
     let seed: f32 = 0.0
     let kind = match e.look.backdrop {
         .Mesh { index } => {
-            let meshes = reel.meshes()
-            let m = meshes[if index.to_u64() < meshes.len() { index.to_u64() } else { 0 }]
+            let m = reel.mesh(index)
             for i in 0..5 { bg[i] = rgba(m.rgb[i], 1.0) }
             seed = m.seed
-            reel.BG_MESH
+            match m.drawn { .Soft => reel.BG_MESH, .Silk => reel.BG_SILK, .Waves => reel.BG_WAVES, .Rays => reel.BG_RAYS, .Petals => reel.BG_PETALS }
         }
         .Color { rgb } => {
             bg[0] = rgba(rgb, 1.0)

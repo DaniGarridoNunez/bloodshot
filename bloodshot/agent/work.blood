@@ -105,7 +105,7 @@ priv fn percent(x: f32) -> str { "${(x * 100.0).round().to_i32()}%" }
 priv fn looks(d: bloodshot.desk.Desk) -> str {
     let e = d.edit.clone()
     let behind = match e.look.backdrop {
-        .Mesh { index } => reel.meshes()[index.to_u64()].name.clone()
+        .Mesh { index } => reel.mesh(index).name
         .Color { rgb } => "#${hex(rgb)}"
         .Image { .. } => "a picture"
     }

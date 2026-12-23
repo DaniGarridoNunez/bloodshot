@@ -127,6 +127,26 @@ arrow can start under them.
   takes 2.3 ms of the GPU, and 2.5 with words and an arrow on it. One that zooms takes 4.3 and 6.0. Without
   callouts it costs what it did before there were any (M4 Pro, `tools/lens_test`).
 
+## Backdrops
+
+`reel.meshes()` has the drawn ones: five colours, a seed and the way they are put together. The first twelve melt their
+colours into each other (`mesh` in `lens/mac/compose.metal`). The others are cloth, waves, light and petals
+(`lens/mac/scenery.metal`), and have edges, so they can be blurred as a picture can. A project stores the index, so new
+ones go to the end. All fit any canvas: a wide one shows more to the sides, a tall one more above and below.
+
+The Backdrop page shows one kind at a time: Soft, Scenes, or the wallpapers of macOS. It opens at the one in use. What it
+does not show is not made.
+
+- Wallpapers belong to Apple, so none is in Bloodshot. It reads those that the Mac has where macOS keeps them:
+  `Desktop Pictures`, and the programs that draw the newest. It also looks where macOS 14 put those that System Settings
+  fetched. Whether macOS 26 still puts them there was not tried. What is narrower than 2560 pixels is only the small
+  picture of one and is left out.
+- A project stores the path. A file with two pictures has one for the day and one for the night, and `#1` behind the
+  path stands for the second. On a Mac without that file the video has a dark colour there, as with any lost picture.
+- Seventeen of them are there in small after about a second, one after the other in the background.
+
+`scripts/test_compose.sh` holds each small picture against the backdrop that the video gets.
+
 ## The crop
 
 `Edit.crop` is the part of the recorded picture that shows, in shares of it, on whole pixels and at least

@@ -121,21 +121,8 @@ priv fn backdrop(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
     }
     let (w, h) = d.edit.crop.pixels(d.take)
     deed(mut v, "crop", "crop", if d.crop.open { "Done" } else if d.edit.crop.whole() { "Crop" } else { "Crop, $w × $h" }, .Crop(.Toggle))
-    let n = d.swatches.len()
-    let cols: u64 = 4
+    choose_backdrop(d, mut v)
     let gap: f32 = 8.0
-    let w = (FULL_W - gap * (cols - 1).to_f32()) / cols.to_f32()
-    let h = w * SWATCH_H.to_f32() / SWATCH_W.to_f32()
-    for row in 0..(n + cols - 1) / cols {
-        v.row_at("mesh", row, ui.Box { w: .Fill, h: .Hug, gap }) { mut v =>
-            for i in row * cols..std.num.min<u64>((row + 1) * cols, n) {
-                let on = look.backdrop == .Mesh { index: i.to_u32() }
-                well(mut v, i, w, h, on, "Backdrop ${i + 1}", .Choose(.Mesh(i.to_u32()))) { mut v =>
-                    if d.swatches[i] != ui.ImageId.none() { v.image("p", ui.Size { w, h }, d.swatches[i]) }
-                }
-            }
-        }
-    }
     let k = COLORS.len + 1
     let dot = (FULL_W - gap * COLORS.len.to_f32()) / k.to_f32()
     v.row("colors", ui.Box { w: .Fill, h: .Hug, gap, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 4.0 } }) }) { mut v =>
@@ -145,15 +132,16 @@ priv fn backdrop(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
                 v.rect("c", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(bloodshot.kit.rgb(COLORS[i])) }) })
             }
         }
-        well(mut v, COLORS.len, dot, dot, look.backdrop is .Image { .. }, "Choose a picture", .PickImage) { mut v =>
+        let own = look.backdrop is .Image { path } && !of_the_mac(path)
+        well(mut v, COLORS.len, dot, dot, own, "Choose a picture", .PickImage) { mut v =>
             // The picture in use, on which the symbol would only be in the way.
-            if look.backdrop is .Image { path } && !d.pictured(path, false).is_none() { v.image("p", ui.Size { w: dot, h: dot }, d.pictured(path, false)); return }
+            if own && !d.pictured(look.backdrop, false).is_none() { v.image("p", ui.Size { w: dot, h: dot }, d.pictured(look.backdrop, false)); return }
             v.row("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(bloodshot.kit.white(0.1)) }) }) { mut v =>
                 v.system_symbol("s", "photo.badge.plus", 18.0, 13.0, ui.FACE_MEDIUM, .Color { color: bloodshot.kit.white(0.85) })
             }
         }
     }
-    if look.backdrop is .Image { .. } { knob(d, mut v, .Blur) }
+    if look.backdrop is .Image { .. } || d.shelf_of(look.backdrop) == .Scenes { knob(d, mut v, .Blur) }
     knob(d, mut v, .Pad)
     knob(d, mut v, .Corners)
     knob(d, mut v, .Shadow)

@@ -1,0 +1,77 @@
+namespace bloodshot.desk
+
+/// Lets the window ask for small pictures until it has all of them.
+priv fn painted(mut d: bloodshot.desk.Desk) -> u64 needs { lens.Host } {
+    let turns: u64 = 0
+    while (d.unpainted() is .Some(_) || d.hangs()) && turns < 100 { let _ = d.uploads(); turns += 1 }
+    turns
+}
+
+priv fn drawn(d: bloodshot.desk.Desk, b: reel.Backdrop) -> bool { d.pictures.any({ p => p.of == b }) }
+
+const SONOMA: str = "/System/Library/Desktop Pictures/Sonoma.heic"
+
+test "the backdrop in use is made small first, and the others once somebody looks at their shelf" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.edit.look.backdrop = .Mesh { index: 7 }
+        let first = d.uploads()
+        assert d.pictures[0].of == .Mesh { index: 7 } && first.len() == 4
+        assert painted(mut d) < 10
+        assert d.pictures.len() == 12 && d.pictures.all({ p => p.of is .Mesh { index } && index < 12 })
+        send(mut d, .Shelf(.Scenes))
+        assert d.beat() > 0 && painted(mut d) < 10
+        assert d.pictures.len() == 28
+        lens.Fake.world({ mut w => assert !w.calls.contains("walls") })
+    }
+}
+
+test "the page opens where the backdrop in use lies" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        assert d.at_shelf() == .Soft
+        for (b, shelf) in [(reel.Backdrop.Mesh { index: 20 }, bloodshot.desk.Shelf.Scenes), (.Image { path: SONOMA }, .Mac), (.Image { path: "/Users/mia/Pictures/Sea.heic" }, .Soft), (.Color { rgb: 0 }, .Soft)] {
+            d.edit.look.backdrop = b.clone()
+            assert d.at_shelf() == shelf
+        }
+        send(mut d, .Shelf(.Scenes))
+        assert d.at_shelf() == .Scenes
+    }
+}
+
+test "the wallpapers of the Mac come once somebody looks at them, and one of them is put on like any picture" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => w.walls = [SONOMA, "$SONOMA#1", "/System/Library/Desktop Pictures/iMac Blue.heic", "/x/TahoeDark.heic"] })
+        let _ = painted(mut d)
+        lens.Fake.world({ mut w => assert !w.calls.contains("walls") })
+        send(mut d, .Shelf(.Mac))
+        assert d.beat() > 0
+        let _ = painted(mut d)
+        assert [pair.1.clone() for pair in d.shelved(.Mac)] == ["Sonoma", "Sonoma, dark", "iMac Blue", "Tahoe Dark"]
+        assert drawn(d, .Image { path: SONOMA }) && drawn(d, .Image { path: "$SONOMA#1" })
+        send(mut d, .Image("$SONOMA#1"))
+        assert d.edit.look.backdrop == .Image { path: "$SONOMA#1" } && d.wishes.len() == 1
+        // It is there in small already.
+        assert d.unpainted() is .None
+        // They are not looked for twice.
+        send(mut d, .Shelf(.Soft))
+        send(mut d, .Shelf(.Mac))
+        assert !d.hangs()
+        lens.Fake.world({ mut w => assert w.calls.filter({ c => c == "walls" }).len() == 1 })
+    }
+}
+
+test "a page draws on every shelf" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        lens.Fake.world({ mut w => w.walls = ["/System/Library/Desktop Pictures/$i.heic" for i in 0..60] })
+        for shelf in [bloodshot.desk.Shelf.Soft, .Scenes, .Mac] {
+            send(mut d, .Shelf(shelf))
+            let _ = painted(mut d)
+            let w = ui.Scene.open<bloodshot.desk.Msg>(2048, 1360.0, 860.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(d, mut sh, ui.OutlineText {}, { d, mut v => bloodshot.desk.draw(d, mut v) })
+        }
+    }
+}

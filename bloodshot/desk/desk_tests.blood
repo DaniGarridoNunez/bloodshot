@@ -2254,8 +2254,8 @@ test "the looks show the moment the playhead rests on, and a picture that cannot
     provide { lens.Host.Memory } {
         let d = desk()
         d.live = true
-        d.painted = d.swatches.len()
         send(mut d, .Page(.Camera))
+        assert d.uploads().len() == 1
         d.tick(1.1)
         assert d.grades.due > 0
         // The host has made some of them and will make no more.
@@ -2275,7 +2275,7 @@ test "the looks show the moment the playhead rests on, and a picture that cannot
 test "any number of backdrop pictures keep their own place" {
     provide { lens.Host.Memory } {
         let d = desk()
-        for i in 0..1200 { d.pictures.push(bloodshot.desk.Picture { path: "/p/$i.png" }) }
+        for i in 0..1200 { d.pictures.push(bloodshot.desk.Picture { of: .Image { path: "/p/$i.png" } }) }
         let .Some(slot) = ui.ExternalSlot.new(PREVIEW) else { return }
         let one = ui.ImageId.external(slot)
         d.uploaded(PICTURE + 1100 * 2, one)
@@ -2324,9 +2324,9 @@ test "a window that goes on with another recording gets rid of every picture of 
         let all = [ui.ImageId.external(ui.ExternalSlot.new(k) ?? return) for k in 3u32..8u32]
         d.uploaded(0, all[0])
         d.uploaded(0, all[1])
-        d.uploaded(SWATCH, all[2])
-        d.uploaded(PORTRAIT, all[3])
-        d.pictures.push(bloodshot.desk.Picture { path: "/a.png" })
+        d.uploaded(PORTRAIT, all[2])
+        d.pictures.push(bloodshot.desk.Picture { of: .Image { path: "/a.png" } })
+        d.uploaded(PICTURE, all[3])
         d.uploaded(PICTURE + 1, all[4])
         let next = desk()
         for id in d.images() { next.spend(id) }

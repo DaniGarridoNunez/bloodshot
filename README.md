@@ -72,6 +72,8 @@ the video by its words. The plus behind the last clip records more, and clips ch
 them. A tall video is filled, and the view follows the pointer from side to side.
 An edit never changes the recording.
 
+Behind it lies one of 28 drawn backdrops, a wallpaper of your Mac, a colour or any picture you have.
+
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. It starts while you are still choosing the name. Then
 copy it, share it or show it in the Finder. ⌘C copies the picture you are looking at.
 

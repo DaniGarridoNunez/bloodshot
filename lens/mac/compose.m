@@ -7,6 +7,8 @@ static const char shader[] = {
     ,
 #embed "compose.metal"
     ,
+#embed "scenery.metal"
+    ,
 #embed "ink.metal"
     ,
 #embed "callout.metal"
@@ -127,12 +129,15 @@ static id<MTLTexture> painted(size_t w, size_t h, void (^paint)(CGContextRef)) {
     return t;
 }
 
-// Upright, and at most `most` pixels on its longer side.
+// Upright, and at most `most` pixels on its longer side. `path` ends in #1 for the second picture of a file, which is
+// the dark one of a wallpaper.
 static CGImageRef read_image(NSString *path, uint32_t most) {
+    size_t at = 0;
+    if ([path hasSuffix:@"#1"] && ![NSFileManager.defaultManager fileExistsAtPath:path]) path = [path substringToIndex:path.length - 2], at = 1;
     CGImageSourceRef file = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
     if (!file) return NULL;
     NSDictionary *how = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceCreateThumbnailWithTransform: @YES, (id)kCGImageSourceThumbnailMaxPixelSize: @(most) };
-    CGImageRef image = CGImageSourceCreateThumbnailAtIndex(file, 0, (__bridge CFDictionaryRef)how);
+    CGImageRef image = CGImageSourceCreateThumbnailAtIndex(file, at, (__bridge CFDictionaryRef)how);
     CFRelease(file);
     return image;
 }
@@ -395,12 +400,38 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     return t;
 }
 
+// Fills `t` with a backdrop of five colours. False when `s` has another kind.
+static bool paint_scene(const Style *s, float aspect, id<MTLTexture> t, id<MTLCommandBuffer> work) {
+    NSString *name = s->bg_kind == BG_MESH ? @"mesh" : s->bg_kind == BG_SILK ? @"silk" : s->bg_kind == BG_WAVES ? @"waves"
+        : s->bg_kind == BG_RAYS ? @"rays" : s->bg_kind == BG_PETALS ? @"petals" : nil;
+    if (!name) return false;
+    Mesh m = { .rgb = { linear(s->bg0), linear(s->bg1), linear(s->bg2), linear(s->bg3), linear(s->bg4) }, .aspect = aspect, .seed = s->bg_seed };
+    pass(work, name, t, &m, sizeof m, nil);
+    return true;
+}
+
+bool lens_scene(const Style *s, uint32_t w, uint32_t h, uint8_t *rgba, size_t cap) {
+    if (cap < (size_t)w * h * 4) return false;
+    static id<MTLCommandQueue> queue;
+    if (!queue) queue = [gpu() newCommandQueue];
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:w height:h mipmapped:NO];
+    d.usage = MTLTextureUsageRenderTarget;
+    d.storageMode = MTLStorageModeShared;
+    id<MTLTexture> t = [gpu() newTextureWithDescriptor:d];
+    id<MTLCommandBuffer> work = [queue commandBuffer];
+    if (!paint_scene(s, (float)w / h, t, work)) return false;
+    [work commit];
+    [work waitUntilCompleted];
+    [t getBytes:rgba bytesPerRow:w * 4 fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+    return true;
+}
+
 - (id<MTLTexture>)melt:(const Style *)s on:(id<MTLCommandBuffer>)work {
-    // The mesh has no detail finer than this. The GPU's own filter fills in the rest.
-    id<MTLTexture> t = private_texture(MTLPixelFormatRGBA16Float, lroundf(540 * s->aspect), 540, false);
-    Mesh m = { .rgb = { linear(s->bg0), linear(s->bg1), linear(s->bg2), linear(s->bg3), linear(s->bg4) }, .aspect = s->aspect, .seed = s->bg_seed };
-    pass(work, @"mesh", t, &m, sizeof m, nil);
-    return t;
+    // The mesh has no detail finer than this. The GPU's own filter fills in the rest. The others have edges.
+    float rows = s->bg_kind == BG_MESH ? 540 : 1440;
+    id<MTLTexture> t = private_texture(MTLPixelFormatRGBA16Float, lroundf(rows * s->aspect), rows, s->bg_kind != BG_MESH);
+    paint_scene(s, s->aspect, t, work);
+    return s->bg_kind == BG_MESH ? t : [self soften:t style:s on:work];
 }
 
 - (id<MTLTexture>)fit:(id<MTLTexture>)image style:(const Style *)s on:(id<MTLCommandBuffer>)work {
@@ -409,12 +440,17 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     float rows = fminf(2160, image.height * part.y);
     id<MTLTexture> t = private_texture(MTLPixelFormatRGBA8Unorm_sRGB, lroundf(rows * s->aspect), lroundf(rows), true);
     pass(work, @"fill", t, &part, sizeof part, image);
+    return [self soften:t style:s on:work];
+}
+
+// Fills in the smaller sizes of `t`, and blurs it as `s` says.
+- (id<MTLTexture>)soften:(id<MTLTexture>)t style:(const Style *)s on:(id<MTLCommandBuffer>)work {
     id<MTLBlitCommandEncoder> blit = [work blitCommandEncoder];
     if (t.mipmapLevelCount > 1) [blit generateMipmapsForTexture:t];
     [blit endEncoding];
 
     // The blur is as wide on any canvas: a share of its height, gentler at the low end of the slider.
-    float sigma = 0.07f * s->bg_blur * sqrtf(s->bg_blur) * rows;
+    float sigma = 0.07f * s->bg_blur * sqrtf(s->bg_blur) * t.height;
     if (sigma < 0.5f) return t;
     float lod = 0;
     while (sigma > 12) sigma /= 2, lod++;
@@ -431,7 +467,9 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
     bool same = backdrop && s->bg_kind == was->bg_kind && image == backdrop_image && s->aspect == was->aspect && s->bg_seed == was->bg_seed
         && s->bg_blur == was->bg_blur && !memcmp(&s->bg0, &was->bg0, 5 * sizeof s->bg0);
     if (same) return backdrop;
-    backdrop = image ? [self fit:image style:s on:work] : s->bg_kind == BG_MESH ? [self melt:s on:work] : [self flat:s->bg0];
+    // A picture that is not there leaves its colour.
+    bool drawn = s->bg_kind != BG_COLOR && s->bg_kind != BG_IMAGE;
+    backdrop = image ? [self fit:image style:s on:work] : drawn ? [self melt:s on:work] : [self flat:s->bg0];
     backdrop_image = image;
     backdrop_style = *s;
     return backdrop;

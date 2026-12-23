@@ -11,7 +11,7 @@
 #import "lens.h"
 
 // The constants of lens.blood and reel/frame.blood that this half reads.
-enum { BG_COLOR, BG_MESH, BG_IMAGE };
+enum { BG_COLOR, BG_MESH, BG_IMAGE, BG_SILK, BG_WAVES, BG_RAYS, BG_PETALS };
 enum { IDLE = 0, FINISHING = 4, DONE = 5, FAILED = 6, WORKING = 7 };
 enum { HEVC, H264, PRORES, GIF };
 enum { TRACK_SYSTEM, TRACK_MIC };

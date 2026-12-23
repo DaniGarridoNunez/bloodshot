@@ -1,11 +1,32 @@
-/// Built-in backdrops. Each is five colours the shader melts together.
+/// Built-in backdrops. Each is five colours and the way in which the shader puts them together.
 namespace reel
+
+/// See `lens/mac/scenery.metal` for all but the first.
+@derive(Copy, Eq, Show)
+pub enum Drawn {
+    /// They melt into each other, without any edge.
+    Soft
+    /// Folds of cloth.
+    Silk
+    Waves
+    /// Light that fans out from below.
+    Rays
+    /// A flower that opens at the lower edge.
+    Petals
+}
 
 pub struct Mesh {
     pub name: str
+    pub drawn: reel.Drawn = .Soft
     /// sRGB, back to front.
     pub rgb: [u32; 5]
     pub seed: f32
+}
+
+/// The one that a project stores as `index`. One from a later Bloodshot becomes the first.
+pub fn mesh(index: u32) -> reel.Mesh {
+    let all = reel.meshes()
+    all[if index.to_u64() < all.len() { index.to_u64() } else { 0 }].clone()
 }
 
 /// A project stores the index, so add new ones at the end. The first is the one a new recording
@@ -24,5 +45,21 @@ pub fn meshes() -> Vec<reel.Mesh> {
         reel.Mesh { name: "Pearl", rgb: [0xD4D6DB, 0xE4E5E9, 0xF0EFEF, 0xC6C9D1, 0xDAD7D6], seed: 0.4 }
         reel.Mesh { name: "Slate", rgb: [0x3A3E47, 0x4C515C, 0x6A707C, 0x2E3138, 0x444751], seed: 0.9 }
         reel.Mesh { name: "Night", rgb: [0x08090C, 0x10131A, 0x1A1D28, 0x0B0C11, 0x15121C], seed: 0.15 }
+        reel.Mesh { name: "Velvet", drawn: .Silk, rgb: [0x0B0C1C, 0x1B1D3E, 0x343873, 0x6A6FB8, 0xC9CCF2], seed: 0.18 }
+        reel.Mesh { name: "Linen", drawn: .Silk, rgb: [0x6E5B4C, 0xA98F78, 0xD3BDA6, 0xEADCCB, 0xFFF8EE], seed: 0.42 }
+        reel.Mesh { name: "Graphite", drawn: .Silk, rgb: [0x0C0D0F, 0x1E2024, 0x3A3D44, 0x72767F, 0xD5D8DE], seed: 0.66 }
+        reel.Mesh { name: "Claret", drawn: .Silk, rgb: [0x16050B, 0x42091E, 0x8C1A36, 0xD24A56, 0xFFC2B0], seed: 0.92 }
+        reel.Mesh { name: "Lagoon", drawn: .Waves, rgb: [0x06123A, 0x0B3A8C, 0x2C7FD6, 0x8CC4F0, 0xF3E3C8], seed: 0.3 }
+        reel.Mesh { name: "Midnight", drawn: .Waves, rgb: [0x050716, 0x101A52, 0x2B3AA8, 0x6C5CE0, 0x1A1550], seed: 0.55 }
+        reel.Mesh { name: "Meadow", drawn: .Waves, rgb: [0x0C2A1A, 0x1F6B34, 0x6DB33F, 0xD7E36A, 0x7FA7E8], seed: 0.1 }
+        reel.Mesh { name: "Coral", drawn: .Waves, rgb: [0x7A1338, 0xD2335A, 0xF2736A, 0xF7B267, 0x1FA79A], seed: 0.8 }
+        reel.Mesh { name: "Daybreak", drawn: .Rays, rgb: [0x1F4FA8, 0x3F8FDB, 0xF2C9A0, 0xF39A5B, 0xFFE7C4], seed: 0.25 }
+        reel.Mesh { name: "Aurora", drawn: .Rays, rgb: [0x1A1150, 0x2747B8, 0x2AA6B8, 0x7FE0B0, 0xE4F7D0], seed: 0.7 }
+        reel.Mesh { name: "Prism", drawn: .Rays, rgb: [0x2A0F5C, 0x6A2BC0, 0xD94FA8, 0xFF9A7A, 0xFFE3B0], seed: 0.45 }
+        reel.Mesh { name: "Glacier", drawn: .Rays, rgb: [0x4E7FB0, 0x86B4DA, 0xB9D7EC, 0xDDECF5, 0xFFFFFF], seed: 0.88 }
+        reel.Mesh { name: "Poppy", drawn: .Petals, rgb: [0x0A1424, 0x5A1408, 0xC93A12, 0xF58A1F, 0xFFD08A], seed: 0.2 }
+        reel.Mesh { name: "Apricot", drawn: .Petals, rgb: [0x2B5D9C, 0xD9541E, 0xF2852B, 0xF9B45C, 0xFFE6B8], seed: 0.62 }
+        reel.Mesh { name: "Orchid", drawn: .Petals, rgb: [0x0E0A26, 0x3A1470, 0x8A2FB8, 0xE36BC4, 0xFFD0E6], seed: 0.4 }
+        reel.Mesh { name: "Lotus", drawn: .Petals, rgb: [0x5B8C86, 0xC97F98, 0xEDB0BD, 0xF8D7D8, 0xFFF6F0], seed: 0.86 }
     ]
 }

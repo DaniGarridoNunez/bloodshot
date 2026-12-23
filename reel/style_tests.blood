@@ -87,6 +87,10 @@ test "each backdrop picks its own kind and colours" {
     e.look.backdrop = .Mesh { index: 2 }
     let s = reel.style(take, e)
     assert s.bg_kind == reel.BG_MESH && s.bg_seed == reel.meshes()[2].seed
+    let kinds: Set<u32> = []
+    for i in 0u32..28 { e.look.backdrop = .Mesh { index: i }; let _ = kinds.insert(reel.style(take, e).bg_kind) }
+    assert kinds.len() == 5 && !kinds.contains(reel.BG_COLOR) && !kinds.contains(reel.BG_IMAGE)
+    // One from a later Bloodshot.
     e.look.backdrop = .Mesh { index: 999 }
     assert reel.style(take, e).bg_seed == reel.meshes()[0].seed
 }
@@ -134,5 +138,5 @@ test "a white window and a black one both stand out on the default backdrop" {
 test "every backdrop has a name of its own" {
     let names: Set<str> = []
     for m in reel.meshes() { assert names.insert(m.name.clone()) }
-    assert names.len() == 12
+    assert names.len() == 28
 }

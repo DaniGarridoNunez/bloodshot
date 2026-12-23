@@ -1,5 +1,6 @@
 // Small pictures of a take, and its loudness, made in the background.
 #import "compose.h"
+#import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
 #include <os/lock.h>
 
@@ -108,6 +109,90 @@ Plan *bare_plan(double src, Film *film, float aspect) {
 
 static Strip *strip, *portraits;
 
+// Wallpapers
+
+// The pictures right in `folder`, and in the folders in it when `deeper`.
+static void add_pictures(NSMutableArray *out, NSString *folder, bool deeper) {
+    NSArray *names = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+    // From the end, which puts light before dark.
+    for (NSString *name in names.reverseObjectEnumerator) {
+        NSString *path = [folder stringByAppendingPathComponent:name];
+        if ([name.pathExtension.lowercaseString isEqual:@"heic"]) [out addObject:path];
+        else if (deeper && !name.pathExtension.length) add_pictures(out, path, false);
+    }
+}
+
+// What this Mac has. macOS keeps its newest ones inside the programs that show them, and fetches the older ones when
+// somebody picks them in System Settings.
+static NSArray<NSString *> *find_walls(void) {
+    NSMutableArray *found = NSMutableArray.new;
+    NSString *programs = @"/System/Library/ExtensionKit/Extensions", *fetched = @"/System/Library/AssetsV2/com_apple_MobileAsset_DesktopPicture";
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:programs error:nil])
+        if ([name containsString:@"Wallpaper"]) add_pictures(found, [NSString stringWithFormat:@"%@/%@/Contents/Resources", programs, name], false);
+    add_pictures(found, [@"~/Library/Application Support/com.apple.mobileAssetDesktop" stringByExpandingTildeInPath], false);
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:fetched error:nil])
+        add_pictures(found, [NSString stringWithFormat:@"%@/%@/AssetData", fetched, name], false);
+    add_pictures(found, @"/System/Library/Desktop Pictures/.wallpapers", true);
+    add_pictures(found, @"/System/Library/Desktop Pictures", false);
+    add_pictures(found, @"/Library/Desktop Pictures", false);
+
+    NSMutableArray *out = NSMutableArray.new, *last = NSMutableArray.new;
+    NSMutableSet *names = NSMutableSet.new;
+    for (NSString *path in found) {
+        NSString *name = path.lastPathComponent;
+        CGImageSourceRef file = [names containsObject:name] ? NULL : CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+        if (!file) continue;
+        // Beside a wallpaper may lie the small picture of it that System Settings shows.
+        NSDictionary *facts = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(file, 0, NULL));
+        if ([facts[(id)kCGImagePropertyPixelWidth] intValue] < 2560) { CFRelease(file); continue; }
+        [names addObject:name];
+        // Those made for one kind of Mac look much alike, so they come last.
+        NSMutableArray *to = [name hasPrefix:@"iMac"] || [name hasPrefix:@"Mac "] ? last : out;
+        [to addObject:path];
+        // One for the day and one for the night. More are the hours of a day.
+        if (CGImageSourceGetCount(file) == 2) [to addObject:[path stringByAppendingString:@"#1"]];
+        CFRelease(file);
+    }
+    return [out arrayByAddingObjectsFromArray:last];
+}
+
+static Strip *walls;
+static NSArray<NSString *> *wall_paths; // Guarded by the lock of `walls`.
+
+void lens_walls(uint32_t w, uint32_t h) {
+    if (walls) walls->stop = true;
+    Strip *s = walls = [Strip new];
+    s->ready = [NSMutableDictionary dictionary];
+    // One after the other: each is decoded whole, and that takes some 150 MB for a moment.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray *paths = find_walls();
+        os_unfair_lock_lock(&s->lock);
+        if (!s->stop) wall_paths = paths;
+        os_unfair_lock_unlock(&s->lock);
+        for (uint32_t i = 0; i < paths.count && !s->stop; i++) @autoreleasepool {
+            NSMutableData *pixels = [NSMutableData dataWithLength:w * h * 4];
+            NSData *path = [paths[i] dataUsingEncoding:NSUTF8StringEncoding];
+            if (!lens_picture(path.bytes, path.length, w, h, pixels.mutableBytes, pixels.length)) continue;
+            os_unfair_lock_lock(&s->lock);
+            s->ready[@(i)] = pixels;
+            os_unfair_lock_unlock(&s->lock);
+        }
+        s->over = true;
+    });
+}
+
+int32_t lens_wall_take(uint8_t *rgba, size_t cap) { return walls ? [walls take:rgba cap:cap] : NO_MORE; }
+
+size_t lens_wall(uint32_t i, uint8_t *out, size_t cap) {
+    if (!walls) return 0;
+    os_unfair_lock_lock(&walls->lock);
+    NSData *path = i < wall_paths.count ? [wall_paths[i] dataUsingEncoding:NSUTF8StringEncoding] : nil;
+    os_unfair_lock_unlock(&walls->lock);
+    if (!path || path.length > cap) return 0;
+    memcpy(out, path.bytes, path.length);
+    return path.length;
+}
+
 void lens_strip(uint32_t n, uint32_t w, uint32_t h) {
     if (strip) strip->stop = true;
     Strip *s = strip = [Strip new];
@@ -143,7 +228,8 @@ int32_t lens_portrait_take(uint8_t *rgba, size_t cap) { return portraits ? [port
 void stop_strip(void) {
     if (strip) strip->stop = true;
     if (portraits) portraits->stop = true;
-    strip = portraits = nil;
+    if (walls) walls->stop = true;
+    strip = portraits = walls = nil;
 }
 
 enum { PEAKS = 100, RATE = 16000 };

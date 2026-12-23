@@ -153,15 +153,6 @@ priv fn keep(mut v: ui.View<bloodshot.desk.Msg>, i: u64) {
     }
 }
 
-/// A backdrop from its small picture, `soft` when it is drawn much larger.
-fn shine(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, b: reel.Backdrop, whole: ui.Size, soft: bool) {
-    match b {
-        .Mesh { index } => { let i = d.swatches[index.to_u64() % d.swatches.len()]; if !i.is_none() { v.image("bg", whole, i) } }
-        .Color { rgb } => v.rect("bg", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(bloodshot.kit.rgb(rgb)) }) })
-        .Image { path } => { let i = d.pictured(path, soft); if !i.is_none() { v.image("bg", whole, i) } }
-    }
-}
-
 /// A look in small: its backdrop, a window on it, and the camera as it is shaped.
 priv fn small(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, p: reel.Preset) {
     shine(d, mut v, p.look.backdrop, ui.Size { w: CARD_W, h: CARD_H }, false)
@@ -172,43 +163,4 @@ priv fn small(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, p: ree
     let h = CARD_H * std.num.max<f32>(p.camera.size, 0.18)
     let w = h * (match p.camera.shape { .Wide => 1.5, .Portrait => 0.75, _ => 1.0 })
     bloodshot.kit.mark(mut v, "cam", 0, ui.Rect.new(CARD_W - w - 6.0, CARD_H - h - 5.0, w, h), ui.Color.srgb(58, 58, 64, 1.0), if p.camera.shape is .Circle { h / 2.0 } else { p.camera.round * h / 2.0 })
-}
-
-/// Pictures that people chose as a backdrop, in small.
-struct Picture {
-    path: str
-    image: ui.ImageId = ui.ImageId.none()
-    /// The same without its shapes, for the glow.
-    soft: ui.ImageId = ui.ImageId.none()
-    /// See `Desk.light`.
-    light: f32 = 1.0
-}
-
-/// How bright a backdrop is on the whole, 0 for black and 1 for white.
-fn Desk.light(d: bloodshot.desk.Desk, b: reel.Backdrop) -> f32 {
-    match b {
-        .Mesh { index } => { let all = reel.meshes(); let m = all[index.to_u64() % all.len()]; let lit: Vec<f32> = [light_of(c) for c in m.rgb]; average(lit) }
-        .Color { rgb } => light_of(rgb)
-        .Image { path } => { for p in d.pictures { if p.path == path { return p.light } }; 1.0 }
-    }
-}
-priv fn light_of(rgb: u32) -> f32 { let c = bloodshot.kit.rgb(rgb); 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
-priv fn average(xs: [f32]) -> f32 { let sum: f32 = 0.0; for x in xs { sum += x }; sum / std.num.max<u64>(xs.len(), 1).to_f32() }
-fn light_in(rgba: [u8]) -> f32 {
-    let lit: Vec<f32> = [light_of(rgba[i * 4].to_u32() << 16 | rgba[i * 4 + 1].to_u32() << 8 | rgba[i * 4 + 2].to_u32()) for i in 0..rgba.len() / 4]
-    average(lit)
-}
-
-fn Desk.pictured(d: bloodshot.desk.Desk, path: str, soft: bool) -> ui.ImageId {
-    for p in d.pictures { if p.path == path { return if soft { p.soft } else { p.image } } }
-    ui.ImageId.none()
-}
-
-/// The next one that is needed and was not read yet.
-fn Desk.unread(d: bloodshot.desk.Desk) -> Option<str> {
-    let need: Vec<str> = []
-    if d.edit.look.backdrop is .Image { path } { need.push(path.clone()) }
-    for p in d.looks.kept { if p.look.backdrop is .Image { path } { need.push(path.clone()) } }
-    for n in need { if !d.pictures.any({ p => p.path == n }) { return .Some(n.clone()) } }
-    .None
 }

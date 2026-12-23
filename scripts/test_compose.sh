@@ -23,14 +23,14 @@ build/compose_test make "$take"
 # themselves. The last mostly waits, so it goes along with the one before.
 bad=0
 running=""
-for group in look ink loupe crop text caption callout movie rest late still odd voice song person face tone share join unjoined; do
+for group in look behind ink loupe crop text caption callout movie rest late still odd voice song person face tone share join unjoined; do
     build/compose_test $group "$take" > "$take/$group.log" 2>&1 &
     running="$running $!"
 done
 for pid in $running; do wait "$pid" || bad=1; done
 # Movies from elsewhere. Needs ffmpeg, and the encoder of the Mac, which refuses when too many want it.
 { scripts/movies.sh "$take/movies" && build/compose_test adopt "$take/movies"; } > "$take/adopt.log" 2>&1 || bad=1
-for group in look ink loupe crop text caption callout movie rest late still odd voice song person face tone share join unjoined adopt; do cat "$take/$group.log"; done
+for group in look behind ink loupe crop text caption callout movie rest late still odd voice song person face tone share join unjoined adopt; do cat "$take/$group.log"; done
 build/compose_test play "$take" || bad=1
 build/compose_test unspoken "$take" > "$take/unspoken.log" 2>&1 &
 build/compose_test spoken "$take" || bad=1

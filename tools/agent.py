@@ -195,7 +195,7 @@ def along():
     a.call("style", padding=0)
     whole, padded = edit()["clips"], edit()["look"]["pad"]
     # The hand is on Padding in the inspector from 5 to 6 seconds.
-    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 407 1300 407 1\n8.0 drag Desk 1300 407 1200 407 0.5\n10.5 quit\n")
+    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 449 1300 449 1\n8.0 drag Desk 1300 449 1200 449 0.5\n10.5 quit\n")
     start = time.time()
     with open(f"{home}/err.txt", "w") as err:
         bloodshot = subprocess.Popen([app], stderr=err, env={**os.environ, "HOME": home, "BLOODSHOT_FAKE": "1", "BLOODSHOT_DRIVE": f"{home}/drive"})

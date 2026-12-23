@@ -107,10 +107,10 @@ pub enum Fit {
 /// What lies behind the recorded picture.
 @derive(Eq, Show, std.Json)
 pub enum Backdrop {
-    /// One of `reel.MESHES`.
+    /// One of `reel.meshes()`.
     Mesh { index: u32 }
     Color { rgb: u32 }
-    /// An image file on disk.
+    /// An image file on disk. See `lens.Host.backdrop`.
     Image { path: str }
 }
 
@@ -125,7 +125,7 @@ pub enum Bezel {
 @derive(Eq, Show, std.Json)
 pub struct Look {
     pub backdrop: reel.Backdrop = .Mesh { index: 0 }
-    /// Blur of an image backdrop, 0..1.
+    /// Blur of a backdrop that has edges, 0..1.
     pub blur: f32 = 0.0
     pub aspect: reel.Aspect = .Auto
     /// Says nothing in a video that is as wide as the picture. See `reel.narrow`.

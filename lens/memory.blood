@@ -40,6 +40,9 @@ pub struct World {
     pub faced: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// How many pictures `portrait_take` still has.
     pub portraits: i32 = 0
+    /// The paths that `wall` answers, and how many pictures `wall_take` has handed out.
+    pub walls: Vec<str> = []
+    pub hung: u64 = 0
     /// What `cleaned` answers. `clean` sets it to `DONE` or `IDLE`.
     pub cleaned: lens.Job = lens.Job { bytes: 0, phase: IDLE, progress: 0.0 }
     /// What `brought` and `song` answer.
@@ -351,6 +354,17 @@ pub layer Host.Memory: Host, Fake {
         !all.is_empty()
     }
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { false }
+    fn scene(s: reel.Style, w: u32, h: u32, mut rgba: [u8]) -> bool { std.slice.fill<u8>(mut rgba, 128u8); true }
+    fn walls(w: u32, h: u32) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut world => world.calls.push("walls"); world.hung = 0 })
+    }
+    fn wall_take(mut rgba: [u8]) -> i32 {
+        std.sync.Shared.with_mutex<World, i32>(mac, { mut w => if w.hung == w.walls.len() { NO_MORE } else { w.hung += 1; w.hung.to_i32() - 1 } })
+    }
+    fn wall(i: u32, mut out: [u8]) -> u64 {
+        let path = std.sync.Shared.with_mutex<World, str>(mac, { mut w => if i.to_u64() < w.walls.len() { w.walls[i.to_u64()].clone() } else { "" } })
+        fill(std.bytes.of_str(path), mut out)
+    }
     fn export(e: lens.Export, bench: str) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w =>
             w.calls.push("export ${e.w}x${e.h}@${e.fps} $bench")

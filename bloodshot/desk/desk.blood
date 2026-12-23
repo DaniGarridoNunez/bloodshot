@@ -108,6 +108,8 @@ pub enum Msg {
     Turn { knob: bloodshot.desk.Knob, to: f32, hold: bloodshot.kit.Hold }
     Choose(bloodshot.desk.Choice)
     PickImage
+    /// Shows other backdrops to choose from.
+    Shelf(bloodshot.desk.Shelf)
     PickMusic
     Look(bloodshot.desk.LookMsg)
     Prose(bloodshot.desk.ProseMsg)
@@ -306,10 +308,11 @@ pub struct Desk {
     masked: bool = false
     face: bloodshot.desk.Face = bloodshot.desk.Face {}
     grades: bloodshot.desk.Grades
-    /// The built-in backdrops in small, `none` until uploaded.
-    swatches: Vec<ui.ImageId>
-    painted: u64 = 0
+    /// Every backdrop that had to be shown in small so far.
     pictures: Vec<bloodshot.desk.Picture> = []
+    /// The backdrops to choose from. Those that are like the one in use until somebody looks at others.
+    shelf: Option<bloodshot.desk.Shelf> = .None
+    walls: bloodshot.desk.Walls = bloodshot.desk.Walls {}
     now: f64 = 0.0
     /// The host may still have something new to show until then.
     awake: f64 = 0.0
@@ -353,7 +356,6 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
         strip: bloodshot.desk.Strip.start(take)
         tune: bloodshot.desk.Tune.start(e)
         voice: bloodshot.desk.Voice.start(e)
-        swatches: [ui.ImageId.none() for _ in reel.meshes()]
         grades: bloodshot.desk.Grades { images: [ui.ImageId.none() for _ in reel.grades()] }
     }
     d.set_words()
@@ -777,6 +779,7 @@ pub fn Desk.update(mut d: bloodshot.desk.Desk, move m: bloodshot.desk.Msg, mut c
         .Choose(x) => { if x is .Follow(false) && d.playing { d.play(false) }; d.look_at_camera(x.of_camera()); d.begin(); d.choose(x); d.hug(); if d.pen is .None { d.keep() } else { d.go_on_writing(mut c) } }
         .Look(m) => { if m is .Keep(field) { c.after(std.time.millis(1), .Caret(field)) }; d.dress(m) }
         .PickImage => d.wishes.push(.Image)
+        .Shelf(s) => d.shelf = .Some(s)
         .PickMusic => d.wishes.push(.Music)
         .Music(path) => d.sing(path)
         .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
@@ -925,7 +928,7 @@ fn Desk.stale(d: bloodshot.desk.Desk) -> bool { d.sought || !d.sent_any || d.unl
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: bloodshot.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.voice.deep.x != d.voice_depth() || d.speaking() || d.stale() || d.crowding() != 0.0 || d.crop_moves() { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.murmurs() || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.taking is .Some(_) || d.note is .Some(_) || d.adding is .Some(_) || d.pen is .Some(_) { 60 }
+    else if d.unpainted() is .Some(_) || d.hangs() || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.murmurs() || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.taking is .Some(_) || d.note is .Some(_) || d.adding is .Some(_) || d.pen is .Some(_) { 60 }
     else { 0 }
 }
 
@@ -1026,30 +1029,9 @@ pub fn Desk.textures(mut d: bloodshot.desk.Desk) -> Vec<bloodshot.kit.Texture<()
 /// Small pictures to upload this turn: the backdrops first, then the filmstrip as it gets ready.
 /// The app answers each with `uploaded`.
 pub fn Desk.uploads(mut d: bloodshot.desk.Desk) -> Vec<bloodshot.desk.Upload> needs { lens.Host } {
-    if d.painted < d.swatches.len() {
-        // The one in use lights the window, so it comes first.
-        let mine = if d.edit.look.backdrop is .Mesh { index } { index.to_u64() % d.swatches.len() } else { 0 }
-        let out: Vec<bloodshot.desk.Upload> = []
-        while out.len() < 4 && d.painted < d.swatches.len() {
-            let i = if d.painted == 0 { mine } else if d.painted == mine { 0 } else { d.painted }
-            d.painted += 1
-            out.push(bloodshot.desk.Upload { index: SWATCH + i.to_u32(), rgba: swatch(reel.meshes()[i]), w: SWATCH_W, h: SWATCH_H })
-        }
-        return out
-    }
-    if d.unread() is .Some(path) {
-        d.pictures.push(bloodshot.desk.Picture { path: path.clone() })
-        let rgba: Vec<u8> = [0u8 for _ in 0..SWATCH_W * SWATCH_H * 4]
-        if lens.Host.picture(path, SWATCH_W, SWATCH_H, mut rgba) {
-            let i = d.pictures.len() - 1
-            let soft = soften(rgba)
-            d.pictures[i].light = light_in(soft)
-            return [
-                bloodshot.desk.Upload { index: PICTURE + i.to_u32() * 2 + 1, rgba: soft, w: SWATCH_W / 4, h: SWATCH_H / 4 }
-                bloodshot.desk.Upload { index: PICTURE + i.to_u32() * 2, rgba: move rgba, w: SWATCH_W, h: SWATCH_H }
-            ]
-        }
-    }
+    let backdrops = d.paint()
+    if backdrops.is_empty() { backdrops = d.hang() }
+    if !backdrops.is_empty() { return backdrops }
     if d.plus { let faces = d.other_faces(); if faces.len() > 0 { return faces } }
     let portraits = d.grades.take()
     if portraits.is_empty() { d.strip.take() } else { portraits }
@@ -1062,7 +1044,6 @@ pub fn Desk.uploaded(mut d: bloodshot.desk.Desk, index: u32, image: ui.ImageId) 
     }
     else if index >= OTHER { d.others[(index - OTHER).to_u64()].image = image }
     else if index >= PORTRAIT { let i = (index - PORTRAIT).to_u64(); old = d.grades.images[i]; d.grades.images[i] = image }
-    else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image }
     else { old = d.strip.images[index.to_u64()]; d.strip.images[index.to_u64()] = image }
     d.spend(old)
 }
@@ -1074,7 +1055,7 @@ pub fn Desk.spend(mut d: bloodshot.desk.Desk, image: ui.ImageId) { if !image.is_
 /// All pictures that the window keeps for this desk.
 pub fn Desk.images(d: bloodshot.desk.Desk) -> Vec<ui.ImageId> {
     let out = [image for (_, image) in d.spent]
-    for list in [d.strip.images.clone(), d.swatches.clone(), d.grades.images.clone(), [o.image for o in d.others], [p.image for p in d.pictures], [p.soft for p in d.pictures]] { out.append_copy(list) }
+    for list in [d.strip.images.clone(), d.grades.images.clone(), [o.image for o in d.others], [p.image for p in d.pictures], [p.soft for p in d.pictures]] { out.append_copy(list) }
     out.retain { x => !x.is_none() }
     out
 }
@@ -1086,13 +1067,11 @@ pub fn Desk.rubbish(mut d: bloodshot.desk.Desk) -> Vec<ui.ImageId> {
     d.spent.retain { s => s.0 > now }
     out
 }
-/// `Upload.index` of the first backdrop. The filmstrip counts from 0.
-priv const SWATCH: u32 = 1000u32
-/// `Upload.index` of the first of `grades`.
+/// `Upload.index` of the first of `grades`. The filmstrip counts from 0.
 const PORTRAIT: u32 = 2000u32
 /// `Upload.index` of the first of `pictures`. Each is followed by the same one without its shapes. There is no
 /// end to how many somebody may try, so nothing comes after them.
-priv const PICTURE: u32 = 3000u32
+const PICTURE: u32 = 3000u32
 
 /// Whether this one can stand for the whole recording: it is from its middle.
 pub fn Desk.is_face(d: bloodshot.desk.Desk, up: bloodshot.desk.Upload) -> bool { up.index.to_u64() == d.strip.images.len() / 2 }

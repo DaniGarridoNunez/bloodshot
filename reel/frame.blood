@@ -51,6 +51,10 @@ pub struct Frame {
 pub const BG_COLOR: u32 = 0u32
 pub const BG_MESH: u32 = 1u32
 pub const BG_IMAGE: u32 = 2u32
+pub const BG_SILK: u32 = 3u32
+pub const BG_WAVES: u32 = 4u32
+pub const BG_RAYS: u32 = 5u32
+pub const BG_PETALS: u32 = 6u32
 
 /// `Style.cam_back` values.
 pub const CAM_KEEP: u32 = 0u32
@@ -64,7 +68,7 @@ pub const CAM_REMOVE: u32 = 2u32
 pub struct Style {
     /// The picture's x, y, w, h in canvas units. It may be wider than the canvas.
     pub card: simd<f32, 4>
-    /// `BG_COLOR` reads the first. `BG_MESH` blends all five.
+    /// `BG_COLOR` reads the first, and all but `BG_IMAGE` draw with the five.
     pub bg0: simd<f32, 4>
     pub bg1: simd<f32, 4>
     pub bg2: simd<f32, 4>
@@ -82,7 +86,7 @@ pub struct Style {
     pub crop: simd<f32, 4>
     pub bg_kind: u32
     pub bg_seed: f32
-    /// Backdrop image blur, 0..1.
+    /// Blur of a backdrop that has edges, 0..1.
     pub bg_blur: f32
     /// Corner radius of the picture, a share of canvas height.
     pub radius: f32

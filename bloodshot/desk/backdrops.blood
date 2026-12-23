@@ -1,0 +1,174 @@
+/// The backdrops to choose from, and each of them in small.
+namespace bloodshot.desk
+
+/// Backdrops that are shown together.
+@derive(Copy, Eq, Show)
+pub enum Shelf {
+    /// Colours that melt into each other.
+    Soft
+    /// Drawn ones that have a shape.
+    Scenes
+    /// The wallpapers that came with this Mac.
+    Mac
+}
+
+/// A backdrop in small.
+struct Picture {
+    of: reel.Backdrop
+    image: ui.ImageId = ui.ImageId.none()
+    /// The same without its shapes, for the glow. `none` when it has none.
+    soft: ui.ImageId = ui.ImageId.none()
+    /// See `Desk.light`.
+    light: f32 = 1.0
+}
+
+/// The wallpapers of this Mac. They stay where macOS keeps them.
+struct Walls {
+    paths: Vec<str> = []
+    /// They were asked for, and all came that there are.
+    asked: bool = false
+    over: bool = false
+}
+
+/// macOS keeps them in these places, and nobody else keeps anything there.
+fn of_the_mac(path: str) -> bool { path.starts_with("/System/Library/") || path.starts_with("/Library/Desktop Pictures/") || std.text.contains(path, "/com.apple.mobileAssetDesktop/") }
+
+fn Desk.shelf_of(d: bloodshot.desk.Desk, b: reel.Backdrop) -> bloodshot.desk.Shelf {
+    match b {
+        .Mesh { index } => if reel.mesh(index).drawn == .Soft { .Soft } else { .Scenes }
+        .Image { path } => if of_the_mac(path) { .Mac } else { .Soft }
+        .Color => .Soft
+    }
+}
+fn Desk.at_shelf(d: bloodshot.desk.Desk) -> bloodshot.desk.Shelf { d.shelf ?? d.shelf_of(d.edit.look.backdrop) }
+
+/// What lies on a shelf, and what each is called.
+fn Desk.shelved(d: bloodshot.desk.Desk, shelf: bloodshot.desk.Shelf) -> Vec<(reel.Backdrop, str)> {
+    if shelf == .Mac { return [(reel.Backdrop.Image { path: path.clone() }, wall_name(path)) for path in d.walls.paths] }
+    let all = reel.meshes()
+    [(reel.Backdrop.Mesh { index: i.to_u32() }, all[i].name.clone()) for i in 0..all.len() if (all[i].drawn == .Soft) == (shelf == .Soft)]
+}
+
+/// As System Settings has it: "Sonoma", "Tahoe Dark", or "Sonoma, dark" for the second picture in its file.
+fn wall_name(path: str) -> str {
+    let name = std.text.replace(std.text.replace(file_name(path), "#1", ""), ".heic", "")
+    for word in ["Light", "Dark"] { if name.ends_with(word) && !name.ends_with(" $word") { name = std.text.replace(name, word, " $word") } }
+    if path.ends_with("#1") { "$name, dark" } else { name }
+}
+
+priv const COLS: u64 = 4
+
+/// One shelf with a switch above it.
+fn choose_backdrop(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
+    let shelves: Vec<bloodshot.desk.Shelf> = [.Soft, .Scenes, .Mac]
+    let names = [bloodshot.kit.Seg { symbol: "", label: name.clone() } for name in ["Soft", "Scenes", "macOS"]]
+    let at = d.at_shelf()
+    bloodshot.kit.segments(mut v, "shelf", names, shelves.index_of(at) ?? 0, (FULL_W - 4.0) / 3.0, 34.0, { i => bloodshot.desk.Msg.Shelf(shelves[i]) })
+    let all = d.shelved(at)
+    let w = (FULL_W - GAP * (COLS - 1).to_f32()) / COLS.to_f32()
+    let h = w * SWATCH_H.to_f32() / SWATCH_W.to_f32()
+    for row in 0..(all.len() + COLS - 1) / COLS {
+        v.row_at("$at", row, ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
+            for i in row * COLS..std.num.min<u64>((row + 1) * COLS, all.len()) {
+                let (b, name) = all[i]
+                let msg: bloodshot.desk.Msg = match b { .Mesh { index } => bloodshot.desk.Msg.Choose(.Mesh(index)), .Image { path } => bloodshot.desk.Msg.Image(path.clone()), .Color { rgb } => bloodshot.desk.Msg.Choose(.Color(rgb)) }
+                well(mut v, i, w, h, d.edit.look.backdrop == b, name, msg) { mut v =>
+                    let image = d.pictured(b, false)
+                    if !image.is_none() { v.image("p", ui.Size { w, h }, image) }
+                }
+            }
+        }
+    }
+    if at == .Mac && d.walls.over && all.is_empty() { hint(mut v, "There are no wallpapers on this Mac.") }
+}
+
+/// A backdrop from its small picture, `soft` when it is drawn much larger.
+fn shine(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>, b: reel.Backdrop, whole: ui.Size, soft: bool) {
+    if b is .Color { rgb } { v.rect("bg", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(bloodshot.kit.rgb(rgb)) }) }); return }
+    let image = d.pictured(b, soft)
+    if !image.is_none() { v.image("bg", whole, image) }
+}
+
+fn Desk.pictured(d: bloodshot.desk.Desk, b: reel.Backdrop, soft: bool) -> ui.ImageId {
+    for p in d.pictures { if p.of == b { return if soft && !p.soft.is_none() { p.soft } else { p.image } } }
+    ui.ImageId.none()
+}
+
+/// How bright a backdrop is on the whole, 0 for black and 1 for white.
+fn Desk.light(d: bloodshot.desk.Desk, b: reel.Backdrop) -> f32 {
+    if b is .Color { rgb } { return light_of(rgb) }
+    for p in d.pictures { if p.of == b { return p.light } }
+    1.0
+}
+priv fn light_of(rgb: u32) -> f32 { let c = bloodshot.kit.rgb(rgb); 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+fn light_in(rgba: [u8]) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..rgba.len() / 4 { sum += light_of(rgba[i * 4].to_u32() << 16 | rgba[i * 4 + 1].to_u32() << 8 | rgba[i * 4 + 2].to_u32()) }
+    sum / std.num.max<u64>(rgba.len() / 4, 1).to_f32()
+}
+
+/// The next backdrop that is needed in small and was not made yet. The one in use lights the window, so it comes first.
+fn Desk.unpainted(d: bloodshot.desk.Desk) -> Option<reel.Backdrop> {
+    let need: Vec<reel.Backdrop> = [d.edit.look.backdrop.clone()]
+    for p in d.looks.kept { need.push(p.look.backdrop.clone()) }
+    if d.page == .Backdrop && d.at_shelf() != .Mac { for (b, _) in d.shelved(d.at_shelf()) { need.push(b.clone()) } }
+    for b in need { if !(b is .Color { .. }) && !d.pictures.any({ p => p.of == b }) { return .Some(b.clone()) } }
+    .None
+}
+
+/// Makes some of them.
+fn Desk.paint(mut d: bloodshot.desk.Desk) -> Vec<bloodshot.desk.Upload> needs { lens.Host } {
+    let out: Vec<bloodshot.desk.Upload> = []
+    for _ in 0..4 {
+        let .Some(b) = d.unpainted() else { break }
+        let rgba: Vec<u8> = [0u8 for _ in 0..SWATCH_W * SWATCH_H * 4]
+        let made = match b {
+            .Mesh { index } => {
+                let m = reel.mesh(index)
+                if m.drawn == .Soft { rgba = swatch(m); true }
+                    else { lens.Host.scene(reel.style(d.take, reel.Edit { look: reel.Look { backdrop: b.clone() } }), SWATCH_W, SWATCH_H, mut rgba) }
+            }
+            .Image { path } => lens.Host.picture(path, SWATCH_W, SWATCH_H, mut rgba)
+            .Color => false
+        }
+        // A file takes much longer than all the others.
+        let slow = b is .Image { .. }
+        if made { d.add_picture(move b, move rgba, mut out) } else { d.pictures.push(bloodshot.desk.Picture { of: move b }) }
+        if slow { break }
+    }
+    out
+}
+
+/// Whether wallpapers have yet to come.
+fn Desk.hangs(d: bloodshot.desk.Desk) -> bool { if d.walls.asked { !d.walls.over } else { d.page == .Backdrop && d.at_shelf() == .Mac } }
+
+/// Has the wallpapers found once somebody looks at their shelf, and takes the pictures of them as they get ready.
+fn Desk.hang(mut d: bloodshot.desk.Desk) -> Vec<bloodshot.desk.Upload> needs { lens.Host } {
+    let out: Vec<bloodshot.desk.Upload> = []
+    if !d.hangs() { return out }
+    if !d.walls.asked { lens.Host.walls(SWATCH_W, SWATCH_H); d.walls.asked = true }
+    let rgba: Vec<u8> = [0u8 for _ in 0..SWATCH_W * SWATCH_H * 4]
+    let i = lens.Host.wall_take(mut rgba)
+    d.walls.over = i == lens.NO_MORE
+    // All paths are known before the first picture is.
+    while true {
+        let path: [u8; 1024] = [0u8; 1024]
+        let n = lens.Host.wall(d.walls.paths.len().to_u32(), mut path)
+        if n == 0 { break }
+        d.walls.paths.push(lens.text(path[0..n]))
+    }
+    if i < 0 { return out }
+    let b = reel.Backdrop.Image { path: d.walls.paths[i.to_u64()].clone() }
+    if !d.pictures.any({ p => p.of == b }) { d.add_picture(move b, move rgba, mut out) }
+    out
+}
+
+/// Keeps a small picture, and one without its shapes when it has any.
+priv fn Desk.add_picture(mut d: bloodshot.desk.Desk, move b: reel.Backdrop, move rgba: Vec<u8>, mut out: Vec<bloodshot.desk.Upload>) {
+    let at = PICTURE + d.pictures.len().to_u32() * 2
+    let soft = soften(rgba)
+    let shapes = !(b is .Mesh { index } && reel.mesh(index).drawn == .Soft)
+    d.pictures.push(bloodshot.desk.Picture { of: move b, light: light_in(soft) })
+    if shapes { out.push(bloodshot.desk.Upload { index: at + 1, rgba: move soft, w: SWATCH_W / 4, h: SWATCH_H / 4 }) }
+    out.push(bloodshot.desk.Upload { index: at, rgba: move rgba, w: SWATCH_W, h: SWATCH_H })
+}

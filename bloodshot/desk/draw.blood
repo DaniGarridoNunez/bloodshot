@@ -28,12 +28,7 @@ pub fn draw(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
 /// shines less, so that the ink on the panels reads the same on all of them.
 priv fn glow(d: bloodshot.desk.Desk, mut v: ui.View<bloodshot.desk.Msg>) {
     let backdrop = d.edit.look.backdrop
-    let there = match backdrop {
-        .Mesh { index } => !d.swatches[index.to_u64() % d.swatches.len()].is_none()
-        .Color => true
-        .Image { path } => !d.pictured(path, true).is_none()
-    }
-    if !there { return }
+    if !(backdrop is .Color { .. }) && d.pictured(backdrop, true).is_none() { return }
     let much = std.num.min<f32>(GLOW, SHINE / std.num.max<f32>(d.light(backdrop), 0.001))
     v.stack("glow", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter) }) }) { mut v =>
         v.decorative()

@@ -72,6 +72,10 @@ pub extern service Mac {
     fn portrait_take(mut rgba: [u8]) -> i32 = "lens_portrait_take"
     fn wave(track: u32, mut out: [f32]) -> bool = "lens_wave"
     fn picture(path: [u8], w: u32, h: u32, mut rgba: [u8]) -> bool = "lens_picture"
+    fn scene(s: reel.Style, w: u32, h: u32, mut rgba: [u8]) -> bool = "lens_scene"
+    fn walls(w: u32, h: u32) = "lens_walls"
+    fn wall_take(mut rgba: [u8]) -> i32 = "lens_wall_take"
+    fn wall(i: u32, mut out: [u8]) -> u64 = "lens_wall"
     fn export(e: lens.Export, bench: [u8]) = "lens_export"
     fn export_to(path: [u8], over: bool) = "lens_export_to"
     fn export_path(mut out: [u8]) -> u64 = "lens_export_path"
@@ -177,6 +181,10 @@ pub layer Host.Live: Host needs { Mac } {
     fn portrait_take(mut rgba: [u8]) -> i32 { Mac.portrait_take(mut rgba) }
     fn wave(track: u32, mut out: [f32]) -> bool { Mac.wave(track, mut out) }
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool { Mac.picture(path, w, h, mut rgba) }
+    fn scene(s: reel.Style, w: u32, h: u32, mut rgba: [u8]) -> bool { Mac.scene(s, w, h, mut rgba) }
+    fn walls(w: u32, h: u32) { Mac.walls(w, h) }
+    fn wall_take(mut rgba: [u8]) -> i32 { Mac.wall_take(mut rgba) }
+    fn wall(i: u32, mut out: [u8]) -> u64 { Mac.wall(i, mut out) }
     fn export(e: lens.Export, bench: str) { Mac.export(e, bench) }
     fn export_to(path: str, over: bool) { Mac.export_to(path, over) }
     fn export_path(mut out: [u8]) -> u64 { Mac.export_path(mut out) }

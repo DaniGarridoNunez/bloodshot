@@ -37,12 +37,14 @@ cat > "$work/drive" <<D
 1.6 key Bar 13
 19.5 toggle
 21.0 size Desk 1360 860
-21.5 move Desk 700 300
-23.0 shot Desk $work/editor.png
-23.2 target $work/out.mp4
+21.5 click Desk 1197 217
+22.0 click Desk 1163 310
+22.5 move Desk 700 300
+24.0 shot Desk $work/editor.png
+24.2 target $work/out.mp4
 D
 start
-sleep 25
+sleep 26
 for i in $(seq 60); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
 cat "$work/err.txt"
 cd "$work"

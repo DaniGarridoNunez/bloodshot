@@ -133,6 +133,7 @@ typedef struct {
     float alpha;
 } Mark;
 
+// A backdrop of five colours.
 typedef struct {
     simd_float4 rgb[5];
     float aspect;

@@ -554,7 +554,8 @@ pub service Host {
     /// when there is no camera film to look at. All rows are there once it is not `WORKING`. An export does not
     /// wait for it, because the frames it draws are baked before.
     fn faced(mut out: lens.Job)
-    /// The picture for `reel.BG_IMAGE`. Empty for none.
+    /// The picture for `reel.BG_IMAGE`. Empty for none. With `#1` behind its path it is the second picture in the file,
+    /// which in a wallpaper is the one for the night.
     fn backdrop(path: str)
     /// What is hidden or lit up. May overlap.
     fn veils(list: [lens.Veil])
@@ -600,8 +601,16 @@ pub service Host {
     fn portrait_take(mut rgba: [u8]) -> i32
     /// Fills `out` with loudness 0..1 spread evenly over the whole take. False until it is known.
     fn wave(track: u32, mut out: [f32]) -> bool
-    /// The picture file at `path`, filling `w` by `h` pixels, as RGBA8. False when it cannot be read.
+    /// The picture file at `path`, as in `backdrop`, filling `w` by `h` pixels, as RGBA8. False when it cannot be read.
     fn picture(path: str, w: u32, h: u32, mut rgba: [u8]) -> bool
+    /// The drawn backdrop of `s` alone, not blurred, `w` by `h` pixels, as RGBA8. False when it has a colour or a picture.
+    fn scene(s: reel.Style, w: u32, h: u32, mut rgba: [u8]) -> bool
+    /// Starts looking for the wallpapers on this Mac, and makes a picture of each, `w` by `h` pixels.
+    fn walls(w: u32, h: u32)
+    /// As `strip_take`, for `walls`.
+    fn wall_take(mut rgba: [u8]) -> i32
+    /// The path of a wallpaper for `backdrop`. Returns 0 when there are not so many, and until they were found.
+    fn wall(i: u32, mut out: [u8]) -> u64
 
     /// Renders the open take with the frames, style, cuts and loudness set now, in the folder `bench`, which is
     /// made for this and gone afterwards. One that was cancelled and is still being taken apart is waited for.
