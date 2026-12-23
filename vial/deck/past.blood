@@ -83,7 +83,7 @@ fn past(d: vial.deck.Deck, i: u64, n: u64, lit: bool, mut v: ui.View<vial.deck.M
     let under = if p.gone { "Moved to the Trash" } else if tools && d.reach is .Some(tool) { name_of(tool) } else { clock(p.length) }
     v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 1.0, style: v.style(ui.Style { pad: ui.Insets { left: 5.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         v.text("name", short(p.name, MENU_W - 100.0 - if tools { 2.0 * TOOL } else { 0.0 }), v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(if p.gone { vial.kit.HALF } else if lit { vial.kit.FULL } else { 0.85 })) }))
-        v.text("under", under, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(vial.kit.HALF)) }))
+        v.text("under", under, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(if lit && !p.gone { 0.85 } else { vial.kit.HALF })) }))
     }
     if tools { for tool in [Tool.Reveal, Tool.Trash] {
         vial.kit.icon_with(mut v, "$tool", name_of(tool), if tool == .Trash { "trash" } else { "folder" }, TOOL, 12.0, false, .Handle(tool, n)) { mut v => reach(d, i, tool, if tool == .Trash { PAST_PAD } else { TOOL + PAST_PAD }, mut v) }

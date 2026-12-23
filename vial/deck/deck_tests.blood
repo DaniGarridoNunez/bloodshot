@@ -381,6 +381,16 @@ test "not now turns the microphone off again" {
     }
 }
 
+test "a letter does what it stands for, also with a menu open" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        did(mut d, [.Open(.Camera), .Key(std.Box.new(.Source(.Window)))])
+        assert d.stage == .Ready(.Bare) && d.prefs.source == .Window
+        did(mut d, [.Key(std.Box.new(.Open(.Mic)))])
+        assert d.stage is .Ready(.Menu { of: .Mic, .. })
+    }
+}
+
 test "a menu works from the keyboard and closes when the person goes elsewhere" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs {})

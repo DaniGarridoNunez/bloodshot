@@ -113,6 +113,8 @@ pub enum Msg {
     /// The bar became the window that keys go to, or stopped being it.
     Focus(bool)
 
+    /// A letter that stands for this. Blood would then show the keyboard ring on what was clicked last.
+    Key(std.Box<vial.deck.Msg>)
     /// Return, or the button it stands for.
     Go
     /// Escape, or the button it stands for.
@@ -430,6 +432,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
             // The person went to do something else.
             if !on && d.stage is .Ready(.Menu { .. }) { d.stage = .Ready(.Bare) }
         }
+        .Key(letter) => { c.focus(ui.Id.none()); d.update(letter.get(), mut c); return }
         .Go => go(mut d)
         .Back => back(mut d)
         .Source(s) => if d.stage is .Ready(_) { d.prefs.source = s; d.stage = .Ready(.Bare) }

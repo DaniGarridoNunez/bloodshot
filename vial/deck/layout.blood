@@ -13,11 +13,9 @@ priv const LITTLE: u64 = 2_000_000_000
 /// From a window to the edge of the screen's free part, and from the bar to what grows out of it.
 priv const EDGE: f32 = 14.0
 priv const GAP: f32 = 8.0
-/// Laid over the glass of a window without the keys, which is pale: white words must read over a white
-/// page. With the keys the glass alone is dark enough.
-pub const DARK: f32 = 0.42
-/// Words that are read at a glance from the corner of the eye need more.
-pub const READ_DARK: f32 = 0.55
+/// Laid over the glass of a window without the keys. Over a white page that glass shows 252 of 255, and
+/// 74 with the keys. This makes them the same, so white words read and nothing flashes when the keys go.
+pub const DARK: f32 = 0.7
 /// Around the camera picture, for its shadow.
 pub const HALO: f32 = 20.0
 pub const DISC: f32 = 168.0

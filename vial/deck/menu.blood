@@ -15,7 +15,7 @@ fn menu(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
                 let lit = at == .Some(i)
                 let ink = vial.kit.white(if lit || rows[i].on { vial.kit.FULL } else { 0.85 })
                 v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: rows[i].high() }, gap: 6.0, align: .Center, style: v.style(ui.Style {
-                    radius: 10.0, squircle: true, bg: .Some(vial.kit.white(if lit { 0.14 } else { 0.0 })), pressed_bg: .Some(vial.kit.white(0.22)), pad: ui.Insets { left: 8.0, top: 0.0, right: if rows[i].does is .Recent(_) { PAST_PAD } else { 12.0 }, bottom: 0.0 }
+                    radius: 10.0, squircle: true, bg: .Some(vial.kit.white(if lit { 0.12 } else { 0.0 })), pressed_bg: .Some(vial.kit.white(0.22)), pad: ui.Insets { left: 8.0, top: 0.0, right: if rows[i].does is .Recent(_) { PAST_PAD } else { 12.0 }, bottom: 0.0 }
                 }) }) { mut v =>
                     v.on_click(.Choose(i))
                     v.describe(if rows[i].on { ui.CHECKED } else { 0u8 }, rows[i].label)
@@ -25,7 +25,7 @@ fn menu(d: vial.deck.Deck, mut v: ui.View<vial.deck.Msg>) {
                     }
                     v.text("label", short(rows[i].label, MENU_W - 60.0 - wide(rows[i].keys)), v.style(ui.Style { font: vial.kit.body(), color: .Some(ink) }))
                     v.space()
-                    if rows[i].keys != "" { v.text("keys", rows[i].keys, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.HALF)) })) }
+                    if rows[i].keys != "" { v.text("keys", rows[i].keys, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(if lit { 0.85 } else { vial.kit.HALF })) })) }
                 }
                 v.on_input { move e => match e.kind {
                     .Move => if lit && d.reach is .None { .Take } else { .Send(.Row(.Some(i))) }
