@@ -80,7 +80,7 @@ priv fn rests_of(take: reel.Take, events: [reel.Event], e: reel.Edit) -> Vec<Res
             }
             // A zoom looks where it wants to.
             if seek(mut k, zooms, src).is_some() { continue }
-            if path.is_empty() || take.part_at(src).source == .Phone { charge(mut pay, spots, half, t, t, 0.5, PAY_STRAY); continue }
+            if path.is_empty() || !take.part_at(src).source.points() { charge(mut pay, spots, half, t, t, 0.5, PAY_STRAY); continue }
             let ev = path[std.num.max(next, 1) - 1]
             // Nothing is missed of a pointer that is not there.
             if in_picture(ev) { charge(mut pay, spots, half, t, t, on_canvas(card, ev.x, ev.y).0, if down { PAY_DRAG } else { PAY_STRAY }) }
