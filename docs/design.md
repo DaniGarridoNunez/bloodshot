@@ -83,6 +83,25 @@ In the editor it is taken hold of where it is seen, not where it looks. What is 
 well. A light does not dim it. The pointer is enlarged with the rest and passes under the rim. The camera
 and the captions lie on top.
 
+## The crop
+
+`Edit.crop` is the part of the recorded picture that shows, in shares of it, on whole pixels and at least
+64 of them each way. It belongs to one recording: no preset and no next recording takes it over. A file
+that says nothing about it shows everything.
+
+Zooms, covers, pointer and clicks stay in shares of everything that was recorded, so choosing another part
+moves none of them off its place. `reel` looks through the crop in one place, `Take.through` and
+`Edit.through`, before it bakes. From there on the part is the picture: a pointer beyond it is like
+one that left a recorded window, and a zoom or a camera scene does what it did for a recording of that size.
+`Edit.recrop` changes it. Zooms that a person made stay as they are, and the ones that Vial chose are chosen again.
+
+- `Style.crop` tells the host the part. The shader reads only pixels inside of it, for the picture, the blur, the
+  loupe and the colour of a cover, so nothing beyond its edge bleeds in.
+- With `Look.bezel` the corners shrink with the shorter side. A phone without its status bar is still a phone, and
+  a small part of it gets small corners.
+- `lens.Host.whole` gives the bare recorded picture at the playhead as a second texture, with every hidden
+  part hidden. `lens.Host.edges` finds the long straight lines in it.
+
 ## Motion
 
 Motion is critically damped unless a drag gave it speed. It is simulated in output time, so a clip
@@ -311,6 +330,14 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   "ums" are found the page says that Macs often leave them out, because the speech engine does.
 - A recording is called by its day until somebody names it. The folder takes the name when the editor
   closes, and not earlier, because the host reads the movies from it.
+- R, or Crop under Shape, chooses what of the recording shows. The picture grows from where it lies in the
+  video to everything that was recorded, and back. A drag on the frame changes it, one inside moves it, one
+  outside draws a new one, and while everything shows so does one anywhere. The frame settles on the sides
+  of windows and on the edges of the picture, ⌘ frees it, and a side that has settled is red. The arrows
+  move it by 2 pixels, with ⇧ by 20.
+- Return, Done or going on to something else accepts the crop, Escape leaves it as it was. The document hears of it
+  only then, so a visit is one step of undo however often the frame changed. Playing and looking around stay
+  in the visit. A camera in its corner, or beside a phone, stays there.
 - The last look is where the next recording starts, unless a saved look was chosen for that.
 - The film has a handle at its start and its end, beside the picture strip, where the playhead never
   covers them. X removes what the clip under the playhead has before it, ⇧X what it has after.
