@@ -82,7 +82,7 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
             if is_face(s) {
                 found.push(s.clone())
                 let then = f
-                while then > 0 && film[then - 1].any({ o => o.text == s.text && o.x == s.x && o.y == s.y }) { then -= 1 }
+                while then > 0 && film[then - 1].any({ o => whose(o) == whose(s) && o.x == s.x && o.y == s.y }) { then -= 1 }
                 r.rows.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: (then.to_f64() / FPS * 1000.0).to_u32(), len: 0 })
                 continue
             }
@@ -291,6 +291,33 @@ test "a line that is misread now and then keeps its cover" {
     assert c.len() == 1 && leak(c, MAIL, f) == -1.0
 }
 
+/// A page whose line 30 has an address, moved up by `up`, and a clock that ticks on the other side.
+priv fn mail_page(up: f32, t: f64) -> Vec<Shown> {
+    let out: Vec<Shown> = []
+    for i in 0..60 {
+        let y = 0.03 * i.to_f32() - up
+        if y > -HIGH && y < 1.0 { out.push(written(if i == 30 { "mail $MAIL" } else { "line $i of the page" }, 0.1, y)) }
+    }
+    out.push(written("tick ${(t * 2.0).to_u64()}", 0.7, 0.5))
+    out
+}
+
+test "an address that is misread before or after its page scrolls keeps its cover" {
+    let f = film(8.0, { t => mail_page(0.4 + 0.3 * moved_by(t, 3.0, 3.4), t) })
+    for before in [false, true] {
+        let c = reel.hide_secrets(read_all(f, { look, s => if (look < 8) == before { std.text.replace(s, "@", "a") } else { s.clone() } }), 8.0)
+        assert leak(c, MAIL, f) == -1.0
+    }
+}
+
+test "a line that is left half out of the picture stays covered" {
+    // Its last look finds none of it, because nobody can read half a line. Then a clock goes on.
+    for (from, to) in [(0.7f32, 0.91f32), (0.91, 0.7), (0.12, -0.09), (-0.09, 0.12)] {
+        let f = film(8.0, { t => mail_page(from + (to - from) * moved_by(t, 2.0, 2.4), t) })
+        assert leak(covers_for(f), MAIL, f) == -1.0
+    }
+}
+
 test "a second secret in a line is covered from its first letter, too" {
     let f = film(6.0, { t =>
         let n = std.f64.clamp((t - 1.0) * 6.0, 0.0, MAIL.len.to_f64()).to_u64()
@@ -436,6 +463,36 @@ test "somebody who carries their camera and looks away stays covered" {
     assert seen(c, FACE, f) == -1.0 && c.len() == 1
 }
 
+test "a window is dragged while the person in it looks away and text beside it scrolls" {
+    let f = film(8.0, { t =>
+        let d = 0.3 * moved_by(t, 3.0, 4.0)
+        let out = page(0.5 * moved_by(t, 2.0, 6.0) - 0.05)
+        out.push(talking("ana", 0.5 + d, 0.3 + d, t))
+        out
+    })
+    // From second 2 on nobody finds her, but the host sees where her picture goes.
+    let r = read_all(f, { look, s => if look >= 20 && s.starts_with(FACE) { "" } else { s.clone() } })
+    let rows: Vec<reel.Row> = []
+    let last = reel.Row { x: 0.5, y: 0.3, w: SKULL, h: SKULL, from: 0, len: 0 }
+    for g in mut r.glances {
+        let first = rows.len().to_u32()
+        for row in r.rows[g.first.to_u64()..(g.first + g.n).to_u64()] { if row.len > 0 || row.from < reel.WENT || row.from == reel.LEFT { rows.push(row) } }
+        let now = f[(g.t * FPS).round().to_u64()]
+        let ana = now[now.len() - 1]
+        if g.t > 2.0 && ana.x != last.x {
+            rows.push(reel.Row { x: last.x, y: last.y, w: ana.x, h: ana.y, from: reel.WENT, len: 0 })
+            last = reel.Row { x: ana.x, y: ana.y, from: (g.a * 1000.0).to_u32(), ..last }
+            rows.push(last)
+        }
+        g.first = first
+        g.n = rows.len().to_u32() - first
+    }
+    r.rows = rows
+    let c = reel.hide_secrets(r, 8.0)
+    assert seen(c, FACE, f) == -1.0 && leak(c, TOKEN, f) == -1.0
+    assert !(c.any { c => c.face > 1 }) && !(c.any { c => c.face == 1 && c.x < 0.6 && c.at.b > 4.3 })
+}
+
 test "a photo of a place that comes instead of a person has no cover" {
     let f = film(12.0, { t => [if t < 4.0 { talking("ana", 0.5, 0.4, t) } else { written("${PHOTO}hill", 0.5, 0.4) }, written("line ${(t * 5.0).to_u32()}", 0.1, 0.42)] })
     for from in [100u64, 20] {
@@ -487,6 +544,19 @@ test "a face that is found late was there since its picture was" {
     let f = film(6.0, { t => [written("${FACE}ana", 0.5, 0.4), written("line ${t.to_u32()}", 0.6, 0.4)] })
     let c = reel.hide_secrets(read_all(f, { look, s => if look < 3 && s.starts_with(FACE) { "" } else { s.clone() } }), 6.0)
     assert seen(c, FACE, f) == -1.0 && c.len() == 1
+}
+
+test "somebody who looks away when their camera comes on is covered from then on" {
+    // Another camera is there before, and text scrolls beside them.
+    let f = film(9.0, { t =>
+        let out = page(0.5 * moved_by(t, 2.0, 7.0) - 0.05)
+        out.push(talking(if t < 3.0 { "ben" } else { "ana" }, 0.7, 0.4, t))
+        out
+    })
+    let c = reel.hide_secrets(read_all(f, { look, s => if look < 55 && s.starts_with("${FACE}ana") { "" } else { s.clone() } }), 9.0)
+    assert seen(c, FACE, f) == -1.0
+    c.retain { c => c.face != 1 }
+    assert seen(c, "${FACE}ana", f) == -1.0 && seen(c, "${FACE}ben", f) == 0.0
 }
 
 test "faces scroll beside a list of faces that stands still" {

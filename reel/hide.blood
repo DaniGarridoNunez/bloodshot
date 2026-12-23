@@ -28,6 +28,8 @@ pub struct Glance {
 pub const LEFT: u32 = 0xffffffff
 /// Most of the picture there is another than when the face was last found, and it is no photo.
 pub const BARE: u32 = 0xfffffffe
+/// The picture that was at `x, y` is at `w, h` now, where a face is told of as well.
+pub const WENT: u32 = 0xfffffffd
 
 /// A line of text on the screen, or a face.
 @repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
@@ -38,7 +40,7 @@ pub struct Row {
     pub w: f32
     pub h: f32
     /// Its characters in the text of the `Reading`. Lines that read the same share them. A face has none: `len`
-    /// is 0, and `from` is the millisecond of the source since when the picture there is what it is, or `LEFT` or `BARE`.
+    /// is 0, and `from` is the millisecond of the source since when half of the picture there is what it is, or `LEFT`, `BARE` or `WENT`.
     pub from: u32
     pub len: u32
 }
@@ -74,8 +76,10 @@ priv struct Seen {
     /// The looks that found it first and that found it gone.
     came: u64
     left: Option<u64> = .None
-    /// The line that was at its place before, when this one can be the same: typed further, or misread.
+    /// The line that was at its place before, when this one can be the same: typed further, or misread. It can also
+    /// have come from there with the page, `moved` far.
     before: Option<u64> = .None
+    moved: (f32, f32)
     /// It read exactly the same there in the look before, and in the look after. Rows of a list look alike,
     /// so without that it may have moved.
     stayed: bool = false
@@ -126,9 +130,9 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
         }
         let fresh: Vec<u64> = []
         let faces: Vec<reel.Row> = []
-        for row in r.rows[look.first.to_u64()..(look.first + look.n).to_u64()] {
+        for row in rows_of(r, look) {
             if !inside(look, row) { continue }
-            if row.len == 0 { if row.from < BARE { faces.push(row) }; continue }
+            if row.len == 0 { if row.from < WENT { faces.push(row) }; continue }
             let .Some(m) = known.get_view(row.from) else { continue }
             let parts: Vec<(f32, f32)> = []
             for p in m.parts { parts.push(across(r, row, p)) }
@@ -145,12 +149,13 @@ pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.
                 if stayed || begins(old.read, m.read) || alike(old.read, m.read) { before = .Some(g) }
             }
             fresh.push(all.len())
-            all.push(Seen { row, parts, a: look.a, b: duration, came: n, before, stayed })
+            all.push(Seen { row, parts, a: look.a, b: duration, came: n, before, moved: (0.0, 0.0), stayed })
         }
         fields(known, mut all, stays, fresh)
-        for i in fresh { settle(mut all, i, mut out) }
         ways.push(if cut is .Some(_) { .None } else if way(all, gone, fresh, all.len()) is .Some(w) { .Some(w) } else { way_of_faces(all, gone, faces) })
         others.push(if cut is .Some(_) { .None } else { way(all, gone, fresh, 1) })
+        if ways[n] is .Some(w) { misread(known, mut all, gone, fresh, w) }
+        for i in fresh { settle(mut all, i, mut out) }
         for i in follow(r, duration, n, cut is .Some(_), ways[n], faces, gone, mut all, mut lost, mut held, mut out) { fresh.push(i) }
         there = move stays
         for i in fresh { there.push(i) }
@@ -179,8 +184,30 @@ priv fn stayed_at(all: [Seen], h: Held, b: f64) -> Patch {
 
 /// Whether the host says `what` about the place of this face in a look.
 priv fn told(r: reel.Reading, look: reel.Glance, row: reel.Row, what: u32) -> bool {
-    r.rows[look.first.to_u64()..(look.first + look.n).to_u64()].any { o => o.len == 0 && o.from == what && same_face(o, row) }
+    rows_of(r, look).any { o => o.len == 0 && o.from == what && same_face(o, row) }
 }
+
+/// Where this face is now, when its picture went somewhere else.
+priv fn went(r: reel.Reading, look: reel.Glance, row: reel.Row) -> Option<(f32, f32)> {
+    for o in rows_of(r, look) { if o.len == 0 && o.from == WENT && o.x == row.x && o.y == row.y { return .Some((o.w, o.h)) } }
+    .None
+}
+
+/// The last face whose picture went to where this one is.
+priv fn origin(r: reel.Reading, look: reel.Glance, all: [Seen], f: reel.Row) -> Option<u64> {
+    for o in rows_of(r, look) {
+        if o.len > 0 || o.from != WENT || o.w != f.x || o.h != f.y { continue }
+        for back in 1..all.len + 1 { let s = all[all.len - back]; if s.row.len == 0 && s.row.x == o.x && s.row.y == o.y { return .Some(all.len - back) } }
+    }
+    .None
+}
+
+/// Whether nobody is any more where this face was.
+priv fn gone_from(r: reel.Reading, n: u64, row: reel.Row) -> bool {
+    told(r, r.glances[n], row, BARE) || went(r, r.glances[n], row) is .Some(_) || exchanged(r, n, row)
+}
+
+priv fn rows_of(r: reel.Reading, look: reel.Glance) -> [reel.Row] { r.rows[look.first.to_u64()..(look.first + look.n).to_u64()] }
 
 /// Whether look `n` found another picture in place of the one around this face: a cut, or a window that closed. That
 /// is over at once. Who carries a camera changes all of the picture too, but again and again.
@@ -206,6 +233,19 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f
     let look = r.glances[n]
     let before = [g for g in gone if all[g].row.len == 0]
     let was: Vec<Option<u64>> = [.None for _ in faces]
+    // Whose picture the host saw going there. It may have been among other rows.
+    let from: Vec<Option<u64>> = [if cut { .None } else { origin(r, look, all, f) } for f in faces]
+    for f in 0..faces.len {
+        // With the page, as the rules below have it.
+        if from[f] is .Some(g) && way is .Some((dx, dy)) {
+            let (old, now) = (all[g].row, faces[f])
+            if (old.x + dx - now.x).abs() < now.w * 0.1 && (old.y + dy - now.y).abs() < now.h * 0.1 { from[f] = .None }
+        }
+        if from[f] is .Some(g) && before.contains(g) {
+            was[f] = .Some(g)
+            all[g].stays = true
+        }
+    }
     // The same picture is the same face. Then what moved with the page is where the page went, and the rest is
     // about where it was.
     for rule in 0..3 {
@@ -213,8 +253,8 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f
             if was[f] is .Some(_) || rule == 0 && !stood(faces[f], look) || rule > 0 && cut { continue }
             for g in before {
                 if was.contains(.Some(g)) { continue }
-                let from = if rule == 1 { shifted(all[g].row, way.unwrap_or((9.0, 9.0))) } else { all[g].row }
-                if !same_face(from, faces[f]) || rule == 2 && exchanged(r, n, from) { continue }
+                let place = if rule == 1 { shifted(all[g].row, way.unwrap_or((9.0, 9.0))) } else { all[g].row }
+                if !same_face(place, faces[f]) || rule == 2 && gone_from(r, n, place) { continue }
                 was[f] = .Some(g)
                 if rule != 1 { all[g].stays = true }
                 break
@@ -236,7 +276,7 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f
     lost.retain { l => look.t - all[l.i].b < MISSED && !(l.at.0 == 0.0 && l.at.1 == 0.0 && exchanged(r, n, all[l.i].row)) }
     for h in held.clone() {
         let row = all[h.i].row
-        if exchanged(r, n, row) || told(r, look, row, BARE) {
+        if gone_from(r, n, row) {
             out.push(stayed_at(all, h, look.t))
             held.retain { o => o.i != h.i }
         }
@@ -245,7 +285,7 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f
         if cut || was.contains(.Some(g)) { continue }
         let (row, at) = (all[g].row, way.unwrap_or((0.0, 0.0)))
         // Nobody can tell whether it went along with the page or stands beside what moved.
-        let left = exchanged(r, n, row) || told(r, look, row, BARE)
+        let left = gone_from(r, n, row)
         if !left { held.push(Held { i: g, a: look.t }) }
         if !left || way is .Some(_) { lost.push(Lost { i: g, at, t: look.t, path: [patch(row, (row.x, row.x + row.w), look.a, look.t, (0.0, 0.0), at)] }) }
     }
@@ -255,7 +295,11 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f
         let row = faces[f]
         let number: u32 = 0
         let a = look.a
-        if was[f] is .Some(g) { number = all[g].row.from } else {
+        if from[f] is .Some(g) {
+            let old = all[g].row
+            number = old.from
+            out.push(patch(reel.Row { from: number, ..row }, (row.x, row.x + row.w), look.a, look.t, (old.x - row.x, old.y - row.y), (0.0, 0.0)))
+        } else if was[f] is .Some(g) { number = all[g].row.from } else {
             for k in 0..lost.len() {
                 if !same_face(shifted(all[lost[k].i].row, lost[k].at), row) { continue }
                 number = all[lost[k].i].row.from
@@ -270,9 +314,9 @@ priv fn follow(r: reel.Reading, duration: f64, n: u64, cut: bool, way: Option<(f
             for s in all { if s.row.len == 0 && s.row.from >= number { number = s.row.from + 1 } }
             if way is .None || stood(row, look) { a = overlooked(r, n, row) }
         }
-        let stayed = if was[f] is .Some(g) { all[g].stays } else { false }
+        let stayed = from[f] is .Some(_) || (if was[f] is .Some(g) { all[g].stays } else { false })
         fresh.push(all.len())
-        all.push(Seen { row: reel.Row { from: number, ..row }, parts: [(row.x, row.x + row.w)], a, b: duration, came: n, stayed })
+        all.push(Seen { row: reel.Row { from: number, ..row }, parts: [(row.x, row.x + row.w)], a, b: duration, came: n, moved: (0.0, 0.0), stayed })
     }
     for h in held.clone() {
         if faces.any({ f => same_face(all[h.i].row, f) }) {
@@ -346,8 +390,11 @@ priv fn arrive(r: reel.Reading, ways: [Option<(f32, f32)>], all: [Seen], s: Seen
         at = from
         if n == 0 || is_out(s.row, cut, at) { break }
         if cut is .None { cut = .Some(at) }
-        rest(all, s.row, p, r.glances[n - 1].t, r.glances[n].a, at, mut out)
+        let (until, half) = (r.glances[n].a, at_edge(r, n, (dx, dy), all, shifted(s.row, at)))
         n -= 1
+        // What changed elsewhere says nothing about it.
+        while half && n > 0 && !inside(r.glances[n], shifted(s.row, at)) { n -= 1 }
+        rest(all, s.row, p, r.glances[n].t, until, at, mut out)
     }
 }
 
@@ -362,13 +409,25 @@ priv fn leave(r: reel.Reading, ways: [Option<(f32, f32)>], all: [Seen], s: Seen,
         at = to
         if is_out(s.row, cut, at) { break }
         if cut is .None { cut = .Some(at) }
+        let (from, half) = (r.glances[n].t, at_edge(r, n, (dx, dy), all, shifted(s.row, at)))
         n += 1
-        rest(all, s.row, p, r.glances[n - 1].t, if n < ways.len { r.glances[n].a } else { duration }, at, mut out)
+        while half && n < ways.len && !inside(r.glances[n], shifted(s.row, at)) { n += 1 }
+        rest(all, s.row, p, from, if n < ways.len { r.glances[n].a } else { duration }, at, mut out)
     }
 }
 
-/// It went by its whole size since it was cut off.
+/// It may be cut off by the end of what moved in a look, where nobody can read it. Further in it would have been read.
+/// Text that is there again and again can be wrong about the way, so a face goes that way only with another one.
+priv fn at_edge(r: reel.Reading, n: u64, way: (f32, f32), all: [Seen], row: reel.Row) -> bool {
+    let look = r.glances[n]
+    if row.y >= look.top + row.h && row.y + row.h <= look.bottom - row.h { return false }
+    row.len > 0 || all.any { s => s.left == .Some(n) && s.row.len == 0 && rows_of(r, look).any({ o => o.len == 0 && o.from < WENT && same_face(shifted(s.row, way), o) }) }
+}
+
+/// It left the picture, or went by its whole size since it was cut off.
 priv fn is_out(row: reel.Row, cut: Option<(f32, f32)>, at: (f32, f32)) -> bool {
+    let (x, y, hair) = (row.x + at.0, row.y + at.1, if row.len == 0 { row.h * 0.5 } else { 0.0 })
+    if x >= 1.0 || y - hair >= 1.0 || x + row.w <= 0.0 || y + row.h <= 0.0 { return true }
     let .Some(c) = cut else { return false }
     (at.0 - c.0).abs() >= row.w || (at.1 - c.1).abs() >= row.h
 }
@@ -385,9 +444,9 @@ priv fn rest(all: [Seen], row: reel.Row, p: (f32, f32), a: f64, b: f64, at: (f32
     out.push(place)
 }
 
-/// The rows of a look hold the middle of the line.
+/// The rows of a look hold the middle of the line, or of what the picture has of it.
 priv fn inside(look: reel.Glance, row: reel.Row) -> bool {
-    let middle = row.y + row.h / 2.0
+    let middle = std.f32.clamp((std.f32.max(row.y, 0.0) + std.f32.min(row.y + row.h, 1.0)) / 2.0, 0.0, 1.0)
     middle >= look.top && middle <= look.bottom
 }
 
@@ -421,17 +480,37 @@ priv fn fields(known: std.Map<u32, Meaning>, mut all: Vec<Seen>, stays: [u64], f
     }
 }
 
+/// A line that reads almost like one before that went to its place is that one.
+priv fn misread(known: std.Map<u32, Meaning>, mut all: Vec<Seen>, gone: [u64], fresh: [u64], way: (f32, f32)) {
+    for i in fresh {
+        if all[i].before is .Some(_) { continue }
+        for g in gone {
+            let was = all[g].row
+            if was.len == 0 || all[g].stays || !same_place(shifted(was, way), all[i].row) { continue }
+            if known.get_view(was.from) is .Some(old) && known.get_view(all[i].row.from) is .Some(m) && (begins(old.read, m.read) || alike(old.read, m.read)) {
+                all[i].before = .Some(g)
+                all[i].moved = way
+            }
+        }
+    }
+}
+
 /// A key that was read once stays one when the next look misreads it, and it was one while it was typed.
 priv fn settle(mut all: Vec<Seen>, i: u64, mut out: Vec<Patch>) {
-    if all[i].before is .Some(g) { for p in all[g].parts.clone() { if !touches(all[i].parts, p) { all[i].parts.push(p) } } }
+    let by = all[i].moved.0
+    if all[i].before is .Some(g) { for p in all[g].parts.clone() { if !touches(all[i].parts, (p.0 + by, p.1 + by)) { all[i].parts.push((p.0 + by, p.1 + by)) } } }
     for (x0, x1) in all[i].parts.clone() {
-        let before = all[i].before
-        while before is .Some(g) {
-            let s = all[g].row
+        let (k, x0, x1) = (i, x0, x1)
+        while all[k].before is .Some(g) {
+            let (s, (dx, dy)) = (all[g].row, all[k].moved)
+            // What it did on its way to `i`, `arrive` knows.
+            if k != i && (dx != 0.0 || dy != 0.0) { out.push(patch(all[k].row, (x0, x1), all[k].a, all[g].b, (0.0 - dx, 0.0 - dy), (0.0, 0.0))) }
+            x0 -= dx
+            x1 -= dx
             let part = (x0, std.f32.min(x1, s.x + s.w))
             if part.0 >= part.1 || reach_over(all[g].parts, part, s.h * 0.25) { break }
             out.push(patch(s, part, all[g].a, all[g].b, (0.0, 0.0), (0.0, 0.0)))
-            before = all[g].before
+            k = g
         }
     }
 }

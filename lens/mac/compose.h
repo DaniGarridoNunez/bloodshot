@@ -191,6 +191,9 @@ enum { BAND = 16 };
 // Pictures narrower than this come from a display with one pixel to a point.
 enum { FINE = 2560 };
 
+// What a `Row` says about the place where a face was, instead of a millisecond. See reel/hide.blood.
+enum : uint32_t { WENT = UINT32_MAX - 2, BARE, LEFT };
+
 // Finds every face on a screen, however small.
 @interface Crowd : NSObject
 // A `Row` for each face, or nil when that failed. It looks only at what reaches into the bands that `changed` names,
