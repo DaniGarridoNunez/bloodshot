@@ -52,6 +52,8 @@ pub enum ShipMsg {
     /// Whether the clipboard took it.
     Copied(bool)
     Share
+    /// The video is not where it was put.
+    Gone
     /// Back to the choices after an export ended.
     Again
 }
@@ -167,6 +169,7 @@ fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host 
             if !ok { d.say("The clipboard did not take the video.", .Reveal) }
         }
         .Share => if d.shipped() is .Done { path, .. } { d.wishes.push(.Share(path.clone())) }
+        .Gone => { d.ship.phase = .Ready; d.ship.open = false; d.say("The video is not where you put it any more.", .None) }
         .Again => d.ship.phase = .Ready
     }
 }
