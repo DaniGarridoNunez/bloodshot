@@ -93,7 +93,8 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
     if !(lane is .Clips) {
         vial.kit.mark(mut v, "bed", top.to_u64(), ui.Rect.new(from, top, to - from, h), vial.kit.white(0.04), ROUND)
         let waits = if d.hover.ghost is .Some(g) { g.lane == lane } else { false }
-        if d.layers(lane).is_empty() && !waits && !(lane is .Overs && !d.speaking()) { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
+        // Only the voice has somewhere to go while somebody speaks, and only then.
+        if d.layers(lane).is_empty() && !waits && lane is .Overs == d.speaking() { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
     }
     if d.hover.ghost is .Some(g) && g.lane == lane {
         let (a, b) = (d.x(g.at.a), d.x(g.at.b, true))
