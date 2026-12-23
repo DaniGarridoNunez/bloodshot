@@ -136,9 +136,9 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
     match touch {
         .Down => {
             let held = d.reach(x, y)
-            if d.marking {
+            if d.marking is .Some(kind) {
                 d.begin()
-                let .Some(i) = d.mark(x, y) else { d.keep(); return }
+                let .Some(i) = d.mark(kind, x, y) else { d.keep(); return }
                 held = .Box { i, x: 1.0, y: 1.0 }
             }
             let resume = d.playing
@@ -163,7 +163,7 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
             let box: Option<reel.Cover> = .None
             if held is .Box { i, .. } {
                 // A new one has no size yet, though the document gives it the least there is.
-                box = .Some(if d.marking { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
+                box = .Some(if d.marking is .Some(_) { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
                 d.pick = .Some(vial.desk.Pick { lane: .Covers, i })
             }
             d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box })
