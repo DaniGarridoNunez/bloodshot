@@ -716,3 +716,18 @@ test "a key that comes over the edge of a list is covered while a page above goe
     // It is not kept covered where the page would have taken it.
     assert !(c.any { c => c.at.b - c.at.a > 0.6 && c.y > 0.8 })
 }
+
+test "somebody whom a cut leaves in the picture has another number in the next recording" {
+    // Text above them changes at the cut. They stand still around it, and move on in the second recording.
+    let f = film(8.0, { t => [written(if t < 3.25 { "one page" } else { "another" }, 0.1, 0.1), talking("ana", 0.5, 0.7, std.f64.min(t, 2.0) + std.f64.max(t - 5.0, 0.0))] })
+    let second: Vec<Vec<Shown>> = [if i < 195 { [] } else { f[i].clone() } for i in 0..f.len()]
+    // The second time Ana looks away before the cut, and nobody finds her again for a while.
+    for from in [100u64, 15] {
+        let r = read_all(f, { look, s => if s.starts_with(FACE) && look >= from && look < 28 { "" } else { s.clone() } })
+        r.cuts = [3.25]
+        let c = reel.hide_secrets(r, 8.0)
+        assert seen(c, FACE, f) == -1.0 && c.all({ c => c.face == 1 || c.face == 2 })
+        c.retain { c => c.face != 1 }
+        assert seen(c, FACE, second) == -1.0 && c.all({ c => c.at.a > 3.2 })
+    }
+}

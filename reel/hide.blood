@@ -169,13 +169,15 @@ priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
     let first: u64 = 0
     for n in 0..looks.len() {
         let look = looks[n]
-        // Whatever looks alike in two recordings, nothing goes from one into the other.
         let cut = after_cut(looks, n)
         if cut {
+            // Whatever looks alike in two recordings, nothing goes from one into the other. What the cut left in the
+            // picture is there a second time, and a face has another number then.
             first = all.len()
             lost.clear()
             for h in held { out.push(stayed_at(all, h, look.began)) }
-            held.clear()
+            held = [Held { i: again(mut all, h.i, n, look.began, look.began), a: look.began } for h in held if !inside(look, all[h.i].row)]
+            there = [if inside(look, all[i].row) { i } else { again(mut all, i, n, look.began, duration) } for i in there]
         }
         let stays: Vec<u64> = []
         let gone: Vec<u64> = []
@@ -228,6 +230,21 @@ priv fn patches(r: reel.Reading, duration: f64, word: str) -> Vec<Patch> {
         }
     }
     out
+}
+
+/// Ends line `i` at `a`, where look `n` found a cut, and adds it anew from there to `b`.
+priv fn again(mut all: Vec<Seen>, i: u64, n: u64, a: f64, b: f64) -> u64 {
+    all[i].b = std.f64.min(all[i].b, a)
+    let s = all[i]
+    all.push(Seen { row: if s.row.len > 0 { s.row } else { reel.Row { from: unused(all), ..s.row } }, parts: s.parts.clone(), a, b, came: n, moved: (0.0, 0.0), stayed: true })
+    all.len() - 1
+}
+
+/// A number that no face has yet.
+priv fn unused(all: [Seen]) -> u32 {
+    let number: u32 = 1
+    for s in all { if s.row.len == 0 && s.row.from >= number { number = s.row.from + 1 } }
+    number
 }
 
 priv fn stayed_at(all: [Seen], h: Held, b: f64) -> Patch {
@@ -365,8 +382,7 @@ priv fn follow(duration: f64, looks: [Sight], n: u64, first: u64, faces: [reel.R
             if number == 0 { for h in held { if same_face(all[h.i].row, row) { number = all[h.i].row.from } } }
         }
         if number == 0 {
-            number = 1
-            for s in all { if s.row.len == 0 && s.row.from >= number { number = s.row.from + 1 } }
+            number = unused(all)
             if look.way(2, row) is .None || stood(row, look) { a = overlooked(looks, n, row) }
         }
         let stayed = from[f] is .Some(_) || (if was[f] is .Some(g) { all[g].stays } else { false })
