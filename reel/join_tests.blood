@@ -173,3 +173,18 @@ test "what a search hid in both is still what a search hid, and each face is one
     let all = reel.join(take, [], e, take, [], e)
     assert [c.face for c in all.edit.covers] == [1, 2, 0, 3, 4, 0] && [c.found for c in all.edit.covers] == [true, true, false, true, true, false]
 }
+
+test "a search of a joined recording gives no face the number of another" {
+    // The first was never searched, and in the second somebody is hidden.
+    let take = take_of(10.0)
+    let hidden = reel.Cover { at: span(0.0, 10.0), kind: .Blur, x: 0.6, y: 0.1, w: 0.2, h: 0.3, found: true, face: 1 }
+    let all = reel.join(take, [], reel.Edit { clips: [clip(0.0, 10.0)] }, take, [], reel.Edit { clips: [clip(0.0, 10.0)], covers: [hidden] })
+    let found = [reel.Cover { at: span(0.0, 4.0), x: 0.1, face: 1, ..hidden }, reel.Cover { at: span(3.0, 9.0), x: 0.3, face: 2, ..hidden }, reel.Cover { at: span(5.0, 9.0), x: 0.1, face: 1, ..hidden }]
+    all.edit.add_covers(found)
+    let ids = [c.face for c in all.edit.covers]
+    assert ids.len() == 4 && ids[0] == ids[2] && ids[0] != ids[1] && ids[3] != ids[0] && ids[3] != ids[1]
+    // Searched once more it finds the same.
+    let once = all.edit.clone()
+    all.edit.add_covers(found)
+    assert all.edit == once
+}
