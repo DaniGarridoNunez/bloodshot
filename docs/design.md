@@ -325,7 +325,9 @@ one, with one `screen.mov`, one `camera.mov`, one `events.bin` and one edit, so 
 - The new one begins `reel.SEAM` after the end of the first, 1.25 s in which nothing was recorded. No clip shows
   them, and they keep a camera picture or a resting pointer of the one out of the other.
 - The edit of the first stays as it is. The new one brings its clips, zooms, scenes, covers and corrections, and
-  leaves its look behind.
+  leaves its look and its crop behind.
+- The crop of the first goes over both. The zooms that Vial chose for the new one are chosen again when either of
+  them is cropped, for what will show of it.
 - `lens.Host.join` copies the pictures when both films have the same size and format. Otherwise it encodes the new
   one again, whole and in the middle of the shape of the first, on black. So a phone behind a Mac stands between two
   black sides, and a Mac behind a phone lies across its middle. The sound becomes one AAC track of each kind, silent
