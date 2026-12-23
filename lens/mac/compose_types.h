@@ -19,6 +19,7 @@ typedef struct {
     simd_float3x3 to_srgb; // From those primaries, in linear light.
     simd_float2 size;      // Texels.
     simd_float2 chroma;    // Where the first chroma sample sits, in luma texels.
+    simd_float4 part;      // The texels that may be read: the first, and the one after the last. The first is even.
     unsigned planar;       // 1 for luma and chroma planes, 0 for RGB, 2 for linear sRGB with premultiplied alpha.
 } Source;
 

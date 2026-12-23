@@ -4,6 +4,8 @@
 //   compose_test make TAKE       writes the take the checks read
 //   compose_test look TAKE       colours, geometry, pointer, camera, cuts, motion blur
 //   compose_test ink TAKE        covers and text
+//   compose_test loupe TAKE      loupes
+//   compose_test crop TAKE       a part of the picture instead of all of it. SHOW as below
 //   compose_test play TAKE       preview, scrubbing, playing, strip and waves. Measures time
 //   compose_test movie TAKE      the three film formats
 //   compose_test rest TAKE       GIF, cancelling, and places that cannot be written
@@ -306,7 +308,7 @@ static blood_f32x4 rgb(uint32_t c) { return (blood_f32x4) { (c >> 16 & 255) / 25
 
 // The picture filling a canvas of its own shape.
 static Style bare(void) {
-    return (Style) { .card = { 0, 0, 1, 1 }, .bg0 = rgb(0xFF00FF), .cam_uv = { 0, 0, 1, 1 }, .cur_pt = 1 / 800.0f, .aspect = 1.6f };
+    return (Style) { .card = { 0, 0, 1, 1 }, .bg0 = rgb(0xFF00FF), .cam_uv = { 0, 0, 1, 1 }, .crop = { 0, 0, 1, 1 }, .cur_pt = 1 / 800.0f, .aspect = 1.6f };
 }
 
 static double length_of(const Cut *cuts, size_t n) {
@@ -1535,6 +1537,7 @@ static void unplugged(void) {
 }
 
 #include "made_test.h"
+#include "crop_test.h"
 
 typedef struct {
     NSString *name;
@@ -1545,6 +1548,7 @@ static const Group groups[] = {
     { @"look", { colours, geometry, pointer, bubble, cuts, blur } },
     { @"ink", { covers } },
     { @"loupe", { loupe } },
+    { @"crop", { cropped } },
     { @"text", { texts } },
     { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },

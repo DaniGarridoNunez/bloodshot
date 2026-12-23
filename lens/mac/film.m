@@ -32,6 +32,7 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
     buffer = CVPixelBufferRetain(b);
     at = place;
     source.size = simd_make_float2(CVPixelBufferGetWidth(b), CVPixelBufferGetHeight(b));
+    source.part.zw = source.size;
     source.planar = CVPixelBufferIsPlanar(b);
     if (source.planar) {
         OSType type = CVPixelBufferGetPixelFormatType(b);
@@ -64,7 +65,7 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
 - (instancetype)initWithTexture:(id<MTLTexture>)t {
     self = [super init];
     plane[0] = plane[1] = t;
-    source = (Source) { .to_rgb = matrix_identity_float4x4, .to_srgb = matrix_identity_float3x3, .size = simd_make_float2(t.width, t.height), .planar = 2 };
+    source = (Source) { .to_rgb = matrix_identity_float4x4, .to_srgb = matrix_identity_float3x3, .size = simd_make_float2(t.width, t.height), .part = simd_make_float4(0, 0, t.width, t.height), .planar = 2 };
     return self;
 }
 

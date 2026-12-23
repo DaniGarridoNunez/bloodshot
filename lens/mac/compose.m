@@ -441,6 +441,9 @@ static void pass(id<MTLCommandBuffer> work, NSString *name, id<MTLTexture> into,
         .cur_alpha = f->cur_alpha,
         .levels = out.pixelFormat == MTLPixelFormatRGBA16Float ? 0 : 255,
     };
+    simd_float2 texels = screen->source.size;
+    shot.screen.part.xy = rint(s->crop.xy * texels);
+    shot.screen.part.zw = rint((s->crop.xy + s->crop.zw) * texels);
     shot.was = [plan runsOn:t - dt to:t] ? between(shot.now, pose(last, s, size), s->motion_blur) : shot.now;
 
     const Cursor *shapes = take->cursor_shapes.bytes;

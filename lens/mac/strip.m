@@ -39,7 +39,7 @@
     Plan *plan = [Plan new];
     plan->frames = [NSData dataWithBytes:&frame length:sizeof frame];
     plan->fps = 1;
-    plan->style = (Style) { .card = { (1 - x) / 2, (1 - y) / 2, x, y }, .aspect = aspect };
+    plan->style = (Style) { .card = { (1 - x) / 2, (1 - y) / 2, x, y }, .crop = { 0, 0, 1, 1 }, .aspect = aspect };
 
     // The nearest key frame first, which costs one picture to decode, spread over the strip so that it
     // fills in evenly. Then the exact one, front to back.

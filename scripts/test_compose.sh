@@ -22,11 +22,11 @@ build/compose_test make "$take"
 # These judge pixels, so they may share the machine. `play` judges time and gets it to itself.
 bad=0
 running=""
-for group in look ink loupe text movie rest odd voice person face tone share; do
+for group in look ink loupe crop text movie rest odd voice person face tone share; do
     build/compose_test $group "$take" > "$take/$group.log" 2>&1 &
     running="$running $!"
 done
 for pid in $running; do wait "$pid" || bad=1; done
-for group in look ink loupe text movie rest odd voice person face tone share; do cat "$take/$group.log"; done
+for group in look ink loupe crop text movie rest odd voice person face tone share; do cat "$take/$group.log"; done
 build/compose_test play "$take" || bad=1
 exit $bad

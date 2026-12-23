@@ -57,10 +57,10 @@ static float cubic(float x) {
 }
 
 // A Catmull-Rom kernel widened to `r` texels per output pixel, so nothing is skipped when a picture
-// shrinks and nothing is softened when it does not.
-static float4 resample(texture2d<float> t, float2 at, float r) {
+// shrinks and nothing is softened when it does not. Only the texels in `part` are read, as in `Source`.
+static float4 resample(texture2d<float> t, float2 at, float r, float4 part) {
     r = max(r, 1.0);
-    int2 last = int2(t.get_width(), t.get_height()) - 1;
+    int2 first = int2(part.xy), last = int2(part.zw) - 1;
     int2 lo = int2(ceil(at - 0.5 - 2 * r)), hi = int2(floor(at - 0.5 + 2 * r));
     float4 sum = 0;
     float total = 0;
@@ -69,7 +69,7 @@ static float4 resample(texture2d<float> t, float2 at, float r) {
         float weight = 0;
         for (int x = lo.x; x <= hi.x; x++) {
             float w = cubic((x + 0.5 - at.x) / r);
-            row += w * t.read(uint2(clamp(int2(x, y), 0, last)));
+            row += w * t.read(uint2(clamp(int2(x, y), first, last)));
             weight += w;
         }
         float w = cubic((y + 0.5 - at.y) / r);
@@ -79,6 +79,10 @@ static float4 resample(texture2d<float> t, float2 at, float r) {
     return sum / total;
 }
 
+static float4 resample(texture2d<float> t, float2 at, float r) {
+    return resample(t, at, r, float4(0, 0, t.get_width(), t.get_height()));
+}
+
 constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
 
 struct Film {
@@ -86,23 +90,27 @@ struct Film {
     texture2d<float> chroma;
 };
 
+// The same part of a plane of half the size.
+static float4 halved(float4 part) { return ceil(part / 2); }
+
 // The picture at texel `at`, `r` texels to an output pixel, in linear light.
 static float3 sharp_at(Film f, constant Source &s, float2 at, float r) {
     float4 v;
     if (s.planar) {
         float2 half_at = (at - s.chroma) / 2 + 0.5;
-        v = float4(resample(f.luma, at, r).r, resample(f.chroma, half_at, r / 2).rg, 1);
+        v = float4(resample(f.luma, at, r, s.part).r, resample(f.chroma, half_at, r / 2, halved(s.part)).rg, 1);
     } else {
-        v = float4(resample(f.luma, at, r).rgb, 1);
+        v = float4(resample(f.luma, at, r, s.part).rgb, 1);
     }
     return max(s.to_srgb * decode(saturate((s.to_rgb * v).rgb)), 0);
 }
 
 // The same with one tap for each plane, for pictures that are being averaged along a path.
 static float3 quick_at(Film f, constant Source &s, float2 at) {
-    float4 v;
+    float4 v, part = halved(s.part);
+    float2 half_at = clamp((at - s.chroma) / 2 + 0.5, part.xy + 0.5, part.zw - 0.5);
+    at = clamp(at, s.part.xy + 0.5, s.part.zw - 0.5);
     if (s.planar) {
-        float2 half_at = (at - s.chroma) / 2 + 0.5;
         v = float4(f.luma.sample(smooth, at / s.size).r, f.chroma.sample(smooth, half_at / s.size * 2).rg, 1);
     } else {
         v = float4(f.luma.sample(smooth, at / s.size).rgb, 1);
@@ -249,7 +257,7 @@ struct Painter {
         if (blurred < 1) {
             float2 q = onto(p, s.size / 2, mid, mid_zoom) - s.card.xy;
             float a = saturate(0.5 - round_box(q, s.card.zw, s.radius) * mid_zoom);
-            if (a > 0) out = (1 - blurred) * a * float4(covered(sharp_at(f, s.screen, (q + s.card.zw) * per, per.y / mid_zoom), q, mid_zoom), 1);
+            if (a > 0) out = (1 - blurred) * a * float4(covered(sharp_at(f, s.screen, s.screen.part.xy + (q + s.card.zw) * per, per.y / mid_zoom), q, mid_zoom), 1);
         }
         if (blurred > 0) {
             uint n = steps(d);
@@ -259,7 +267,7 @@ struct Painter {
                 float zoom = mix(was.zoom, now.zoom, a);
                 float2 q = onto(p + spread(k) - 0.5, s.size / 2, mix(was.center, now.center, a), zoom) - s.card.xy;
                 float in = saturate(0.5 - round_box(q, s.card.zw, s.radius) * zoom);
-                if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, (q + s.card.zw) * per), q, zoom), 1);
+                if (in > 0) sum += in * float4(covered(quick_at(f, s.screen, s.screen.part.xy + (q + s.card.zw) * per), q, zoom), 1);
             }
             out += blurred * sum / n;
         }
@@ -344,7 +352,7 @@ struct Painter {
         float2 mid = (was.center + now.center) / 2;
         float zoom = (was.zoom + now.zoom) / 2;
 
-        float4 card = picture(screen, s.screen.size / (2 * s.card.zw), mid, zoom, d);
+        float4 card = picture(screen, (s.screen.part.zw - s.screen.part.xy) / (2 * s.card.zw), mid, zoom, d);
         float3 color = card.rgb;
         if (card.a < 1) {
             float lit = s.shadow > 0 ? shade(onto(p, middle, mid, zoom) - s.card.xy, s.card.zw, s.radius, s.size.y, s.shadow) : 1;
