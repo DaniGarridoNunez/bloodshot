@@ -65,6 +65,11 @@ static float evened(Wave *w) {
 
 NSString *over_folder(void) { return opening.folder; }
 void forget_over(uint32_t n) { [known removeObjectForKey:@(n)]; }
+double sound_seconds(NSURL *file) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @YES }];
+    AVAssetTrack *track = heard(asset).firstObject;
+    return track ? CMTimeGetSeconds(CMTimeRangeGetEnd(track.timeRange)) : 0;
+}
 void forget_overs(void) {
     known = nil;
     forget_speech();

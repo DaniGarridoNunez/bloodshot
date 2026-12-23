@@ -99,5 +99,7 @@ uint32_t kept_of_key(NSEvent *e);
 NSString *over_folder(void);
 // The file of voice-over `n` will be another one.
 void forget_over(uint32_t n);
+// How much sound there is in a file, 0 when it cannot be read. Takes a while, on any thread.
+double sound_seconds(NSURL *file);
 // Plays output seconds `at` to `end` without a sound. Returns the host second at which `at` is seen.
 double play_unheard(double at, double end);

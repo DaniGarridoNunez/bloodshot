@@ -519,8 +519,10 @@ pub service Host {
     fn overs(list: [lens.Over])
     /// Plays the video from output second `at` until `end`, without its sound, and writes what the open microphone
     /// hears meanwhile into `over-<n>.m4a`. What is written plays, but for the last second, even if the app dies.
+    /// Both stop by themselves at `end`. A file that is there already is not written over: it `FAILED` then.
     fn speak(n: u32, at: f64, end: f64)
-    /// Stops both. The file is there once `spoken` says `DONE`.
+    /// Stops both before that. The file is there and can be read once `spoken` says `DONE`. When it says `FAILED`,
+    /// `error` says why, and `seconds` are those that can be read all the same.
     fn hush()
     fn spoken(mut out: lens.Spoken)
     /// Loudness 0..1 of a voice-over, 50 numbers for each second of its file. Returns how many are known by now,

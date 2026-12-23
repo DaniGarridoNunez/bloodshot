@@ -1763,6 +1763,7 @@ static const Group groups[] = {
     { @"voice", { clean_voice } },
     { @"song", { under_a_voice, over_and_over, no_song, clicks_heard } },
     { @"spoken", { spoken_over, words_over, over_killed } },
+    { @"unspoken", { over_troubled } },
     { @"person", { cut_out, nobody } },
     { @"face", { faces } },
     { @"tone", { looks } },
@@ -1779,7 +1780,7 @@ int main(int argc, char **argv) {
         folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"vial-compose-%d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
         // For the drawn person, whom only this makes a person, and the microphone that beeps.
-        if (argc > 1 && (!strcmp(argv[1], "person") || !strcmp(argv[1], "spoken") || !strcmp(argv[1], "speaking"))) setenv("VIAL_FAKE", "1", 1);
+        if (argc > 1 && (!strcmp(argv[1], "person") || !strcmp(argv[1], "spoken") || !strcmp(argv[1], "unspoken") || !strcmp(argv[1], "speaking"))) setenv("VIAL_FAKE", "1", 1);
         if (argc > 1 && !strcmp(argv[1], "play")) setenv("VIAL_DRIVE", "1", 1);
         lens_boot();
         set_rate = (void *)method_setImplementation(class_getInstanceMethod(AVPlayer.class, @selector(setRate:time:atHostTime:)), (IMP)catch_rate);
