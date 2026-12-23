@@ -487,13 +487,13 @@ uint64_t lens_whole(uint32_t w, uint32_t h, const Veil *veils, size_t n) {
 
 // A still.
 
-static bool write_png(CVPixelBufferRef b, NSString *path) {
+static bool write_picture(CVPixelBufferRef b, NSString *path) {
     CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
     size_t w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(b), w, h, 8, CVPixelBufferGetBytesPerRow(b), space, (uint32_t)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
     CGImageRef image = CGBitmapContextCreateImage(c);
-    CGImageDestinationRef file = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], (__bridge CFStringRef)UTTypePNG.identifier, 1, NULL);
+    CGImageDestinationRef file = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], (__bridge CFStringRef)([path hasSuffix:@".jpg"] ? UTTypeJPEG : UTTypePNG).identifier, 1, NULL);
     bool ok = false;
     if (file) {
         CGImageDestinationAddImage(file, image, NULL);
@@ -525,7 +525,7 @@ bool lens_still(double at, uint32_t w, uint32_t h, Bytes path, size_t n) {
     [work commit];
     [work waitUntilCompleted];
     NSString *file = text(path, n);
-    ok = write_png(buffer, file);
+    ok = write_picture(buffer, file);
     if (!ok) lens_fail([NSString stringWithFormat:@"“%@” could not be saved in “%@”.", file.lastPathComponent, file.stringByDeletingLastPathComponent.lastPathComponent].UTF8String);
     CVPixelBufferRelease(buffer);
     return ok;

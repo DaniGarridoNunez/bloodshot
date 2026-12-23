@@ -1,0 +1,88 @@
+/// What agents did to a recording. It lies beside the recording as `agent.json`, so that they can take it back
+/// and the app can say it.
+namespace vial.agent
+
+/// One change that an agent made.
+@derive(Eq, Show, std.Json)
+pub struct Step {
+    /// What it was, to go on after a name: "cut 3 pauses".
+    pub did: str
+    /// `edit.json` before and after it.
+    pub before: str
+    pub after: str
+    /// `words.json` before it, when it wrote other words.
+    pub words: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct News {
+    pub who: str
+    pub did: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Trail {
+    /// Oldest first.
+    pub steps: Vec<vial.agent.Step> = []
+    /// What the app has not told the person yet, and `edit.json` as it was before all of that.
+    pub news: Vec<vial.agent.News> = []
+    pub was: str = ""
+    /// What agents changed that did not last, because the person changed the same at that moment. The server has not
+    /// told them yet.
+    pub lost: Vec<str> = []
+}
+
+/// How many changes an agent can take back.
+priv const MOST: u64 = 50
+
+pub fn Trail.load(dir: str) -> vial.agent.Trail needs { std.sys.Fs } {
+    try { std.json.decode<vial.agent.Trail>(std.sys.Fs.read_text("$dir/agent.json")?)? } catch { _ => vial.agent.Trail {} }
+}
+
+pub fn Trail.keep(t: vial.agent.Trail, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("$dir/agent.json", std.json.encode(t))?
+}
+
+/// Something for the app to say, that changed what was `before`.
+fn Trail.tell(mut t: vial.agent.Trail, who: str, did: str, before: str) {
+    if t.news.is_empty() { t.was = before.clone() }
+    t.news.push(vial.agent.News { who: who.clone(), did: did.clone() })
+}
+
+fn Trail.add(mut t: vial.agent.Trail, who: str, step: vial.agent.Step) {
+    t.tell(who, step.did, step.before)
+    if t.steps.len() == MOST { t.steps.try_remove(0) }
+    t.steps.push(step.clone())
+}
+
+/// The person has these as they were before an agent changed them.
+pub fn Trail.lose(mut t: vial.agent.Trail, parts: Vec<str>) {
+    for p in parts {
+        let line = "Your change to the $p did not last: the person changed the same at that moment."
+        if !t.lost.contains(line) { t.lost.push(line) }
+    }
+}
+
+/// The news in one line, or nothing when there are none.
+pub fn Trail.line(t: vial.agent.Trail) -> str {
+    let n = t.news.len()
+    if n == 0 { return "" }
+    let who = t.news[n - 1].who.clone()
+    if n == 1 { "$who ${t.news[0].did}." } else if t.news.any({ x => x.who != who }) { "Agents made $n changes." } else { "$who made $n changes." }
+}
+
+/// Waits until no other Vial changes a recording, and keeps them out until it is closed. The app and an agent's
+/// server each read, change and write what the other may be about to, which takes milliseconds. The system lets go
+/// of the lock when a process ends, however it does. Never twice in one process: the second would wait for the first.
+pub fn lock() -> std.os.Fd needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(vial.support())?
+    let fd = std.sys.Fs.open("${vial.support()}/recordings.lock", .ReadWriteCreateNoFollow)?
+    let until = std.sys.Clock.now() + PATIENT_NS
+    while !try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false } {
+        if std.sys.Clock.now() > until { std.sys.Fs.close_quiet(move fd); fail std.sys.io(std.sys.IoKind.WouldBlock, "") }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    fd
+}
+/// The other one may have been stopped with the lock in its hand, and the editor must not stand still for that.
+priv const PATIENT_NS: u64 = 1_000_000_000

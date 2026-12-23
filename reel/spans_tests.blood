@@ -1,0 +1,139 @@
+namespace reel
+
+priv fn minute() -> reel.Edit { reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] } }
+priv fn s(a: f64, b: f64) -> reel.Span { reel.Span { a, b } }
+
+test "seconds that are cut are gone, with rests too short to see" {
+    let e = minute()
+    assert e.cut(s(10.0, 20.0)) && e.cut(s(20.1, 30.0)) && e.cut(s(0.0, 5.0))
+    assert [c.at for c in e.clips] == [s(5.0, 10.0), s(30.0, 60.0)]
+    // Nothing is there to cut, or nothing would be left.
+    assert !e.cut(s(12.0, 18.0)) && !e.cut(s(0.0, 60.0))
+    assert e.duration() == 35.0
+}
+
+test "a cut in a video in another order leaves the order" {
+    let e = reel.Edit { clips: [reel.Clip { at: s(30.0, 60.0) }, reel.Clip { at: s(0.0, 30.0), speed: 2.0 }] }
+    assert e.cut(s(25.0, 35.0))
+    assert e.clips == [reel.Clip { at: s(35.0, 60.0) }, reel.Clip { at: s(0.0, 25.0), speed: 2.0 }]
+}
+
+test "a stretch plays faster and the rest as before" {
+    let e = minute()
+    e.hasten(s(10.0, 20.0), 4.0)
+    assert e.clips == [reel.Clip { at: s(0.0, 10.0) }, reel.Clip { at: s(10.0, 20.0), speed: 4.0 }, reel.Clip { at: s(20.0, 60.0) }]
+    // Edges that are almost there already make no slivers.
+    e.hasten(s(10.1, 19.9), 2.0)
+    assert e.clips[1] == reel.Clip { at: s(10.0, 20.0), speed: 2.0 } && e.clips.len() == 3
+}
+
+test "a zoom takes the place of those it touches" {
+    let e = minute()
+    e.zoom_over(s(5.0, 10.0), 2.0, .Follow)
+    e.zoom_over(s(20.0, 25.0), 2.0, .Follow)
+    e.zoom_over(s(8.0, 15.0), 9.0, .At { x: 0.2, y: 1.4 })
+    assert [z.at for z in e.zooms] == [s(8.0, 15.0), s(20.0, 25.0)]
+    assert e.zooms[0].level == reel.MAX_LEVEL && e.zooms[0].focus == .At { x: 0.2, y: 1.0 }
+    assert e.unzoom(s(14.0, 22.0)) == 2 && e.zooms.is_empty()
+}
+
+test "two who change different things at once both keep what they did" {
+    let base = minute()
+    let (mine, theirs) = (base.clone(), base.clone())
+    mine.look.pad = 0.2
+    mine.hide_over(s(1.0, 5.0), 0.1, 0.1, 0.2, 0.2)
+    assert theirs.cut(s(10.0, 20.0))
+    theirs.look.backdrop = .Color { rgb: 0 }
+    theirs.hide_over(s(3.0, 9.0), 0.5, 0.5, 0.2, 0.2)
+    let clash: Vec<str> = []
+    let both = reel.merge(base, mine, theirs, mut clash)
+    assert clash.is_empty() && both.look.pad == 0.2 && both.look.backdrop == .Color { rgb: 0 } && both.clips == theirs.clips
+    assert [c.at.a for c in both.covers] == [1.0, 3.0]
+    assert reel.Edit.decode(both.encode())? == both
+}
+
+test "where both change the same thing the first one stays, and it is said" {
+    let base = minute()
+    let (mine, theirs) = (base.clone(), base.clone())
+    mine.zoom_over(s(1.0, 5.0), 2.0, .Follow)
+    theirs.zoom_over(s(3.0, 9.0), 3.0, .Follow)
+    let clash: Vec<str> = []
+    assert reel.merge(base, mine, theirs, mut clash).zooms == mine.zooms && clash == ["zooms"]
+}
+
+test "words and a crop from two hands are all there, and undo of one leaves the other" {
+    let base = minute()
+    let (mine, theirs) = (base.clone(), base.clone())
+    let words = reel.Callout { at: s(5.0, 8.0), rgb: 0xFFFFFF, says: .Text(reel.Phrase { x: 0.5, y: 0.5, size: 0.05, words: "Here" }) }
+    let arrow = reel.Callout { at: s(1.0, 4.0), rgb: 0xFF453A, says: .Arrow(reel.Arrow { x: 0.1, y: 0.1, to_x: 0.4, to_y: 0.4 }) }
+    let _ = mine.add_callout(words.clone())
+    let _ = theirs.add_callout(arrow.clone())
+    theirs.crop = reel.Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0 }
+    let clash: Vec<str> = []
+    let both = reel.merge(base, mine, theirs, mut clash)
+    assert clash.is_empty() && both.callouts == [arrow, words.clone()] && both.crop == theirs.crop
+    let back = reel.merge(theirs, both, base, mut clash)
+    assert clash.is_empty() && back.callouts == [words] && back.crop.whole()
+    // Moved by one and taken away by the other.
+    let moved = theirs.clone()
+    moved.callouts[0].at = s(2.0, 4.0)
+    assert reel.merge(theirs, moved, base, mut clash).callouts == moved.callouts && clash == ["words and arrows"]
+}
+
+/// The fields of a JSON object with their values, and those of `look` one by one.
+priv fn json_fields(json: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let depth: u64 = 0
+    let (from, colon): (u64, u64) = (1, 0)
+    let bytes = std.bytes.of_str(json)
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        if c == '{' || c == '[' { depth += 1 }
+        if c == ':' && depth == 1 && colon == 0 { colon = i }
+        if depth == 1 && (c == ',' || c == '}') && colon > from {
+            let (name, value) = (json[from..colon].clone(), json[colon + 1..i].clone())
+            if name == "\"look\"" { for f in json_fields(value) { out.push(("look ${f.0}", f.1.clone())) } } else { out.push((name, value)) }
+            from = i + 1
+            colon = 0
+        }
+        if c == '}' || c == ']' { depth -= 1 }
+    }
+    out
+}
+
+test "whatever one of two changes is there for both" {
+    let base = minute()
+    // Everything an edit has, and nothing as it was.
+    let all = minute()
+    all.hasten(s(0.0, 60.0), 2.0)
+    all.zoom_over(s(5.0, 10.0), 2.0, .Follow)
+    all.scenes = [reel.Scene { at: s(1.0, 2.0), shot: .Full }]
+    all.hide_over(s(1.0, 5.0), 0.1, 0.1, 0.2, 0.2)
+    let _ = all.add_callout(reel.Callout { at: s(5.0, 8.0), rgb: 0xFFFFFF, says: .Text(reel.Phrase { x: 0.5, y: 0.5, size: 0.05, words: "Here" }) })
+    all.look = reel.Look { backdrop: .Color { rgb: 0 }, blur: 0.5, aspect: .Tall, pad: 0.1, radius: 3.0, shadow: 0.1, bezel: .Device }
+    all.pointer.size = 3.0
+    all.camera.size = 0.3
+    all.motion.blur = 0.1
+    all.sound.mic = 0.5
+    all.music = .Some(reel.Music { file: "music-1.mp3", name: "Song" })
+    all.keys.show = true
+    all.captions = true
+    all.lettering = reel.LETTERING
+    all.language = "en-US"
+    all.fixes = [reel.Fix { at: 1.0, text: "Vial" }]
+    all.crop = reel.Crop { x: 0.25, y: 0.0, w: 0.5, h: 1.0 }
+    let (was, new) = (json_fields(base.encode()), json_fields(all.encode()))
+    assert was.len() > 20 && was.len() == new.len()
+    // A field that is new in `Edit` has to be in `all`, and so in here.
+    let same = [f.0.clone() for f in was if new.contains(f)]
+    assert same.is_empty()
+    // The other one changed the clips, and then everything but the clips.
+    let (cut, rest) = (base.clone(), all.clone())
+    assert cut.cut(s(30.0, 40.0))
+    rest.clips = base.clips.clone()
+    let clash: Vec<str> = []
+    let both = reel.merge(base, cut, rest, mut clash)
+    assert clash.is_empty() && both.clips == cut.clips
+    both.clips = all.clips.clone()
+    assert both == all
+}

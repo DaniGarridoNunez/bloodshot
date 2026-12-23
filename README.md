@@ -58,6 +58,9 @@ them. An edit never changes the recording.
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. It starts while you are still choosing the name. Then
 copy it, share it or show it in the Finder. ⌘C copies the picture you are looking at.
 
+**Let an agent do it.** `claude mcp add vial -- $PWD/build/Vial.app/Contents/MacOS/Vial mcp`, or the same with
+`codex`, lets it look at your recordings, edit and export them. You see each change arrive and can undo it.
+
 Recordings live in `~/Movies/Vial`. They are saved every second, so a crash or an empty battery costs
 one second at most.
 
@@ -80,4 +83,5 @@ one second at most.
     scripts/test_words.sh         # captions
     scripts/test_text.sh          # words and arrows, read back from the finished file
     scripts/test_secrets.sh       # finds what nobody should read, wherever it scrolls
+    scripts/test_agents.sh        # what an agent does over the pipe, alone and while you edit
     scripts/test_capture.sh       # ScreenCaptureKit. Needs an unlocked Mac

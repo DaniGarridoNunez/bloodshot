@@ -28,6 +28,7 @@ pub struct App {
     pub deck: vial.deck.Deck
     /// The open editor. At most one: a list because Blood cannot change what is inside an `Option`.
     pub desk: Vec<vial.desk.Desk> = []
+    file: vial.Shared = vial.Shared.of(reel.Edit {})
     pub after: vial.After = .Bar
     /// The recording to open next, taken up by `vial.grant`.
     pub open: Option<str> = .None
@@ -107,7 +108,12 @@ pub fn update(mut s: vial.App, move m: vial.Msg, mut c: ui.Cmds<vial.Msg>) needs
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    // An agent's program started this one, and there is nobody to show a window to.
+    if std.os.args().get_cloned(0) == .Some("mcp") {
+        provide { vial.agent.Line.Pipe, lens.Mac, lens.Host.Live } { vial.agent.serve() }
+        return 0u8
+    }
     provide { ui.WindowHost, ui.MacUnsafeHost, lens.Mac, lens.Host.Live } {
         // A script opens no panel, and leaves the clipboard and the Finder of whoever owns this Mac alone.
         if std.sys.Env.var_non_empty("VIAL_DRIVE") is .Some(_) { provide { ui.desktop.Host.Memory } { run()? } }
@@ -142,6 +148,7 @@ priv fn run() needs { ui.WindowHost, ui.MacUnsafeHost, ui.desktop.Host, lens.Hos
         vial.bind(mut r, mut s)
         vial.menubar(mut r, mut s, mut tray)
         vial.grant(mut r, mut s, mut kept)
+        if vial.notice(mut s) { r.invalidate_all() }
     }
     try { vial.save_settings(kept)? } catch { _ => {} }
 }

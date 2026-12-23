@@ -51,7 +51,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
         for w in move asked {
             match move w {
                 .Keep(e) => {
-                    let ok = record(s.desk[i], e)
+                    let ok = store(mut s, e)
                     tell(mut r, mut s, .Desk(.Kept(ok)))
                     kept.look = if s.desk[i].take.source == .Phone { kept.look.on(e.look) } else { e.look.clone() }
                     kept.pointer = e.pointer
@@ -66,7 +66,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .Name => {
                     s.desk[i].renamed = true
                     title(mut s.desk[i])
-                    let ok = record(s.desk[i], s.desk[i].edit)
+                    let ok = store(mut s, s.desk[i].edit.clone())
                     tell(mut r, mut s, .Desk(.Kept(ok)))
                     r.invalidate_all()
                 }
@@ -146,10 +146,6 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
 priv fn there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
 priv fn shown(path: str) -> bool needs { std.sys.Fs, ui.desktop.Host } { there(path) && try { ui.desktop.reveal_file(path)?; true } catch { _ => false } }
 
-priv fn record(d: vial.desk.Desk, e: reel.Edit) -> bool needs { std.sys.Fs } {
-    try { vial.catch_up(vial.Project { dir: d.dir.clone(), take: d.take.clone(), events: d.events.clone(), edit: e.clone() })?; true } catch { _ => false }
-}
-
 priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
 
 /// Lets the person choose a recording to open.
@@ -167,10 +163,11 @@ priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs {
     try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
     d.catch_up()
     title(mut d)
+    s.file = vial.Shared.of(p.edit)
     if p.lost {
         d.say("Vial can't read how this recording was edited, so it starts over. What was hidden shows again.", .None)
         // Said once.
-        let _ = try { vial.keep(p.dir, p.edit)?; true } catch { _ => false }
+        try { vial.keep(p.dir, p.edit)?; s.file = vial.Shared.agreed(p.edit, p.dir) } catch { std.sys.IoError { .. } => {} }
     }
     let at = vial.left(d.dir)
     if at > 0.0 { d.update(.Go(at), mut ui.Cmds.new<vial.desk.Msg>()) }

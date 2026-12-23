@@ -1,0 +1,120 @@
+/// Edits for whoever names seconds instead of dragging. They keep the promises of edit.blood. All spans are
+/// source time.
+namespace reel
+
+/// Takes `out` from the video. A rest shorter than `MIN_SPAN` goes too. False when nothing changes, or when
+/// nothing would be left.
+pub fn Edit.cut(mut e: reel.Edit, out: reel.Span) -> bool {
+    let kept: Vec<reel.Clip> = []
+    for c in e.clips {
+        if c.at.b <= out.a || c.at.a >= out.b { kept.push(c); continue }
+        if out.a - c.at.a >= reel.MIN_SPAN { kept.push(reel.Clip { at: reel.Span { a: c.at.a, b: out.a }, speed: c.speed }) }
+        if c.at.b - out.b >= reel.MIN_SPAN { kept.push(reel.Clip { at: reel.Span { a: out.b, b: c.at.b }, speed: c.speed }) }
+    }
+    if kept.is_empty() || kept == e.clips { return false }
+    e.clips = kept
+    true
+}
+
+/// Plays what the video has of `at` at `speed`. An edge closer to the end of a clip than `MIN_SPAN` moves there.
+pub fn Edit.hasten(mut e: reel.Edit, at: reel.Span, speed: f64) {
+    let out: Vec<reel.Clip> = []
+    for c in e.clips {
+        let a = if at.a - c.at.a < reel.MIN_SPAN { c.at.a } else { at.a }
+        let b = if c.at.b - at.b < reel.MIN_SPAN { c.at.b } else { at.b }
+        if b - a < reel.MIN_SPAN { out.push(c); continue }
+        if a > c.at.a { out.push(reel.Clip { at: reel.Span { a: c.at.a, b: a }, speed: c.speed }) }
+        out.push(reel.Clip { at: reel.Span { a, b }, speed: std.f64.clamp(speed, 0.25, 16.0) })
+        if b < c.at.b { out.push(reel.Clip { at: reel.Span { a: b, b: c.at.b }, speed: c.speed }) }
+    }
+    e.clips = out
+}
+
+/// Magnifies all of `at`. Zooms that it touches give way.
+pub fn Edit.zoom_over(mut e: reel.Edit, at: reel.Span, level: f32, focus: reel.Focus) {
+    let i = put(mut e.zooms, reel.Zoom { at }) { z => z.at }
+    e.set_zoom(i, level, focus)
+    e.part()
+}
+
+/// Takes away every zoom that touches `at`. Returns how many.
+pub fn Edit.unzoom(mut e: reel.Edit, at: reel.Span) -> u64 {
+    let before = e.zooms.len()
+    e.zooms.retain { z => !overlap(z.at, at) }
+    before - e.zooms.len()
+}
+
+/// Makes a box of the picture unreadable for all of `at`.
+pub fn Edit.hide_over(mut e: reel.Edit, at: reel.Span, x: f32, y: f32, w: f32, h: f32) {
+    let i = insert(mut e.covers, reel.Cover { at, kind: .Blur, x: 0.0, y: 0.0, w: 1.0, h: 1.0 }) { c => c.at }
+    e.set_cover(i, x, y, w, h)
+    e.part()
+}
+
+/// Takes away the words and arrows that show in `at`, or only those that say `words`. Returns how many.
+pub fn Edit.wipe(mut e: reel.Edit, at: reel.Span, words: Option<str>) -> u64 {
+    let before = e.callouts.len()
+    e.callouts.retain { c => !overlap(c.at, at) || !reads(c, words) }
+    before - e.callouts.len()
+}
+priv fn reads(c: reel.Callout, words: Option<str>) -> bool {
+    let .Some(w) = words else { return true }
+    c.says is .Text(p) && p.words == w
+}
+
+/// What two made of `base` at the same time, in one. Where both changed the same thing `mine` stays, and
+/// `clash` gets its name. No cover is ever left out.
+pub fn merge(base: reel.Edit, mine: reel.Edit, theirs: reel.Edit, mut clash: Vec<str>) -> reel.Edit {
+    if theirs == base { return mine.clone() }
+    if mine == base { return theirs.clone() }
+    let (b, m, t) = (base.look.clone(), mine.look.clone(), theirs.look.clone())
+    let covers = mine.covers.clone()
+    for c in theirs.covers { if !base.covers.contains(c) && !covers.contains(c) { let _ = insert(mut covers, c) { x => x.at } } }
+    if mine.covers != base.covers && base.covers.any({ c => !theirs.covers.contains(c) }) { clash.push("hidden parts") }
+    let e = reel.Edit {
+        clips: either(base.clips, mine.clips, theirs.clips, "cuts", mut clash)
+        zooms: either(base.zooms, mine.zooms, theirs.zooms, "zooms", mut clash)
+        scenes: either(base.scenes, mine.scenes, theirs.scenes, "camera scenes", mut clash)
+        covers: if mine.covers == base.covers { theirs.covers.clone() } else { covers }
+        callouts: callouts(base.callouts, mine.callouts, theirs.callouts, mut clash)
+        crop: either(base.crop, mine.crop, theirs.crop, "crop", mut clash)
+        look: reel.Look {
+            backdrop: either(b.backdrop, m.backdrop, t.backdrop, "backdrop", mut clash)
+            blur: either(b.blur, m.blur, t.blur, "blur of the backdrop", mut clash)
+            aspect: either(b.aspect, m.aspect, t.aspect, "shape", mut clash)
+            pad: either(b.pad, m.pad, t.pad, "padding", mut clash)
+            radius: either(b.radius, m.radius, t.radius, "corners", mut clash)
+            shadow: either(b.shadow, m.shadow, t.shadow, "shadow", mut clash)
+            bezel: either(b.bezel, m.bezel, t.bezel, "device frame", mut clash)
+        }
+        pointer: either(base.pointer, mine.pointer, theirs.pointer, "pointer", mut clash)
+        camera: either(base.camera, mine.camera, theirs.camera, "camera", mut clash)
+        motion: either(base.motion, mine.motion, theirs.motion, "motion", mut clash)
+        sound: either(base.sound, mine.sound, theirs.sound, "sound", mut clash)
+        music: either(base.music, mine.music, theirs.music, "music", mut clash)
+        keys: either(base.keys, mine.keys, theirs.keys, "shortcuts", mut clash)
+        captions: either(base.captions, mine.captions, theirs.captions, "captions", mut clash)
+        lettering: either(base.lettering, mine.lettering, theirs.lettering, "look of the captions", mut clash)
+        language: either(base.language, mine.language, theirs.language, "language", mut clash)
+        fixes: either(base.fixes, mine.fixes, theirs.fixes, "corrected words", mut clash)
+    }
+    // The zooms of one may now lie where the clips of the other part.
+    e.part()
+    e
+}
+
+priv fn either<T: std.Eq + std.Clone>(base: T, mine: T, theirs: T, what: str, mut clash: Vec<str>) -> T {
+    if mine == base || mine == theirs { return theirs.clone() }
+    if theirs != base { clash.push(what.clone()) }
+    mine.clone()
+}
+
+/// What either of the two put there or took away. One that both changed would be there twice.
+priv fn callouts(base: Vec<reel.Callout>, mine: Vec<reel.Callout>, theirs: Vec<reel.Callout>, mut clash: Vec<str>) -> Vec<reel.Callout> {
+    if mine == base || mine == theirs { return theirs.clone() }
+    let gone = [c.clone() for c in base if !theirs.contains(c)]
+    if gone.any({ c => !mine.contains(c) }) { clash.push("words and arrows"); return mine.clone() }
+    let out = [c.clone() for c in mine if !gone.contains(c)]
+    for c in theirs { if !base.contains(c) && !out.contains(c) { let _ = insert(mut out, c.clone()) { x => x.at } } }
+    out
+}
