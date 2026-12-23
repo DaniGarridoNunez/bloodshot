@@ -368,5 +368,5 @@ they take the path a real click takes and never move the real pointer.
 | `quit` | Quits as Command Q does: a recording is saved first |
 
 Set `HOME` to an empty folder as well, so a scripted run keeps its own recordings and settings.
-What leaves Vial is still real: Copy writes to the clipboard, Show in Finder opens the Finder, and
-Export without `target` waits in the save panel.
+With a script, Export, Copy, Share, Show in Finder and the panels that open a file do nothing outside of
+Vial. `target` and `image` stand for the answer of a panel. Only the clipboard of a text field is real.
