@@ -7,7 +7,7 @@
 namespace reel
 
 /// A glide to another place takes this many times as long as a zoom. It goes further, and nothing else moves.
-priv const PAN: f64 = 1.5
+priv const PAN: f64 = 1.7
 /// Places that are tried, from the left end of the picture to its right end.
 priv const SPOTS: u64 = 41
 /// What the plan pays for each second that the pointer is out of sight, and that it is while it drags something.
