@@ -15,6 +15,7 @@ they see. Everything after that is optional.
 | `vial.kit` | Colours, type, springs, shared controls | `ui` |
 | `vial.deck` | The recording side: bar, picker, countdown, camera bubble | `reel`, `lens`, `vial.kit` |
 | `vial.desk` | The editor | `reel`, `lens`, `vial.kit` |
+| `vial.agent` | `Vial mcp`, the server for agents | `reel`, `lens`, `vial.desk` without its window |
 | `vial` | Windows, menu bar item, hotkey, settings, routing between deck and desk | All of the above |
 
 One idea carries the whole app. `reel.bake` turns an edit into a flat list of `reel.Frame`, one for
@@ -36,6 +37,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
 | `edit.json` | Vial | `reel.Edit` |
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
+| `agent.json` | Vial | `vial.agent.Trail`: what agents changed, for their undo and for the line that tells the person. Absent until one did |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |
 | `voice.m4a` | `lens` | The microphone cleaned and evened out, once somebody asked for it |
@@ -393,6 +395,38 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
 - A click on a zoom or a camera scene goes to the pointer, but no earlier than its first second, in
   which it is still on its way in.
 - "?" shows all shortcuts. No button leads there, because each tooltip names its own shortcut.
+
+## Agents
+
+`Vial.app/Contents/MacOS/Vial mcp` is a server for the Model Context Protocol. Claude, Codex and others start it
+themselves and talk to it over stdin and stdout, one JSON message a line. It opens no port and no window, has no
+icon, asks for no permission and ends when the agent's program does. Nothing of it runs in the app.
+
+- It is the editor without a window: the same `vial.desk.Desk`, the same `reel` functions, the same picture and
+  export from `lens`. So an agent can do nothing to a recording that a person could not, and sees what they see.
+- Eleven tools. Every time is a second of the recording, which no cut moves. Where a second of the finished video
+  is meant, it says so. A place is a share of the picture that `frame` gave, with the second at which it was taken,
+  because a model measures in the picture it sees. What goes wrong is said so that the next call is right.
+- It works on the files, and tells names, dates and lengths of recordings and never where they are used from. A
+  covered part is covered in every picture it gives, and `look` does not say where on the screen covers are.
+- `server/discover` and the version from 2026-07-28 are answered as well as `initialize` and the four versions
+  before it.
+- It cannot record. That needs the screen permission of the program that runs it, and a person who knows.
+
+The app and the server are two processes that write the same `edit.json`. Both take `recordings.lock` beside the
+settings before they read, change and write, for a few milliseconds. The system lets go of it when one of them
+dies, and the app waits for a second at most.
+
+- While the editor is open, the app looks after each turn whether `edit.json` is the file it wrote last, by time
+  and inode, and takes in another one as one step with a line that says who did what and Undo beside it. As long as
+  a hand or the keyboard is on the document it waits.
+- When both changed it, `reel.merge` puts both together: field by field against what they last agreed on. Where
+  both changed the same, the person's stays, and both are told. No cover is ever lost that way.
+- What an agent did while the recording was closed is said when it opens, and Undo takes all of it back.
+- `undo` of an agent takes back what an agent did last and leaves what the person did since. It says so when the
+  person changed the same thing, and does nothing then.
+
+`scripts/test_agents.sh` plays two sessions against the real program, one of them with the app open.
 
 ## Presets
 
