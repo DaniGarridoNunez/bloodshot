@@ -156,16 +156,22 @@ priv fn lines_of(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                 done = i + 1
                 while done < p.spots.len() && p.spots[done].y == s.y && p.picked(done) { done += 1 }
                 let end = p.spots[done - 1]
-                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(s.x - 3.0, y + 1.5, end.x + end.w - s.x + 6.0, LINE_H - 3.0), fill: vial.kit.white(0.18), radius: 5.0 })
+                let (from, to) = reaches(s, end)
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(from - 3.0, y + 1.5, to - from + 6.0, LINE_H - 3.0), fill: vial.kit.white(0.18), radius: 5.0 })
             }
             if lit { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(s.x - 3.0, y + 1.5, s.w + 6.0, LINE_H - 3.0), fill: vial.kit.blood(1.0), radius: 5.0 }) }
             else if p.over == .Some(i) && !picked { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(s.x - 3.0, y + 1.5, s.w + 6.0, LINE_H - 3.0), fill: vial.kit.white(0.08), radius: 5.0 }) }
             let ink = vial.kit.white(if lit || picked && p.left[i] { vial.kit.FULL } else if p.left[i] { 0.85 } else { vial.kit.LOW })
-            let _ = v.paint_text(p.shown[i], ui.PaintText { at: ui.Rect.new(s.x, y + 2.5, s.w + 4.0, LINE_H - 4.0), color: ink, font: vial.kit.body() })
+            let _ = v.paint_text(p.fitting(i), ui.PaintText { at: ui.Rect.new(s.x, y + 2.5, s.w + 4.0, LINE_H - 4.0), color: ink, font: vial.kit.body() })
             if !p.left[i] { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(s.x, y + LINE_H / 2.0, s.w, 1.0), fill: ink }) }
         }
         i += 1
     }
+}
+
+/// From where to where two words of one line reach.
+priv fn reaches(a: vial.desk.Spot, b: vial.desk.Spot) -> (f32, f32) {
+    (std.num.min<f32>(a.x, b.x), std.num.max<f32>(a.x + a.w, b.x + b.w))
 }
 
 /// What can be done with the selected words, right under them, or over them where the page ends.
@@ -178,11 +184,11 @@ priv fn word_pill(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, a: u64, b: u
     if a == b && p.left[a] { does.push(("fix", "character.cursor.ibeam", "Correct", .Correct(field))) }
     let w: f32 = 6.0
     for x in does { w += v.measure_text(x.2, vial.kit.strong()).ceil() + 44.0 }
-    let from = if p.spots[a].y == last.y { p.spots[a].x } else { 0.0 }
+    let (from, to): (f32, f32) = if p.spots[a].y == last.y { reaches(p.spots[a], last) } else if p.leftward() { (last.x, FULL_W) } else { (0.0, last.x + last.w) }
     let under = last.y - top + LINE_H + 4.0
     let y = if under + 34.0 <= p.room { under } else { std.num.max<f32>(p.spots[a].y - top - 38.0, 0.0) }
     if under < 0.0 || p.spots[a].y - top > p.room { return }
-    vial.kit.at(mut v, "beside", 0, ui.Rect.new(std.num.clamp<f32>((from + last.x + last.w - w) / 2.0, 0.0, FULL_W - w), y, w, 34.0)) { mut v =>
+    vial.kit.at(mut v, "beside", 0, ui.Rect.new(std.num.clamp<f32>((from + to - w) / 2.0, 0.0, FULL_W - w), y, w, 34.0)) { mut v =>
         v.row("pill", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: true, ..floats(3.0, 3.0) }) }) { mut v =>
             for x in move does { answer(mut v, x.0, x.1, x.2, .Prose(x.3)) }
         }

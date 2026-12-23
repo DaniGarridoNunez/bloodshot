@@ -272,3 +272,33 @@ test "corrections are not put on words of another language that are still on the
         assert d.note is .Some(n) && n.text.contains("can't be saved")
     }
 }
+
+test "Arabic is written from the right, and the hand finds its words there" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.learn(SAID.replace("en-US", "ar-SA"))
+        send(mut d, .Page(.Words))
+        d.tick(2.0)
+        let s = d.prose.spots.clone()
+        assert s[0].x + s[0].w == FULL_W && s[1].x + s[1].w < s[0].x && s[1].y == s[0].y
+        for i in 0..s.len() { if s[i].w > 0.0 { assert d.prose.word_at(s[i].x + 1.0, s[i].y + 5.0, false) == .Some(i) } }
+        sweep(mut d, 1, 2)
+        assert d.prose.pick == .Some((1, 2))
+        // Left of the last word of a paragraph is nothing.
+        assert d.prose.word_at(0.0, s[7].y + 5.0, false) == .None && d.prose.word_at(0.0, s[7].y + 5.0, true) == .Some(7)
+    }
+}
+
+test "a correction longer than a line is cut to it" {
+    provide { lens.Host.Memory } {
+        let d = spoken_desk()
+        let long = "a very long name of a thing that nobody would ever say in one breath"
+        d.edit.correct(d.prose.text.words[1], long)
+        d.prose.respell(d.edit)
+        d.measured([long.clone()], [2.0 * FULL_W])
+        let s = d.prose.spots
+        assert s[1].w == FULL_W && s[1].x == 0.0 && s[2].y > s[1].y
+        assert d.prose.fitting(1).starts_with("a very long") && d.prose.fitting(1).ends_with("…") && d.prose.fitting(1).len() < long.len() / 2 + 4
+        assert d.prose.fitting(2) == "the"
+    }
+}
