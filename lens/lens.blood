@@ -134,6 +134,9 @@ pub struct Rec {
     pub zero: u32 = 0
 }
 
+/// Nothing adopted yet. Something for `Host.adopted` to write over.
+pub fn nothing() -> lens.Adopted { lens.Adopted { seconds: 0.0, phase: IDLE, progress: 0.0, w: 0, h: 0, sound: 0 } }
+
 /// Nothing recorded yet. Something for `Host.rec` to write over.
 pub fn blank() -> lens.Rec {
     lens.Rec { elapsed: 0.0, cam_start: 0.0, phase: IDLE, w: 0, h: 0, scale: 2.0, cam_w: 0, cam_h: 0, dropped: 0, system: 0, mic: 0 }
@@ -332,6 +335,22 @@ pub struct Join {
     pub mic_a: u32
     pub system_b: u32
     pub mic_b: u32
+    pub zero: u32 = 0
+}
+
+/// A movie that becomes a recording, and what that will be once it is `DONE`.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct Adopted {
+    /// How long it plays.
+    pub seconds: f64
+    /// As in a `Job`.
+    pub phase: u32
+    pub progress: f32
+    /// Pixels.
+    pub w: u32
+    pub h: u32
+    /// 1 when it has sound.
+    pub sound: u32
     pub zero: u32 = 0
 }
 
@@ -567,6 +586,16 @@ pub service Host {
     /// Puts the folder `made` in the place of the folder `dir`, and that one where `made` was, in one step.
     /// False when nothing changed.
     fn swap(made: str, dir: str) -> bool
+
+    /// Makes the `screen.mov` of a recording from the movie at `path`, in the background and in a folder of its own on
+    /// the disk of the folder `near`. What the movie plays is the one sound track, as if a microphone had heard it. The
+    /// movie is not touched. Takes the place of a run that is still going.
+    fn adopt(path: str, near: str)
+    /// Also removes what was made and is still there.
+    fn adopt_stop()
+    fn adopted(mut out: lens.Adopted)
+    /// The path of the new folder once that is `DONE`.
+    fn adopt_dir(mut out: [u8]) -> u64
 
     /// Opens the share sheet of the system for the file at `path`: in the front window of the app, at
     /// the pointer.

@@ -101,6 +101,8 @@ typedef struct {
     bool torn;                 // The recording could not be read to its end.
 }
 - (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count;
+// All of them at once.
+- (instancetype)initWithTracks:(NSArray<AVAssetTrack *> *)tracks channels:(int)count;
 // The next `n` samples of each channel, silent after the last.
 - (void)pour:(float *)out count:(size_t)n;
 @end

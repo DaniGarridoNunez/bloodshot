@@ -38,6 +38,7 @@ Package {
                 "mac/encode.m"
                 "mac/export.m"
                 "mac/join.m"
+                "mac/adopt.m"
                 "mac/gif.m"
                 "mac/search.m"
                 "mac/share.m"

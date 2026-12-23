@@ -94,6 +94,10 @@ void lens_join_stop(void);
 void lens_joined(Job *out);
 size_t lens_join_dir(uint8_t *out, size_t cap);
 bool lens_swap(Bytes made, size_t n, Bytes dir, size_t m);
+void lens_adopt(Bytes path, size_t n, Bytes near, size_t m);
+void lens_adopt_stop(void);
+void lens_adopted(Adopted *out);
+size_t lens_adopt_dir(uint8_t *out, size_t cap);
 
 void lens_share(Bytes path, size_t n);
 void lens_tray(uint32_t state, uint32_t seconds);

@@ -27,12 +27,16 @@ static const float CEILING = 0.875f;
     int channels;
 }
 
-- (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count {
+- (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count { return [self initWithTracks:@[ track ] channels:count]; }
+
+- (instancetype)initWithTracks:(NSArray<AVAssetTrack *> *)tracks channels:(int)count {
     self = [super init];
     channels = count;
     AVMutableComposition *all = [AVMutableComposition composition];
-    AVMutableCompositionTrack *t = [all addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
-    [t insertTimeRange:track.timeRange ofTrack:track atTime:track.timeRange.start error:NULL];
+    for (AVAssetTrack *track in tracks) {
+        AVMutableCompositionTrack *t = [all addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+        [t insertTimeRange:track.timeRange ofTrack:track atTime:track.timeRange.start error:NULL];
+    }
     reader = [AVAssetReader assetReaderWithAsset:all error:NULL];
     output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:all.tracks audioSettings:@{
         AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @(channels), AVLinearPCMBitDepthKey: @32,
