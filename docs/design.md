@@ -520,7 +520,7 @@ dies, and the app waits for a second at most.
 
 - While the editor is open, the app looks after each turn whether `edit.json` is the file it wrote last, by time
   and inode, and takes in another one as one step with a line that says who did what and Undo beside it. As long as
-  a hand or the keyboard is on the document it waits.
+  a hand or the keyboard is on the document, or a crop is being chosen, it waits.
 - When both changed it, `reel.merge` puts both together: field by field against what they last agreed on. Where
   both changed the same, the person's stays, and both are told. No cover is ever lost that way, and words and
   arrows of both are there unless both changed the same one.

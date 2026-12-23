@@ -344,6 +344,7 @@ _Static_assert(offsetof(Edge, at) == 0, "Edge.at: offset");
 _Static_assert(offsetof(Edge, from) == 4, "Edge.from: offset");
 _Static_assert(offsetof(Edge, to) == 8, "Edge.to: offset");
 _Static_assert(offsetof(Edge, upright) == 12, "Edge.upright: offset");
+
 typedef struct Callout {
     double a;
     double b;
