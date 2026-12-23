@@ -125,3 +125,13 @@ test "no clip shows what lies between two recordings, and what a phone shows is 
     assert [p.source for p in more.take.parts] == [reel.Source.Display, .Phone, .Display]
     assert more.take.part_at(at + 5.0) == span(at, at + 30.0) && reel.Take.decode(more.take.encode())? == more.take
 }
+
+test "the pointer shows at the beginning of each recording, also where it rested before" {
+    let take = take_of(5.0)
+    let rests = [event(0.0, reel.MOVE, 0.5, 0.5)]
+    let all = reel.join(take, rests, reel.Edit.fresh(take, rests), take, rests, reel.Edit.fresh(take, rests))
+    let frames = reel.bake(all.take, all.events, all.edit, 60)
+    let one = reel.bake(take, rests, reel.Edit.fresh(take, rests), 60)
+    assert [f.cur_alpha for f in one][0..299] == [f.cur_alpha for f in frames][300..599]
+    assert frames[300].cur_alpha == 1.0 && frames[299].cur_alpha == 0.0
+}

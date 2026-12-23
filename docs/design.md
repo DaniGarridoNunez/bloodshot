@@ -338,6 +338,7 @@ The host reads these once in `lens_boot`. None of them does anything when unset.
 | `VIAL_SCREEN=<movie>` | Plays a movie over and over in place of the main display. The lists then hold that display and one window, `Launch plan`, 1200 by 800 points in its middle. No screen permission is needed, and it works on a locked Mac. `tools/stage` draws such a movie with a clock in its pixels, and `tools/stage/read.py` reads the clock back |
 | `VIAL_PHONE=<movie>` | Adds an iPhone on the cable, `Test iPhone`, and leaves out real ones. It shows `<movie>-tall.mov`, or `<movie>-wide.mov` on its side, a fifth of a second late, and beeps with 880 Hz for 100 ms at each whole second. `stage phone` draws both |
 | `VIAL_WORDS=<json>` | Read by `hear`. Takes the words from this file in place of the speech engine, in 1.2 s and through the same phases. With a file that is not there it fails as a stuck engine does |
+| `VIAL_TRASH=<folder>` | What goes to the Trash goes there |
 | `VIAL_DRIVE=<file>` | Read by the app. Plays the script below against its own windows |
 
 A drive script has one command on each line, `<seconds> <command> <arguments>`. Lines starting with

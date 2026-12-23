@@ -132,7 +132,8 @@ pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], 
     if grown {
         let p = vial.desk.Pick { lane: .Clips, i: n }
         d.pick = .Some(p)
-        d.seek(vial.desk.span(d.edit, p).a)
+        // Its first whole picture. Right where it begins, the last one of the clip before still stands.
+        d.seek((vial.desk.span(d.edit, p).a * FPS.to_f64()).ceil() / FPS.to_f64())
         d.reveal()
     }
     match words {

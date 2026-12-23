@@ -79,7 +79,7 @@ priv fn average(grid: [f64], at: f64, width: f64) -> (f64, f64) {
 }
 
 /// The path is filled in even when the pointer is not drawn, because zooms follow it.
-priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
+priv fn fill_pointer(take: reel.Take, events: [reel.Event], look: reel.Pointer, mut r: Reel) {
     let path = [ev for ev in events if ev.kind == reel.MOVE || ev.kind == reel.DOWN || ev.kind == reel.UP]
     if path.is_empty() || r.frames.is_empty() { return }
     let width = CALM * look.smooth.to_f64()
@@ -98,6 +98,8 @@ priv fn fill_pointer(events: [reel.Event], look: reel.Pointer, mut r: Reel) {
             if stirs(path, seen) { moved = path[seen].t }
             seen += 1
         }
+        // Whoever starts a recording sees the pointer first, wherever it rested in the one before.
+        moved = std.f64.max(moved, take.part_at(s).a)
         if next_press < seen { next_press = seen }
         while next_press < path.len() && path[next_press].kind == reel.MOVE { next_press += 1 }
         if next_move < seen { next_move = seen }

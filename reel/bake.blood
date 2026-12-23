@@ -7,7 +7,7 @@ namespace reel
 /// camera picture, oldest first, as far as that is known.
 pub fn bake(take: reel.Take, events: [reel.Event], e: reel.Edit, fps: u32, faces: Vec<reel.Face> = []) -> Vec<reel.Frame> {
     let runs = lay_out(e, fps)
-    for r in mut runs { fill_pointer(events, e.pointer, mut r) }
+    for r in mut runs { fill_pointer(take, events, e.pointer, mut r) }
     if e.pointer.loop { fill_return(mut runs) }
     let frames: Vec<reel.Frame> = Vec.with_capacity(count(e, fps.to_f64()))
     for r in mut runs {
