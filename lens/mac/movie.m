@@ -156,7 +156,8 @@ static CMTime at(double t) { return CMTimeMakeWithSeconds(t, 60000); }
 - (void)finishAt:(double)end then:(void (^)(void))done {
     if (held && end - _last > 1.5 * frame) [self put:held at:end - frame];
     [self silenceTo:end];
-    [video markAsFinished];
+    if (writer.status != AVAssetWriterStatusWriting) return done();
+    [video markAsFinished]; // or the sound waits for more of it
     for (double until = host_now() + HOLDS; writer.status == AVAssetWriterStatusWriting && host_now() < until; usleep(2000)) {
         bool waits = false;
         for (Sound *s in sounds) waits |= ![s drain];
