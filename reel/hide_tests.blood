@@ -173,6 +173,17 @@ test "a key that scrolls is followed" {
     }
 }
 
+test "a name that somebody wants to hide is followed in place of the secrets" {
+    let f = film(12.0, { t =>
+        let up = 0.4 + 0.4 * moved_by(t, 1.0, 1.5)
+        let all = page(up)
+        all.push(written("Invoice for Northwind", 0.5, 0.96 - up))
+        all
+    })
+    let c = reel.hide_secrets(read_all(f, { _, s => s.clone() }), 12.0, "northwind")
+    assert leak(c, "Northwind", f) == -1.0 && leak(c, TOKEN, f) == 0.0
+}
+
 test "a key that comes in from one edge and leaves over the other is covered all the way" {
     for k in 0..24 {
         let speed = 0.21 + 0.17 * k.to_f64()

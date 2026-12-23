@@ -81,10 +81,11 @@ priv struct Lost { i: u64, at: (f32, f32), t: f64, path: Vec<Patch> }
 /// What the text of a line means. Kept for each text, because most lines are read many times.
 priv struct Meaning { read: Vec<u8>, parts: Vec<reel.Part>, label: bool, field: bool }
 
-/// The covers that hide every secret and every face in a recording that is `duration` seconds long, in order.
-pub fn hide_secrets(r: reel.Reading, duration: f64) -> Vec<reel.Cover> {
+/// The covers that hide every secret and every face in a recording that is `duration` seconds long, in order. With a
+/// `word` they hide that and every face.
+pub fn hide_secrets(r: reel.Reading, duration: f64, word: str = "") -> Vec<reel.Cover> {
     let known: std.Map<u32, Meaning> = std.Map.new()
-    for row in r.rows { if row.len > 0 && known.get_view(row.from) is .None { known.insert(row.from, meaning(r.text[row.from.to_u64()..(row.from + row.len).to_u64()])) } }
+    for row in r.rows { if row.len > 0 && known.get_view(row.from) is .None { known.insert(row.from, meaning(r.text[row.from.to_u64()..(row.from + row.len).to_u64()], word)) } }
 
     let all: Vec<Seen> = []
     let there: Vec<u64> = []
@@ -321,7 +322,8 @@ priv fn inside(look: reel.Glance, row: reel.Row) -> bool {
     middle >= look.top && middle <= look.bottom
 }
 
-priv fn meaning(text: [u8]) -> Meaning {
+priv fn meaning(text: [u8], word: str) -> Meaning {
+    if word != "" { return Meaning { read: reel.smudged(text), parts: reel.word_parts(text, word), label: false, field: false } }
     Meaning { read: reel.smudged(text), parts: reel.secret_parts(text), label: reel.asks_password(text), field: reel.could_be_password(text) }
 }
 

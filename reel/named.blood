@@ -1,0 +1,65 @@
+/// Finding a name or a word on the screen that somebody does not want to be read, such as that of a client.
+///
+/// The text comes from the reader that reel/secrets.blood describes, with the same mistakes in it.
+namespace reel
+
+/// Shorter words have to be read without a mistake, or they would be found in too many others.
+priv const SURE: u64 = 6
+/// The shortest one that is also found with something behind it, as in "Acmes".
+priv const STEM: u64 = 4
+
+/// What the word is compared by: its letters and digits without spaces and signs. The reader gives no other scripts,
+/// so a letter that is not ASCII is 0 and fits any.
+priv fn spelling(word: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in word.chars() {
+        if !std.text.is_alphanumeric(c) { continue }
+        let b = std.text.from_scalar(c)
+        out.push(if b.len == 1 { plain(std.bytes.of_str(b)[0]) } else { 0u8 })
+    }
+    out
+}
+
+/// True when there is enough of the word that the reader can read.
+pub fn can_find(word: str) -> bool {
+    let n: u64 = 0
+    for c in spelling(word) { if c != 0u8 { n += 1 } }
+    n >= 2
+}
+
+/// The parts of a line that say `word`, however it is written, in order and apart.
+pub fn word_parts(s: [u8], word: str) -> Vec<reel.Part> {
+    let want = spelling(word)
+    let out: Vec<reel.Part> = []
+    let i: u64 = 0
+    while i < s.len {
+        if letter(s[i]) && (i == 0 || !letter(s[i - 1])) && spelled_at(s, i, want) is .Some(b) {
+            out.push(reel.Part { a: i, b })
+            i = b
+        } else { i += 1 }
+    }
+    out
+}
+
+/// What is not ASCII is a `?` here, which may be a letter.
+priv fn letter(c: u8) -> bool { kind(c) != .Sign || c == '?' }
+
+/// Where the word that starts at `i` ends, with what hangs on to it.
+priv fn spelled_at(s: [u8], i: u64, want: [u8]) -> Option<u64> {
+    let slips: u64 = if want.len >= SURE { 1 } else { 0 }
+    let b = i
+    for w in want {
+        // The reader splits long words, and nobody types "e-mail" the same way twice.
+        while b > i && b < s.len && !letter(s[b]) { b += 1 }
+        if b == s.len { return .None }
+        if w != 0u8 && s[b] != '?' && plain(s[b]) != w {
+            if slips == 0 { return .None }
+            slips -= 1
+        }
+        b += 1
+    }
+    let end = b
+    while end < s.len && letter(s[end]) { end += 1 }
+    if end > b && want.len < STEM { return .None }
+    .Some(end)
+}

@@ -500,8 +500,9 @@ pub fn text(bytes: [u8]) -> str {
 }
 
 /// Covers for all secrets and faces that `search` found, once it is `DONE`. Empty before that. Those for a face have
-/// `reel.Cover.face`. `duration` is that of the take. `reel.Edit.add_covers` puts them into the edit.
-pub fn secrets(duration: f64) -> Vec<reel.Cover> needs { lens.Host } {
+/// `reel.Cover.face`. `duration` is that of the take. With a `word` they are for that in place of the secrets.
+/// `reel.Edit.add_covers` puts them into the edit.
+pub fn secrets(duration: f64, word: str = "") -> Vec<reel.Cover> needs { lens.Host } {
     let f = lens.Found { phase: IDLE, progress: 0.0, glances: 0, rows: 0, letters: 0 }
     lens.Host.searched(mut f)
     let r = reel.Reading {
@@ -511,5 +512,5 @@ pub fn secrets(duration: f64) -> Vec<reel.Cover> needs { lens.Host } {
         ends: Vec.filled(f.letters.to_u64(), 0.0f32)
     }
     if f.phase == DONE { lens.Host.search_take(mut r.glances, mut r.rows, mut r.text, mut r.ends) }
-    reel.hide_secrets(r, duration)
+    reel.hide_secrets(r, duration, word)
 }
