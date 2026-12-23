@@ -542,6 +542,14 @@ test "the deck only ticks fast while something moves" {
     }
 }
 
+test "notes that nobody touches cost no more than the bar alone" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { notes: Notes { open: true, text: "Some words to say." } })
+        for i in 0..20 { d.tick(1.0 + i.to_f64() * 0.1) }
+        assert d.beat() == 500
+    }
+}
+
 /// Drags `win` by `dx`, `dy` in ten steps of `ms` each, with a hand that is not the Mac's pointer.
 priv fn drags(mut d: Deck, win: Win, dx: f32, dy: f32, ms: u64) needs { lens.Host } {
     lens.Host.scan()
