@@ -126,8 +126,8 @@ def along():
     a = Agent()
     a.call("style", padding=0)
     whole, padded = edit()["clips"], edit()["look"]["pad"]
-    # The hand is on the padding from 5 to 6 seconds.
-    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 323 1300 323 1\n8.0 quit\n")
+    # The hand is on Padding in the inspector from 5 to 6 seconds.
+    open(f"{home}/drive", "w").write(f"0.6 open {dir}\n1.0 size Desk 1360 860\n4.0 shot Desk {home}/desk.png\n4.4 key Desk 122 1\n5.0 drag Desk 1100 365 1300 365 1\n8.0 quit\n")
     start = time.time()
     with open(f"{home}/err.txt", "w") as err:
         vial = subprocess.Popen([app], stderr=err, env={**os.environ, "HOME": home, "VIAL_FAKE": "1", "VIAL_DRIVE": f"{home}/drive"})
