@@ -1,7 +1,8 @@
 #!/bin/sh
-# Records a clock with the real app, cuts the pause with T, hides the clock with H and a drag, crops the
-# picture to the clock's window with R and a rough drag, exports, and reads the finished file back: it has
-# to show that window and nothing else, the frames in the cover must not give the clock away, and every
+# Records a clock with the real app, cuts the pause with T, hides the clock for a moment with H, a drag and
+# "Only for a moment from here", crops the picture to the clock's window with R and a rough drag, exports,
+# and reads the finished file back: it has to show that window and nothing else, the frames in the cover
+# must not give the clock away, and every
 # other frame has to show the time that the edit gives it.
 # Works on a locked Mac, with a movie in place of the screen.
 #   scripts/test_edit.sh [<program>]
@@ -29,6 +30,7 @@ cat > "$work/drive" <<D
 12.6 key Desk 63235 2
 13.0 key Desk 104
 13.2 drag Desk 160 500 890 590 0.4
+13.9 click Desk 1198 225
 14.2 shot Desk $work/desk.png
 14.4 key Desk 63273
 14.6 key Desk 114

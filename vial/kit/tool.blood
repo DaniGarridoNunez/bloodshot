@@ -23,11 +23,20 @@ pub struct Tool {
     pub off: bool = false
     pub names: vial.kit.Side = .Above
     pub lean: vial.kit.Lean = .Middle
+    /// What `rested` says of the group it stands in, if it is in one.
+    pub rested: f32 = 0.0
 }
 
 /// The pointer waits for this share of the spring before the name shows: about 0.6 s.
 priv const WAIT: f32 = 0.93
 priv const PATIENCE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 1.2, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 } }
+
+/// How long the pointer has been in the group of tools that this is called in. Whoever has read one name reads
+/// the others without waiting.
+pub fn rested<Msg>(mut v: ui.View<Msg>) -> f32 {
+    let here = v.hover_within(v.scope_id())
+    v.spring("rested", if here { 1.0 } else { 0.0 }, PATIENCE)
+}
 
 pub fn tool<Msg>(mut v: ui.View<Msg>, key: str, t: vial.kit.Tool, move msg: Msg) {
     v.stack(key, ui.Box { w: .Fixed { pt: t.side }, h: .Fixed { pt: t.side }, style: v.style(ui.Style { opacity: if t.off { 0.35 } else { 1.0 } }) }) { mut v =>
@@ -43,7 +52,7 @@ pub fn tool<Msg>(mut v: ui.View<Msg>, key: str, t: vial.kit.Tool, move msg: Msg)
             pressed_bg: .Some(vial.kit.white(vial.kit.HELD + if t.on { 0.08 } else { 0.0 }))
         }), move msg)
         symbol(mut v, t, if t.on { 1.0 } else { 0.78 })
-        vial.kit.tip(mut v, id, t.label, t.keys, t.side, t.side, t.names, t.lean)
+        vial.kit.tip(mut v, id, t.label, t.keys, t.side, t.side, t.names, t.lean, t.rested)
     }
 }
 
@@ -55,9 +64,9 @@ priv fn symbol<Msg>(mut v: ui.View<Msg>, t: vial.kit.Tool, ink: f32) {
 }
 
 /// The name of the control `id`, which fills the stack this is called in, once the pointer has rested on it.
-pub fn tip<Msg>(mut v: ui.View<Msg>, id: ui.Id, label: str, keys: str, w: f32, h: f32, names: vial.kit.Side, lean: vial.kit.Lean = .Middle) {
+pub fn tip<Msg>(mut v: ui.View<Msg>, id: ui.Id, label: str, keys: str, w: f32, h: f32, names: vial.kit.Side, lean: vial.kit.Lean = .Middle, rested: f32 = 0.0) {
     let over = v.is_hovered(id)
-    let waited = v.spring("tip", if over { 1.0 } else { 0.0 }, PATIENCE)
+    let waited = std.num.max<f32>(v.spring("tip", if over { 1.0 } else { 0.0 }, PATIENCE), rested)
     if !over || waited < WAIT { return }
     // Reaches down over the button, because `at` draws nothing that ends above its stack.
     let x: f32 = match lean { .Middle => w / 2.0 - 120.0, .Left => 0.0, .Right => w - 240.0 }

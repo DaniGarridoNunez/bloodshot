@@ -147,16 +147,19 @@ pub fn Edit.add_cover(mut e: reel.Edit, take: reel.Take, s: f64, kind: reel.Cove
 }
 
 pub fn Edit.move_cover(mut e: reel.Edit, take: reel.Take, i: u64, s: f64) -> u64 {
+    if e.scattered(e.covers[i].at) { return i }
     let .Some(at) = moved(e, take, [e.covers[i].at], 0, s) else { return i }
     e.place_cover(i, at)
 }
 
 pub fn Edit.resize_cover(mut e: reel.Edit, take: reel.Take, i: u64, edge: reel.Edge, s: f64) -> u64 {
+    if e.scattered(e.covers[i].at) { return i }
     let .Some(at) = resized(e, take, [e.covers[i].at], 0, edge, s) else { return i }
     e.place_cover(i, at)
 }
 
-priv fn Edit.place_cover(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
+/// Shows cover `i` from one second of the take to another, whatever is cut out in between or at the ends.
+pub fn Edit.place_cover(mut e: reel.Edit, i: u64, at: reel.Span) -> u64 {
     let c = reel.Cover { at, ..e.covers[i] }
     e.covers.try_remove(i)
     insert(mut e.covers, c) { c => c.at }

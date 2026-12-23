@@ -93,6 +93,8 @@ pub struct Prose {
     hand_x: f32 = 0.0
     hand_y: f32 = 0.0
     over: Option<u64> = .None
+    /// A word has been selected once, so whoever is here knows what the page is for.
+    touched: bool = false
 }
 
 pub const LINE_H: f32 = 22.0
@@ -409,7 +411,7 @@ priv fn Desk.snip(mut d: vial.desk.Desk, a: u64, b: u64, out: bool) {
     } else if out {
         let others = d.prose.left.clone()
         for k in a..=b { others[k] = false }
-        d.say(if others.contains(true) { "The words beside them are too close to cut these." } else { "Something has to stay in the video." }, .None)
+        d.say(if others.contains(true) { "The words beside them are too close to cut these." } else { ALL_GONE.clone() }, .None)
     }
 }
 
@@ -422,6 +424,7 @@ priv fn Desk.hand_text(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y:
             d.pick = .None
             let .Some(i) = d.prose.word_at(x, down, false) else { d.prose.pick = .None; return }
             d.prose.follow = true
+            d.prose.touched = true
             if far && d.prose.pick is .Some((a, b)) {
                 d.prose.from = .Some(if i < a { b } else { a })
                 d.prose.pick = .Some((std.num.min<u64>(a, i), std.num.max<u64>(b, i)))

@@ -199,7 +199,7 @@ test "what a hand does on the video lands on the recorded picture through the cr
         d.edit.look.pad = 0.0
         come_to_rest(mut d)
         // The middle of the stage is the middle of the crop.
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         send(mut d, .Stage { touch: .Down, x: 0.5, y: 0.5 })
         send(mut d, .Stage { touch: .Move, x: 0.75, y: 0.75 })
         send(mut d, .Stage { touch: .Up, x: 0.75, y: 0.75 })

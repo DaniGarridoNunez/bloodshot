@@ -35,6 +35,7 @@ on a foreign thread. Everything interesting can be tested without a screen.
 | `take.json` | Vial | `reel.Take` |
 | `face.rgba` | Vial | A small picture from its middle for lists: 108 rows of RGBA8. Made when the editor first shows it |
 | `edit.json` | Vial | `reel.Edit` |
+| `left.json` | `vial` | The output second at which the editor was closed. Absent until then |
 | `words.json` | `lens` | `reel.Transcript`, what was said. Absent until somebody asks for it |
 | `events.part` | `lens` | The rows of `events.bin` so far, while recording |
 | `draft.json` | Vial | `vial.Draft`, while recording |
@@ -388,17 +389,27 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   the editor says so once, tries again with the next change, and asks before it closes.
 - A drag bakes only the 35 s around the playhead (`reel.bake_near`), because all of a half hour costs
   two frames for each step of the hand. The rest follows when the hand lets go or rests for 0.25 s.
-- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. H starts
-  one, and doing anything else ends the wait for it.
-- "Find secrets" and "Find faces" stand beside the hint that H shows, and in the inspector of a cover, because the
-  lane for covers is not there before the first one. They are two answers and not one with a switch: somebody who
-  hides an address may want the people to be seen. What they find are covers like any other, added in one step. The
-  answer says what was looked for and that something can be missed, also when nothing was found.
-- Covers overlap in their lane. The selected one lies on top, then the later one. The others are taken
-  on the picture.
+- A cover is drawn on the picture as it is seen, zoomed or not, and stored on the recording. The dashed
+  rectangle opens a menu with Hide, Light up, Magnify, "Find secrets" and "Find faces". H, L, M and ⌘F do the
+  first four. Doing anything else ends the wait for the drag.
+- "Find secrets" and "Find faces" also stand beside the hint that H shows, and in the inspector of a cover. They are
+  two answers and not one with a switch: somebody who hides an address may want the people to be seen. What they find
+  are covers like any other, added in one step. The answer says what was looked for and that something can be missed,
+  also when nothing was found.
+- Hide lasts the whole video, because what nobody should see is rarely there only once. Light up and
+  Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other. When clips change
+  places a Hide becomes one for each part of the video, and what is cut out stays covered for when it comes back. The
+  recording that another one is added to keeps its Hide to itself.
+- Covers overlap in their lane. One that begins later or ends sooner lies higher, so that something of each can be
+  taken. The selected one comes up, but not over what lies all inside it.
 - The page of the text is the transcript itself. A click on a word goes to its time, a selection and
-  Delete cut it out of the video, and a cut word stays readable, so a click brings it back. When no
-  "ums" are found the page says that Macs often leave them out, because the speech engine does.
+  Delete cut it out of the video, and a cut word stays readable, so a click brings it back. What can be
+  done with a selection stands right beside it. When no "ums" are found the page says that Macs often
+  leave them out, because the speech engine does.
+- A change that shows somewhere else than under the playhead can be looked at. "Cut the pauses" says how many
+  went, marks each on the film while it says so, and "See it" beside "Undo" plays the next of them. A control
+  of the camera goes to the nearest moment that shows the camera when a scene covers it.
+- A video opens where it was closed, `left.json`.
 - A recording is called by its day until somebody names it. The folder takes the name when the editor
   closes, and not earlier, because the host reads the movies from it.
 - R, or Crop under Shape, chooses what of the recording shows. The picture grows from where it lies in the
@@ -421,7 +432,18 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
 - Nothing behind an overlay hears a key. A panel or menu that wants the shortcuts declares them itself.
 - A click on a zoom or a camera scene goes to the pointer, but no earlier than its first second, in
   which it is still on its way in.
-- "?" shows all shortcuts. No button leads there, because each tooltip names its own shortcut.
+- "?" shows all shortcuts, and so does the button at the right end of the tools.
+
+What a key or a click changes is there at once. Pages do not fade, because the empty panel between two of
+them reads as a blink. Only what was moved glides: clips and blocks that close up, the pill under a tab, and
+Export, which grows into its panel, shrinks into its ring and opens again with the file.
+
+- A jump shows the key frame before that moment first, with the zoom and the pointer of the moment itself. The
+  exact picture can lean on a second of pictures and follows when they are decoded.
+- The shaders are read while the files of a recording are closed, so that the editor has its picture 0.33 s
+  after Stop, also the first time. 0.2 s of that is closing the files.
+- The size of a GIF is guessed from what moves in it, within half of the real one for the demo of
+  `scripts/pictures.sh`. An MP4 says "Up to", because a still screen needs only a quarter of its rate.
 
 ## Presets
 
@@ -468,7 +490,7 @@ they take the path a real click takes and never move the real pointer.
 | `key <window> <key> [<modifier bits>]` | Presses a key: 27 Escape, 13 Return, 127 Backspace, 63232 Up, 63233 Down, or the character code of a letter. Not the Mac's own key codes |
 | `type <window> <word>` | Types plain letters |
 | `focus <window>` | Tells the window that the keys go to it, which a locked Mac never does |
-| `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them |
+| `shot <window> <file.png>` | Writes the window's own pixels, without the glass behind them. One a turn, so a row of them shows what a person saw |
 | `open <folder.vial>` | Opens a recording in the editor |
 | `size <window> <w> <h>` | Resizes the window |
 | `target <file>` | Starts the export into that file, as the save panel's answer does |
