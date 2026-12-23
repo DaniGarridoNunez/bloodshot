@@ -20,27 +20,23 @@ static const double TARGET = -19;
 // Of the true peak. A little under -1 dB, for the bits that the encoder of an export adds.
 static const float CEILING = 0.875f;
 
-// The microphone as it plays: from second 0, with silence where nothing was recorded.
-@interface Tap : NSObject {
-@public
-    bool torn;                 // The recording could not be read to its end.
-}
-@end
 @implementation Tap {
     AVAssetReader *reader;
     AVAssetReaderAudioMixOutput *output;
     CMSampleBufferRef now;
     size_t used;               // Samples taken from `now`.
+    int channels;
 }
 
-- (instancetype)initWithTrack:(AVAssetTrack *)track {
+- (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count {
     self = [super init];
+    channels = count;
     AVMutableComposition *all = [AVMutableComposition composition];
     AVMutableCompositionTrack *t = [all addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
     [t insertTimeRange:track.timeRange ofTrack:track atTime:track.timeRange.start error:NULL];
     reader = [AVAssetReader assetReaderWithAsset:all error:NULL];
     output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:all.tracks audioSettings:@{
-        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1, AVLinearPCMBitDepthKey: @32,
+        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @(channels), AVLinearPCMBitDepthKey: @32,
         AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO }];
     if (reader) [reader addOutput:output];
     torn = ![reader startReading];
@@ -49,8 +45,8 @@ static const float CEILING = 0.875f;
 
 - (void)dealloc { if (now) CFRelease(now); }
 
-// The next `n` samples, silent after the last.
 - (void)pour:(float *)out count:(size_t)n {
+    size_t size = channels * sizeof *out;
     if (torn) return;
     while (n > 0) {
         size_t left = now ? CMSampleBufferGetNumSamples(now) - used : 0;
@@ -60,12 +56,12 @@ static const float CEILING = 0.875f;
             used = 0;
             if (now) continue;
             torn = reader.status == AVAssetReaderStatusFailed;
-            memset(out, 0, n * sizeof *out);
+            memset(out, 0, n * size);
             return;
         }
         size_t k = MIN(n, left);
-        CMBlockBufferCopyDataBytes(CMSampleBufferGetDataBuffer(now), used * sizeof *out, k * sizeof *out, out);
-        used += k, out += k, n -= k;
+        CMBlockBufferCopyDataBytes(CMSampleBufferGetDataBuffer(now), used * size, k * size, out);
+        used += k, out += k * channels, n -= k;
     }
 }
 
@@ -293,7 +289,7 @@ static NSArray<AVAssetTrack *> *heard(AVAsset *asset) {
     AVAudioUnitEffect *unit = [[AVAudioUnitEffect alloc] initWithAudioComponentDescription:(AudioComponentDescription) { kAudioUnitType_Effect, kAudioUnitSubType_AUSoundIsolation, kAudioUnitManufacturer_Apple }];
     AudioUnitSetParameter(unit.audioUnit, kAUSoundIsolationParam_WetDryMixPercent, kAudioUnitScope_Global, 0, 100, 0);
     AudioUnitSetParameter(unit.audioUnit, kAUSoundIsolationParam_SoundToIsolate, kAudioUnitScope_Global, 0, 0, 0);
-    Tap *tap = [[Tap alloc] initWithTrack:from];
+    Tap *tap = [[Tap alloc] initWithTrack:from channels:1];
     AVAudioSourceNode *source = [[AVAudioSourceNode alloc] initWithFormat:plain renderBlock:^OSStatus(BOOL *silent, const AudioTimeStamp *t, AVAudioFrameCount n, AudioBufferList *out) {
         [tap pour:out->mBuffers[0].mData count:n];
         return noErr;

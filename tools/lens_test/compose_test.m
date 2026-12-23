@@ -11,6 +11,8 @@
 //   compose_test voice TAKE      the microphone cleaned up. Speech is read from build/speech.wav
 //   compose_test person TAKE     the camera's background blurred and removed. SHOW=<folder> keeps the pictures
 //   compose_test face TAKE       the face found in the camera, and kept in the middle. SHOW as well
+//   compose_test join TAKE       two recordings made one, read back
+//   compose_test unjoined TAKE   the same when it goes wrong, or somebody kills it
 //   compose_test bench TAKE      speed of export, preview and scrubbing on a 4K take
 //   compose_test stills FOLDER   pictures to look at
 //   compose_test over FOLDER     the same for covers and text
@@ -1535,6 +1537,7 @@ static void unplugged(void) {
 }
 
 #include "made_test.h"
+#include "join_test.h"
 
 typedef struct {
     NSString *name;
@@ -1555,6 +1558,8 @@ static const Group groups[] = {
     { @"face", { faces } },
     { @"tone", { looks } },
     { @"share", { share_sheet } },
+    { @"join", { join_alike, join_fitted, join_more } },
+    { @"unjoined", { join_trouble, join_killed } },
 };
 
 #include "compose_show.h"
@@ -1571,6 +1576,7 @@ int main(int argc, char **argv) {
         take_folder = where;
         if ([mode isEqual:@"make"]) write_take(12);
         if ([mode isEqual:@"bench"]) bench(where);
+        if ([mode isEqual:@"joining"]) join_until_killed(where);
         if ([mode isEqual:@"stills"]) stills(where);
         if ([mode isEqual:@"over"]) over(where);
         for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {

@@ -39,13 +39,14 @@ typedef struct {
     uint32_t size;
     uint32_t key;            // Where decoding has to begin to reach this one.
     uint32_t shown;          // Its place in presentation order.
+    uint32_t format;         // Which of the film's it has.
 } Sample;
 
 // The video track of a file: where every compressed picture lies. Never changes once loaded.
 @interface Film : NSObject {
 @public
     int fd;
-    CMVideoFormatDescriptionRef format;
+    NSArray *formats;        // `CMVideoFormatDescriptionRef`. More than one when recordings were joined.
     uint32_t count;
     Sample *samples;         // In decode order.
     uint32_t *order;         // Decode place of each picture, in presentation order.
@@ -90,6 +91,16 @@ typedef struct {
 - (void)again;
 // Waits until it is made or cannot be, or `*stop` is set.
 - (void)wait:(_Atomic bool *)stop;
+@end
+
+// A sound track as it plays: from second 0, with silence where nothing was recorded. 48 kHz, interleaved.
+@interface Tap : NSObject {
+@public
+    bool torn;                 // The recording could not be read to its end.
+}
+- (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count;
+// The next `n` samples of each channel, silent after the last.
+- (void)pour:(float *)out count:(size_t)n;
 @end
 
 // matte.m
