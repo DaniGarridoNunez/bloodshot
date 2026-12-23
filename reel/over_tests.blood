@@ -105,3 +105,11 @@ test "an edit remembers its voices, and one from before there were any is as it 
         assert (try reel.Edit.decode(e.encode())).is_err()
     }
 }
+
+test "where a voice is heard is no pause, whatever the speed of the picture under it" {
+    let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 4.0 } }, reel.Clip { at: reel.Span { a: 6.0, b: 14.0 }, speed: 2.0 }], overs: [reel.Over { n: 1, at: 3.0, length: 3.0, part: reel.Span { a: 0.0, b: 3.0 } }] }
+    let loud: Vec<f32> = [0.0 for _ in 0..140]
+    e.speak_up(mut loud, 10.0)
+    // One second of the first clip, and four of the second in two.
+    assert [i for i in 0..140 if loud[i] > 0.0] == [i for i in 0..140 if i >= 30 && i < 40 || i >= 60 && i < 100]
+}

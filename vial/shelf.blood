@@ -173,15 +173,16 @@ pub fn keep(dir: str, e: reel.Edit) needs { std.sys.Fs } fails { std.sys.IoError
     std.sys.Fs.write_atomic("$dir/edit.json", e.encode())?
 }
 
-/// Drops the songs that were tried and not kept. None is while there is an edit that cannot be read, because it may
+/// Drops the songs and voices that were tried and not kept. None is while there is an edit that cannot be read, because it may
 /// need one.
 pub fn sweep(dir: str) needs { std.sys.Fs } {
     try {
         let e = reel.Edit.decode(std.sys.Fs.read_text("$dir/edit.json")?)?
-        let used = if e.music is .Some(m) { m.file.clone() } else { "" }
+        let used = [vial.desk.voice_file(o.n) for o in e.overs]
+        if e.music is .Some(m) { used.push(m.file.clone()) }
         let files = std.sys.Fs.list(dir)?
         if files.any({ f => f.name == "edit$UNREADABLE" }) { return }
-        for f in files { if f.name.starts_with(vial.desk.SONG) && f.name != used { std.sys.Fs.remove("$dir/${f.name}")? } }
+        for f in files { if vial.desk.is_ours(f.name) && !used.contains(f.name) { std.sys.Fs.remove("$dir/${f.name}")? } }
     } catch { _ => {} }
 }
 

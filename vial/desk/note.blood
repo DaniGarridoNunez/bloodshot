@@ -4,7 +4,7 @@ namespace vial.desk
 
 /// The button beside the words.
 @derive(Copy, Eq, Show)
-pub enum Offer { None, Undo, Look, Leave, Find, Stop, Reveal, See, Alone }
+pub enum Offer { None, Undo, Look, Leave, Find, Stop, Reveal, See, Alone, Allow }
 
 @derive(Eq, Show)
 pub struct Note {
@@ -27,6 +27,8 @@ pub fn Desk.say(mut d: vial.desk.Desk, move text: str, offer: vial.desk.Offer) {
 
 /// What the picture waits for comes before what has happened, and that before what still goes on.
 fn Desk.spoken(d: vial.desk.Desk) -> Option<vial.desk.Note> {
+    if d.voice.now is .Asks { return .Some(vial.desk.Note { text: "Let Vial use the microphone.", offer: .None, until: 0.0 }) }
+    if d.voice.now is .Counts(_) { return .Some(vial.desk.Note { text: "${d.voice.name} listens. Return skips the countdown.", offer: .None, until: 0.0 }) }
     if d.marking is .Some(mark) && d.grip is .None {
         let (text, offer): (str, vial.desk.Offer) = match mark {
             .Blur => ("Drag over what nobody should see.", if d.finding is .None { .Find } else { .None })
@@ -65,6 +67,7 @@ fn draw_note(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
                     .Stop => answer(mut v, "do", "", "Stop", .Find)
                     .Alone => answer(mut v, "do", "", "Stop", .Add(.Stop))
                     .Leave => answer(mut v, "do", "", if d.quitting { "Quit anyway" } else { "Close anyway" }, .CloseAnyway)
+                    .Allow => answer(mut v, "do", "", "Allow", .Speak(.Allow))
                     .Reveal => answer(mut v, "do", "", "Show in Finder", .Ship(.Reveal))
                 }
             }

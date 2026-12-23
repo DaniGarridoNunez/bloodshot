@@ -128,5 +128,20 @@ pub fn Edit.next_over(e: reel.Edit) -> u32 {
     n + 1
 }
 
+/// Makes `loud`, which has `rate` numbers for a second of the take, say that somebody speaks wherever a voice is
+/// heard. Nothing there is a pause.
+pub fn Edit.speak_up(e: reel.Edit, mut loud: Vec<f32>, rate: f64) {
+    let top: f32 = 0.5
+    for x in loud { top = std.num.max<f32>(top, x) }
+    for s in e.voices() {
+        let from: f64 = 0.0
+        for c in e.clips {
+            let (a, b) = (std.f64.max(s.at.a, from), std.f64.min(s.at.b, from + c.length()))
+            if a < b { for k in ((c.at.a + (a - from) * c.speed) * rate).to_u64()..std.num.min<u64>(((c.at.a + (b - from) * c.speed) * rate).ceil().to_u64(), loud.len()) { loud[k] = top } }
+            from += c.length()
+        }
+    }
+}
+
 /// Whether it can be heard as it says.
 fn Over.sound(o: reel.Over) -> bool { o.at >= 0.0 && o.at.is_finite() && o.part.a >= 0.0 && o.part.b > o.part.a && o.part.b <= o.length + 1e-6 && o.length.is_finite() && o.level >= 0.0 && o.level <= 2.0 }

@@ -109,6 +109,8 @@ pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], 
     let listening = d.prose.writing is .Listening(_) || d.prose.writing is .Fetching(_)
     if listening { lens.Host.hear_stop(); d.prose.writing = .Idle }
     d.adding = .None
+    d.voice.count = std.num.max<u32>(d.voice.count, e.next_over() - 1)
+    d.voice.asked = 0.0
     d.take = take.clone()
     d.events = std.slice.to_vec(events)
     d.moments = [ev.t for ev in events if ev.kind == reel.DOWN || ev.kind == reel.MARK]

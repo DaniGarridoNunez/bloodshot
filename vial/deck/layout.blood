@@ -3,7 +3,7 @@
 namespace vial.deck
 
 /// One number of the countdown, in seconds.
-pub const STEP: f64 = 0.7
+pub const STEP: f64 = vial.kit.STEP
 /// The texture slot of the camera picture.
 pub const FACE: u32 = 1
 /// Bytes that are surely enough, and those below which a long recording may not fit.

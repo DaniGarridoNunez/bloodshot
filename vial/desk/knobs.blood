@@ -6,7 +6,7 @@ pub enum Knob {
     Pad, Corners, Shadow, Blur
     PointerSize, Smooth
     CamSize, Crop, Round, Border, CamShadow, Shrink, Light, Warmth, Contrast
-    MotionBlur, System, Mic, Music
+    MotionBlur, System, Mic, Music, Voice
     Level, Speed
 }
 
@@ -37,6 +37,7 @@ pub fn Knob.spec(k: vial.desk.Knob) -> vial.desk.KnobSpec {
         .System => vial.desk.KnobSpec { label: "System sound", lo: 0.0, hi: 2.0 }
         .Mic => vial.desk.KnobSpec { label: "Microphone", lo: 0.0, hi: 2.0 }
         .Music => vial.desk.KnobSpec { label: "Music", lo: 0.0, hi: 2.0 }
+        .Voice => vial.desk.KnobSpec { label: "Volume", lo: 0.0, hi: 2.0 }
         .Level => vial.desk.KnobSpec { label: "Level", lo: reel.MIN_LEVEL, hi: reel.MAX_LEVEL }
         // Doublings, so 0.5x to 1x is as long a drag as 4x to 8x.
         .Speed => vial.desk.KnobSpec { label: "Speed", lo: -2.0, hi: 4.0 }
@@ -101,6 +102,7 @@ pub fn Knob.get(k: vial.desk.Knob, e: reel.Edit, pick: Option<vial.desk.Pick>) -
         .System => e.sound.system
         .Mic => e.sound.mic
         .Music => if e.music is .Some(m) { m.level } else { 0.0 }
+        .Voice => if pick is .Some(p) { e.overs[p.i].level } else { 0.0 }
         .Level => if pick is .Some(p) { e.zooms[p.i].level } else { 0.0 }
         .Speed => if pick is .Some(p) { std.f32.log2(e.clips[p.i].speed.to_f32()) } else { 0.0 }
     }
@@ -127,6 +129,7 @@ pub fn Knob.set(k: vial.desk.Knob, mut e: reel.Edit, pick: Option<vial.desk.Pick
         .System => e.sound.system = catch_one(x)
         .Mic => e.sound.mic = catch_one(x)
         .Music => if e.music is .Some(m) { e.music = .Some(reel.Music { level: catch_one(x), ..m.clone() }) }
+        .Voice => if pick is .Some(p) { e.overs[p.i].level = catch_one(x) }
         .Level => if pick is .Some(p) {
             let focus = e.zooms[p.i].focus
             e.set_zoom(p.i, x, focus)

@@ -124,6 +124,11 @@ fn Desk.drift(mut d: vial.desk.Desk, dt: f64) {
         d.deep = d.deep.toward(deep, dt)
         if (d.deep.x - deep).abs() < 0.002 { d.deep = vial.desk.Spring { x: deep } }
     }
+    let deep = d.voice_depth()
+    if d.voice.deep.x != deep {
+        d.voice.deep = d.voice.deep.toward(deep, dt)
+        if (d.voice.deep.x - deep).abs() < 0.002 { d.voice.deep = vial.desk.Spring { x: deep } }
+    }
     if d.slide.free {
         d.slide.left = d.slide.left.toward(0.0, dt)
         if d.slide.left.x < 0.0005 {

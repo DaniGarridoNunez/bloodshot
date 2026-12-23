@@ -160,6 +160,7 @@ priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs {
     let d = vial.desk.Desk.open(p.dir, p.take, p.events, p.edit)
     d.looks = kept.looks.clone()
     d.prose.language = kept.language.clone()
+    d.voice.mic = kept.deck.mic.clone()
     try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
     d.catch_up()
     title(mut d)
