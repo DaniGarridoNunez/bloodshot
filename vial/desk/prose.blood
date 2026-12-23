@@ -64,6 +64,8 @@ pub struct Prose {
     /// The one to listen for, empty for the Mac's own.
     pub language: str = ""
     choosing: bool = false
+    /// The recording got longer, so its words are written down once more. Nothing else is to change.
+    again: bool = false
 
     /// The words with their corrections, and whether the video still has them.
     shown: Vec<str> = []
@@ -234,7 +236,7 @@ fn Desk.read_along(mut d: vial.desk.Desk, dt: f64) needs { lens.Host } {
         d.prose.top = d.prose.top.toward(d.prose.goal, dt)
         if (d.prose.top.x - d.prose.goal).abs() < 0.1 { d.prose.top = vial.desk.Spring { x: d.prose.goal } }
     }
-    if !d.changing { if std.mem.replace(mut d.prose.late, .None) is .Some(json) { d.hear(json) } }
+    if !d.busy() { if std.mem.replace(mut d.prose.late, .None) is .Some(json) { d.hear(json) } }
     if !(d.prose.writing is .Fetching(_) || d.prose.writing is .Listening(_)) { return }
     let h = lens.Heard { phase: lens.IDLE, progress: 0.0 }
     lens.Host.heard(mut h)
@@ -277,6 +279,7 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
         .Write => {
             d.prose.choosing = false
             d.prose.writing = .Listening(0.0)
+            d.prose.again = false
             lens.Host.hear(d.dir, d.prose.language)
         }
         .Stop => { lens.Host.hear_stop(); d.prose.writing = .Idle }
@@ -288,7 +291,7 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
             // With a text on show, another language can only mean to write it anew.
             if d.prose.has() { d.prosing(.Write) }
         }
-        .Read(json) => if d.changing { d.prose.late = .Some(move json) } else { d.hear(json) }
+        .Read(json) => if d.busy() { d.prose.late = .Some(move json) } else { d.hear(json) }
         .Captions(on) => d.caption(on)
         .Correct(_) => if d.prose.pick is .Some((i, _)) { d.type_over(.Said(i)) }
         .Hand { touch, x, y, far } => d.hand_text(touch, x, y, far)
@@ -310,6 +313,7 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
         }
         .Srt => { d.asked = .Srt; d.wishes.push(.SaveAs("${d.file}.srt")) }
         .Wrote(ok) => if std.mem.replace(mut d.subtitling, false) { d.say(if ok { "The captions are saved." } else { "The captions can't be saved there." }, .None) }
+            else if !ok { d.say("The words can't be saved. The disk may be full.", .None) }
     }
 }
 
@@ -317,9 +321,14 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
 pub fn Desk.learn(mut d: vial.desk.Desk, json: str) {
     let text = try { reel.Transcript.decode(json)? } catch { reel.Unreadable {} => return }
     d.prose.told.push(vial.desk.Told { text: text.clone(), json: json.clone() })
+    // The disk may have refused the ones that the corrections are about.
+    if d.edit.language != "" && tongue(d.edit.language) != tongue(text.language) { d.edit.fixes = [] }
     d.edit.language = text.language.clone()
     d.read(move text)
 }
+
+/// `en` of `en-GB`, which spells some words in another way and says the same ones.
+priv fn tongue(language: str) -> str { std.text.split(language, "-")[0].clone() }
 
 /// Takes over words that were just written down, in one step with what they do to the video. Corrections are
 /// about words of one language, and go with them.
@@ -334,18 +343,19 @@ priv fn Desk.hear(mut d: vial.desk.Desk, json: str) {
     // What undo has to come back to, in an edit that never said so.
     if d.prose.has() { d.edit.language = d.prose.text.language.clone() }
     d.begin()
-    let other = std.text.split(text.language, "-")[0] != std.text.split(d.edit.language, "-")[0]
+    let other = tongue(text.language) != tongue(d.edit.language)
     let lost = other && !d.edit.fixes.is_empty()
     if other { d.edit.fixes = [] }
     d.edit.language = text.language.clone()
-    d.edit.captions = true
+    let again = std.mem.replace(mut d.prose.again, false)
+    if !again { d.edit.captions = true }
     d.prose.told.retain { t => t.text.language != text.language }
     d.prose.told.push(vial.desk.Told { text: text.clone(), json: json.clone() })
     d.read(move text)
     d.keep()
     // A finished export has the old ones in its captions.
     d.ship.made = .None
-    d.look_at(reel.captions(d.edit, d.prose.text.words))
+    if !again { d.look_at(reel.captions(d.edit, d.prose.text.words)) }
     if lost { d.say("Your corrections went with the old words.", .Undo) }
 }
 
@@ -367,9 +377,14 @@ priv fn Desk.keep_words(mut d: vial.desk.Desk) {
 }
 
 priv fn Desk.read(mut d: vial.desk.Desk, move text: reel.Transcript) {
-    d.prose.text = move text
     d.prose.pick = .None
     d.prose.over = .None
+    d.say_as(move text)
+}
+
+/// Takes `text` for what is said in the edit.
+fn Desk.say_as(mut d: vial.desk.Desk, move text: reel.Transcript) {
+    d.prose.text = move text
     d.prose.recount(d.edit)
     d.prose.respell(d.edit)
     d.unlabelled = true
@@ -389,7 +404,13 @@ priv fn Desk.snip(mut d: vial.desk.Desk, a: u64, b: u64, out: bool) {
     let changed = if out { reel.cut_words(mut d.edit, d.take, d.prose.text.words, a, b) } else { reel.keep_words(mut d.edit, d.take, d.prose.text.words, a, b) }
     d.slide_from(d.old.clone())
     d.keep()
-    if changed { d.prose.pick = .None } else if out { d.say("Something has to stay in the video.", .None) }
+    if changed {
+        d.prose.pick = .None
+    } else if out {
+        let others = d.prose.left.clone()
+        for k in a..=b { others[k] = false }
+        d.say(if others.contains(true) { "The words beside them are too close to cut these." } else { "Something has to stay in the video." }, .None)
+    }
 }
 
 priv fn Desk.hand_text(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32, far: bool) {

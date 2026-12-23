@@ -37,7 +37,8 @@ Speaker notes stay out of the recording and scroll with your voice.
 
 **Edit** what Vial made. Press T to cut the pauses, H to hide a part of the picture, Z for a zoom, C to
 fill the picture with the camera. Drag the camera where you want it. Captions are written on the Mac
-itself, and you cut the video by its words.
+itself, and you cut the video by its words. The plus behind the last clip records more, or adds another
+recording, and clips change places when you drag them.
 
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. Then copy it, share it or show it in the Finder.
 
@@ -54,8 +55,10 @@ one second at most. An edit never changes the recording.
     blood test                    # the rules about time, zoom, pointer and both windows
     scripts/test_app.sh           # records a clock with the real app and reads every exported frame
     scripts/test_edit.sh          # cuts, covers and a crop, read back from the finished file
+    scripts/test_join.sh          # records more, moves it to the front, read back from the finished file
     scripts/test_safety.sh        # quits and kills it while it records
     scripts/test_compose.sh       # picture, sound, preview and export
+    scripts/test_music.sh         # a song under the voice, read back from the finished file
     scripts/test_hands.sh         # presses anything, anywhere
     scripts/test_words.sh         # captions
     scripts/test_capture.sh       # ScreenCaptureKit. Needs an unlocked Mac

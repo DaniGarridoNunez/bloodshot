@@ -31,8 +31,8 @@ pub struct Ship {
     copying: bool = false
     /// The edit that the file shows.
     made: Option<reel.Edit> = .None
-    /// The edit to export as soon as the face in it is found.
-    held: Option<reel.Edit> = .None
+    /// What to export as soon as the face in it is found: the edit, and the words it had.
+    held: Option<(reel.Edit, reel.Transcript)> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -178,7 +178,7 @@ fn Desk.launch(mut d: vial.desk.Desk, move path: str) needs { lens.Host } {
     d.ship.phase = .Working
     d.ship.progress = 0.0
     d.ship.open = false
-    if d.seeking_face() { d.ship.held = .Some(d.edit.clone()) } else { d.depart() }
+    if d.seeking_face() { d.ship.held = .Some((d.edit.clone(), d.prose.text.clone())) } else { d.depart() }
 }
 
 priv fn Desk.depart(mut d: vial.desk.Desk) needs { lens.Host } {
@@ -203,7 +203,7 @@ priv fn Ship.failed(mut s: vial.desk.Ship) needs { lens.Host } {
 }
 
 /// Why the host could not do what it was asked last.
-fn reason() -> str needs { lens.Host } {
+pub fn reason() -> str needs { lens.Host } {
     let why: [u8; 512] = [0u8; 512]
     let n = lens.Host.error(mut why)
     std.text.from_utf8_lossy(why[0..n])
@@ -220,11 +220,14 @@ fn Desk.watch(mut d: vial.desk.Desk) needs { lens.Host } {
     if !(d.ship.phase is .Working) { return }
     if d.ship.held is .Some(_) {
         if d.seeking_face() || d.changing { return }
-        let .Some(then) = std.mem.replace(mut d.ship.held, .None) else { return }
+        let .Some((then, said)) = std.mem.replace(mut d.ship.held, .None) else { return }
         // It is the video as it was when Export was pressed, whatever happened to it since.
         let now = std.mem.replace(mut d.edit, move then)
+        let words = d.prose.text.clone()
+        d.say_as(move said)
         d.depart()
         d.edit = move now
+        d.say_as(move words)
         return
     }
     let j = job()

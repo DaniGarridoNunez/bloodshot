@@ -34,6 +34,8 @@ pub enum Msg {
     Target(str)
     /// The answer to `Wish.Image`.
     Image(str)
+    /// The answer to `Wish.Music`.
+    Music(str)
     /// Whether the last `Wish.Keep` reached the disk.
     Kept(bool)
     Close
@@ -57,6 +59,8 @@ pub enum Msg {
     Mark
     /// Looks for secrets on the screen, to hide them all. While it looks, it stops.
     Find
+    /// The same for faces.
+    FindFaces
     Delete
     Undo
     Redo
@@ -67,6 +71,8 @@ pub enum Msg {
     Menu(Option<(f32, f32)>)
     /// Cuts away what its clip has before the playhead, or after it.
     Shear(reel.Edge)
+    /// Opens the menu of the song at this point of the window.
+    AboutSong(f32, f32)
     /// Slides the selected block, or one end of it, by seconds.
     Nudge { part: vial.desk.Part, by: f64 }
 
@@ -86,8 +92,11 @@ pub enum Msg {
     Turn { knob: vial.desk.Knob, to: f32, hold: vial.kit.Hold }
     Choose(vial.desk.Choice)
     PickImage
+    PickMusic
     Look(vial.desk.LookMsg)
     Prose(vial.desk.ProseMsg)
+    /// Another recording behind this one.
+    Add(vial.desk.AddMsg)
 
     /// Points inside the timeline.
     Line { touch: vial.desk.Touch, x: f32, y: f32 }
@@ -121,15 +130,30 @@ pub enum Wish {
     Place(str)
     /// Choose a backdrop picture. Answered with `Msg.Image`.
     Image
+    /// Choose a song. Answered with `Msg.Music`.
+    Music
     /// Show the file in Finder.
     Reveal(str)
     /// Put the file on the clipboard.
     Copy(str)
     /// Open the share sheet for the file.
     Share(str)
+    /// The menu of the plus opens: bring `Desk.others` up to date with `Desk.shelve`.
+    Others
+    /// Close the editor and bring the bar back to record something that comes in behind this recording.
+    More
+    /// Choose a recording to come in. Answered with `AddMsg.This`.
+    Browse
+    /// Put this recording behind the open one. Answered with `Desk.expect`, or with `Desk.refuse`.
+    Add(str)
+    /// The films of both are one. Answered with `Desk.renew`.
+    Joined
     /// Close the editor and bring the bar back.
     Close
 }
+
+/// Whether the app answers with `Msg.Kept`.
+fn Wish.saves(w: vial.desk.Wish) -> bool { w is .Keep(_) | .Name }
 
 pub struct Desk {
     pub dir: str
@@ -199,6 +223,10 @@ pub struct Desk {
     marking: bool = false
     /// How much of the recording was searched for secrets, 0 to 1, while that goes on.
     finding: Option<f32> = .None
+    /// It is faces that were asked for.
+    for_faces: bool = false
+    /// The host has been through the recording. It keeps what it read, so the other question is answered at once.
+    searched: bool = false
     /// When that search began.
     find_at: f64 = 0.0
     /// How much of the lane for covers is there, 0 to 1.
@@ -223,6 +251,7 @@ pub struct Desk {
     cleaning: Option<f32> = .None
     /// The voice of this recording cannot be cleaned, so undo must not ask for it again.
     unclean: bool = false
+    tune: vial.desk.Tune
     /// Nothing holds the person here any more, but the host may still read from the recording.
     closing: bool = false
     /// How far the masks of the camera's background are, 0 to 1, while they are made.
@@ -241,12 +270,21 @@ pub struct Desk {
     /// A picture has been handed out, so the slot may be drawn.
     live: bool = false
 
+    others: Vec<vial.desk.Other> = []
+    /// The menu of the plus is open.
+    plus: bool = false
+    /// How far another recording is on its way in, 0 to 1, and whether it was recorded only for this.
+    pub adding: Option<f32> = .None
+    pub own: bool = false
+    /// Pictures that nobody needs any more, for the app to let go of.
+    pub spent: Vec<ui.ImageId> = []
+
     note: Option<vial.desk.Note> = .None
     typing: Option<vial.desk.Typing> = .None
     /// The disk does not have the latest changes.
     unsaved: bool = false
-    /// Closing has been asked for and waits for the disk.
-    leaving: bool = false
+    /// Closing has been asked for, and waits until this many saves are through.
+    leaving: u32 = 0u32
     quitting: bool = false
 }
 
@@ -261,6 +299,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
         moments: [ev.t for ev in events if ev.kind == reel.DOWN || ev.kind == reel.MARK]
         shortcuts: reel.labels(events)
         strip: vial.desk.Strip.start(take)
+        tune: vial.desk.Tune.start(e)
         swatches: [ui.ImageId.none() for _ in reel.meshes()]
         grades: vial.desk.Grades { images: [ui.ImageId.none() for _ in reel.grades()] }
     }
@@ -284,6 +323,9 @@ fn Desk.depth(d: vial.desk.Desk) -> f64 { if d.edit.covers.is_empty() { 0.0 } el
 
 // Changing the document.
 
+/// A hand or the keyboard is in the middle of something, which nothing else may pull the document away from.
+fn Desk.busy(d: vial.desk.Desk) -> bool { d.changing || d.grip is .Some(_) || d.prose.from is .Some(_) || d.crop.grip is .Some(_) }
+
 /// Every change starts here and ends in `keep`. What happens in between is one undo step.
 fn Desk.begin(mut d: vial.desk.Desk) {
     if d.changing { return }
@@ -297,7 +339,7 @@ fn Desk.keep(mut d: vial.desk.Desk) {
     d.changing = false
     if d.edit == d.old { return }
     d.note = .None
-    d.leaving = false
+    d.leaving = 0
     d.reseat()
     d.past.push(d.old)
     d.wishes.push(.Keep(d.edit.clone()))
@@ -331,7 +373,7 @@ fn Desk.look_at(mut d: vial.desk.Desk, list: Vec<reel.Label>) {
 
 /// Goes one step through the history.
 fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
-    if d.changing { return }
+    if d.busy() { return }
     let was = d.edit.clone()
     if !(if back { d.past.undo(mut d.edit) } else { d.past.redo(mut d.edit) }) { return }
     if d.unclean { d.edit.sound.clean = false }
@@ -342,7 +384,7 @@ fn Desk.travel(mut d: vial.desk.Desk, back: bool) {
     d.reseat()
     d.pick = .None
     d.note = .None
-    d.leaving = false
+    d.leaving = 0
     d.wishes.push(.Keep(d.edit.clone()))
 }
 
@@ -367,11 +409,12 @@ fn Desk.delete(mut d: vial.desk.Desk) {
         .Clips => { let _ = d.edit.remove_clip(p.i) }
         .Zooms => d.edit.remove_zoom(p.i)
         .Scenes => d.edit.remove_scene(p.i)
-        .Covers => d.edit.remove_cover(p.i)
+        // A face goes free wherever it goes.
+        .Covers => { let c = d.edit.covers[p.i]; if c.found && c.face > 0 { d.edit.covers.retain { o => !o.found || o.face != c.face } } else { d.edit.remove_cover(p.i) } }
     }
     d.slide_from(d.old.clone())
-    // Whoever goes through the secrets goes on with the next one.
-    let next: Option<u64> = if p.lane is .Covers && d.old.covers[p.i].found { d.secrets().find({ i => i >= p.i }) } else { .None }
+    // Whoever goes through what was found goes on with the next one.
+    let next: Option<u64> = if p.lane is .Covers && d.old.covers[p.i].found { d.secrets().get_cloned(step(d.old.covers, p.i)) } else { .None }
     d.pick = next.map({ move i => vial.desk.Pick { lane: .Covers, i } })
     if d.pick is .Some(p) { d.glance(p) }
     d.keep()
@@ -392,7 +435,7 @@ fn Desk.shear(mut d: vial.desk.Desk, edge: reel.Edge) {
 fn Desk.tighten(mut d: vial.desk.Desk) {
     d.eager = d.strip.want_mic || d.strip.want_system
     if d.eager { d.say("Listening for pauses…", .None); return }
-    if d.changing { return }
+    if d.busy() { return }
     d.begin()
     let (loud, before) = (d.strip.heard(d.edit.sound), d.edit.duration())
     let cuts = reel.tighten(mut d.edit, d.take, d.events, loud, RATE)
@@ -423,21 +466,22 @@ fn Desk.escape(mut d: vial.desk.Desk) {
 /// Ends what a hand or the keyboard is in the middle of, and keeps it.
 priv fn Desk.finish(mut d: vial.desk.Desk) needs { lens.Host } {
     d.type_end(true)
-    if d.crop.open { d.crop_accept() }
     // A press that went nowhere yet is no click.
     if d.grip is .Some(g) { if g.moved || g.held is .Aim { d.release() } else { d.cancel() } }
     if d.changing { d.keep() }
+    if d.crop.open { d.crop_accept() }
 }
 
 /// Closes once everything is saved. It asks before it stops an export.
 priv fn Desk.leave(mut d: vial.desk.Desk) needs { lens.Host } {
     if d.ship.phase is .Working && !d.ship.open { d.ship.open = true; return }
     d.finish()
-    let asked = d.wishes.any({ w => w is .Keep(_) })
     // The disk may have room by now.
-    if d.unsaved && !asked { d.wishes.push(.Keep(d.edit.clone())) }
-    d.leaving = d.unsaved || asked
-    if !d.leaving { d.go() }
+    if d.unsaved && !d.wishes.any({ w => w.saves() }) { d.wishes.push(.Keep(d.edit.clone())) }
+    d.leaving = 0
+    for w in d.wishes { if w.saves() { d.leaving += 1 } }
+    if d.leaving > 0 { return }
+    if d.adding is .Some(_) { d.say("The other recording is not in yet.", .Leave) } else { d.go() }
 }
 
 /// Closes, whatever is lost.
@@ -461,7 +505,10 @@ fn Desk.part(mut d: vial.desk.Desk) needs { lens.Host } {
 priv fn Desk.kept(mut d: vial.desk.Desk, ok: bool) needs { lens.Host } {
     let was = d.unsaved
     d.unsaved = !ok
-    if std.mem.replace(mut d.leaving, false) {
+    if d.leaving > 0 {
+        // Each saves all there is, so the last one decides.
+        d.leaving -= 1
+        if d.leaving > 0 { return }
         if ok { d.leave() } else { d.say("The last changes can't be saved.", .Leave) }
     } else if ok && was {
         d.say("Saved.", .None)
@@ -481,23 +528,26 @@ pub fn Msg.stays(m: vial.desk.Msg) -> bool {
 
 pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<vial.desk.Msg>) needs { lens.Host } {
     // Whoever does something else no longer waits to mark a part of the picture.
-    if !(m is .Stroke(_)) && m.stays() { d.leaving = false }
-    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
+    if !(m is .Stroke(_)) && m.stays() { d.leaving = 0 }
+    if d.marking { if m is .Play | .Tighten | .Split | .AddZoom | .AddScene | .Find | .FindFaces | .Delete | .Take(_) | .Page(_) | .Ship(_) { d.marking = false } }
     if d.crop.open && !d.crop_stays(m) { d.crop_accept() }
     match move m {
         .Stroke(b) => {
             let m = b.get()
             // Any other key would end a drag half way.
-            if d.changing && m.stays() && !(m is .Escape) { return }
+            if d.busy() && m.stays() && !(m is .Escape) { return }
             c.focus(ui.Id.none())
             // A menu closes on any key, and Escape does no more than that.
-            let menu = std.mem.replace(mut d.menu, .None)
-            if !(menu is .Some(_) && m is .Escape) { d.update(move m, mut c) }
+            let menu = std.mem.replace(mut d.menu, .None) is .Some(_)
+            let plus = std.mem.replace(mut d.plus, false)
+            if (menu || plus) && m is .Escape || plus && m is .Add(.Menu(_)) { return }
+            d.update(move m, mut c)
         }
         .Kept(ok) => d.kept(ok)
         .Close => { d.quitting = false; d.leave() }
         .Quit => { d.quitting = true; d.leave() }
-        .CloseAnyway => d.go()
+        // What could not be saved is asked about next.
+        .CloseAnyway => if d.adding is .Some(_) { d.forgo(); d.leave() } else { d.go() }
         .Sized { w, h, scale } => { d.w = w; d.h = h; d.scale = scale; d.reframe(false) }
         .Play => { let on = !d.playing; d.play(on) }
         .Step(s) => { if d.playing { d.play(false) }; d.seek(((d.at + s) * FPS.to_f64()).round() / FPS.to_f64()); d.reveal() }
@@ -517,13 +567,15 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if !d.on_screen() { d.say("The camera covers the screen here. Go where the screen shows.", .None) }
             else { d.marking = !d.marking && d.grip is .None }
         }
-        .Find => d.find()
+        .Find => d.find(false)
+        .FindFaces => d.find(true)
         .Delete => if d.reading() { if d.prose.has_some(false) { d.prosing(.Cut) } } else { d.delete() }
         .Undo => if !d.crop_undo() { d.travel(true) }
         .Redo => d.travel(false)
         .Escape => d.escape()
         .Take(p) => { d.pick = .Some(p); d.glance(p) }
-        .Menu(at) => { d.menu = .None; if at is .Some((x, y)) { d.offer(x, y) } }
+        .AboutSong(x, y) => d.menu = .Some((x, y))
+        .Menu(at) => { d.menu = .None; if at is .Some((x, y)) && !d.busy() { d.offer(x, y) } }
         .Shear(edge) => d.shear(edge)
         .Nudge { part, by } => d.nudge(part, by)
         .TypeOver(what, id) => { d.type_over(what); c.after(std.time.millis(1), .Caret(id)) }
@@ -543,6 +595,8 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         .Choose(x) => { d.begin(); d.choose(x); d.hug(); d.keep() }
         .Look(m) => { if m is .Keep(field) { c.after(std.time.millis(1), .Caret(field)) }; d.dress(m) }
         .PickImage => d.wishes.push(.Image)
+        .PickMusic => d.wishes.push(.Music)
+        .Music(path) => d.sing(path)
         .Image(path) => if path != "" { d.begin(); d.edit.look.backdrop = .Image { path: move path }; d.keep() }
         .Line { touch, x, y } => d.line(touch, x, y)
         .Stage { touch, x, y } => d.touch(touch, x, y)
@@ -555,6 +609,7 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
             if m is .Correct(field) { c.after(std.time.millis(1), .Caret(field)) }
             d.prosing(move m)
         }
+        .Add(m) => d.extend(move m)
         .Target(path) => if path != "" {
             match d.asked { .Video => d.launch(move path), .Srt => { d.subtitling = true; d.wishes.push(.Write { path: move path, text: reel.srt(d.edit, d.prose.text.words) }) } }
         }
@@ -563,8 +618,11 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
 
 // Talking to the host.
 
-/// Nobody can tell what a finger did on a phone, so everything that goes by the pointer is left out for one.
+/// The video has the shape of a phone, and may lie in the frame of one.
 fn Desk.phone(d: vial.desk.Desk) -> bool { d.take.source == .Phone }
+/// Nobody can tell what a finger did on a phone, so everything that goes by the pointer is left out when
+/// nothing else was recorded.
+fn Desk.pointed(d: vial.desk.Desk) -> bool { !d.phone() || d.take.parts.any({ p => p.source != .Phone }) }
 
 /// The picture is shown without its zoom so that a point can be chosen on all of it.
 fn Desk.aiming(d: vial.desk.Desk) -> bool {
@@ -647,6 +705,7 @@ fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
             let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in e.clips]
             lens.Host.cut(cuts, e.sound.system, e.sound.mic)
         }
+        if all || e.music != d.sent.music { d.hum(e) }
         d.sent = move e
         d.sent_any = true
         d.awake = d.now + 1.0
@@ -666,16 +725,19 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 || d.crop_moves() { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.tune.coming is .Some(_) || d.tune.unheard || d.masking is .Some(_) || d.seeking_face() || d.grades.due > 0 || d.finding is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) || d.adding is .Some(_) { 60 }
     else { 0 }
 }
+
+/// Seconds until a take that was opened shows its first picture, at the most.
+const OPENS: f64 = 10.0
 
 /// Reads what the host has to say. `now` is in seconds and only ever grows.
 pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     // After a sleep the first step must not leap.
     let dt = std.num.clamp<f64>(now - d.now, 0.0, 0.05)
     // The first picture takes as long as the take takes to open.
-    if d.now == 0.0 { d.awake = now + 10.0 }
+    if d.now == 0.0 { d.awake = now + OPENS }
     d.now = now
     if d.note is .Some(n) && now > n.until { d.note = .None }
     d.send(d.aiming())
@@ -692,11 +754,13 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
     if d.crowding() != 0.0 { d.pan(d.crowding() * dt.to_f32()); d.drag() }
     d.strip.listen(now)
     d.wash()
+    d.listen()
     d.cut_out()
     d.see_face()
     d.portray()
     d.found()
-    if d.eager && !d.strip.want_mic && !d.strip.want_system && !d.changing { d.tighten() }
+    d.gather()
+    if d.eager && !d.strip.want_mic && !d.strip.want_system && !d.busy() { d.tighten() }
     d.watch()
 }
 
@@ -764,32 +828,35 @@ pub fn Desk.uploads(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> needs { lens
             let soft = soften(rgba)
             d.pictures[i].light = light_in(soft)
             return [
-                vial.desk.Upload { index: SOFT + i.to_u32(), rgba: soft, w: SWATCH_W / 4, h: SWATCH_H / 4 }
-                vial.desk.Upload { index: PICTURE + i.to_u32(), rgba: move rgba, w: SWATCH_W, h: SWATCH_H }
+                vial.desk.Upload { index: PICTURE + i.to_u32() * 2 + 1, rgba: soft, w: SWATCH_W / 4, h: SWATCH_H / 4 }
+                vial.desk.Upload { index: PICTURE + i.to_u32() * 2, rgba: move rgba, w: SWATCH_W, h: SWATCH_H }
             ]
         }
     }
+    if d.plus { let faces = d.other_faces(); if faces.len() > 0 { return faces } }
     let portraits = d.grades.take()
     if portraits.is_empty() { d.strip.take() } else { portraits }
 }
 /// Answers with the picture that this one replaces, which nobody needs any more.
 pub fn Desk.uploaded(mut d: vial.desk.Desk, index: u32, image: ui.ImageId) -> ui.ImageId {
     let old = ui.ImageId.none()
-    if index >= PORTRAIT { let i = (index - PORTRAIT).to_u64(); old = d.grades.images[i]; d.grades.images[i] = image }
-    else if index >= SOFT { d.pictures[(index - SOFT).to_u64()].soft = image }
-    else if index >= PICTURE { d.pictures[(index - PICTURE).to_u64()].image = image }
+    if index >= PICTURE {
+        let i = ((index - PICTURE) / 2).to_u64()
+        if (index - PICTURE) % 2 == 1 { d.pictures[i].soft = image } else { d.pictures[i].image = image }
+    }
+    else if index >= OTHER { d.others[(index - OTHER).to_u64()].image = image }
+    else if index >= PORTRAIT { let i = (index - PORTRAIT).to_u64(); old = d.grades.images[i]; d.grades.images[i] = image }
     else if index >= SWATCH { d.swatches[(index - SWATCH).to_u64()] = image }
-    else { d.strip.images[index.to_u64()] = image }
+    else { old = d.strip.images[index.to_u64()]; d.strip.images[index.to_u64()] = image }
     old
 }
 /// `Upload.index` of the first backdrop. The filmstrip counts from 0.
 priv const SWATCH: u32 = 1000u32
-/// `Upload.index` of the first of `pictures`.
-priv const PICTURE: u32 = 2000u32
-/// `Upload.index` of the first of `pictures` without its shapes.
-priv const SOFT: u32 = 2500u32
 /// `Upload.index` of the first of `grades`.
-const PORTRAIT: u32 = 3000u32
+const PORTRAIT: u32 = 2000u32
+/// `Upload.index` of the first of `pictures`. Each is followed by the same one without its shapes. There is no
+/// end to how many somebody may try, so nothing comes after them.
+priv const PICTURE: u32 = 3000u32
 
 /// Whether this one can stand for the whole recording: it is from its middle.
 pub fn Desk.is_face(d: vial.desk.Desk, up: vial.desk.Upload) -> bool { up.index.to_u64() == d.strip.images.len() / 2 }

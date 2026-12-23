@@ -22,6 +22,9 @@ pub enum Act {
     /// What a file panel would have answered.
     Target(str)
     Image(str)
+    /// The recording that the panel for "Other recording…" would have answered.
+    Add(str)
+    Music(str)
     Toggle
     Quit
 }
@@ -56,6 +59,8 @@ priv fn read(w: Vec<str>, mut out: Vec<vial.Cue>) fails { std.Malformed } {
         "open" => out.push(vial.Cue { at, win: "", act: .Open(word(w, 2)?) })
         "target" => out.push(vial.Cue { at, win: "", act: .Target(word(w, 2)?) })
         "image" => out.push(vial.Cue { at, win: "", act: .Image(word(w, 2)?) })
+        "add" => out.push(vial.Cue { at, win: "", act: .Add(word(w, 2)?) })
+        "music" => out.push(vial.Cue { at, win: "", act: .Music(word(w, 2)?) })
         "size" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Size { w: number(w, 3)?.to_u32(), h: number(w, 4)?.to_u32() } })
         "shot" => out.push(vial.Cue { at, win: word(w, 2)?, act: .Shot(word(w, 3)?) })
         "move" => out.push(point(at, word(w, 2)?, ui.engine.EV_MOVE, number(w, 3)?, number(w, 4)?))
@@ -123,6 +128,8 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
             .Open(dir) => vial.tell(mut r, mut s, .Open(dir))
             .Target(path) => vial.tell(mut r, mut s, .Desk(.Target(path)))
             .Image(path) => vial.tell(mut r, mut s, .Desk(.Image(path)))
+            .Add(dir) => vial.tell(mut r, mut s, .Desk(.Add(.This(dir))))
+            .Music(path) => vial.tell(mut r, mut s, .Desk(.Music(path)))
             .Size { w, h } => with_named(mut r, s, cue.win) { mut win =>
                 win.set_logical_size(w, h)
                 let _ = win.post_event(ui.engine.EV_RESIZE, 0, w.to_i32() * 16, h.to_i32() * 16)

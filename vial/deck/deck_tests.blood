@@ -755,3 +755,26 @@ test "the number of a phone survives the settings file" {
     let p = Prefs { phone: 0xcbf2_9ce4_8422_2325 }
     assert std.json.decode<Prefs>(std.json.encode(p))? == p
 }
+
+test "the bar for more of a recording has a way back, until it is put aside" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { source: .Window, phone: 9 })
+        d.leave()
+        did(mut d, [.Show])
+        let (narrow, _) = d.bar_size()
+        d.extend("/r/One.vial", .Area)
+        assert d.prefs.source == .Area && d.prefs.phone == 0
+        assert d.bar_size().0 == narrow + BUTTON + NEAR && d.hint_text(.Record).0 == "Record more"
+        // Calling off what was begun does not leave the bar.
+        did(mut d, [.Go, .Back])
+        assert d.stage == .Ready(.Bare) && d.wishes.is_empty()
+        did(mut d, [.Back])
+        assert d.wishes.len() == 1 && d.wishes[0] is .Open("/r/One.vial")
+        d.leave()
+        did(mut d, [.Show])
+        assert d.bar_size().0 == narrow
+        d.extend("/r/One.vial", .Display)
+        more(mut d, "Hide This Bar")
+        assert d.stage == .Hidden && d.adds == ""
+    }
+}

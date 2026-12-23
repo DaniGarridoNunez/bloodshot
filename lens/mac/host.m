@@ -58,11 +58,42 @@ static NSEvent *pinch(NSEvent *e) {
     return nil;
 }
 
+// Nor the right button. Its clicks on the editor, the one window with a title, stay here until the app asks.
+// It does so once a turn, and the event has just woken it.
+static NSMutableArray<NSValue *> *rights;
+
+static NSEvent *right(NSEvent *e) {
+    NSView *all = e.window.contentView;
+    if (!(e.window.styleMask & NSWindowStyleMaskTitled)) return e;
+    NSPoint p = [all convertPoint:e.locationInWindow fromView:nil];
+    [rights addObject:[NSValue valueWithPoint:NSMakePoint(p.x, all.flipped ? p.y : all.bounds.size.height - p.y)]];
+    return nil;
+}
+
+bool lens_right_click(float *at, size_t n) {
+    if (!rights.count) return false;
+    NSPoint p = rights[0].pointValue;
+    [rights removeObjectAtIndex:0];
+    at[0] = p.x, at[1] = p.y;
+    return true;
+}
+
+// `right=5:600,700` is a press at five seconds, 600 points from the left and 700 from the top.
+static void press_right(double x, double y) {
+    for (NSWindow *w in NSApp.windows) if (w.visible && w.styleMask & NSWindowStyleMaskTitled) {
+        NSPoint at = NSMakePoint(x, w.frame.size.height - y);
+        [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO];
+    }
+}
+
 void set_fakes(NSString *words) {
     fakes = [words componentsSeparatedByString:@" "];
     fake_devices = words.length > 0;
     faked_at = host_now();
-    double from, to;
+    double from, to, x, y;
+    for (NSString *w in fakes) if (sscanf(w.UTF8String, "right=%lf:%lf,%lf", &from, &x, &y) == 3)
+        dispatch_after(dispatch_time(0, (int64_t)(from * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ press_right(x, y); });
     for (NSString *w in fakes) if (sscanf(w.UTF8String, "unplug=%lf-%lf", &from, &to) == 2 || sscanf(w.UTF8String, "pull=%lf-%lf", &from, &to) == 2)
         for (int i = 0; i < 2; i++)
             dispatch_after(dispatch_time(0, (int64_t)((i ? to : from) * NSEC_PER_SEC) + 1000000), dispatch_get_main_queue(), ^{ lens_scan(); });
@@ -77,6 +108,8 @@ bool fake_during(NSString *word) {
 
 void lens_boot(void) {
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify handler:^NSEvent *(NSEvent *e) { return pinch(e); }];
+    rights = [NSMutableArray array];
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown handler:^NSEvent *(NSEvent *e) { return right(e); }];
     listen_for_files();
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     set_fakes(env[@"VIAL_FAKE"]);
@@ -275,5 +308,10 @@ size_t lens_devices(uint32_t what, Device *out, size_t cap) {
 }
 
 bool lens_trash(Bytes path, size_t n) {
+    // A check must not fill the Trash of whoever runs it.
+    if (getenv("VIAL_TRASH")) {
+        NSString *to = [@(getenv("VIAL_TRASH")) stringByAppendingPathComponent:text(path, n).lastPathComponent];
+        return [NSFileManager.defaultManager moveItemAtPath:text(path, n) toPath:to error:nil];
+    }
     return [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:text(path, n)] resultingItemURL:nil error:nil];
 }

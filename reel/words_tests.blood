@@ -135,6 +135,17 @@ test "a word right after another clip does not go with the word behind it" {
     assert e.clips == was
 }
 
+test "words that can't all be cut all stay" {
+    let take = take_of(30.0)
+    let words: Vec<reel.Word> = [reel.Word { a: 2.0, b: 2.5, text: "so" }, reel.Word { a: 3.0, b: 3.14, text: "I" }, reel.Word { a: 3.14, b: 3.36, text: "went" }]
+    let e = reel.Edit.fresh(take, [])
+    // The second clip is too short to give up "I" and keep "went".
+    e.clips = [clip(1.0, 2.9), clip(2.95, 3.26), clip(8.0, 9.0)]
+    let was = e.clips.clone()
+    assert !reel.cut_words(mut e, take, words, 0, 1)
+    assert e.clips == was
+}
+
 test "the last thing in a video can't be cut" {
     let take = take_of(1.0)
     let words = [reel.Word { a: 0.0, b: 0.5, text: "All" }, reel.Word { a: 0.5, b: 1.0, text: "gone." }]

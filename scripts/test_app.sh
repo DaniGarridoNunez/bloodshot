@@ -1,7 +1,7 @@
 #!/bin/sh
 # Uses the real app from the first key to the finished file, twice at once, and reads the results back.
 # Works on a locked Mac, with a movie in place of the screen and made up devices.
-#   clock   records a clock, cuts out its third second and exports. Every frame has to show the right time
+#   clock   records a clock, cuts out its third second with the right button and exports. Every frame has to show the right time
 #   zoom    records two clicks and exports. The video has to zoom in on them by itself
 #   scripts/test_app.sh [<program>]
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
@@ -15,16 +15,18 @@ work=$(mktemp -d)
 pids=
 trap 'for p in $pids; do kill -9 $p 2>/dev/null || true; done; [ -z "${WORK:-}" ] || cp -R "$work" "$WORK"; rm -rf "$work"' EXIT
 
-# Starts Vial at home in $1 with the settings $2. The script and the pointer are in that folder.
+# Starts Vial at home in $1 with the settings $2 and the made up devices $3. The script and the pointer are in that
+# folder.
 vial() {
     mkdir -p "$1/Library/Application Support/Vial"
     printf '%s' "$2" > "$1/Library/Application Support/Vial/settings.json"
-    HOME=$1 VIAL_FAKE=1 VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$1/pointer VIAL_DRIVE=$1/drive "$app" 2>"$1/err.txt" &
+    HOME=$1 VIAL_FAKE="$3" VIAL_SCREEN=$PWD/build/clock.mov VIAL_POINTER=$1/pointer VIAL_DRIVE=$1/drive "$app" 2>"$1/err.txt" &
     pids="$pids $!"
 }
 mkdir "$work/clock" "$work/zoom"
 printf '0 864 900 move\n' > "$work/clock/pointer"
-# Two of these keys are Right with Shift, which steps a second.
+# Two of these keys are Right with Shift, which steps a second. The click is on Delete, in the menu that the right
+# button opens.
 cat > "$work/clock/drive" <<E1
 1.0 key Bar 13
 1.4 key Bar 13
@@ -34,8 +36,8 @@ cat > "$work/clock/drive" <<E1
 8.3 key Desk 115
 8.5 key Desk 63235 2
 8.7 key Desk 115
-9.0 click Desk 720 773
-9.3 key Desk 127
+9.3 shot Desk $work/clock/menu.png
+9.4 click Desk 820 755
 9.6 shot Desk $work/clock/desk.png
 9.9 target $work/clock/out.mp4
 E1
@@ -47,8 +49,8 @@ cat > "$work/zoom/drive" <<E2
 9.0 target $work/zoom/out.mp4
 E2
 plain='"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}'
-vial "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}"
-vial "$work/zoom" '{"deck":{"camera":"fake:camera","mic":""}}'
+vial "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}" "right=9:720,773"
+vial "$work/zoom" '{"deck":{"camera":"fake:camera","mic":""}}' 1
 sleep 10
 for i in $(seq 30); do
     for w in clock zoom; do [ -f "$work/$w/done" ] || { ffprobe -v error "$work/$w/out.mp4" 2>/dev/null && : > "$work/$w/done"; }; done

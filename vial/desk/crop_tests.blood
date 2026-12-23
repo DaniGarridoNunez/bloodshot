@@ -12,12 +12,12 @@ priv fn pull_frame(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32, fr
 }
 
 /// Waits until nothing moves.
-priv fn rest(mut d: vial.desk.Desk) needs { lens.Host } { for _ in 0..120 { d.tick(d.now + 1.0 / 60.0) } }
+priv fn come_to_rest(mut d: vial.desk.Desk) needs { lens.Host } { for _ in 0..120 { d.tick(d.now + 1.0 / 60.0) } }
 
 /// In the middle of a visit, with all of the picture in view.
 priv fn visit(mut d: vial.desk.Desk) needs { lens.Host } {
     send(mut d, .Crop(.Toggle))
-    rest(mut d)
+    come_to_rest(mut d)
 }
 
 priv fn is_at(c: reel.Crop, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
@@ -41,7 +41,7 @@ test "a visit to the crop is one step, whatever the hand did in it" {
         assert d.edit == before && d.wishes.is_empty()
         send(mut d, .Crop(.Accept))
         assert is_at(d.edit.crop, 0.2, 0.35, 0.6, 0.65) && d.wishes.len() == 1
-        rest(mut d)
+        come_to_rest(mut d)
         assert !d.crop.on
         send(mut d, .Undo)
         assert d.edit == before
@@ -62,11 +62,14 @@ test "Escape gives up a drag first and then the visit" {
         send(mut d, .Crop(.Touch { touch: .Down, x: at.0, y: at.1, free: false }))
         send(mut d, .Crop(.Touch { touch: .Move, x: at.0 + 50.0, y: at.1, free: false }))
         assert d.crop.box != was
+        // Any other key would let go half way.
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Crop(.Accept))))
+        assert d.crop.open && d.edit == before
         send(mut d, .Escape)
         assert d.crop.open && d.crop.box == was
         send(mut d, .Escape)
         assert !d.crop.open
-        rest(mut d)
+        come_to_rest(mut d)
         assert !d.crop.on && d.edit == before && d.wishes.is_empty()
     }
 }
@@ -167,7 +170,7 @@ test "the picture glides from where it lies in the video to all of it and back, 
         d.edit.crop = reel.Crop.between(d.take, 0.25, 0.25, 0.75, 0.75)
         // In the middle of a zoom.
         send(mut d, .Go(12.0))
-        rest(mut d)
+        come_to_rest(mut d)
         let start = d.spread()
         let (p, seen) = (d.picture(), d.window())
         assert (start.x - p.x - seen.x * p.w).abs() < 0.01 && start.w > d.table().w
@@ -183,7 +186,7 @@ test "the picture glides from where it lies in the video to all of it and back, 
         }
         assert d.spread() == d.table()
         send(mut d, .Escape)
-        rest(mut d)
+        come_to_rest(mut d)
         assert !d.crop.on && d.spread() == start
     }
 }
@@ -194,7 +197,7 @@ test "what a hand does on the video lands on the recorded picture through the cr
         d.edit.zooms = []
         d.edit.crop = reel.Crop.between(d.take, 0.5, 0.0, 1.0, 0.5)
         d.edit.look.pad = 0.0
-        rest(mut d)
+        come_to_rest(mut d)
         // The middle of the stage is the middle of the crop.
         send(mut d, .Mark)
         send(mut d, .Stage { touch: .Down, x: 0.5, y: 0.5 })
@@ -202,7 +205,7 @@ test "what a hand does on the video lands on the recorded picture through the cr
         send(mut d, .Stage { touch: .Up, x: 0.75, y: 0.75 })
         let c = d.edit.covers[0]
         assert is_at(reel.Crop { x: c.x, y: c.y, w: c.w, h: c.h }, 0.75, 0.25, 0.875, 0.375)
-        rest(mut d)
+        come_to_rest(mut d)
         // The host is told where that lies in what shows.
         lens.Fake.world({ mut w => assert (w.veils[0].x - 0.5).abs() < 0.002 && (w.veils[0].w - 0.25).abs() < 0.002 })
         // What is cut away cannot be touched on the video.

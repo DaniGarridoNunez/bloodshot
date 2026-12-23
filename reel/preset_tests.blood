@@ -18,6 +18,7 @@ test "a preset brings its look and leaves the recording alone" (seed: u64) {
     let e = reel.Edit.fresh(take, events)
     for _ in 0..40 { poke(mut e, take, events, mut r) }
     e.sound.mic = 0.4
+    e.music = .Some(reel.Music { file: "music-1.mp3", name: "Song" })
     e.keys.show = true
     e.camera = reel.Camera { x: 0.3, y: 0.4, crop: 1.5, follow: true }
     e.crop = reel.Crop.between(take, 0.1, 0.1, 0.5, 0.5)
@@ -31,7 +32,7 @@ test "a preset brings its look and leaves the recording alone" (seed: u64) {
     let c = e.camera
     assert c.show && c.x == 0.3 && c.y == 0.4 && c.crop == 1.5 && c.follow && c.mirror
     assert e.clips == before.clips && e.zooms == before.zooms && e.scenes == before.scenes && e.covers == before.covers
-    assert e.sound == before.sound && e.keys == before.keys && e.crop == before.crop
+    assert e.sound == before.sound && e.music == before.music && e.keys == before.keys && e.crop == before.crop
 }
 
 test "a preset made from an edit changes nothing there" {

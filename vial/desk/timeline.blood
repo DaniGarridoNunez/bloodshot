@@ -10,7 +10,7 @@ priv const BAR_STEP: f32 = 3.5
 /// Width of the time flag.
 priv const FLAG: f32 = 52.0
 /// Width of the handles at the film's start and end.
-priv const TAB: f32 = 10.0
+const TAB: f32 = 10.0
 
 fn draw_line(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.room().line
@@ -22,6 +22,7 @@ fn draw_line(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             lines(d, mut v, r)
             surface(mut v, r)
         }
+        draw_plus(d, mut v, r.w)
         tools(d, mut v, r.w)
         flag(d, mut v, r.w)
     }
@@ -38,7 +39,7 @@ priv fn surface(mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
                 .Down { button: .Left, .. } if !ev.mods.ctrl => .Send(.Line { touch: .Down, x, y })
                 .Down { button: .Left | .Right, .. } => .Send(.Menu(.Some((x, y))))
                 .Move => .Send(.Line { touch: .Move, x, y })
-                .Up { .. } => .Send(.Line { touch: .Up, x, y })
+                .Up { button: .Left, .. } => .Send(.Line { touch: .Up, x, y })
                 .Leave => .Send(.Line { touch: .Leave, x, y })
                 .Cancel => .Send(.Line { touch: .Cancel, x, y })
                 .Wheel { dx, dy, .. } => if ev.mods.opt || ev.mods.cmd {
@@ -59,20 +60,23 @@ priv fn ruler(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
         let small = step * d.axis.pps / 5.0
         let len = d.edit.duration()
         let k = std.num.max<f64>((d.axis.t(0.0) / step).floor(), 0.0)
-        while k * step <= len + 1e-6 && d.x(k * step) < r.w {
-            let x = d.x(k * step)
+        while k * step <= len + 1e-6 && d.mark_x(k * step) < r.w {
+            let x = d.mark_x(k * step)
             let ink = vial.kit.LOW * std.num.min<f32>(d.clear(x + 4.0, x + 34.0), ui.clamp01((r.w - x - 34.0) / 8.0))
             if ink > 0.0 { let _ = v.paint_text(tick(k * step), ui.PaintText { at: ui.Rect.new(x + 4.0, TOOLS + 1.0, 60.0, 14.0), color: vial.kit.white(ink), font: vial.kit.digits(10.0) }) }
             for i in 0..5 {
                 let t = (k + i.to_f64() / 5.0) * step
                 if t > len + 1e-6 || i > 0 && small < 7.0 { break }
                 let h: f32 = if i > 0 { 4.0 } else if tick(t).starts_with(".") { 8.0 } else { 13.0 }
-                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(d.x(t) - 0.5, TOOLS + 16.0 - h, 1.0, h), fill: vial.kit.white(if i == 0 { 0.22 } else { 0.14 }) })
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(d.mark_x(t) - 0.5, TOOLS + 16.0 - h, 1.0, h), fill: vial.kit.white(if i == 0 { 0.22 } else { 0.14 }) })
             }
             k += 1.0
         }
     }
 }
+
+/// Where the ruler has second `t`.
+fn Desk.mark_x(d: vial.desk.Desk, t: f64) -> f32 { if d.slide.swaps { d.axis.x(t) } else { d.x(t) } }
 
 /// How much of a label from `a` to `b` on the ruler shows: none under the playhead or the time flag.
 priv fn Desk.clear(d: vial.desk.Desk, a: f32, b: f32) -> f32 {
@@ -84,7 +88,7 @@ priv fn Desk.clear(d: vial.desk.Desk, a: f32, b: f32) -> f32 {
 
 priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.desk.Lane, w: f32) {
     let (top, h) = (d.lane_y(lane), lane_h(lane))
-    let (from, to) = (std.num.max<f32>(d.axis.x(0.0), -ROUND), std.num.min<f32>(d.x(d.edit.duration(), true), w + ROUND))
+    let (from, to) = (std.num.max<f32>(d.axis.x(0.0), -ROUND), std.num.min<f32>(d.tail(), w + ROUND))
     if !(lane is .Clips) {
         vial.kit.mark(mut v, "bed", top.to_u64(), ui.Rect.new(from, top, to - from, h), vial.kit.white(0.04), ROUND)
         if count(d.edit, lane) == 0 && d.hover.ghost is .None { empty(d, mut v, lane, ui.Rect.new(from, top, to - from, h)) }
@@ -103,8 +107,10 @@ priv fn draw_lane(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, lane: vial.d
     }
     if lane is .Covers && d.folded() { secrets(d, mut v, top, w) }
     let n = count(d.edit, lane)
+    // The clip in the hand lies on the others.
+    let held: Option<u64> = if lane is .Clips { d.slide.held.map({ move h => h.0 }) } else { .None }
     for back in 0..n + 1 {
-        let i = if lane is .Covers { d.layer(n - back) ?? continue } else if back < n { back } else { break }
+        let i = if lane is .Covers { d.layer(n - back) ?? continue } else if back < n { if held == .Some(back) { continue }; back } else { held ?? break }
         let p = vial.desk.Pick { lane, i }
         let .Some((a, b)) = d.ends(p) else { continue }
         let (lo, hi) = (std.num.max<f32>(a, -20.0), std.num.min<f32>(if lane is .Clips { b - SEAM } else { b - 1.0 }, w + 20.0))
@@ -167,12 +173,13 @@ priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f
     let all = d.secrets()
     vial.kit.at(mut v, "secrets", 0, ui.Rect.new(lo, top, hi - lo, BLOCK_H)) { mut v =>
         let fill = vial.kit.white(if d.hover.over is .Secrets(_) { 0.15 } else { 0.1 })
-        v.button_box("b", "${all.len()} secrets hidden", .Fill, .Fill, v.style(ui.Style { radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill) }), .Take(vial.desk.Pick { lane: .Covers, i: all[0] }))
+        v.button_box("b", d.hidden(), .Fill, .Fill, v.style(ui.Style { radius: ROUND, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero(), bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill) }), .Take(vial.desk.Pick { lane: .Covers, i: all[0] }))
         v.stack("when", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
             // They overlap, so each begins where the ones before it are over.
             let done: f32 = 6.0
-            for i in all {
+            for i in 0..d.edit.covers.len() {
+                if !d.edit.covers[i].found { continue }
                 let (from, to) = d.sides(vial.desk.Pick { lane: .Covers, i })
                 let (from, to) = (std.num.max<f32>(from - lo, done), std.num.min<f32>(std.num.max<f32>(to, from + 2.0) - lo, hi - lo - 6.0))
                 if to - from < 0.5 { continue }
@@ -192,7 +199,7 @@ priv fn secrets(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, top: f32, w: f
             v.row("mark", ui.Box { w: .Fill, h: .Fill, gap: 4.0, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
                 v.system_symbol("s", "eye.slash", 14.0, 11.0, ui.FACE_SEMIBOLD, .Color { color: vial.kit.white(0.8) })
-                v.text("t", if wide > 130.0 { "${all.len()} secrets hidden" } else { "${all.len()}" }, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(0.8)) }))
+                v.text("t", if wide > if d.edit.covers.any({ c => c.found && c.face > 0 }) { 190.0 } else { 130.0 } { d.hidden() } else { "${all.len()}" }, v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(0.8)) }))
             }
         } }
     }
@@ -233,6 +240,7 @@ priv fn handles(mut v: ui.View<vial.desk.Msg>, r: ui.Rect, start: bool, end: boo
 
 /// The handle at the film's start or end. It stands beside the film, where the playhead does not cover it.
 priv fn film_end(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, part: vial.desk.Part, w: f32) {
+    if d.slide.held is .Some(_) { return }
     let first = part is .Start
     let i = if first { 0 } else { d.edit.clips.len() - 1 }
     let (a, b) = d.sides(vial.desk.Pick { lane: .Clips, i })
@@ -267,6 +275,9 @@ priv fn clip(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64, r: ui.Rec
     let rate = (c.at.b - c.at.a) / (b - a).to_f64()
     vial.kit.at(mut v, "clip", i, r) { mut v =>
         let none = vial.kit.white(0.0)
+        if d.slide.held is .Some(h) && h.0 == i {
+            v.rect("lift", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: ROUND, bg: .Some(vial.kit.panel()), shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.7 }) })
+        }
         v.stack("film", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: ROUND, clip_children: true, bg: .Some(vial.kit.white(0.09)) }) }) { mut v =>
             v.decorative()
             // Each picture is of the whole screen, and as large as makes the crop fill its tile.
@@ -346,7 +357,9 @@ priv fn lines(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, r: ui.Rect) {
 }
 
 /// Where the time flag stands: under the pointer, or under the edge being dragged.
-priv fn Desk.flagged(d: vial.desk.Desk) -> Option<f32> {
+fn Desk.flagged(d: vial.desk.Desk) -> Option<f32> {
+    // A clip in the hand is on its way to a place, not to a time.
+    if d.slide.held is .Some(_) { return .None }
     let x = d.hover.x
     if d.grip is .Some(g) {
         let .Block { part, .. } = g.held else { return .None }
@@ -376,7 +389,7 @@ priv fn tools(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
     let len = d.edit.duration()
     v.stack("tools", ui.Box { w: .Fill, h: .Fixed { pt: TOOLS }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
         v.row("left", ui.Box { w: .Fill, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
-            if !d.phone() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "wand.and.sparkles", label: "Cut the pauses", keys: "T", lean: .Left }, .Tighten) }
+            if d.pointed() { vial.kit.tool(mut v, "wand", vial.kit.Tool { symbol: "wand.and.sparkles", label: "Cut the pauses", keys: "T", lean: .Left }, .Tighten) }
             vial.kit.tool(mut v, "split", vial.kit.Tool { symbol: "scissors", label: "Split", keys: "S" }, .Split)
             vial.kit.tool(mut v, "zoom", vial.kit.Tool { symbol: "plus.magnifyingglass", label: "Add zoom", keys: "Z" }, .AddZoom)
             if d.take.cam_w > 0 { vial.kit.tool(mut v, "scene", vial.kit.Tool { symbol: "person.crop.rectangle.badge.plus", label: "Add camera scene", keys: "C" }, .AddScene) }

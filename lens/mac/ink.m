@@ -17,6 +17,7 @@ static float eased(double x) {
 id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave) {
     const Veil *veils = plan->veils.bytes;
     size_t n = plan->veils.length / sizeof *veils;
+    if (n == 0) return nil;
     NSMutableData *kinds[2] = { NSMutableData.new, NSMutableData.new };
     simd_float2 card = shot->card.zw;
     float brightest = 0;

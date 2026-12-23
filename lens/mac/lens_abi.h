@@ -384,6 +384,33 @@ _Static_assert(offsetof(Job, bytes) == 0, "Job.bytes: offset");
 _Static_assert(offsetof(Job, phase) == 8, "Job.phase: offset");
 _Static_assert(offsetof(Job, progress) == 12, "Job.progress: offset");
 
+typedef struct Join {
+    double end;
+    double at;
+    double to;
+    double cam_b;
+    double cam;
+    uint32_t cursors;
+    uint32_t system_a;
+    uint32_t mic_a;
+    uint32_t system_b;
+    uint32_t mic_b;
+    uint32_t zero;
+} Join;
+_Static_assert(sizeof(Join) == 64, "Join: size");
+_Static_assert(_Alignof(Join) == 8, "Join: align");
+_Static_assert(offsetof(Join, end) == 0, "Join.end: offset");
+_Static_assert(offsetof(Join, at) == 8, "Join.at: offset");
+_Static_assert(offsetof(Join, to) == 16, "Join.to: offset");
+_Static_assert(offsetof(Join, cam_b) == 24, "Join.cam_b: offset");
+_Static_assert(offsetof(Join, cam) == 32, "Join.cam: offset");
+_Static_assert(offsetof(Join, cursors) == 40, "Join.cursors: offset");
+_Static_assert(offsetof(Join, system_a) == 44, "Join.system_a: offset");
+_Static_assert(offsetof(Join, mic_a) == 48, "Join.mic_a: offset");
+_Static_assert(offsetof(Join, system_b) == 52, "Join.system_b: offset");
+_Static_assert(offsetof(Join, mic_b) == 56, "Join.mic_b: offset");
+_Static_assert(offsetof(Join, zero) == 60, "Join.zero: offset");
+
 typedef struct Heard {
     uint32_t phase;
     float progress;

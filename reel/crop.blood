@@ -79,13 +79,19 @@ priv fn events_through(events: [reel.Event], c: reel.Crop) -> Vec<reel.Event> {
     [reel.Event { x: (e.x - c.x) / c.w, y: (e.y - c.y) / c.h, ..e } for e in events]
 }
 
-/// The zooms `auto_zooms` chooses for what shows, in the document's own places.
+/// The zooms `auto_zooms` chooses for what shows, in the document's own places. For each recording that the
+/// take was made of alone, as when it was new.
 priv fn zooms_through(take: reel.Take, events: [reel.Event], c: reel.Crop) -> Vec<reel.Zoom> {
-    let zooms = reel.auto_zooms(take, events_through(events, c))
-    for z in mut zooms {
-        if z.focus is .At { x, y } { z.focus = .At { x: c.x + x * c.w, y: c.y + y * c.h } }
+    let out: Vec<reel.Zoom> = []
+    for p in made_of(take) {
+        let one = reel.Take { duration: p.at.b - p.at.a, source: p.source, parts: [], ..take.clone() }
+        let own = [reel.Event { t: e.t - p.at.a, ..e } for e in events_through(events, c) if e.t > p.at.a - SEAM / 2.0 && e.t < p.at.b + SEAM / 2.0]
+        for z in reel.auto_zooms(one, own) {
+            let focus: reel.Focus = match z.focus { .Follow => .Follow, .At { x, y } => .At { x: c.x + x * c.w, y: c.y + y * c.h } }
+            out.push(reel.Zoom { at: later(z.at, p.at.a), focus, ..z })
+        }
     }
-    zooms
+    out
 }
 
 /// Shows only `c`, and chooses the automatic zooms anew for it. Where one was removed or moved away none
@@ -100,4 +106,5 @@ pub fn Edit.recrop(mut e: reel.Edit, take: reel.Take, events: [reel.Event], c: r
     for z in zooms_through(take, events, c) {
         if !e.zooms.any({ o => overlap(o.at, z.at) }) && !gone.any({ o => overlap(o.at, z.at) }) { put(mut e.zooms, z) { z => z.at } }
     }
+    e.part()
 }

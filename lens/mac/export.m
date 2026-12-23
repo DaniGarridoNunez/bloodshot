@@ -292,6 +292,12 @@ static NSString *made_ready(Work *j, Take *take) {
         [take->voice wait:&j->stop];
         if (take->voice.job.phase == FAILED) return @"The voice could not be cleaned. Turn that off to export it as it was recorded.";
     }
+    if (j->plan->song && j->e.codec != GIF) {
+        [j->plan->song wait:&j->stop];
+        if (j->plan->song.job.phase == FAILED) return @"The song cannot be read. Choose it again, or take it out of the video.";
+        AVAssetTrack *over = speaker(j->plan, take);
+        if (over) [[Wave of:over in:take] wait:&j->stop];
+    }
     if (!take->matte || ![j->plan cuts_out]) return nil;
     [take->matte make];
     [take->matte wait:&j->stop];

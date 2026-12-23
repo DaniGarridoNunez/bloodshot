@@ -7,7 +7,7 @@ priv fn aimed_at(take: reel.Take, e: reel.Edit, f: reel.Frame) -> (f32, f32) {
 }
 
 /// The recorded point a place in what shows stands for.
-priv fn recorded(c: reel.Crop, x: f32, y: f32) -> (f32, f32) { (c.x + x * c.w, c.y + y * c.h) }
+priv fn spot_of(c: reel.Crop, x: f32, y: f32) -> (f32, f32) { (c.x + x * c.w, c.y + y * c.h) }
 
 priv fn same_spot(p: (f32, f32), q: (f32, f32)) -> bool { (p.0 - q.0).abs() < 1e-3 && (p.1 - q.1).abs() < 1e-3 }
 
@@ -59,7 +59,7 @@ test "the pointer and its clicks stay on what they point at" {
     let whole = reel.bake(take, events, e, 60)[330]
     e.crop = reel.Crop.between(take, 0.25, 0.25, 0.75, 0.75)
     let f = reel.bake(take, events, e, 60)[330]
-    assert same_spot(recorded(e.crop, f.cur_x, f.cur_y), (whole.cur_x, whole.cur_y)) && same_spot(recorded(e.crop, f.ring_x, f.ring_y), (0.4, 0.5))
+    assert same_spot(spot_of(e.crop, f.cur_x, f.cur_y), (whole.cur_x, whole.cur_y)) && same_spot(spot_of(e.crop, f.ring_x, f.ring_y), (0.4, 0.5))
     assert f.cur_alpha == 1.0 && f.ring_t < 1.0
 }
 
@@ -104,7 +104,7 @@ test "covers stay on what they cover" {
     let sides: Vec<(f32, f32)> = [(0.2, 0.4), (0.25, 0.4), (0.26, 0.46)]
     for i in 0..3 {
         let ((x0, x1), c) = (sides[i], seen.covers[i])
-        assert same_spot(recorded(e.crop, c.x, c.y), (x0, 0.3)) && same_spot(recorded(e.crop, c.x + c.w, c.y + c.h), (x1, 0.4))
+        assert same_spot(spot_of(e.crop, c.x, c.y), (x0, 0.3)) && same_spot(spot_of(e.crop, c.x + c.w, c.y + c.h), (x1, 0.4))
     }
 }
 
@@ -139,6 +139,48 @@ test "a new crop chooses the automatic zooms anew and leaves the others" {
     calm.zooms = []
     calm.recrop(take, events, c)
     assert calm.zooms.is_empty()
+}
+
+test "a zoom that a crop chooses anew is made two where two parts of a reordered video show it" {
+    let take = take_of(60.0)
+    let events = clicks([(20.0 + i.to_f64() * 1.5, 0.3, 0.3) for i in 0..9u64])
+    let e = reel.Edit.fresh(take, events)
+    assert e.zooms.len() == 1 && e.split(26.0)
+    e.move_clip(1, 0)
+    let was = e.zooms.clone()
+    assert was.len() == 2 && was[0].at.b == 26.0 && was[1].at.a == 26.0
+    e.recrop(take, events, reel.Crop.between(take, 0.0, 0.0, 0.5, 0.5))
+    assert [z.at for z in e.zooms] == [z.at for z in was]
+}
+
+test "a crop goes over a recording that is added, which is zoomed for what shows of it" {
+    let take = take_of(60.0)
+    // Of another shape, so it stands in the middle fifth of the first.
+    let next = reel.Take { w: 400, h: 1080, ..take.clone() }
+    let events = clicks([(5.0, 0.2, 0.2), (30.0, 0.8, 0.8)])
+    let taps = clicks([(5.0, 0.5, 0.2), (30.0, 0.5, 0.9)])
+    let e = reel.Edit.fresh(take, events)
+    let own = reel.Edit.fresh(next, taps)
+    assert own.zooms.len() == 2
+    let c = reel.Crop.between(take, 0.0, 0.0, 1.0, 0.5)
+    e.recrop(take, events, c)
+    own.crop = reel.Crop.between(next, 0.0, 0.5, 1.0, 1.0)
+    let all = reel.join(take, events, e, next, taps, own)
+    assert all.edit.crop == c
+    // One click of each lies in it.
+    assert all.edit.zooms.len() == 2 && all.edit.zooms[0] == e.zooms[0] && all.take.part_at(all.edit.zooms[1].at.a).at.a == take.next_at()
+    // Choosing it anew says the same, and all of the picture brings all zooms back, each in its own recording.
+    let again = all.edit.clone()
+    again.recrop(all.take, all.events, c)
+    assert again == all.edit
+    // Two that lie close to where one ends and the other begins would be one if it were one recording.
+    let (late, soon) = (clicks([(55.5, 0.2, 0.2), (57.0, 0.2, 0.2), (58.5, 0.2, 0.2)]), clicks([(1.2, 0.2, 0.2), (2.5, 0.2, 0.2), (4.0, 0.2, 0.2)]))
+    let plain = reel.join(take, late, reel.Edit.fresh(take, late), take, soon, reel.Edit.fresh(take, soon))
+    assert plain.edit.zooms.len() == 2 && reel.auto_zooms(plain.take, plain.events).len() == 1
+    let whole = plain.edit.clone()
+    whole.recrop(plain.take, plain.events, c)
+    whole.recrop(plain.take, plain.events, reel.Crop {})
+    assert [z.at for z in whole.zooms] == [z.at for z in plain.edit.zooms]
 }
 
 test "what was marked keeps its place through a crop" {

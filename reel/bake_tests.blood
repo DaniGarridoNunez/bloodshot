@@ -52,7 +52,7 @@ priv fn jumps(e: reel.Edit, fps: u32) -> Vec<bool> {
         let jump = true
         if before is .Some(p) && now is .Some(q) {
             jump = false
-            for c in p..q { if e.clips[c + 1].at.a > e.clips[c].at.b { jump = true } }
+            for c in p..q { if e.clips[c + 1].at.a != e.clips[c].at.b { jump = true } }
         }
         out.push(jump)
         before = now
