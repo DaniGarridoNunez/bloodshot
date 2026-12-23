@@ -57,5 +57,6 @@ one second at most. An edit never changes the recording.
     scripts/test_safety.sh        # quits and kills it while it records
     scripts/test_compose.sh       # picture, sound, preview and export
     scripts/test_music.sh         # a song under the voice, read back from the finished file
+    scripts/test_hands.sh         # presses anything, anywhere
     scripts/test_words.sh         # captions
     scripts/test_capture.sh       # ScreenCaptureKit. Needs an unlocked Mac

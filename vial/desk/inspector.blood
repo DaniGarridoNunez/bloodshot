@@ -10,7 +10,7 @@ const FULL_W: f32 = SIDE - PAD * 2.0
 fn draw_side(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.room().side
     vial.kit.at(mut v, "side", 0, r) { mut v =>
-        v.col("panel", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.panel()), radius: 16.0, squircle: true, clip_children: true }) }) { mut v =>
+        v.col("panel", ui.Box { w: .Fill, h: .Fill, style: v.style(vial.kit.pane()) }) { mut v =>
             match d.pick {
                 .Some(p) => {
                     let name = match p.lane { .Clips => "Clip", .Zooms => "Zoom", .Scenes => "Camera scene", .Covers => cover_look(d.edit.covers[p.i].kind).1 }
@@ -135,7 +135,7 @@ priv fn backdrop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
         }
         well(mut v, COLORS.len, dot, dot, look.backdrop is .Image { .. }, "Choose a picture", .PickImage) { mut v =>
             // The picture in use, on which the symbol would only be in the way.
-            if look.backdrop is .Image { path } && !d.pictured(path).is_none() { v.image("p", ui.Size { w: dot, h: dot }, d.pictured(path)); return }
+            if look.backdrop is .Image { path } && !d.pictured(path, false).is_none() { v.image("p", ui.Size { w: dot, h: dot }, d.pictured(path, false)); return }
             v.row("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(vial.kit.white(0.1)) }) }) { mut v =>
                 v.system_symbol("s", "photo.badge.plus", 18.0, 13.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(0.85) })
             }
