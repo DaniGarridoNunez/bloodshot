@@ -1653,7 +1653,7 @@ static const Group groups[] = {
     { @"loupe", { loupe } },
     { @"crop", { cropped, uncropped, straight } },
     { @"text", { texts } },
-    { @"caption", { followed, scripts, placed, together } },
+    { @"caption", { followed, scripts, placed, steady, together } },
     { @"callout", { words_stand, words_set, words_read, callouts_come, arrows_point } },
     { @"play", { preview, playing, strip_and_wave, search_beside } },
     { @"movie", { exports } },
