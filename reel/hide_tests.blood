@@ -34,17 +34,20 @@ priv fn news(a: [Shown], b: [Shown]) -> Vec<Shown> {
 }
 
 priv fn is_face(s: Shown) -> bool { s.text.starts_with(FACE) }
-priv fn high(s: Shown) -> f32 { if is_face(s) { SKULL } else { HIGH } }
+/// One that begins with `PHOTO` has nobody on it. It is as large as a face.
+priv const PHOTO: str = "photo "
+priv fn is_photo(s: Shown) -> bool { is_face(s) || s.text.starts_with(PHOTO) }
+priv fn high(s: Shown) -> f32 { if is_photo(s) { SKULL } else { HIGH } }
 
-/// Where a face was `before` and nothing is `now`.
-priv fn holes(before: [Shown], now: [Shown]) -> Vec<reel.Row> {
-    let out: Vec<reel.Row> = []
-    for s in before {
-        if is_face(s) && !now.any({ o => o.x < s.x + SKULL && s.x < o.x + SKULL && o.y < s.y + SKULL && s.y < o.y + SKULL }) {
-            out.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: reel.LEFT, len: 0 })
-        }
-    }
-    out
+/// Whose face it is, or which photo. A number at the end is what changes when somebody talks.
+priv fn whose(s: Shown) -> str {
+    let n = std.text.rskip_bytes(s.text, s.text.len()) { b => b >= 48 && b < 58 }
+    if n < s.text.len() && n > 0 && s.text.byte(n - 1) == 32 && std.text.count(s.text, " ") > 1 { std.text.from_utf8_lossy(std.bytes.of_str(s.text)[0..n]) } else { s.text.clone() }
+}
+
+/// What lies at the place of a face.
+priv fn photos_at(place: Shown, now: [Shown]) -> Vec<str> {
+    [whose(o) for o in now if is_photo(o) && o.x < place.x + SKULL && place.x < o.x + SKULL && o.y < place.y + SKULL && place.y < o.y + SKULL]
 }
 
 /// `misread` is what the reader makes of a line in the look with that number. It overlooks a face by reading nothing.
@@ -52,6 +55,8 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
     let r = reel.Reading {}
     let texts: std.Map<str, u32> = std.Map.new()
     let known: Vec<Shown> = []
+    // Where faces were found last, as long as somebody may be there.
+    let places: Vec<Shown> = []
     let since: Option<f64> = .None
     let last = -1.0
     for f in 0..film.len {
@@ -67,12 +72,15 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
             bottom = std.f32.max(bottom, s.y + high(s))
         }
         let first = r.rows.len().to_u32()
+        let found: Vec<Shown> = []
         for s in film[f] {
             // Nobody can read half a line.
             if s.y < 0.0 || s.y + high(s) > 1.0 || s.y + high(s) < top || s.y > bottom { continue }
             let text = misread(r.glances.len(), s.text)
             if text == "" { continue }
+            if s.text.starts_with(PHOTO) { continue }
             if is_face(s) {
+                found.push(s.clone())
                 let then = f
                 while then > 0 && film[then - 1].any({ o => o.text == s.text && o.x == s.x && o.y == s.y }) { then -= 1 }
                 r.rows.push(reel.Row { x: s.x, y: s.y, w: SKULL, h: SKULL, from: (then.to_f64() / FPS * 1000.0).to_u32(), len: 0 })
@@ -88,7 +96,17 @@ priv fn read_all(film: [Vec<Shown>], misread: |u64, str| -> str) -> reel.Reading
             }
             r.rows.push(reel.Row { x: s.x, y: s.y, w: WIDE * text.len.to_f32(), h: HIGH, from, len: text.len.to_u32() })
         }
-        for h in holes(known, film[f]) { r.rows.push(h) }
+        // Whom it finds elsewhere is not here.
+        let others = [s.clone() for s in film[f] if !found.any({ o => o.text == s.text && o.x == s.x && o.y == s.y })]
+        let stay: Vec<Shown> = []
+        for p in places {
+            let row = reel.Row { x: p.x, y: p.y, w: SKULL, h: SKULL, from: reel.LEFT, len: 0 }
+            if photos_at(p, known) != photos_at(p, film[f]) { r.rows.push(row) }
+            if found.any({ o => (o.x - p.x).abs() < SKULL * 0.6 && (o.y - p.y).abs() < SKULL * 0.6 }) { continue }
+            if photos_at(p, others).is_empty() { r.rows.push(reel.Row { from: reel.BARE, ..row }) } else { stay.push(p.clone()) }
+        }
+        places = move stay
+        for s in found { places.push(s.clone()) }
         r.glances.push(reel.Glance { a, t, top, bottom, first, n: r.rows.len().to_u32() - first })
         known = film[f].clone()
         since = .None
@@ -335,6 +353,18 @@ priv fn chat(up: f32) -> Vec<Shown> {
     out
 }
 
+/// People beside what they say, and below them only text.
+priv fn page_of_people(up: f32) -> Vec<Shown> {
+    let out: Vec<Shown> = []
+    for i in 0..30 {
+        let y = 0.09 * i.to_f32() - up
+        if y <= -SKULL || y >= 1.0 { continue }
+        if i < 14 { out.push(written("${FACE}talk $i", 0.3, y)) }
+        out.push(written("what number $i said", 0.4, y))
+    }
+    out
+}
+
 test "a face that stays is under one cover with its hair for as long as it is there" {
     let f = film(9.0, { t =>
         let out = [written("hello there ${t.to_u32()}", 0.1, 0.9)]
@@ -354,6 +384,73 @@ test "a face that is overlooked for a while keeps its cover" {
     let c = reel.hide_secrets(r, 6.0)
     assert seen(c, FACE, f) == -1.0
     assert c.len() == 2 && c[0].face != c[1].face
+}
+
+test "a head that turns away for ten seconds is covered all that time" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (from, long) = (1.0 + r.unit() * 3.0, 3.5 + r.unit() * 8.0)
+    // They talk all the time, and a page scrolls beside them for a while.
+    let f = film(16.0, { t =>
+        let out = page(0.5 * moved_by(t, 6.0, 8.0) - 0.05)
+        out.push(talking("ana", 0.7, 0.4, t))
+        out
+    })
+    let c = reel.hide_secrets(read_all(f, { look, s => if s.starts_with(FACE) && look.to_f64() * 0.1 >= from && look.to_f64() * 0.1 < from + long { "" } else { s.clone() } }), 16.0)
+    assert seen(c, FACE, f) == -1.0 && !(c.any { c => c.face > 1 })
+}
+
+test "a head that turns away and never comes back stays covered until its picture goes" {
+    let f = film(16.0, { t => [talking(if t < 12.0 { "ana" } else { "none" }, if t < 12.0 { 0.5 } else { 2.0 }, 0.4, t), written("line ${(t * 5.0).to_u32()}", 0.1, 0.42)] })
+    let c = reel.hide_secrets(read_all(f, { look, s => if s.starts_with(FACE) && look >= 20 { "" } else { s.clone() } }), 16.0)
+    assert seen(c, "${FACE}ana", f) == -1.0 && c.len() == 1 && c[0].at.b < 12.3
+}
+
+test "who comes in a cut to the place of somebody is somebody else" {
+    // A call shows who talks.
+    let f = film(8.0, { t => [talking(if t % 4.0 < 2.0 { "ana" } else { "ben" }, 0.5, 0.4, t)] })
+    // Ana looks away before the first cut.
+    for from in [100u64, 12] {
+        let c = reel.hide_secrets(read_all(f, { look, s => if look >= from && look < 21 && s.starts_with("${FACE}ana") { "" } else { s.clone() } }), 8.0)
+        assert seen(c, FACE, f) == -1.0
+        // Letting one of them go shows nobody else.
+        let first = c[0].face
+        c.retain { c => c.face != first }
+        assert seen(c, "${FACE}ben", f) == -1.0 && seen(c, "${FACE}ana", f) == 0.0
+    }
+}
+
+test "somebody who carries their camera and looks away stays covered" {
+    let f = film(12.0, { t => [talking("ana", 0.5, 0.4, t)] })
+    let r = read_all(f, { look, s => if look >= 20 { "" } else { s.clone() } })
+    // From second 4 to 7 most of the picture changes at every other look.
+    let rows: Vec<reel.Row> = []
+    for g in mut r.glances {
+        let first = rows.len().to_u32()
+        for row in r.rows[g.first.to_u64()..(g.first + g.n).to_u64()] { rows.push(row) }
+        if g.t > 4.0 && g.t < 7.0 && (g.t * 10.0).round().to_u64() % 2 == 0 { rows.push(reel.Row { x: 0.5, y: 0.4, w: SKULL, h: SKULL, from: reel.LEFT, len: 0 }) }
+        g.first = first
+        g.n = rows.len().to_u32() - first
+    }
+    r.rows = rows
+    let c = reel.hide_secrets(r, 12.0)
+    assert seen(c, FACE, f) == -1.0 && c.len() == 1
+}
+
+test "a photo of a place that comes instead of a person has no cover" {
+    let f = film(12.0, { t => [if t < 4.0 { talking("ana", 0.5, 0.4, t) } else { written("${PHOTO}hill", 0.5, 0.4) }, written("line ${(t * 5.0).to_u32()}", 0.1, 0.42)] })
+    for from in [100u64, 20] {
+        let c = reel.hide_secrets(read_all(f, { look, s => if s.starts_with(FACE) && look >= from { "" } else { s.clone() } }), 12.0)
+        assert seen(c, FACE, f) == -1.0 && c.len() == 1 && c[0].at.b < 4.2
+    }
+}
+
+test "a page that scrolls away leaves no cover on what comes" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (speed, odd) = (0.3 + r.unit() * 3.0, 3 + r.below(9))
+    let f = film(9.0, { t => page_of_people(1.6 * moved_by(t, 2.0, 2.0 + 1.6 / speed)) })
+    let r = read_all(f, { look, s => if (look * 7 + s.len) % odd == 0 && s.starts_with(FACE) { "" } else { s.clone() } })
+    let c = reel.hide_secrets(r, 9.0)
+    assert !(c.any { c => c.at.b > 2.6 + 1.6 / speed })
 }
 
 test "a face that is overlooked at the end stays hidden to the last picture" {
@@ -376,7 +473,6 @@ test "a face at the same place of two recordings is another one" {
     // The second begins at 3.25, and the last picture of the first stands until then.
     let f = film(6.0, { t => [talking(if t < 3.25 { "ana" } else { "ben" }, 0.5, 0.4, if t < 3.25 { std.f64.min(t, 2.0) } else { t })] })
     let r = read_all(f, { _, s => s.clone() })
-    assert !(reel.hide_secrets(r, 6.0).any { c => c.face != 1 })
     r.cuts = [3.25]
     let c = reel.hide_secrets(r, 6.0)
     assert seen(c, FACE, f) == -1.0 && c.len() == 2 && c[0].face == 1 && c[1].face == 2 && (c[1].at.a - 3.25).abs() < 0.02
