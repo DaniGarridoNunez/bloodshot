@@ -348,7 +348,8 @@ static void test_everything(void) {
         if (shot[i].square > 0) astray = MAX(astray, fabs(shot[i].square - cross(W, shot[i].host)));
     }
     off = after - before - paused;
-    check(n > 0.97 * 60 * r.elapsed && n < 1.03 * 60 * r.elapsed && gap < 0.035, @"%zu pictures for %.2f s, longest step %.1f ms", n, r.elapsed, gap * 1000);
+    // This display moves on in steps finer than a frame, so one picture that is missing leaves 33 to 42 ms, two leave 50.
+    check(n > 0.97 * 60 * r.elapsed && n < 1.03 * 60 * r.elapsed && gap < 0.046, @"%zu pictures for %.2f s, longest step %.1f ms", n, r.elapsed, gap * 1000);
     check(late < 0.02, @"each picture is at most %.1f ms from the time it shows", late * 1000);
     check(astray < 1, @"the square is at most %.2f points from where that time puts it", astray);
     check(fabs(off) < 0.012, @"the pause took %.3f s out, %.1f ms from exact", after - before, off * 1000);
