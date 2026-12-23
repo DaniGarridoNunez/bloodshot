@@ -61,6 +61,7 @@ test "a damaged edit still opens the recording" {
         vial.save(p)?
         std.sys.Fs.write_atomic("${p.dir}/edit.json", "{ not json")?
         assert vial.load(p.dir)?.edit.clips.len() == 1
+        assert std.sys.Fs.read_text("${p.dir}/edit-unreadable.json")? == "{ not json"
     }
 }
 
@@ -88,6 +89,9 @@ test "settings start as defaults and survive a launch" {
         s.deck.mic = "built-in"
         vial.save_settings(s)?
         assert vial.load_settings() == s
+        std.sys.Fs.write_atomic("/u/Library/Application Support/Vial/settings.json", "{ not json")?
+        assert vial.load_settings() == vial.Settings {}
+        assert std.sys.Fs.read_text("/u/Library/Application Support/Vial/settings-unreadable.json")? == "{ not json"
     }
 }
 
