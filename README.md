@@ -18,7 +18,7 @@ sends nothing anywhere.
 There is no ready made download yet. You need macOS 26 on Apple silicon and Xcode 26 or newer.
 
     git clone https://github.com/DaniGarridoNunez/vial.git && cd vial
-    scripts/blood.sh      # fetches the Blood compiler into this folder, 122 MB
+    scripts/blood.sh      # fetches the Blood compiler and its packages, 122 MB
     scripts/install.sh
 
 That builds Vial and puts it into Applications. Press ⌘Space, type Vial, press ⏎. To update, `git pull` and run
