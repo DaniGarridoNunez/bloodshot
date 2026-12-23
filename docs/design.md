@@ -319,6 +319,8 @@ not work is told when it happens, never only at the end:
 
 - The idle bar marks the control and says in one sentence what is wrong and what to do.
 - A recording that would lack a picked device asks first, also when it is lost during the countdown.
+- Whatever the capsule has to say, its right side stands still and it grows to the left, so Stop stays under the hand.
+  Without room there it moves over once and stays. A drag of it says where the right side stands.
 - While recording the capsule says so until the device is back. Vial opens it again every two seconds, and
   it goes on in the same recording. One the recording started without is not said again.
 - A microphone that has given perfect silence since it was opened is probably muted by its own switch. That

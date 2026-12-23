@@ -37,7 +37,7 @@ cat > "$work/clock/drive" <<E1
 8.5 key Desk 63235 2
 8.7 key Desk 115
 9.3 shot Desk $work/clock/menu.png
-9.4 click Desk 820 755
+9.4 click Desk 820 719
 9.6 shot Desk $work/clock/desk.png
 9.9 target $work/clock/out.mp4
 E1
@@ -49,7 +49,7 @@ cat > "$work/zoom/drive" <<E2
 9.0 target $work/zoom/out.mp4
 E2
 plain='"look":{"backdrop":{"Color":{"rgb":0}},"pad":0,"radius":0,"shadow":0}'
-vial "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}" "right=9:720,773"
+vial "$work/clock" "{\"deck\":{\"camera\":\"\",\"mic\":\"fake:mic\"},$plain}" "right=9:720,737"
 vial "$work/zoom" '{"deck":{"camera":"fake:camera","mic":""}}' 1
 sleep 10
 for i in $(seq 30); do
