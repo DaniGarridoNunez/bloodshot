@@ -109,7 +109,7 @@ static double lag_of(NSData *was, double a, NSData *is, double b, double seconds
     return best / 48.0;
 }
 
-static const double SEAM = 0.6;
+static const double SEAM = 1.25; // As `reel.SEAM`.
 
 static Join join_of(Half a, Half b) {
     Join j = { .end = a.seconds, .at = a.seconds + SEAM, .to = a.seconds + SEAM + b.seconds, .cam_b = fmax(b.cam_start, 0), .cursors = 1, .system_a = a.sound, .mic_a = a.sound, .system_b = b.sound, .mic_b = b.sound };
