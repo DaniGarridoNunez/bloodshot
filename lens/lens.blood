@@ -94,7 +94,8 @@ pub struct Capture {
     pub quiet: u32 = 0
     /// 1 keeps a track for the microphone, which may still be opening, or come back later.
     pub mic: u32 = 0
-    pub zero: u32 = 0
+    /// 1 leaves out the icons on the desktop. Not for `WINDOW` and `PHONE`.
+    pub bare: u32 = 0
 }
 
 /// `Rec.phase`.
