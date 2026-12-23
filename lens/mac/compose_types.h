@@ -11,6 +11,7 @@ typedef struct {
     simd_float4 cam;       // Middle and half size.
     float cur_scale;
     float cam_radius;
+    simd_float2 pane;      // What shows of the card: its middle from that of the card, and half its width.
 } Pose;
 
 // One decoded picture.

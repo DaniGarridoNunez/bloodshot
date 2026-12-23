@@ -1,0 +1,147 @@
+/// Which part of a picture that is wider than the video shows while nothing is magnified.
+///
+/// This is a calm camera operator, not a tracker. All that the pointer does is known before the first frame, so the
+/// places are planned over the whole video at once, as in bake_dodge.blood: the plan is the one that costs least, when
+/// it costs a lot to miss a click, something to miss the pointer and something to move. So the view stands still while
+/// the pointer works in one place, does not go along on a short trip, and is there before a click is.
+namespace reel
+
+/// A glide to another place takes this many times as long as a zoom. It goes further, and nothing else moves.
+priv const PAN: f64 = 1.7
+/// Times a second that the plan may move. A drag plans all of the video anew for each step of the hand.
+priv const BEATS: f64 = 5.0
+/// Places that are tried, from the left end of the picture to its right end. The arrays in `calmest` are as long.
+priv const SPOTS: u64 = 31
+/// What the plan pays for each second that the pointer is out of sight, and that it is while it drags something.
+priv const PAY_STRAY: f64 = 4.0
+priv const PAY_DRAG: f64 = 12.0
+/// The same around a click, from this many seconds before it, when the glide has to have arrived, to this many after,
+/// when the next one may begin.
+priv const PAY_CLICK: f64 = 60.0
+priv const CLICK_FROM: f64 = 0.35
+priv const CLICK_TO: f64 = 0.1
+/// What it pays for a move, and more for each width of the view that it goes.
+priv const PAY_PAN: f64 = 1.5
+priv const PAY_FAR: f64 = 1.0
+/// A move that a cut hides costs this share of it.
+priv const UNSEEN: f64 = 0.25
+/// The pointer is well in sight up to here, as a share of the way from the middle to the edge, and as good as gone from
+/// there on.
+priv const INSIDE: f64 = 0.6
+priv const GONE_AT: f64 = 0.95
+
+/// How much of the pointer is missed at `u` times the way from the middle of the view to its edge. A little of it is
+/// for being off the middle, so that a long stay in one place is framed well.
+priv fn unseen(u: f64) -> f64 { 0.05 * std.f64.min(u * u, 1.0) + std.f64.clamp((u - INSIDE) / (GONE_AT - INSIDE), 0.0, 1.0) }
+
+/// From output second `from` on, the canvas point `x` is in the middle of the view.
+@derive(Copy)
+priv struct Rest {
+    from: f64
+    x: f64
+}
+
+/// Where the view rests in all of the video, nothing when the picture does not fill it.
+priv fn rests_of(take: reel.Take, events: [reel.Event], e: reel.Edit) -> Vec<Rest> {
+    if !fills(take.through(e.crop), e.look) { return [] }
+    if !e.crop.whole() { return rests_of(take.through(e.crop), events_through(events, e.crop), e.through(take)) }
+    let (card, body, half) = (card_of(take, e.look), body_of(take, e.look), pane_of(take, e.look) / 2.0)
+    let gap = (body.w - 2.0 * half) / (SPOTS - 1).to_f64()
+    let spots = [body.x + half + gap * s.to_f64() for s in 0..SPOTS]
+    let steps = (e.duration() * BEATS).to_u64() + 1
+    let pay: Vec<f64> = Vec.filled(steps * SPOTS, 0.0)
+    let path = [ev for ev in events if ev.kind == reel.MOVE || ev.kind == reel.DOWN || ev.kind == reel.UP]
+    let zooms = [z.at for z in e.zooms]
+    // Output seconds at which something is left out.
+    let cuts: Vec<f64> = [0.0]
+    // A glide begins this long before its place in the plan, and is as good as there this long after it.
+    let lag = AHEAD * reel.Pull.new(PAN * response(e.motion.pace), 60.0).lag()
+    let start: f64 = 0.0
+    for n in 0..e.clips.len() {
+        let c = e.clips[n]
+        let end = start + c.length()
+        if n > 0 && e.clips[n - 1].at.b != c.at.a { cuts.push(start) }
+        let ends = n + 1 < e.clips.len() && e.clips[n + 1].at.a != c.at.b
+        let next = first_at(path, c.at.a)
+        let down = false
+        let k = Seek {}
+        for ev in path[next..path.len()] {
+            if ev.t >= c.at.b { break }
+            if ev.kind != reel.DOWN || !in_picture(ev) { continue }
+            let t = start + (ev.t - c.at.a) / c.speed
+            charge(mut pay, spots, half, std.f64.max(t - lag - CLICK_FROM, cuts[cuts.len() - 1]), if ends { std.f64.min(t + lag + CLICK_TO, end) } else { t + lag + CLICK_TO }, on_canvas(card, ev.x, ev.y).0, PAY_CLICK)
+        }
+        for step in std.f64.ceil(start * BEATS).to_u64()..std.num.min(std.f64.ceil(end * BEATS).to_u64(), steps) {
+            let t = step.to_f64() / BEATS
+            let src = c.at.a + (t - start) * c.speed
+            while next < path.len() && path[next].t <= src {
+                if path[next].kind != reel.MOVE { down = path[next].kind == reel.DOWN }
+                next += 1
+            }
+            // A zoom looks where it wants to.
+            if seek(mut k, zooms, src).is_some() { continue }
+            if path.is_empty() || take.part_at(src).source == .Phone { charge(mut pay, spots, half, t, t, 0.5, PAY_STRAY); continue }
+            let ev = path[std.num.max(next, 1) - 1]
+            // Nothing is missed of a pointer that is not there.
+            if in_picture(ev) { charge(mut pay, spots, half, t, t, on_canvas(card, ev.x, ev.y).0, if down { PAY_DRAG } else { PAY_STRAY }) }
+        }
+        start = end
+    }
+    let plan = calmest(pay, [std.f64.ceil(c * BEATS).to_u64() for c in cuts], PAY_FAR * gap / (2.0 * half))
+    let out: Vec<Rest> = [Rest { from: 0.0, x: spots[plan[0]] }]
+    let cut: u64 = 0
+    for step in 1..steps {
+        while cut + 1 < cuts.len() && cuts[cut + 1] * BEATS <= step.to_f64() { cut += 1 }
+        // The first step after a cut can be a few frames late. The move belongs on the cut.
+        if plan[step] != plan[step - 1] { out.push(Rest { from: if cuts[cut] * BEATS > (step - 1).to_f64() { cuts[cut] } else { step.to_f64() / BEATS }, x: spots[plan[step]] }) }
+    }
+    out
+}
+
+priv fn in_picture(ev: reel.Event) -> bool { ev.x >= 0.0 && ev.x <= 1.0 && ev.y >= 0.0 && ev.y <= 1.0 }
+
+/// Lets every spot pay for what it misses of the canvas point `x` from output second `a` to `b`.
+priv fn charge(mut pay: Vec<f64>, spots: Vec<f64>, half: f64, a: f64, b: f64, x: f64, price: f64) {
+    let (from, to) = (std.f64.ceil(a * BEATS - 1e-6).to_u64(), std.num.min((b * BEATS + 1e-6).to_u64() + 1, pay.len() / SPOTS))
+    for s in 0..SPOTS {
+        let more = price / BEATS * unseen((x - spots[s]).abs() / half)
+        if more > 0.0 { for step in from..to { pay[step * SPOTS + s] += more } }
+    }
+}
+
+/// The spot for each step that makes the whole video cheapest. `far` is what a move pays for each spot it passes.
+priv fn calmest(pay: Vec<f64>, cuts: Vec<u64>, far: f64) -> Vec<u64> {
+    let steps = pay.len() / SPOTS
+    let paid = [0.0f64; 31]
+    let from = [0u64; 31]
+    // The spot before each spot at each step.
+    let before: Vec<u8> = Vec.with_capacity(pay.len())
+    let next_cut: u64 = 0
+    for step in 0..steps {
+        while next_cut < cuts.len() && cuts[next_cut] < step { next_cut += 1 }
+        let share = if next_cut < cuts.len() && cuts[next_cut] == step { UNSEEN } else { 1.0 }
+        // The cheapest way to come from the left, and then from the right.
+        let come = paid
+        for s in 0..SPOTS { from[s] = s }
+        for s in 1..SPOTS { if come[s - 1] + far * share < come[s] { come[s] = come[s - 1] + far * share; from[s] = from[s - 1] } }
+        for back in 1..SPOTS {
+            let s = SPOTS - 1 - back
+            if come[s + 1] + far * share < come[s] { come[s] = come[s + 1] + far * share; from[s] = from[s + 1] }
+        }
+        for s in 0..SPOTS {
+            let moves = come[s] + PAY_PAN * share < paid[s]
+            before.push(if moves { from[s] } else { s }.to_u8())
+            come[s] = (if moves { come[s] + PAY_PAN * share } else { paid[s] }) + pay[step * SPOTS + s]
+        }
+        paid = come
+    }
+    let at: u64 = 0
+    for s in 1..SPOTS { if paid[s] < paid[at] { at = s } }
+    let plan = Vec.filled(steps, 0u64)
+    for back in 0..steps {
+        let step = steps - 1 - back
+        plan[step] = at
+        at = before[step * SPOTS + at].to_u64()
+    }
+    plan
+}

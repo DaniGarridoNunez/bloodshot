@@ -243,7 +243,7 @@ static void steady(void) {
     Text two[] = { { .a = 0, .b = 2, .kind = 0 }, { .a = 2, .b = 4, .kind = 0 } };
     NSArray *words = @[ @"We put it over here", @"and now it is there" ];
     const int sizes[][2] = { { 1280, 720 }, { 720, 720 }, { 720, 1280 } };
-    int mixed = 0, moved = 0, stayed = 0;
+    int mixed = 0, moved = 0, stayed = 0, crossed = 0;
     for (int k = 0; k < 3; k++) for (uint32_t look = 0; look < 3; look++) {
         int w = sizes[k][0], h = sizes[k][1];
         CaptionStyle c = lettering(look, k == 2, 1);
@@ -279,8 +279,14 @@ static void steady(void) {
             if (!away) moved += !CGRectEqualToRect(before, after);
             else stayed += CGRectEqualToRect(before, after) && fabs(CGRectGetMidX(before) - w / 2.0) > 1;
         }
+        // It goes from the left to the right while one caption shows.
+        lay(&all, 1, 60, 0, ^(Frame *f, uint32_t i) { f->cam_alpha = 1, f->cam_w = cw, f->cam_h = ch, f->cam_x = 0.03f + cw / 2 + (0.94f - cw) * fminf(i / 100.0f, 1), f->cam_y = 0.95f - ch / 2; });
+        say(&(Text) { .a = 0, .b = 4, .kind = 0 }, @[ words[0] ]);
+        CGRect at = standing(1, w, h);
+        crossed += !CGRectEqualToRect(at, standing(3, w, h)) || CGRectGetMaxY(at) > (0.95f - ch) * h;
     }
     check(mixed == 0, @"one caption takes over from the other within a frame (%d of 18 do not)", mixed);
     check(moved == 0, @"captions stay in their place while a zoom makes the camera smaller (%d of 9 do not)", moved);
+    check(crossed == 0, @"a caption stands above a camera that passes under it (%d of 9 do not)", crossed);
     check(stayed == 0, @"and go back to the middle once the camera has left (%d of 9 do not)", stayed);
 }
