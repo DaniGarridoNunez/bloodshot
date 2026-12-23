@@ -141,6 +141,8 @@ static bool tagged(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value) 
     return lo;
 }
 
+- (bool)covers:(double)seconds { return fabs(seconds - samples[order[[self at:seconds]]].pts) < 0.5; }
+
 - (void)dealloc {
     if (fd >= 0) close(fd);
     if (format) CFRelease(format);

@@ -203,6 +203,8 @@ pub struct Desk {
     eager: bool = false
     /// How far the clean voice is, 0 to 1, while it is made.
     cleaning: Option<f32> = .None
+    /// Nothing holds the person here any more, but the host may still read from the recording.
+    closing: bool = false
     /// How far the masks of the camera's background are, 0 to 1, while they are made.
     masking: Option<f32> = .None
     /// They are there, or there will be none.
@@ -388,6 +390,16 @@ priv fn Desk.leave(mut d: vial.desk.Desk) needs { lens.Host } {
     if d.unsaved && !d.leaving { d.leaving = true; d.wishes.push(.Keep(d.edit.clone())); return }
     if exporting { lens.Host.export_cancel() }
     lens.Host.hear_stop()
+    d.closing = true
+    d.part()
+}
+
+/// Lets go of the recording once the host has. An export that was stopped reads from it a moment longer.
+fn Desk.part(mut d: vial.desk.Desk) needs { lens.Host } {
+    if !d.closing { return }
+    let j = job()
+    if j.phase == lens.WORKING || j.phase == lens.FINISHING { return }
+    d.closing = false
     d.wishes.push(.Close)
 }
 
@@ -582,7 +594,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.unlabell
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
     if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.prose.top.x != d.prose.goal || d.prose.pull() != 0.0 || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
-    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
+    else if d.painted < d.swatches.len() || d.unread() is .Some(_) || d.strip.waiting(d.now) || d.cleaning is .Some(_) || d.masking is .Some(_) || !(d.prose.writing is .Idle || d.prose.writing is .Failed(_)) || d.ship.phase is .Working || d.closing || d.note is .Some(_) { 60 }
     else { 0 }
 }
 

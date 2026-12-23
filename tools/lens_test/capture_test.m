@@ -270,7 +270,10 @@ static NSTask *stage(double x, double y, double w, double h, double seconds, NSS
     return t;
 }
 
-static void start(Capture c, NSString *dir) { lens_rec_start(&c, (Bytes)dir.UTF8String, strlen(dir.UTF8String)); }
+static void start(Capture c, NSString *dir) {
+    c.mic = mic_state() != CLOSED;
+    lens_rec_start(&c, (Bytes)dir.UTF8String, strlen(dir.UTF8String));
+}
 static void open_fakes(void) {
     lens_cam_open((Bytes)"fake:camera", 11);
     lens_mic_open((Bytes)"fake:mic", 8);
@@ -831,6 +834,15 @@ static void test_locked(void) {
     spin(0.5);
     lens_rec_stop();
     check(reach(1 << DONE, 5) && fabs(rec().elapsed - 1) < 0.1, @"it goes on when asked, and ends whole (%.2f s)", rec().elapsed);
+    start((Capture){.id = CGMainDisplayID(), .kind = DISPLAY, .fps = 60}, folder(@"locked2"));
+    [NSNotificationCenter.defaultCenter postNotificationName:@"com.apple.screenIsLocked" object:nil];
+    check(reach(1 << PAUSED, 5), @"locked before the first picture, it starts paused");
+    spin(0.5);
+    check(rec().elapsed < 0.05, @"and takes nothing");
+    lens_rec_pause(false);
+    spin(0.6);
+    lens_rec_stop();
+    check(reach(1 << DONE, 5) && fabs(rec().elapsed - 0.6) < 0.1, @"until it is asked to go on (%.2f s)", rec().elapsed);
     screen_movie = nil;
 }
 

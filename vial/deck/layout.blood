@@ -258,7 +258,7 @@ fn Deck.notice(d: vial.deck.Deck) -> Option<vial.deck.Notice> {
 /// One calm word or sentence while recording, when something is not right.
 fn Deck.word(d: vial.deck.Deck) -> str {
     if !(d.stage is .Tape { .. }) { return "" }
-    if !d.waived && d.plaint(true) is .Some(p) { return p.1.clone() }
+    if d.plaint(true) is .Some(p) { return p.1.clone() }
     if d.now < d.slow { "Dropping frames" } else if d.space < LITTLE { "Disk almost full" } else { "" }
 }
 
@@ -307,7 +307,7 @@ fn Deck.bar_size(d: vial.deck.Deck) -> (f32, f32) {
         _ => {
             let word = d.word()
             let hour = if d.rec.elapsed >= 3600.0 { 18.0 } else { 0.0 }
-            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + if !d.waived && d.plaint(true) is .Some(_) { 38.0 } else { 14.0 } }, 48.0)
+            (318.0 + hour + if word == "" { 0.0 } else { wide(word) + if d.plaint(true) is .Some(_) { 38.0 } else { 14.0 } }, 48.0)
         }
     }
 }

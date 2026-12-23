@@ -6,8 +6,8 @@
 enum { FETCHING = 8, LISTENING = 9 };
 
 // Seconds without a sign of life after which the helper is given up. The engine itself gives up after 30.
-#ifndef PATIENCE
-#define PATIENCE 45
+#ifndef GIVE_UP
+#define GIVE_UP 45
 #endif
 
 // One run, from the call that asks for it until its file is in place.
@@ -72,7 +72,7 @@ static NSString *run(Hearing *h) {
     while (!h->stop && !why && !words) {
         struct pollfd ready = {fd, POLLIN, 0};
         if (poll(&ready, 1, 50) <= 0) {
-            if (host_now() - last > PATIENCE)
+            if (host_now() - last > GIVE_UP)
                 why = h->phase == FETCHING ? @"The language could not be downloaded. Check the internet connection." : stuck;
             continue;
         }

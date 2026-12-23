@@ -409,6 +409,24 @@ test "closing asks once while an export runs" {
     }
 }
 
+test "the recording is let go only when the export that was stopped has let go of it" {
+    provide { lens.Host.Memory } {
+        for stopped_before in [false, true] {
+            let d = desk()
+            lens.Fake.world({ mut w => { w.clings = true; w.job.phase = lens.IDLE } })
+            send(mut d, .Target("/out/Demo.mp4"))
+            if stopped_before { send(mut d, .Ship(.Cancel)) } else { send(mut d, .Close) }
+            send(mut d, .Close)
+            d.tick(2.0)
+            assert d.wishes.is_empty() && d.beat() > 0
+            lens.Fake.world({ mut w => { assert w.calls.contains("export_cancel"); w.job.phase = lens.IDLE } })
+            d.tick(2.1)
+            d.tick(2.2)
+            assert d.wishes.len() == 1 && d.wishes[0] is .Close
+        }
+    }
+}
+
 test "an export that is refused is not taken for the one that runs" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -416,7 +434,7 @@ test "an export that is refused is not taken for the one that runs" {
         send(mut d, .Target("/out/Mine.mp4"))
         lens.Fake.world({ mut w => w.job.phase = lens.DONE })
         d.tick(2.0)
-        assert d.ship.phase == .Failed("Another export is still running.")
+        assert d.ship.phase == .Failed("The last export is still being cancelled. Try again in a moment.")
     }
 }
 
@@ -603,6 +621,31 @@ test "a cover drawn while the video is zoomed in lies on what was under the poin
         pull_on(mut d, 0.45, 0.45, 0.55, 0.52)
         let c = d.edit.covers[0]
         assert near(c.x, 0.45) && near(c.y, 0.45) && near(c.w, 0.10) && near(c.h, 0.07)
+    }
+}
+
+test "the last cover or label that goes away is gone for the host too" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        d.shortcuts = [reel.Label { a: 5.0, b: 6.0, text: "⌘S" }]
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        send(mut d, .Choose(.ShowKeys(true)))
+        // An export takes along what no tick has shown yet.
+        send(mut d, .Target("/out/A.mp4"))
+        lens.Fake.world({ mut w => { assert w.veils.len() == 1 && w.labels.len() == 1; w.job.phase = lens.IDLE } })
+        send(mut d, .Delete)
+        send(mut d, .Choose(.ShowKeys(false)))
+        d.tick(1.2)
+        lens.Fake.world({ mut w => assert w.veils.is_empty() && w.labels.is_empty() })
+        send(mut d, .Undo)
+        send(mut d, .Undo)
+        d.tick(1.3)
+        lens.Fake.world({ mut w => assert w.veils.len() == 1 && w.labels.len() == 1 })
+        let next = seen()
+        assert next.edit.covers.is_empty()
+        lens.Fake.world({ mut w => assert w.veils.is_empty() && w.labels.is_empty() })
     }
 }
 

@@ -103,7 +103,7 @@ priv fn fill_view(take: reel.Take, e: reel.Edit, mut r: Reel) {
             // Under a full camera nobody sees the screen, so it stays where it was.
             if shot != .Full { to_aside = if shot == .Side { 1.0 } else { 0.0 } }
             if i == from { aside.at = to_aside } else { aside.step(to_aside, pull) }
-            let now: Option<u64> = if shot == .Side { .None } else { seek(mut k, spans, r.frames[i].src) }
+            let now: Option<u64> = if shot == .Side && side.is_some() { .None } else { seek(mut k, spans, r.frames[i].src) }
             let goal: f64 = 0.0
             let follows = false
             if now is .Some(n) {
