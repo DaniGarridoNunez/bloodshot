@@ -75,6 +75,7 @@ priv const KEPT: str = "What you recorded is kept on its own."
 pub fn Desk.expect(mut d: vial.desk.Desk, own: bool) {
     d.adding = .Some(0.0)
     d.own = own
+    d.plus = false
     d.note = .None
 }
 

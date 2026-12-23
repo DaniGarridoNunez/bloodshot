@@ -39,7 +39,10 @@ test "the plus stands behind the film at any scale and offers what can come in" 
 test "the editor goes on while another recording comes in, and the change waits for the hand" {
     provide { lens.Host.Memory } {
         let d = desk()
+        send(mut d, .Add(.Menu(true)))
+        d.wishes.clear()
         d.expect(false)
+        assert !d.plus
         films(lens.WORKING, 0.42)
         d.tick(20.0)
         assert line(d) == "Adding the recording, 42%" && d.beat() > 0
