@@ -1422,6 +1422,7 @@ static const Group groups[] = {
     { @"odd", { edges, scrubbed, damaged, recorded, unplugged } },
     { @"voice", { clean_voice } },
     { @"person", { cut_out, nobody } },
+    { @"share", { share_sheet } },
 };
 
 #include "compose_show.h"

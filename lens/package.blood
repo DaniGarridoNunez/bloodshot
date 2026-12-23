@@ -30,6 +30,7 @@ Package {
                 "mac/strip.m"
                 "mac/export.m"
                 "mac/gif.m"
+                "mac/share.m"
             ]
             include_dirs: ["mac"]
             c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]

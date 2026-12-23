@@ -193,6 +193,9 @@ pub layer Host.Memory: Host, Fake {
     fn heard(mut out: lens.Heard) {
         out = std.sync.Shared.with_mutex<World, lens.Heard>(mac, { mut w => w.heard })
     }
+    fn share(path: str) {
+        std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("share $path") })
+    }
     fn tray(state: u32, seconds: u32) {
         std.sync.Shared.with_mutex<World, ()>(mac, { mut w => w.calls.push("tray $state $seconds") })
     }

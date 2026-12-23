@@ -366,6 +366,10 @@ pub service Host {
     fn hear_stop()
     fn heard(mut out: lens.Heard)
 
+    /// Opens the share sheet of the system for the file at `path`: in the front window of the app, at
+    /// the pointer.
+    fn share(path: str)
+
     /// The menu bar item. `seconds` is shown while recording.
     fn tray(state: u32, seconds: u32)
     fn tray_took() -> u32

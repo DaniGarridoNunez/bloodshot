@@ -371,3 +371,25 @@ static void nobody(void) {
     free(p.at), free(bare_screen.at);
     [NSFileManager.defaultManager removeItemAtPath:in_take(@"mask.mov") error:NULL];
 }
+
+static void share_sheet(void) {
+    [NSApplication sharedApplication];
+    [NSApp finishLaunching];
+    NSWindow *shown = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 500, 300) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    [shown orderFrontRegardless];
+    NSRect inside = [shown contentRectForFrameRect:shown.frame];
+    NSPoint at = NSEvent.mouseLocation;
+    if (!NSPointInRect(at, inside)) at = (NSPoint){ NSMidX(inside), NSMidY(inside) };
+    NSString *file = in_folder(@"screen.mov");
+    CFTimeInterval asked = CACurrentMediaTime();
+    lens_share(bytes(file), strlen(file.UTF8String));
+    double back = CACurrentMediaTime() - asked;
+    __block NSWindow *sheet = nil;
+    bool open = spin(5, ^bool {
+        for (NSWindow *w in NSApp.windows) if (w != shown && w.visible) sheet = w;
+        return sheet != nil;
+    });
+    NSRect f = sheet.frame;
+    check(open && fabs(NSMidX(f) - at.x) < 2 && fabs(NSMaxY(f) - at.y) < 40, @"the share sheet hangs from the pointer (%.0f, %.0f from it, the call took %.0f ms)", NSMidX(f) - at.x, NSMaxY(f) - at.y, back * 1e3);
+    [shown close];
+}
