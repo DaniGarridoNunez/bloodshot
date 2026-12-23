@@ -65,6 +65,35 @@ fn Desk.place(d: vial.desk.Desk, col: u64, row: u64) -> (f32, f32) {
     (x[col], y[row])
 }
 
+/// Goes to where a change of the camera can be seen, unless it shows here. A scene may fill the picture with it,
+/// or hide it.
+fn Desk.look_at_camera(mut d: vial.desk.Desk, what: vial.desk.Seen) {
+    if d.playing || what is .Nothing { return }
+    if (if what is .Corner { d.corner_at(d.at) } else { d.camera_at(d.at) }) is .Some(t) && t != d.at { d.seek(t); d.reveal() }
+}
+/// The output second nearest to `t` at which the camera stands in its corner, or at which there is one at all.
+fn Desk.corner_at(d: vial.desk.Desk, t: f64) -> Option<f64> { d.clear_of(t, [.Full, .Side, .Hidden]) }
+fn Desk.camera_at(d: vial.desk.Desk, t: f64) -> Option<f64> { d.clear_of(t, [.Hidden]) }
+
+/// The output second nearest to `t` that is outside of every scene of these kinds, and of its way out.
+priv fn Desk.clear_of(d: vial.desk.Desk, t: f64, shots: [reel.Shot]) -> Option<f64> {
+    let busy: Vec<reel.Span> = []
+    for i in 0..d.edit.scenes.len() {
+        let s = vial.desk.span(d.edit, vial.desk.Pick { lane: .Scenes, i })
+        if shots.any({ x => x == d.edit.scenes[i].shot }) { busy.push(reel.Span { a: s.a - 0.05, b: s.b + LEAVES }) }
+    }
+    let best: Option<f64> = .None
+    let tries: Vec<f64> = [t]
+    for s in busy { tries.push(s.a); tries.push(s.b) }
+    for at in tries {
+        if at < 0.0 || at > d.edit.duration() || busy.any({ s => at > s.a && at < s.b }) { continue }
+        if best is .None || (at - t).abs() < ((best ?? t) - t).abs() { best = .Some(at) }
+    }
+    best
+}
+/// Seconds until nothing is left of a scene after its end.
+priv const LEAVES: f64 = 1.0
+
 /// The camera's size when nothing is zoomed.
 fn Desk.cam_size(d: vial.desk.Desk) -> (f32, f32) { bubble_size(d.edit.camera, d.aspect()) }
 
@@ -136,9 +165,9 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
     match touch {
         .Down => {
             let held = d.reach(x, y)
-            if d.marking {
+            if d.marking is .Some(kind) {
                 d.begin()
-                let .Some(i) = d.mark(x, y) else { d.keep(); return }
+                let .Some(i) = d.mark(kind, x, y) else { d.keep(); return }
                 held = .Box { i, x: 1.0, y: 1.0 }
             }
             let resume = d.playing
@@ -163,7 +192,7 @@ fn Desk.touch(mut d: vial.desk.Desk, touch: vial.desk.Touch, x: f32, y: f32) nee
             let box: Option<reel.Cover> = .None
             if held is .Box { i, .. } {
                 // A new one has no size yet, though the document gives it the least there is.
-                box = .Some(if d.marking { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
+                box = .Some(if d.marking is .Some(_) { reel.Cover { w: 0.0, h: 0.0, ..d.edit.covers[i] } } else { d.edit.covers[i] })
                 d.pick = .Some(vial.desk.Pick { lane: .Covers, i })
             }
             d.grip = .Some(vial.desk.Grip { held, x, y, dx, dy, resume, box })

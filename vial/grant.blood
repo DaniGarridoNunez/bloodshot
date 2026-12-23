@@ -109,6 +109,7 @@ pub fn grant(mut r: ui.app.Runner<vial.Win, vial.Msg>, mut s: vial.App, mut kept
                 .More => { s.after = .More; tell(mut r, mut s, .Desk(.Close)) }
                 .Close => {
                     lens.Host.close()
+                    try { vial.leave(dir, s.desk[i].at, s.desk[i].edit.duration())? } catch { _ => {} }
                     vial.sweep(dir)
                     let source = s.desk[i].take.source
                     // Not earlier, because the host reads the movies from the folder.
@@ -154,6 +155,8 @@ priv fn edit(mut s: vial.App, move p: vial.Project, kept: vial.Settings) needs {
     try { d.learn(std.sys.Fs.read_text("${d.dir}/words.json")?) } catch { _ => {} }
     title(mut d)
     s.file = vial.Shared.of(p.edit)
+    let at = vial.left(d.dir)
+    if at > 0.0 { d.update(.Go(at), mut ui.Cmds.new<vial.desk.Msg>()) }
     s.desk.push(move d)
 }
 
