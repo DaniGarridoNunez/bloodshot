@@ -54,6 +54,8 @@ pub fn Edit.hide_over(mut e: reel.Edit, at: reel.Span, x: f32, y: f32, w: f32, h
 /// What two made of `base` at the same time, in one. Where both changed the same thing `mine` stays, and
 /// `clash` gets its name. No cover is ever left out.
 pub fn merge(base: reel.Edit, mine: reel.Edit, theirs: reel.Edit, mut clash: Vec<str>) -> reel.Edit {
+    if theirs == base { return mine.clone() }
+    if mine == base { return theirs.clone() }
     let (b, m, t) = (base.look.clone(), mine.look.clone(), theirs.look.clone())
     let covers = mine.covers.clone()
     for c in theirs.covers { if !base.covers.contains(c) && !covers.contains(c) { let _ = insert(mut covers, c) { x => x.at } } }

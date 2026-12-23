@@ -45,13 +45,15 @@ fn Server.now(s: Server) -> f64 needs { std.sys.Clock } { (std.sys.Clock.now() -
 
 /// Opens `k`, or goes on with it as it is on the disk now.
 fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Clock } fails { Refused } {
+    // The app may have given it another name since it was found, or put another one behind it.
+    let take = try { reel.Take.decode(std.sys.Fs.read_text("${k.dir}/take.json")?)? } catch { _ => fail Refused { why: "“${k.name}” was just moved or renamed. Look at the recordings again." } }
     let events = try { reel.unpack_events(std.sys.Fs.read("${k.dir}/events.bin")?)? } catch { _ => [] }
-    let text = try { std.sys.Fs.read_text("${k.dir}/edit.json")? } catch { _ => reel.Edit.fresh(k.take, events).encode() }
+    let text = try { std.sys.Fs.read_text("${k.dir}/edit.json")? } catch { _ => reel.Edit.fresh(take, events).encode() }
     let edit = try { reel.Edit.decode(text)? } catch { reel.Unreadable {} => fail Refused { why: "Another version of Vial wrote the edit of “${k.name}”. The person has to open it there." } }
-    let same = s.desk.len() > 0 && s.desk[0].dir == k.dir && s.desk[0].take == k.take
+    let same = s.desk.len() > 0 && s.desk[0].dir == k.dir && s.desk[0].take == take
     if !same {
         if s.desk.len() > 0 { lens.Host.close(); s.desk.clear() }
-        s.desk.push(vial.desk.Desk.open(k.dir, k.take, events, edit))
+        s.desk.push(vial.desk.Desk.open(k.dir, take, events, edit))
         s.words = ""
     } else if text != s.seen {
         s.aside.push("The person has changed this recording since your last call.")
@@ -60,8 +62,6 @@ fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Cl
     let words = try { std.sys.Fs.read_text("${k.dir}/words.json")? } catch { _ => "" }
     if words != s.words { s.desk[0].learn(words); s.words = move words }
     s.desk[0].edit = move edit
-    // The app knows by the words which language an older edit is about.
-    if s.desk[0].edit.language == "" { s.desk[0].edit.language = s.desk[0].prose.text.language.clone() }
     s.desk[0].prose.recount(s.desk[0].edit)
     s.desk[0].prose.respell(s.desk[0].edit)
     // The last change may have ended half way.
@@ -72,10 +72,11 @@ fn Server.open(mut s: Server, k: Kept) needs { lens.Host, std.sys.Fs, std.sys.Cl
 /// Changes `k` as it is on the disk now, as one step, and says what came of it. `change` answers what it did, to go
 /// on after a name, or why it did nothing.
 fn Server.change(mut s: Server, k: Kept, change: |mut vial.desk.Desk| -> str fails E) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused, E } {
-    let l = try { lock()? } catch { std.sys.IoError { .. } => fail Refused { why: UNSAVED } }
+    let l = try { lock()? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
     defer std.sys.Fs.close_quiet(move l)
+    let old = if s.desk.len() > 0 && s.desk[0].dir == k.dir { s.words.clone() } else { "" }
     s.open(k)?
-    let words = s.words.clone()
+    let words = if s.words == old { "" } else { move old }
     let before = s.desk[0].edit.encode()
     let did = change(mut s.desk[0])?
     let after = s.desk[0].edit.encode()
@@ -103,7 +104,7 @@ priv fn Server.leave(mut s: Server, dir: str, move t: Trail) needs { std.sys.Fs 
 
 /// Takes back the last change that an agent made to `k`, and leaves what the person did since.
 fn Server.take_back(mut s: Server, k: Kept) -> str needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Refused } {
-    let l = try { lock()? } catch { std.sys.IoError { .. } => fail Refused { why: UNSAVED } }
+    let l = try { lock()? } catch { std.sys.IoError { .. } => fail Refused { why: "Vial is changing its recordings right now. Try again." } }
     defer std.sys.Fs.close_quiet(move l)
     s.open(k)?
     let t = Trail.load(k.dir)

@@ -55,6 +55,14 @@ fn Trail.add(mut t: vial.agent.Trail, who: str, step: vial.agent.Step) {
     t.steps.push(step.clone())
 }
 
+/// The person has these as they were before an agent changed them.
+pub fn Trail.lose(mut t: vial.agent.Trail, parts: Vec<str>) {
+    for p in parts {
+        let line = "Your change to the $p did not last: the person changed the same at that moment."
+        if !t.lost.contains(line) { t.lost.push(line) }
+    }
+}
+
 /// The news in one line, or nothing when there are none.
 pub fn Trail.line(t: vial.agent.Trail) -> str {
     let n = t.news.len()
@@ -64,11 +72,17 @@ pub fn Trail.line(t: vial.agent.Trail) -> str {
 }
 
 /// Waits until no other Vial changes a recording, and keeps them out until it is closed. The app and an agent's
-/// server each read, change and write what the other may be about to. The system lets go of the lock when a process
-/// ends, however it does. Never twice in one process: the second would wait for the first.
-pub fn lock() -> std.os.Fd needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+/// server each read, change and write what the other may be about to, which takes milliseconds. The system lets go
+/// of the lock when a process ends, however it does. Never twice in one process: the second would wait for the first.
+pub fn lock() -> std.os.Fd needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(vial.support())?
     let fd = std.sys.Fs.open("${vial.support()}/recordings.lock", .ReadWriteCreateNoFollow)?
-    try { std.sys.Fs.lock(fd, .Exclusive)? } catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
+    let until = std.sys.Clock.now() + PATIENT_NS
+    while !try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false } {
+        if std.sys.Clock.now() > until { std.sys.Fs.close_quiet(move fd); fail std.sys.io(std.sys.IoKind.WouldBlock, "") }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
     fd
 }
+/// The other one may have been stopped with the lock in its hand, and the editor must not stand still for that.
+priv const PATIENT_NS: u64 = 1_000_000_000

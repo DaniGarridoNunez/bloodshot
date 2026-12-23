@@ -10,6 +10,7 @@ priv fn with_one_open() -> vial.App needs { lens.Host, std.sys.Fs } fails { std.
     let s = vial.App { deck: vial.deck.Deck.new(vial.deck.Prefs {}) }
     let p = vial.load("/r/One.vial")?
     s.desk.push(vial.desk.Desk.open(p.dir, p.take, p.events, p.edit))
+    s.file = vial.Shared.agreed(p.edit, p.dir)
     s
 }
 
@@ -25,7 +26,7 @@ priv fn films_made() needs { lens.Fake, std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "a recording comes in whole, in one step, and only one made for it goes to the Trash" {
-    provide { std.sys.MemFs(), lens.Host.Memory } {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
         for own in [true, false] {
             let s = with_one_open()?
             let _ = asked()
@@ -51,7 +52,7 @@ test "a recording comes in whole, in one step, and only one made for it goes to 
 }
 
 test "what was said in both is there at once, and otherwise nothing claims to be" {
-    provide { std.sys.MemFs(), lens.Host.Memory } {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
         let s = with_one_open()?
         std.sys.Fs.write_atomic("/r/One.vial/words.json", "{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"One\"}]}")?
         add(mut s, vial.load("/r/Two.vial")?, false)
@@ -69,7 +70,7 @@ test "what was said in both is there at once, and otherwise nothing claims to be
 }
 
 test "a join that fails leaves both as they were and the editor open" {
-    provide { std.sys.MemFs(), lens.Host.Memory } {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
         let s = with_one_open()?
         add(mut s, vial.load("/r/Two.vial")?, true)
         let _ = asked()
@@ -86,5 +87,18 @@ test "a join that fails leaves both as they were and the editor open" {
         let said = asked()
         assert said[0..3] == ["close", "swap /tmp/x/One.vial /r/One.vial", "join_stop"] && said[3].starts_with("open /r/One.vial") && !said.any({ c => c.starts_with("trash") })
         assert s.desk[0].edit.clips.len() == 1 && vial.load("/r/One.vial")?.edit.clips.len() == 1 && vial.load("/r/Two.vial")?.take.duration == 4.0
+    }
+}
+
+test "what an agent did in the last moment before a join is in the joined recording" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        add(mut s, vial.load("/r/Two.vial")?, false)
+        films_made()?
+        let e = s.desk[0].edit.clone()
+        assert e.cut(reel.Span { a: 1.0, b: 2.0 })
+        vial.keep("/r/One.vial", e)?
+        settle(mut s)
+        assert vial.load("/tmp/x/One.vial")?.edit.clips.len() == 3 && s.desk[0].edit.clips.len() == 3
     }
 }

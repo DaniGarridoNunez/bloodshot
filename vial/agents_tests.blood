@@ -1,0 +1,154 @@
+namespace vial
+
+priv const DEMO: str = "/u/Movies/Vial/Demo.vial"
+
+
+/// The app with the recording "Demo" open, ten seconds long.
+priv fn with_demo_open() -> vial.App needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, vial.NotARecording } {
+    let take = reel.Take { name: "Demo", w: 1600, h: 900, duration: 10.0, mic: true }
+    std.sys.Fs.make_dir_all(DEMO)?
+    vial.save(vial.Project { dir: DEMO.clone(), take: take.clone(), events: [], edit: reel.Edit.fresh(take, []) })?
+    open_again()?
+}
+priv fn open_again() -> vial.App needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { vial.NotARecording } {
+    let s = vial.App { deck: vial.deck.Deck.new(vial.deck.Prefs {}) }
+    edit(mut s, vial.load(DEMO)?, vial.Settings {})
+    s.desk[0].tick(1.0)
+    turn(mut s)
+    s
+}
+
+/// One turn of the app: what the editor has to save, and then a look at the file.
+priv fn turn(mut s: vial.App) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let asked: Vec<vial.desk.Wish> = std.mem.take(mut s.desk[0].wishes)
+    for w in move asked { if w is .Keep(e) { assert store(mut s, e) } }
+    let _ = notice(mut s)
+}
+
+/// The person moves the padding, and lets go.
+priv fn pads(mut d: vial.desk.Desk, pad: f32) { d.begin(); d.edit.look.pad = pad; d.keep() }
+priv fn says(d: vial.desk.Desk) -> str { if d.note is .Some(n) { "${n.text}${if n.offer is .Undo { " Undo" } else { "" }}" } else { "" } }
+
+test "what an agent does is in the open editor at once, and goes with one undo" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        let before = s.desk[0].edit.clone()
+        assert says(s.desk[0]) == ""
+        assert vial.agent.asks("cut", "{\"from\":2,\"to\":4}") == "Cut 2–4 s. “Demo” is now 8 s of video."
+        turn(mut s)
+        assert s.desk[0].edit.clips.len() == 2 && says(s.desk[0]) == "Claude cut 2–4 s. Undo"
+        // Nothing comes twice.
+        s.desk[0].note = .None
+        turn(mut s)
+        turn(mut s)
+        assert says(s.desk[0]) == "" && s.desk[0].edit.duration() == 8.0
+        s.desk[0].travel(true)
+        assert s.desk[0].edit == before
+        turn(mut s)
+        assert vial.load(DEMO)?.edit == before && says(s.desk[0]) == ""
+        assert vial.agent.asks("undo", "{}") == "The person had taken this back already: cut 2–4 s."
+    }
+}
+
+test "several changes before the person looks are one step and one line" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        let before = s.desk[0].edit.clone()
+        let _ = vial.agent.asks("cut", "{\"from\":2,\"to\":4}")
+        let _ = vial.agent.asks("style", "{\"padding\":50}")
+        turn(mut s)
+        assert says(s.desk[0]) == "Claude made 2 changes. Undo"
+        s.desk[0].travel(true)
+        assert s.desk[0].edit == before
+    }
+}
+
+test "a change waits until the hand lets go, and then both are there" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        s.desk[0].begin()
+        s.desk[0].edit.look.pad = 0.2
+        let _ = vial.agent.asks("cut", "{\"from\":2,\"to\":4}")
+        turn(mut s)
+        assert s.desk[0].edit.clips.len() == 1
+        // Now both write in the same turn.
+        s.desk[0].keep()
+        turn(mut s)
+        assert s.desk[0].edit.clips.len() == 2 && s.desk[0].edit.look.pad == 0.2 && says(s.desk[0]) == "Claude cut 2–4 s. Undo"
+        turn(mut s)
+        assert vial.load(DEMO)?.edit == s.desk[0].edit
+        // Undo takes back what the agent did, and only then what the person did.
+        s.desk[0].travel(true)
+        assert s.desk[0].edit.clips.len() == 1 && s.desk[0].edit.look.pad == 0.2
+        s.desk[0].travel(true)
+        assert s.desk[0].edit.look.pad != 0.2
+    }
+}
+
+test "where both change the same the person's stays, and both hear of it" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        let _ = vial.agent.asks("style", "{\"padding\":60,\"shadow\":10}")
+        pads(mut s.desk[0], 0.2)
+        turn(mut s)
+        assert s.desk[0].edit.look.pad == 0.2 && s.desk[0].edit.look.shadow == 0.1
+        assert says(s.desk[0]) == "Claude changed the padding, the shadow. Your own padding stayed. Undo"
+        turn(mut s)
+        assert vial.load(DEMO)?.edit == s.desk[0].edit
+        let next = vial.agent.asks("cut", "{\"from\":2,\"to\":4}")
+        assert next == "Your change to the padding did not last: the person changed the same at that moment.\nCut 2–4 s. “Demo” is now 8 s of video."
+        assert !std.text.contains(vial.agent.asks("cut", "{\"from\":5,\"to\":6}"), "did not last")
+    }
+}
+
+test "what either of them hides stays hidden" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        assert vial.agent.asks("hide", "{\"x\":0.3,\"y\":0.3,\"w\":0.2,\"h\":0.1,\"seen_at\":1}").starts_with("Hid a part of the screen at 0–10 s.")
+        s.desk[0].begin()
+        s.desk[0].edit.hide_over(reel.Span { a: 3.0, b: 5.0 }, 0.7, 0.7, 0.1, 0.1)
+        s.desk[0].keep()
+        turn(mut s)
+        turn(mut s)
+        assert s.desk[0].edit.covers.len() == 2 && vial.load(DEMO)?.edit.covers == s.desk[0].edit.covers
+    }
+}
+
+test "what an agent did while the recording was closed is said when it opens, and can be undone" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let before = with_demo_open()?.desk[0].edit.clone()
+        let _ = vial.agent.asks("cut", "{\"from\":2,\"to\":4}")
+        let _ = vial.agent.asks("cut", "{\"from\":6,\"to\":7}")
+        let s = open_again()?
+        assert s.desk[0].edit.clips.len() == 3 && says(s.desk[0]) == "Claude made 2 changes. Undo"
+        s.desk[0].travel(true)
+        assert s.desk[0].edit == before
+        // It is said once.
+        assert says(open_again()?.desk[0]) == ""
+    }
+}
+
+test "words that an agent had written down are in the open editor" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        std.sys.Fs.write_atomic("$DEMO/words.json", "{\"language\":\"en-US\",\"words\":[{\"a\":1.0,\"b\":1.4,\"text\":\"Hello\"}]}")?
+        assert vial.agent.asks("transcribe", "{}") == "Wrote down 1 words in en-US:\n  1–1.4 Hello"
+        turn(mut s)
+        assert s.desk[0].prose.shown == ["Hello"] && says(s.desk[0]) == "Claude wrote down what is said. Undo"
+    }
+}
+
+test "a save that the disk refuses loses nothing that either of them did" {
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/u")])?), std.sys.Clock.Fixed, lens.Host.Memory, vial.agent.Line.Memory } {
+        let s = with_demo_open()?
+        let mine = s.desk[0].edit.clone()
+        mine.look.pad = 0.2
+        let _ = vial.agent.asks("cut", "{\"from\":2,\"to\":4}")
+        std.sys.Fs.rename(DEMO, "/u/away")?
+        assert !store(mut s, mine)
+        std.sys.Fs.rename("/u/away", DEMO)?
+        assert store(mut s, mine)
+        let e = vial.load(DEMO)?.edit
+        assert e.clips.len() == 2 && e.look.pad == 0.2
+    }
+}
