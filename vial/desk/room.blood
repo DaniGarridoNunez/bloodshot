@@ -17,6 +17,8 @@ pub const LANE_GAP: f32 = 6.0
 /// plus.
 pub const INSET: f32 = 16.0
 pub const OUTSET: f32 = 46.0
+/// The lowest window that has the lane for covers also when nothing lies in it.
+const ROOMY: f32 = 700.0
 
 pub struct Room {
     pub stage: ui.Rect
@@ -62,11 +64,12 @@ fn Desk.lane_y(d: vial.desk.Desk, lane: vial.desk.Lane) -> f32 {
     }
 }
 
-/// The lanes there are, from the top. That for covers comes with the first one, or with the first word or arrow.
+/// The lanes there are, from the top. In a low window that for covers comes with the first one, or with the first word
+/// or arrow.
 fn Desk.lanes(d: vial.desk.Desk) -> Vec<vial.desk.Lane> {
     let out: Vec<vial.desk.Lane> = [.Clips, .Zooms]
     if d.take.cam_w > 0 { out.push(.Scenes) }
-    if d.edit.covers.len() + d.edit.callouts.len() > 0 { out.push(.Covers) }
+    if d.h >= ROOMY || d.edit.covers.len() + d.edit.callouts.len() > 0 { out.push(.Covers) }
     out
 }
 

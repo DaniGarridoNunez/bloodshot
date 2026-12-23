@@ -146,7 +146,11 @@ pub fn Script.play(mut p: vial.Script, mut r: ui.app.Runner<vial.Win, vial.Msg>,
                 // One takes 60 ms, and what is photographed has to go on between two of them.
                 return
             }
-            .Event { kind, mods, a, b } => with_named(mut r, s, cue.win) { mut w => { let _ = w.post_event(kind, mods, a, b) } }
+            .Event { kind, mods, a, b } => {
+                let at_a_point = kind == ui.engine.EV_MOVE || kind == ui.engine.EV_DOWN || kind == ui.engine.EV_UP
+                let x = if at_a_point && a < 0 { a + sixteenths(vial.width_of(s, cue.win)) } else { a }
+                with_named(mut r, s, cue.win) { mut w => { let _ = w.post_event(kind, mods, x, b) } }
+            }
         }
     }
 }
@@ -157,4 +161,17 @@ priv fn with_named(mut r: ui.app.Runner<vial.Win, vial.Msg>, s: vial.App, name: 
         let w = vial.Win.Deck(p.win)
         if vial.name(w) == name { let _ = r.with_window(w, act) }
     }
+}
+
+/// How wide the window of the bar called `name` is, 0 when there is none.
+priv fn width_of(s: vial.App, name: str) -> f32 {
+    for p in s.deck.panes() {
+        if vial.name(.Deck(p.win)) != name { continue }
+        return match p.spec.kind {
+            .OverlayHud { size } => size.w
+            .FloatingPanel { size } => size.w
+            .Standard { initial_size } => initial_size.w
+        }
+    }
+    0.0
 }

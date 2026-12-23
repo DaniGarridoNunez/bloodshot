@@ -284,6 +284,7 @@ pub struct Held {
 @derive(Copy)
 pub struct Hint {
     pub part: vial.deck.Part
+    /// The middle of the control, from the right side of the bar.
     pub x: f32
     /// When it shows, known after the first tick.
     pub due: Option<f64>
@@ -336,6 +337,8 @@ pub struct Deck {
     notes: vial.deck.Slab
     /// Where the three were put before the events of this turn.
     laid_bar: vial.deck.Rect
+    /// How far the capsule stands from its usual place, for want of room.
+    pushed: f32 = 0.0
     laid_bubble: vial.deck.Rect
     laid_notes: vial.deck.Rect
     held: Option<vial.deck.Held> = .None
@@ -556,7 +559,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
         .Grab(win, at, t) => d.grab(win, at, t)
         .Drag(at, t) => d.drag(at, t)
         .Drop(t) => d.drop(t)
-        .Hint(part, x) => d.hint = .Some(vial.deck.Hint { part, x, due: .None })
+        .Hint(part, x) => d.hint = .Some(vial.deck.Hint { part, x: x - d.laid_bar.w, due: .None })
         .Unhint(part) => if d.hint is .Some(h) && h.part == part { d.hint = .None }
     }
     // The window that had the keys is gone, and the bar is where Return and Escape mean something.

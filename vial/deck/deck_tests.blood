@@ -567,12 +567,68 @@ test "lost frames and a full disk are one calm word each" {
         assert d.word() == ""
         lens.Fake.world({ mut w => w.rec.dropped = 3 })
         d.tick(10.1)
-        assert d.word() == "Dropping frames"
+        assert d.word() == "This Mac is busy"
         d.tick(14.2)
         assert d.word() == ""
         lens.Fake.world({ mut w => w.space = 1_000_000_000 })
         d.tick(15.0)
         assert d.word() == "Disk almost full"
+    }
+}
+
+/// The right side of the bar's window, at every moment of the next second.
+priv fn right_sides(mut d: Deck) -> Vec<f32> needs { lens.Host } {
+    let t = d.now
+    [{ d.tick(t + i.to_f64() / 60.0); bar_window(d) } for i in 1..60]
+}
+priv fn bar_window(d: Deck) -> f32 {
+    for p in d.panes() { if p.win == .Bar && p.spec.kind is .FloatingPanel { size, origin: .Some(at), .. } { return at.x + size.w } }
+    0.0
+}
+
+test "while recording the buttons stay under the hand, whatever the bar has to say" {
+    provide { lens.Host.Memory } {
+        for spot in [Option<Spot>.None, .Some(Spot { x: 1400.0, y: 60.0 }), .Some(Spot { x: 700.3, y: 60.0 })] {
+            let d = a_deck(Prefs { bar: spot })
+            rolls(mut d)
+            for i in 0..60 { d.tick(d.now + 0.05) }
+            let right = bar_window(d)
+            let w = d.bar_rect().w
+            lens.Fake.world({ mut w => w.rec.dropped = 3 })
+            assert right_sides(mut d).all({ x => x == right })
+            assert d.word() == "This Mac is busy" && d.bar_rect().w > w + 90.0
+            for i in 0..60 { d.tick(d.now + 0.1) }
+            assert d.word() == "" && d.bar_rect().w == w && bar_window(d) == right
+        }
+    }
+}
+
+test "a bar at the left side moves over once for its words and then stays" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { bar: .Some(Spot { x: 30.0, y: 300.0 }) })
+        rolls(mut d)
+        for i in 0..60 { d.tick(d.now + 0.05) }
+        let right = bar_window(d)
+        lens.Fake.world({ mut w => w.rec.dropped = 3 })
+        for i in 0..20 { d.tick(d.now + 0.05) }
+        let pushed = bar_window(d)
+        assert pushed > right + 90.0 && d.bar_rect().x == 8.0
+        for i in 0..60 { d.tick(d.now + 0.1) }
+        assert d.word() == "" && bar_window(d) == pushed
+        lens.Fake.world({ mut w => w.rec.dropped = 6 })
+        assert right_sides(mut d).all({ x => x == pushed })
+    }
+}
+
+test "a capsule that is dragged keeps its buttons where they were let go" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        rolls(mut d)
+        lens.Fake.world({ mut w => w.rec.dropped = 3; w.space = 1_000_000_000 })
+        for i in 0..20 { d.tick(d.now + 0.05) }
+        drags(mut d, .Bar, 200.0, -300.0, 16)
+        let right = bar_window(d)
+        assert right_sides(mut d).all({ x => std.f32.abs(x - right) <= 0.5 })
     }
 }
 
