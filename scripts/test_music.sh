@@ -1,7 +1,8 @@
 #!/bin/sh
-# Puts music under a recording with the real app, exports it, and reads the file back: the song has to be there,
-# softer under the words than in the pause between them, and gone at the end. Then it changes its mind, and only
-# the song it kept may be left in the folder. Works on a locked Mac and never makes a sound. Needs ffmpeg.
+# Puts music under a recording with the real app, changes its mind, and quits: only the song it kept may be left
+# in the folder. Then it opens the recording again, exports it, and reads the file back: the song has to be there,
+# softer under the words than in the pause between them, and gone at the end. Works on a locked Mac and never makes
+# a sound. Needs ffmpeg.
 #   scripts/test_music.sh [<program>]
 #   WORK=<new folder>  keeps everything there. It is deleted otherwise
 set -eu
@@ -25,13 +26,17 @@ cat > "$work/drive" <<D
 0.5 open $take
 2.5 music $work/other.wav
 4.0 music $work/Morning_Light.mp3
-5.5 target $work/out.mp4
-13.0 quit
+5.5 quit
 D
-HOME=$work VIAL_FAKE=1 VIAL_DRIVE=$work/drive "$app" 2>"$work/err.txt" &
-pid=$!
-for i in $(seq 60); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
-kill -0 $pid 2>/dev/null && echo "FAIL Vial did not quit"
+run() { HOME=$work VIAL_FAKE=1 VIAL_DRIVE=$work/drive "$app" 2>>"$work/err.txt" & pid=$!; }
+run
+for i in $(seq 40); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
+if kill -0 $pid 2>/dev/null; then echo "FAIL Vial did not quit"; exit 1; fi
+# Not in one run, because Vial asks before it quits in the middle of an export.
+printf '0.5 open %s\n2.5 target %s\n' "$take" "$work/out.mp4" > "$work/drive"
+run
+for i in $(seq 100); do ffprobe -v error "$work/out.mp4" 2>/dev/null && break; sleep 0.5; done
+kill -0 $pid 2>/dev/null || echo "FAIL Vial died"
 cat "$work/err.txt"
 python3 - "$work" "$take" <<'P'
 import array, json, math, os, subprocess, sys
