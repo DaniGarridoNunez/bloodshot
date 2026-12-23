@@ -417,19 +417,15 @@ fn draw_crop(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
 }
 
 /// The frame with its handles, all around the picture and nowhere on it. What lies there is dim or
-/// empty, so white always shows, and a hairline parts it from what is white inside.
+/// empty, so white always shows, and a gap parts it from what is white inside.
 priv fn crop_frame(d: vial.desk.Desk, mut c: ui.canvas.Ctx, b: ui.Rect, ink: f32) {
     let k = d.crop.box
-    let hair = ui.canvas.StrokeStyle { width: 1.0, ink: vial.kit.black(0.4 * ink) }
     let held: Option<vial.desk.Sides> = if d.crop.grip is .Some(g) { .Some(g.sides) } else { d.crop.near }
     let ends: [f32; 3] = [-1.0, 0.0, 1.0]
     for i in 0..2 {
         // A side that lies on a line of the picture says so.
         let side = i.to_f32()
-        let (x, y) = (b.x - 0.5 + (b.w + 1.0) * side, b.y - 0.5 + (b.h + 1.0) * side)
-        c.line(ui.canvas.Pt.new(x, b.y - 1.0), ui.canvas.Pt.new(x, b.bottom() + 1.0), hair)
-        c.line(ui.canvas.Pt.new(b.x, y), ui.canvas.Pt.new(b.right(), y), hair)
-        let (x, y) = (x + 2.0 * side - 1.0, y + 2.0 * side - 1.0)
+        let (x, y) = (b.x - 1.5 + (b.w + 3.0) * side, b.y - 1.5 + (b.h + 3.0) * side)
         c.line(ui.canvas.Pt.new(x, b.y - 1.0), ui.canvas.Pt.new(x, b.bottom() + 1.0), crop_line(1.0, lies_on(d.crop.on_x, i == 0, k.x, k.w), ink))
         c.line(ui.canvas.Pt.new(b.x - 1.0, y), ui.canvas.Pt.new(b.right() + 1.0, y), crop_line(1.0, lies_on(d.crop.on_y, i == 0, k.y, k.h), ink))
     }
@@ -444,13 +440,16 @@ priv fn crop_frame(d: vial.desk.Desk, mut c: ui.canvas.Ctx, b: ui.Rect, ink: f32
         if sx != 0.0 { let (p, q) = arm(y, sy, b.h, w / 2.0); c.line(ui.canvas.Pt.new(x, p), ui.canvas.Pt.new(x, q), st) }
     } }
 }
+
 /// From where to where a handle goes along a side `long` points long: inwards from a corner, and to both
 /// sides of the middle.
 priv fn arm(at: f32, end: f32, long: f32, half: f32) -> (f32, f32) {
     let reach = std.num.min<f32>(ARM, long / 3.0)
     if end == 0.0 { (at - reach / 2.0, at + reach / 2.0) } else { (at + end * half, at - end * reach) }
 }
+
 priv fn crop_line(width: f32, on: bool, ink: f32) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width, ink: if on { vial.kit.blood(ink) } else { vial.kit.white(ink) } } }
+
 /// Whether the first or the last side of a frame is the one that has settled on `line`.
 priv fn lies_on(line: Option<f32>, first: bool, from: f32, long: f32) -> bool {
     if line is .Some(l) { first == ((l - from).abs() < (l - from - long).abs()) } else { false }
