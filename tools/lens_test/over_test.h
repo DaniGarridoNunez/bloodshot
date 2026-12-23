@@ -49,7 +49,7 @@ static NSArray<NSNumber *> *onsets(NSString *path, float loud) {
 }
 
 // How far beeps are from the whole host seconds they were made at. `begun` is the host second of the file's start.
-static double late(NSArray<NSNumber *> *beeps, double begun) {
+static double astray(NSArray<NSNumber *> *beeps, double begun) {
     double worst = 0;
     for (NSNumber *b in beeps) worst = fmax(worst, fabs(remainder(b.doubleValue + begun, 1)));
     return worst;
@@ -79,7 +79,7 @@ static void spoken_over(void) {
     check(!p.playing && fabs(p.at - 6.5) < 1e-9 && fabs(said.seconds - 4.5) < 1e-3, @"it ends by itself where it has to, at %.3f", p.at);
     check(!caught || caught.rate == 0, @"and the video is not heard meanwhile");
     NSArray *beeps = onsets(said_as(1), 0.05);
-    check(beeps.count == 5 && late(beeps, begun + 2) < 0.004, @"its %zu beeps are at most %.1f ms from the pictures they were heard at", (size_t)beeps.count, 1000 * late(beeps, begun + 2));
+    check(beeps.count == 5 && astray(beeps, begun + 2) < 0.004, @"its %zu beeps are at most %.1f ms from the pictures they were heard at", (size_t)beeps.count, 1000 * astray(beeps, begun + 2));
     float wave[400];
     size_t n = lens_over_wave(1, wave, 400);
     check(n >= 225 && n <= 226 && wave[16] > 0.6 && wave[30] < 0.1, @"its wave has %zu numbers, %.2f in a beep and %.2f after it", n, wave[16], wave[30]);
@@ -91,7 +91,7 @@ static void spoken_over(void) {
     lay_over((Over) { .at = 2, .from = 1, .length = 3.5, .level = 1, .n = 1 });
     export_to(in_folder(@"over.mov"), exact(), &j);
     beeps = onsets(in_folder(@"over.mov"), 0.02);
-    double off = late(beeps, begun + 1); // Output second 2 shows what was seen at 3.
+    double off = astray(beeps, begun + 1); // Output second 2 shows what was seen at 3.
     check(j.phase == DONE && beeps.count == 4 && off < 0.004, @"in an exported video with cuts before it, %zu beeps are at most %.1f ms off", (size_t)beeps.count, 1000 * off);
 
     // Under it the microphone is silent and the Mac's sound goes down.
