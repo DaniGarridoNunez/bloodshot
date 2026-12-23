@@ -752,6 +752,28 @@ test "what is hidden stays hidden where the film is trimmed, and a light that tu
     }
 }
 
+test "covers know how long they last when clips have changed places" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Mark(.Blur))
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        assert d.edit.split(30.0)
+        d.edit.move_clip(1, 0)
+        assert d.edit.covers.len() == 2 && d.lasting(0) && d.lasting(1)
+        // A moment that would end behind the first clip of the video, or behind the last one, begins sooner.
+        for (at, i, from) in [(29.0f64, 1u64, 57.0f64), (60.0, 0, 27.0)] {
+            send(mut d, .Go(at))
+            send(mut d, .Take(vial.desk.Pick { lane: .Covers, i }))
+            send(mut d, .Go(at))
+            send(mut d, .Choose(.Lasting(false)))
+            let .Some(p) = d.pick else { assert false; return }
+            let c = d.edit.covers[p.i]
+            assert close(c.at.a, from) && close(c.at.b, from + 3.0) && !d.lasting(p.i)
+            send(mut d, .Undo)
+        }
+    }
+}
+
 test "the menu of the tool offers all kinds, and one of them waits for its box" {
     provide { lens.Host.Memory } {
         let d = seen()

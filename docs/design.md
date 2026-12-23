@@ -376,9 +376,11 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   are covers like any other, added in one step. The answer says what was looked for and that something can be missed,
   also when nothing was found.
 - Hide lasts the whole video, because what nobody should see is rarely there only once. Light up and
-  Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other.
-- Covers overlap in their lane. The selected one lies on top, then the later one. The others are taken
-  on the picture.
+  Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other. When clips change
+  places a Hide becomes one for each part of the video, and what is cut out stays covered for when it comes back. The
+  recording that another one is added to keeps its Hide to itself.
+- Covers overlap in their lane. One that begins later or ends sooner lies higher, so that something of each can be
+  taken. The selected one comes up, but not over what lies all inside it.
 - The page of the text is the transcript itself. A click on a word goes to its time, a selection and
   Delete cut it out of the video, and a cut word stays readable, so a click brings it back. What can be
   done with a selection stands right beside it. When no "ums" are found the page says that Macs often
