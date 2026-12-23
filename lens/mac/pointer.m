@@ -48,7 +48,7 @@ typedef struct { double t; CGPoint where; uint32_t kind; } Step;
                 if (e.isARepeat) return;
                 p.kind = KEY;
         }
-        dispatch_async(self->queue, ^{ self->poke(p); });
+        dispatch_async(self->queue, ^{ if (self->poke) self->poke(p); });
     }];
 }
 
@@ -130,7 +130,10 @@ static NSData *read_script(NSString *path) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self->monitor) [NSEvent removeMonitor:self->monitor];
     });
-    dispatch_group_notify(writing, queue, done);
+    dispatch_group_notify(writing, queue, ^{
+        self->poke = nil; // it holds on to the recorder, which holds on to this
+        done();
+    });
 }
 
 @end

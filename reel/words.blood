@@ -1,0 +1,220 @@
+/// What was said in a take, and cutting the video by it.
+///
+/// The words come from `words.json` and never change. What the person does to them is part of the edit:
+/// a word that is cut out is missing from the clips, a word that is corrected has a `Fix`.
+namespace reel
+
+/// One word that was said, in source seconds, `a < b`. Its commas and full stops belong to it.
+@derive(Eq, Show, std.Json)
+pub struct Word {
+    pub a: f64
+    pub b: f64
+    pub text: str
+    /// How sure the speech engine is, 0..1.
+    pub sure: f32 = 1.0
+}
+
+/// `words.json`. The words are in order, apart and never empty.
+@derive(Eq, Show, std.Json)
+pub struct Transcript {
+    /// What was spoken, like "en-US".
+    pub language: str = ""
+    pub words: Vec<reel.Word> = []
+}
+
+/// Speech engines give some words no time at all. They get this much.
+priv const BLINK: f64 = 0.01
+/// The most of a silence that goes with the word beside it.
+priv const AIR: f64 = 0.25
+
+/// Times that overlap or run backwards are put right, because everything else relies on it.
+pub fn Transcript.decode(text: str) -> reel.Transcript fails { Unreadable } {
+    let raw = try { std.json.decode<reel.Transcript>(text)? } catch { std.json.Bad { .. } => fail reel.Unreadable {} }
+    raw.words.sort_by { p, q => p.a.cmp(q.a) }
+    let out: Vec<reel.Word> = []
+    for w in raw.words {
+        let said = tidy(w.text)
+        if said == "" || !w.a.is_finite() || !w.b.is_finite() { continue }
+        let n = out.len()
+        let a = std.f64.max(w.a, if n > 0 { out[n - 1].a + BLINK } else { 0.0 })
+        if n > 0 {
+            // A dash or a comma that stands alone was not said.
+            if !legible(said) {
+                out[n - 1].text.push(" $said")
+                continue
+            }
+            out[n - 1].b = std.f64.min(out[n - 1].b, a)
+        }
+        out.push(reel.Word { a, b: std.f64.max(w.b, a + BLINK), text: said, sure: std.f32.clamp(w.sure, 0.0, 1.0) })
+    }
+    reel.Transcript { language: raw.language.clone(), words: out }
+}
+
+/// True when there is a letter or a digit in it.
+priv fn legible(text: str) -> bool {
+    for c in text.chars() { if std.text.is_alphanumeric(c) { return true } }
+    false
+}
+
+/// One space between words, none around them.
+priv fn tidy(text: str) -> str { std.text.join(std.text.split_whitespace(text), " ") }
+
+/// Which words are still in the video: those that at least half of is kept.
+pub fn said(e: reel.Edit, words: [reel.Word]) -> Vec<bool> {
+    let out: Vec<bool> = Vec.with_capacity(words.len)
+    let i: u64 = 0
+    for w in words {
+        while i < e.clips.len() && e.clips[i].at.b <= w.a { i += 1 }
+        let heard: f64 = 0.0
+        let j = i
+        while j < e.clips.len() && e.clips[j].at.a < w.b {
+            heard += shared(w, e.clips[j].at.a, e.clips[j].at.b)
+            j += 1
+        }
+        out.push(heard >= (w.b - w.a) / 2.0)
+    }
+    out
+}
+
+/// Seconds of the word inside `a..b`.
+priv fn shared(w: reel.Word, a: f64, b: f64) -> f64 { std.f64.max(std.f64.min(w.b, b) - std.f64.max(w.a, a), 0.0) }
+
+/// Cuts the words `first..=last` out of the video, with what lies between them. False when nothing
+/// changes, or when nothing would be left.
+///
+/// The cut lies in the silence around them. Half of it goes too, up to `AIR` on each side, so the
+/// speech that is left has the pause it would have had without them. In a longer silence something may
+/// be going on in the picture, so the rest of it stays.
+pub fn cut_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u64, last: u64) -> bool {
+    let out = with_air(take, words, first, last)
+    let kept: Vec<reel.Clip> = []
+    let hit = false
+    // Where the next clip starts when it takes over a rest.
+    let start: Option<f64> = .None
+    for i in 0..e.clips.len() {
+        let c = e.clips[i]
+        if start is .Some(t) { c.at.a = t }
+        start = .None
+        if c.at.b <= out.a || c.at.a >= out.b {
+            kept.push(c)
+            continue
+        }
+        hit = true
+        let (a, b) = (out.a, out.b)
+        let m = kept.len()
+        // A clip can't be shorter than `MIN_SPAN`. A rest that is too short goes to the clip that it touches.
+        // Alone, it is cut too when it is silent. With a word in it, it gets a little of the words that are
+        // cut, so nobody loses a word unasked.
+        if a > c.at.a && a - c.at.a < reel.MIN_SPAN {
+            if m > 0 && kept[m - 1].at.b == c.at.a { kept[m - 1].at.b = a }
+            else if first > 0 && holds(words[first - 1], c.at.a, a) { a = c.at.a + LEAST }
+        }
+        if b < c.at.b && c.at.b - b < reel.MIN_SPAN {
+            if i + 1 < e.clips.len() && e.clips[i + 1].at.a == c.at.b { start = .Some(b) }
+            else if last + 1 < words.len && holds(words[last + 1], b, c.at.b) { b = c.at.b - LEAST }
+        }
+        if !gone(words[first], a, b) || !gone(words[last], a, b) {
+            a = out.a
+            b = out.b
+        }
+        if a - c.at.a >= reel.MIN_SPAN { kept.push(reel.Clip { at: reel.Span { a: c.at.a, b: a }, speed: c.speed }) }
+        if c.at.b - b >= reel.MIN_SPAN { kept.push(reel.Clip { at: reel.Span { a: b, b: c.at.b }, speed: c.speed }) }
+    }
+    if !hit || kept.is_empty() { return false }
+    e.clips = kept
+    true
+}
+
+/// Brings the words `first..=last` back, with what lies between them. False when nothing changes.
+/// After `cut_words` with the same words the edit is what it was, unless clips of different speeds met
+/// inside them: what comes back plays at the speed of the clip before it.
+pub fn keep_words(mut e: reel.Edit, take: reel.Take, words: [reel.Word], first: u64, last: u64) -> bool {
+    let back = with_air(take, words, first, last)
+    let clips: Vec<reel.Clip> = []
+    let hit = false
+    let n = e.clips.len()
+    for i in 0..=n {
+        let hole = reel.Span { a: if i > 0 { e.clips[i - 1].at.b } else { 0.0 }, b: if i < n { e.clips[i].at.a } else { take.duration } }
+        let a = std.f64.max(back.a, hole.a)
+        let b = std.f64.min(back.b, hole.b)
+        let filled = a < b
+        if filled {
+            hit = true
+            // The silence that was too short to stay comes back too.
+            if a - hole.a < reel.MIN_SPAN && !words.any({ w => holds(w, hole.a, a) }) { a = hole.a }
+            if hole.b - b < reel.MIN_SPAN && !words.any({ w => holds(w, b, hole.b) }) { b = hole.b }
+            // On its own a clip can't be shorter than `MIN_SPAN`.
+            if (i == 0 || a > hole.a) && (i == n || b < hole.b) && b - a < reel.MIN_SPAN {
+                a = std.f64.max((a + b - LEAST) / 2.0, hole.a)
+                b = std.f64.min(a + LEAST, hole.b)
+                a = std.f64.max(b - LEAST, hole.a)
+            }
+            let m = clips.len()
+            if m > 0 && a == hole.a {
+                clips[m - 1].at.b = b
+            } else {
+                clips.push(reel.Clip { at: reel.Span { a, b }, speed: if i < n && b == hole.b { e.clips[i].speed } else { 1.0 } })
+            }
+        }
+        if i == n { break }
+        let m = clips.len()
+        if filled && clips[m - 1].at.b == hole.b && clips[m - 1].speed == e.clips[i].speed {
+            clips[m - 1].at.b = e.clips[i].at.b
+        } else {
+            clips.push(e.clips[i])
+        }
+    }
+    if hit { e.clips = clips }
+    hit
+}
+
+/// The words with the silence that goes with them. It depends on the take alone, so keeping undoes cutting.
+priv fn with_air(take: reel.Take, words: [reel.Word], first: u64, last: u64) -> reel.Span {
+    let before = words[first].a - (if first > 0 { words[first - 1].b } else { 0.0 })
+    let after = (if last + 1 < words.len { words[last + 1].a } else { take.duration }) - words[last].b
+    reel.Span { a: words[first].a - std.f64.clamp(before / 2.0, 0.0, AIR), b: words[last].b + std.f64.clamp(after / 2.0, 0.0, AIR) }
+}
+
+/// True when enough of the word is inside `a..b` to count as said there.
+priv fn holds(w: reel.Word, a: f64, b: f64) -> bool { shared(w, a, b) >= (w.b - w.a) / 2.0 }
+/// True when a cut from `a` to `b` leaves too little of the word to count as said.
+priv fn gone(w: reel.Word, a: f64, b: f64) -> bool { shared(w, a, b) > (w.b - w.a) / 2.0 }
+
+/// A word that somebody corrected.
+@derive(Eq, Show, std.Json)
+pub struct Fix {
+    /// A source second inside the word.
+    pub at: f64
+    /// What was really said. Empty when the word before says it all, as in "Git" "Hub".
+    pub text: str
+}
+
+/// Writes `text` over what the engine heard. Writing the word it heard takes the correction back.
+pub fn Edit.correct(mut e: reel.Edit, word: reel.Word, text: str) {
+    e.fixes.retain { f => f.at < word.a || f.at >= word.b }
+    let fixed = tidy(text)
+    if fixed == word.text { return }
+    e.fixes.push(reel.Fix { at: (word.a + word.b) / 2.0, text: fixed })
+    e.fixes.sort_by { p, q => p.at.cmp(q.at) }
+}
+
+/// The words as they are to be read, with the corrections in place. A word may be empty.
+pub fn spelled(e: reel.Edit, words: [reel.Word]) -> Vec<str> {
+    let i: u64 = 0
+    let out: Vec<str> = Vec.with_capacity(words.len)
+    for w in words {
+        while i < e.fixes.len() && e.fixes[i].at < w.a { i += 1 }
+        out.push(if i < e.fixes.len() && e.fixes[i].at < w.b { e.fixes[i].text.clone() } else { w.text.clone() })
+    }
+    out
+}
+
+/// The languages that Macs can write down, by code and by their own name.
+pub fn languages() -> Vec<(str, str)> {
+    [
+        ("en-US", "English"), ("en-GB", "English (UK)"), ("es-ES", "Español"), ("es-MX", "Español (México)")
+        ("fr-FR", "Français"), ("fr-CA", "Français (Canada)"), ("de-DE", "Deutsch"), ("it-IT", "Italiano")
+        ("pt-BR", "Português (Brasil)"), ("pt-PT", "Português"), ("ja-JP", "日本語"), ("ko-KR", "한국어")
+        ("zh-CN", "简体中文"), ("zh-TW", "繁體中文"), ("yue-CN", "粤语")
+    ]
+}

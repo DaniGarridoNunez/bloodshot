@@ -18,6 +18,7 @@ Package {
                 "mac/record.m"
                 "mac/stand_in.m"
                 "mac/tray.m"
+                "mac/words.m"
 
                 "mac/film.m"
                 "mac/take.m"

@@ -136,9 +136,9 @@ void lens_backdrop(Bytes path, size_t n) {
 static void prepare_sound(void) {
     if (!sound_stale) return;
     sound_stale = false;
-    playing_mic = heard(open_plan, take, TRACK_MIC);
+    playing_mic = track_for(open_plan, take, TRACK_MIC);
     AVMutableAudioMix *mix;
-    AVMutableComposition *sound = cut_sound(open_plan, take, &mix);
+    AVMutableComposition *sound = cut_sound(open_plan, take, &mix, NULL);
     if (!sound) { player = nil; return; }
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:sound];
     item.audioMix = mix;
@@ -222,7 +222,7 @@ void lens_cut(const Cut *cuts, size_t n, float system, float mic) {
         if (motion != STILL) begin();
     } else if (player && !sound_stale) {
         AVMutableAudioMix *mix;
-        cut_sound(p, take, &mix);
+        cut_sound(p, take, &mix, NULL);
         player.currentItem.audioMix = mix;
     }
 }
@@ -239,7 +239,7 @@ void lens_cleaned(Job *out) {
 
 // Goes over to the clean voice once it is made, and back when it is not wanted any more.
 static void follow_voice(void) {
-    if (sound_stale || heard(open_plan, take, TRACK_MIC) == playing_mic) return;
+    if (sound_stale || track_for(open_plan, take, TRACK_MIC) == playing_mic) return;
     sound_stale = true;
     if (motion != STILL) rest = now(), begin();
 }
