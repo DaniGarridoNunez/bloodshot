@@ -779,10 +779,10 @@ test "the menu of the tool offers all kinds, and one of them waits for its box" 
         let d = seen()
         send(mut d, .Marks(true))
         send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Escape)))
-        assert !d.marks && d.marking is .None
+        assert d.marks is .None && d.marking is .None
         send(mut d, .Marks(true))
         send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Mark(.Loupe))))
-        assert !d.marks && d.marking == .Some(.Loupe)
+        assert d.marks is .None && d.marking == .Some(.Loupe)
         send(mut d, .Mark(.Light))
         assert d.marking == .Some(.Light)
         send(mut d, .Mark(.Light))
@@ -918,7 +918,7 @@ test "a word is typed in the menu and hidden wherever it stands" {
         send(mut d, .TypeOver(.Hidden, ui.Id.none()))
         write(mut d, type_word)
         send(mut d, .TypeEnd(true))
-        assert !d.marks && d.typing is .None && d.finding is .Some(_) && d.spoken() is .Some(n) && n.text == "Looking for “northwind”, 0%"
+        assert d.marks is .None && d.typing is .None && d.finding is .Some(_) && d.spoken() is .Some(n) && n.text == "Looking for “northwind”, 0%"
         read_line("Northwind GmbH")
         d.tick(2.0)
         assert d.edit.covers.len() == 1 && d.note is .Some(n) && n.text == "Hid “northwind” in 1 place. It can miss some, so watch it once." && n.offer is .Undo
@@ -934,10 +934,10 @@ test "a word is typed in the menu and hidden wherever it stands" {
         send(mut d, .Marks(true))
         send(mut d, .TypeOver(.Hidden, ui.Id.none()))
         send(mut d, .TypeEnd(false))
-        assert d.marks && d.typing is .None && d.finding is .None
+        assert d.marks is .Some(_) && d.typing is .None && d.finding is .None
         send(mut d, .TypeOver(.Hidden, ui.Id.none()))
         send(mut d, .Marks(false))
-        assert !d.marks && d.typing is .None && d.finding is .None
+        assert d.marks is .None && d.typing is .None && d.finding is .None
     }
 }
 
@@ -1070,9 +1070,45 @@ test "a press without a drag still hides something" {
     }
 }
 
-test "the lane for covers comes with the first one and goes with the last" {
+test "the first word, arrow or cover moves nothing under the hand" {
+    provide { lens.Host.Memory } {
+        for mark in [vial.desk.Mark.Text, .Arrow, .Blur] {
+            let d = seen()
+            let (picture, line) = (d.picture(), d.room().line)
+            send(mut d, .Mark(mark))
+            pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+            if mark is .Text { send(mut d, .Pen(.Write("Look"))); send(mut d, .Pen(.Done)) }
+            assert d.edit.covers.len() + d.edit.callouts.len() == 1
+            for i in 0..100 {
+                d.tick(2.0 + i.to_f64() * 0.01)
+                assert d.picture() == picture && d.room().line == line
+            }
+        }
+    }
+}
+
+test "a click on the empty lane asks what to put there, and it lands on that moment" {
     provide { lens.Host.Memory } {
         let d = seen()
+        let (x, y) = (d.axis.x(30.0), d.lane_y(.Covers) + 5.0)
+        send(mut d, .Line { touch: .Move, x, y })
+        let .Some(g) = d.hover.ghost else { assert false; return }
+        send(mut d, .Play)
+        send(mut d, .Line { touch: .Down, x, y })
+        send(mut d, .Line { touch: .Up, x, y })
+        assert d.marks is .Some(_) && close(d.at, 30.0) && !d.playing && d.edit.covers.is_empty()
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Mark(.Arrow))))
+        assert d.marks is .None && d.marking == .Some(.Arrow)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        let at = vial.desk.span(d.edit, vial.desk.Pick { lane: .Callouts, i: 0 })
+        assert close(at.a, g.at.a) && close(at.b, g.at.b) && close(at.a, 30.0)
+    }
+}
+
+test "in a low window the lane for covers comes with the first one and goes with the last" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Sized { w: 1000.0, h: 660.0, scale: 2.0 })
         let bare = d.room().line.h
         send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)

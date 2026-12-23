@@ -470,6 +470,9 @@ bottom, and make way for a caption that is there too.
   Magnify last a moment, 3 s from the playhead. One click in the panel changes either to the other. When clips change
   places a Hide becomes one for each part of the video, and what is cut out stays covered for when it comes back. The
   recording that another one is added to keeps its Hide to itself.
+- Their lane is always there, also while it is empty, so that the first word, arrow or cover moves nothing under the
+  hand. A click in it opens the same menu for that moment. Only in a window lower than 700 points does the lane come
+  with the first one and go with the last.
 - Covers overlap in their lane. One that begins later or ends sooner lies higher, so that something of each can be
   taken. The selected one comes up, but not over what lies all inside it.
 - The same menu begins with Text (W, for write) and Arrow (P, for point). They share the lane and all the ways of a

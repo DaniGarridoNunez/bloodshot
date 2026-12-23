@@ -227,7 +227,7 @@ fn Desk.put_words(mut d: vial.desk.Desk, x: f32, y: f32) -> u64 needs { lens.Hos
     let (x, y) = d.onto(x, y)
     let plate = true
     for c in d.edit.callouts { if c.says is .Text(p) { plate = p.plate } }
-    let i = d.edit.add_callout(reel.Callout { at: d.moment(), rgb: d.next_ink(true), says: .Text(reel.Phrase {
+    let i = d.edit.add_callout(reel.Callout { at: d.moment(d.at), rgb: d.next_ink(true), says: .Text(reel.Phrase {
         x, y, size: std.num.clamp<f32>(size, reel.MIN_TYPE, reel.MAX_TYPE), words: "", plate: d.taste.plate ?? plate
     }) })
     d.set_words()
@@ -237,7 +237,7 @@ fn Desk.put_words(mut d: vial.desk.Desk, x: f32, y: f32) -> u64 needs { lens.Hos
 /// Puts an arrow that starts under a press on the stage, for the hand to point it. Returns which callout that is.
 fn Desk.put_arrow(mut d: vial.desk.Desk, x: f32, y: f32) -> u64 needs { lens.Host } {
     let (x, y) = d.onto(x, y)
-    let i = d.edit.add_callout(reel.Callout { at: d.moment(), rgb: d.next_ink(false), says: .Arrow(reel.Arrow { x, y, to_x: x, to_y: y }) })
+    let i = d.edit.add_callout(reel.Callout { at: d.moment(d.at), rgb: d.next_ink(false), says: .Arrow(reel.Arrow { x, y, to_x: x, to_y: y }) })
     d.set_words()
     i
 }
