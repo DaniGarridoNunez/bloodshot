@@ -44,7 +44,7 @@ static float eased(double x) {
     words = s;
     NSMutableArray *all = [NSMutableArray array];
     // The system sets letters of this size closer together than reads well on a phone.
-    NSDictionary *type = @{ NSFontAttributeName: [NSFont systemFontOfSize:EM weight:NSFontWeightSemibold], NSKernAttributeName: @(0.004 * EM), (id)kCTForegroundColorFromContextAttributeName: @YES };
+    NSDictionary *type = @{ NSFontAttributeName: system_font(EM, NSFontWeightSemibold), NSKernAttributeName: @(0.004 * EM), (id)kCTForegroundColorFromContextAttributeName: @YES };
     double widest = 0;
     for (NSString *part in [s componentsSeparatedByString:@"\n"]) {
         NSAttributedString *styled = [[NSAttributedString alloc] initWithString:part attributes:type];

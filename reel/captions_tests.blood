@@ -83,7 +83,7 @@ test "captions keep the rules whatever is said and cut" (seed: u64) {
     for _ in 0..r.below(20) { let i = r.below(words.len()); let _ = reel.cut_words(mut e, take, words, i, i) }
     for _ in 0..r.below(20) { poke(mut e, take, [], mut r) }
     let left = reel.said(e, words)
-    let list = reel.captions(take_of(60.0), e, words)
+    let list = reel.captions(take, e, words)
     let end: f64 = 0.0
     let shown: u64 = 0
     for i in 0..list.len() {

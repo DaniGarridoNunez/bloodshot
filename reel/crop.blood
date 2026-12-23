@@ -27,7 +27,7 @@ pub fn Crop.between(take: reel.Take, x0: f32, y0: f32, x1: f32, y1: f32) -> reel
 priv fn crop_side(p: f32, q: f32, size: u32) -> (f32, f32) {
     let all = size.to_f32()
     let least = std.f32.min(MIN_CROP.to_f32(), all)
-    let a = std.f32.min(even(std.f32.min(p, q) * all), even(all - least))
+    let a = std.f32.min(even(std.f32.min(p, q) * all), ((all - least) / 2.0).floor() * 2.0)
     let b = std.f32.min(std.f32.max(even(std.f32.max(p, q) * all), a + least), all)
     // The last pixel of an odd side belongs to the picture as well.
     let b = if all - b < 2.0 { all } else { b }

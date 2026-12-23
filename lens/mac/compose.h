@@ -339,6 +339,9 @@ void stop_edges(void);
 
 // ink.m: what is drawn over the picture.
 
+// Once in some ten thousand times macOS has no system font, and has it when it is asked again.
+NSFont *system_font(double size, NSFontWeight weight);
+
 // Fills in what `shot` says about the covers around source second `src` and returns their `Box`es, or
 // nil without any. `weave` gets the colours of the hidden ones.
 id<MTLBuffer> lay_covers(Plan *plan, Film *film, double src, double speed, Shot *shot, Still *screen, id<MTLCommandBuffer> work, id<MTLBuffer> *weave);

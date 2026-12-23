@@ -192,9 +192,15 @@ static void rounded(CGContextRef c, CGRect r, double radius) {
     CGPathRelease(path);
 }
 
+NSFont *system_font(double size, NSFontWeight weight) {
+    NSFont *f = nil;
+    while (!f) f = [NSFont systemFontOfSize:size weight:weight];
+    return f;
+}
+
 static NSAttributedString *styled(NSString *s, double size, NSFontWeight weight) {
     // The system sets large letters close together, which is harder to read on a phone.
-    return [[NSAttributedString alloc] initWithString:s attributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:size weight:weight], NSKernAttributeName: @(0.004 * size), (id)kCTForegroundColorFromContextAttributeName: @YES }];
+    return [[NSAttributedString alloc] initWithString:s attributes:@{ NSFontAttributeName: system_font(size, weight), NSKernAttributeName: @(0.004 * size), (id)kCTForegroundColorFromContextAttributeName: @YES }];
 }
 
 static double width_of(id line) {

@@ -159,10 +159,13 @@ static void fill(CGContextRef c, uint32_t rgb, CGRect r) {
     CGColorSpaceRelease(space);
 }
 
+// Of lens/mac/ink.m.
+extern NSFont *system_font(double size, NSFontWeight weight);
+
 static void write_text(CGContextRef c, NSString *s, double x, double y, double size, NSFontWeight weight, uint32_t rgb) {
     NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:c flipped:YES];
     NSColor *color = [NSColor colorWithSRGBRed:(rgb >> 16 & 255) / 255.0 green:(rgb >> 8 & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
-    [s drawAtPoint:NSMakePoint(x, y) withAttributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:size weight:weight], NSForegroundColorAttributeName: color }];
+    [s drawAtPoint:NSMakePoint(x, y) withAttributes:@{ NSFontAttributeName: system_font(size, weight), NSForegroundColorAttributeName: color }];
 }
 
 // The frame number as black and white squares, most significant first, `side` pixels each.
