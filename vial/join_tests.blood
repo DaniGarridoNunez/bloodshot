@@ -264,3 +264,15 @@ test "what is recorded for a recording whose edit cannot be read does not go beh
         }
     }
 }
+
+test "a recording whose clicks and keys cannot be read does not lose them for good in a join" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let s = with_one_open()?
+        std.sys.Fs.write_atomic("/r/One.vial/events.bin", "torn")?
+        add(mut s, vial.load("/r/Two.vial")?, false)
+        films_made()?
+        let _ = asked()
+        settle(mut s)
+        assert asked() == ["join_stop"] && s.desk[0].adding is .None && s.desk[0].note is .Some(_) && s.desk[0].edit.clips.len() == 1
+    }
+}

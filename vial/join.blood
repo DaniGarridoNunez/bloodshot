@@ -35,13 +35,16 @@ fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.C
     settle_alone(mut s)
 }
 
+/// Whether the clicks and keys of a recording can be read. Alone it opens without them, but a join would drop them for
+/// good.
+priv fn has_events(dir: str) -> bool needs { std.sys.Fs } {
+    try { let _ = reel.unpack_events(std.sys.Fs.read("$dir/events.bin")?)?; true } catch { _ => false }
+}
+
 /// The recording that was joined, as it is now. None when it is not the one any more that the films were made of.
 priv fn again(was: vial.Project) -> Option<vial.Project> needs { std.sys.Fs } {
-    let now = try {
-        // Alone it opens without them.
-        let _ = reel.unpack_events(std.sys.Fs.read("${was.dir}/events.bin")?)?
-        vial.load(was.dir)?
-    } catch { _ => return .None }
+    if !has_events(was.dir) { return .None }
+    let now = try { vial.load(was.dir)? } catch { vial.NotARecording {} => return .None }
     // Only its name may be another one.
     let take = now.take.clone()
     take.name = was.take.name.clone()
@@ -60,6 +63,11 @@ priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
         if s.file.old(s.desk[i].dir) {
             lens.Host.join_stop()
             s.desk[i].refuse("The recordings could not be put together. Vial can't read how this one was edited last.")
+            return
+        }
+        if !has_events(s.desk[i].dir) {
+            lens.Host.join_stop()
+            s.desk[i].refuse("The recordings could not be put together. Vial can't read the clicks and keys of this one.")
             return
         }
         // What was hidden in it since has to be hidden here too.
