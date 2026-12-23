@@ -17,6 +17,8 @@ pub enum Phase {
 
 pub struct Ship {
     open: bool = false
+    /// While an export runs the panel only opens to ask whether to stop it.
+    leaving: bool = false
     format: vial.desk.Format = .Mp4
     /// Pixels on the shorter side.
     size: u32 = 1080u32
@@ -95,19 +97,38 @@ fn Desk.order(d: vial.desk.Desk) -> lens.Export {
     lens.Export { w, h, fps: d.ship.fps, codec, quality: d.ship.quality.to_f32() / 2.0 }
 }
 
-/// The most bytes the file will have. The rates are the targets of lens/mac/export.m, and a calm
-/// screen needs less.
-pub fn guess(o: lens.Export, seconds: f64) -> f64 {
+/// About how many bytes the file will have. The rates of an MP4 are the targets of lens/mac/export.m, which it
+/// stays under.
+/// `frames` is what `reel.bake` made of the video, `FPS` for each second.
+pub fn guess(o: lens.Export, seconds: f64, frames: Vec<reel.Frame>) -> f64 {
     let pixels = o.w.to_f64() * o.h.to_f64()
     let every = pixels * o.fps.to_f64() * seconds
     match o.codec {
         lens.PRORES => every * 3.5 / 8.0
-        lens.GIF => every * 0.25 / 8.0
+        lens.GIF => pixels * gif_weight(o, frames)
         c => {
             let rate = std.f64.pow(pixels / 8294400.0, 0.9) * std.f64.pow(o.fps.to_f64() / 60.0, 0.6) * 14e6 * std.f64.pow(110.0 / 14.0, o.quality.to_f64())
             (rate * (if c == lens.H264 { 1.6 } else { 1.0 }) + 256e3) * seconds / 8.0
         }
     }
+}
+
+/// Bytes a GIF has for each of its pixels. Every picture only holds what changed since the last one, so what
+/// counts is how often the whole screen moves, and how much of the picture is a camera. Measured on eleven GIFs.
+priv fn gif_weight(o: lens.Export, frames: Vec<reel.Frame>) -> f64 {
+    let sum = 0.2
+    let last = 0u64
+    let n = frames.len().to_f64() / FPS.to_f64() * o.fps.to_f64()
+    for i in 1..n.to_u64() {
+        let k = std.num.min<u64>((i.to_f64() * FPS.to_f64() / o.fps.to_f64()).to_u64(), frames.len() - 1)
+        let (was, now) = (frames[last], frames[k])
+        // Pixels that the edge of the screen went since.
+        let far = ((now.cx - was.cx).abs() + (now.cy - was.cy).abs()) * now.zoom + (now.zoom / was.zoom - 1.0).abs() / 2.0
+        sum += if far * o.w.to_f32() > 0.5 { 0.048f64 } else { 0.005f64 }
+        sum += 0.09 * (now.cam_alpha * now.cam_w * now.cam_h).to_f64()
+        last = k
+    }
+    sum
 }
 
 /// `48 MB`, as Finder counts.
@@ -132,7 +153,6 @@ fn Desk.next(d: vial.desk.Desk) -> vial.desk.ShipMsg {
 
 fn Desk.shipping(mut d: vial.desk.Desk, m: vial.desk.ShipMsg) needs { lens.Host } {
     match m {
-        // While an export runs the panel is only there to ask whether to leave.
         .Open(on) => d.ship.open = on && !(d.ship.phase is .Working)
         .Format(f) => {
             d.ship.format = f
@@ -176,6 +196,7 @@ priv fn Desk.launch(mut d: vial.desk.Desk) needs { lens.Host } {
     d.ship.phase = .Working
     d.ship.progress = 0.0
     d.ship.open = false
+    d.ship.leaving = false
     if d.seeking_face() { d.ship.held = .Some((d.edit.clone(), d.prose.text.clone())) } else { d.depart() }
     // It may have failed at once.
     if !(d.ship.phase is .Working) { return }

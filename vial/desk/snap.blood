@@ -8,7 +8,7 @@ enum Snap { Clipboard, File }
 
 /// Offers the picture at the playhead, at a point of the window.
 fn Desk.about_picture(mut d: vial.desk.Desk, x: f32, y: f32) needs { lens.Host } {
-    if d.busy() || d.marking || !d.live { return }
+    if d.busy() || d.marking is .Some(_) || !d.live { return }
     if d.playing { d.play(false) }
     d.menu = .Some((x, y))
     d.on_picture = true

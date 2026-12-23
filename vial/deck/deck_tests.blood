@@ -514,6 +514,20 @@ test "the pictures of the recordings go to each menu that opens, once" {
     }
 }
 
+test "a menu of devices says that it is looking until the first list is there" {
+    provide { lens.Host.Memory } {
+        lens.Fake.world({ mut w => w.gen = 0 })
+        let d = a_deck(Prefs { camera: "cam" })
+        assert d.rows(.Camera).len() == 1 && d.rows(.Camera)[0].label == "Looking for cameras…" && d.rows(.Mic)[0].label == "Looking for microphones…"
+        // Pressing it changes nothing.
+        did(mut d, [.Open(.Camera), .Choose(0)])
+        assert d.prefs.camera == "cam"
+        lens.Fake.world({ mut w => w.gen = 1 })
+        d.tick(2.0)
+        assert d.rows(.Camera).len() > 1
+    }
+}
+
 test "a camera that is unplugged is let go, and used again when it is back" {
     provide { lens.Host.Memory } {
         let d = a_deck(Prefs { camera: "cam" })

@@ -189,6 +189,7 @@ test "the last clip can't be deleted" {
         send(mut d, .Delete)
         assert d.edit.clips.len() == 1
         assert d.wishes.len() == 0
+        assert d.note is .Some(n) && n.text == "Something has to stay in the video."
     }
 }
 
@@ -298,6 +299,50 @@ test "a zoom that holds a point is aimed on the whole picture, and played with i
         assert d.edit.zooms[0].focus != .Follow
         send(mut d, .Play)
         assert !d.aiming()
+    }
+}
+
+test "an aimed zoom is played on request, and is there to be aimed again after it" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        click(mut d, .Zooms, 12.0)
+        send(mut d, .Play)
+        // Choosing a spot needs a picture that stands still.
+        send(mut d, .Choose(.Follow(false)))
+        assert d.aiming() && !d.playing
+        send(mut d, .See)
+        assert d.playing && d.at < 10.0 && !d.aiming()
+        lens.Fake.world({ mut w => w.play.at = 14.7 })
+        d.tick(9.0)
+        assert !d.playing && d.aiming() && d.at > 10.0 && d.at < 14.0
+    }
+}
+
+test "a change to the camera is shown where the camera can be seen" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        d.edit.scenes = [reel.Scene { at: reel.Span { a: 20.0, b: 30.0 }, shot: .Full }]
+        send(mut d, .Go(22.0))
+        send(mut d, .Turn { knob: .CamSize, to: 0.3, hold: .Up })
+        assert d.at < 20.0 && d.at > 19.0
+        send(mut d, .Go(29.0))
+        send(mut d, .Choose(.Shape(.Circle)))
+        assert d.at > 30.0 && d.at < 32.0
+        // What shows on a whole picture of the camera as well leaves the playhead alone.
+        send(mut d, .Go(25.0))
+        send(mut d, .Choose(.Mirror(false)))
+        assert d.at == 25.0
+    }
+}
+
+test "a split that would do nothing says where to go" {
+    provide { lens.Host.Memory } {
+        let d = desk()
+        send(mut d, .Split)
+        assert d.edit.clips.len() == 1 && d.note is .Some(_)
+        send(mut d, .Go(30.0))
+        send(mut d, .Split)
+        assert d.edit.clips.len() == 2 && d.note is .None
     }
 }
 
@@ -505,6 +550,29 @@ test "an export that is refused is not taken for the one that runs" {
     }
 }
 
+/// What `guess` says for the demo video of `scripts/pictures.sh`, 17.7 s long, with its zooms or as a still.
+priv fn gif_guess(w: u32, h: u32, fps: u32, zooms: bool, camera: bool) -> f64 needs { lens.Host } {
+    let (z, c) = (reel.Zoom { at: reel.Span { a: 1.4, b: 12.3 } }, reel.Zoom { at: reel.Span { a: 14.2, b: 17.7 } })
+    // Somebody who goes across the screen all the time, which is what makes a zoom move.
+    let events = [reel.Event { t: i.to_f64() * 0.05, x: 0.5 + 0.3 * (i.to_f32() * 0.03).sin(), y: 0.5, kind: reel.MOVE, arg: 0 } for i in 0..354]
+    let e = reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 17.7 } }], zooms: if zooms { [z, c] } else { [] } }
+    e.camera.show = camera
+    let d = vial.desk.Desk.open("/t.vial", reel.Take { duration: 17.7, ..take_of() }, events, e)
+    d.tick(1.0)
+    vial.desk.guess(lens.Export { w, h, fps, quality: 0.5, codec: lens.GIF }, 17.7, d.frames)
+}
+/// Within a third of what came out.
+priv fn about(guess: f64, bytes: f64) -> bool { guess > bytes * 0.67 && guess < bytes * 1.5 }
+
+test "the size of a GIF is guessed from what moves in it" {
+    provide { lens.Host.Memory } {
+        assert about(gif_guess(1920, 1242, 12, true, true), 15.95e6)
+        assert about(gif_guess(1112, 720, 25, true, true), 12.86e6)
+        assert about(gif_guess(1112, 720, 12, false, true), 1.49e6)
+        assert about(gif_guess(1112, 720, 12, false, false), 1.06e6)
+    }
+}
+
 test "a GIF is offered at speeds it can have" {
     provide { lens.Host.Memory } {
         let d = desk()
@@ -605,6 +673,29 @@ test "T cuts the pauses in one step, says so, and the clips glide together" {
         assert (if d.note is .Some(n) { n.text } else { "" }) == "No pauses to cut."
         send(mut d, .Undo)
         assert d.edit == before
+        assert d.note is .None
+    }
+}
+
+test "what was cut can be seen, one place after the other, for as long as the message is there" {
+    provide { lens.Host.Memory } {
+        talk()
+        let d = desk()
+        send(mut d, .Tighten)
+        let cuts: Vec<f64> = if d.note is .Some(n) { n.cuts.clone() } else { [] }
+        // The start, the two places between the clips, and the end.
+        assert cuts.len() == 4 && cuts[0] == 0.0 && close(cuts[3], d.edit.duration())
+        assert close(cuts[1], d.edit.clips[0].length())
+        d.tick(2.0)
+        send(mut d, .Go(1.0))
+        for i in [1u64, 2] {
+            send(mut d, .See)
+            assert d.playing && close(d.at, std.num.max<f64>(cuts[i] - 1.5, 0.0))
+            lens.Fake.world({ mut w => w.play.at = cuts[i] + 1.6 })
+            d.tick(5.0 * i.to_f64())
+            assert !d.playing && close(d.at, cuts[i] + 0.1) && d.note is .Some(_)
+        }
+        d.tick(40.0)
         assert d.note is .None
     }
 }
@@ -771,23 +862,113 @@ priv fn pull_on(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32) needs
 }
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.002 }
 
-test "H and a drag hide a part of the recording from the playhead on, in one step" {
+test "H and a drag hide a part of the recording for the whole video, in one step" {
     provide { lens.Host.Memory } {
         let d = seen()
         let before = d.edit.clone()
         send(mut d, .Go(30.0))
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         // Drawn from the lower right to the upper left.
         pull_on(mut d, 0.6, 0.5, 0.2, 0.3)
         assert d.edit.covers.len() == 1
         let c = d.edit.covers[0]
         assert near(c.x, 0.2) && near(c.y, 0.3) && near(c.w, 0.4) && near(c.h, 0.2)
-        assert close(c.at.a, 30.0) && c.at.b > 32.0
-        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 0 }) && !d.marking
+        assert c.at == reel.Span { a: 0.0, b: 60.0 }
+        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 0 }) && d.marking is .None
         d.tick(1.2)
         lens.Fake.world({ mut w => assert w.veils.len() == 1 && w.veils[0].kind == lens.VEIL_HIDE })
         send(mut d, .Undo)
         assert d.edit == before
+    }
+}
+
+test "a light or a loupe lasts a moment from the playhead on, also at the very end" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        for (kind, at, from) in [(reel.CoverKind.Light, 30.0f64, 30.0f64), (reel.CoverKind.Loupe, 60.0f64, 57.0f64)] {
+            send(mut d, .Go(at))
+            send(mut d, .Mark(kind))
+            pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+            let .Some(p) = d.pick else { assert false; return }
+            let c = d.edit.covers[p.i]
+            assert c.kind == kind && close(c.at.a, from) && close(c.at.b, from + 3.0)
+        }
+    }
+}
+
+test "what is hidden stays hidden where the film is trimmed, and a light that turns into it is hidden throughout" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(30.0))
+        send(mut d, .Shear(.Start))
+        send(mut d, .Mark(.Light))
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        send(mut d, .Choose(.Cover(.Blur)))
+        assert d.edit.covers[0].at == reel.Span { a: 0.0, b: 60.0 } && d.lasting(0)
+        send(mut d, .Go(10.0))
+        send(mut d, .Choose(.Lasting(false)))
+        assert close(d.edit.covers[0].at.a, 40.0) && close(d.edit.covers[0].at.b, 43.0) && !d.lasting(0)
+        // Somebody chose these times for a light.
+        send(mut d, .Choose(.Cover(.Light)))
+        assert close(d.edit.covers[0].at.a, 40.0)
+    }
+}
+
+test "covers know how long they last when clips have changed places" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Mark(.Blur))
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        assert d.edit.split(30.0)
+        d.edit.move_clip(1, 0)
+        assert d.edit.covers.len() == 2 && d.lasting(0) && d.lasting(1)
+        // A moment that would end behind the first clip of the video, or behind the last one, begins sooner.
+        for (at, i, from) in [(29.0f64, 1u64, 57.0f64), (60.0, 0, 27.0)] {
+            send(mut d, .Go(at))
+            send(mut d, .Take(vial.desk.Pick { lane: .Covers, i }))
+            send(mut d, .Go(at))
+            send(mut d, .Choose(.Lasting(false)))
+            let .Some(p) = d.pick else { assert false; return }
+            let c = d.edit.covers[p.i]
+            assert close(c.at.a, from) && close(c.at.b, from + 3.0) && !d.lasting(p.i)
+            send(mut d, .Undo)
+        }
+    }
+}
+
+test "the menu of the tool offers all kinds, and one of them waits for its box" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Marks(true))
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Escape)))
+        assert !d.marks && d.marking is .None
+        send(mut d, .Marks(true))
+        send(mut d, .Stroke(std.Box.new(vial.desk.Msg.Mark(.Loupe))))
+        assert !d.marks && d.marking == .Some(.Loupe)
+        send(mut d, .Mark(.Light))
+        assert d.marking == .Some(.Light)
+        send(mut d, .Mark(.Light))
+        assert d.marking is .None
+    }
+}
+
+test "two boxes for the whole video lie on one another, and what is shorter stays in reach over both" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        for x in [0.1f32, 0.5] {
+            send(mut d, .Mark(.Blur))
+            pull_on(mut d, x, 0.3, x + 0.2, 0.5)
+        }
+        send(mut d, .Go(20.0))
+        send(mut d, .Mark(.Light))
+        pull_on(mut d, 0.2, 0.6, 0.6, 0.8)
+        let y = d.lane_y(.Covers) + 4.0
+        for i in 0..2 {
+            send(mut d, .Take(vial.desk.Pick { lane: .Covers, i }))
+            assert d.pile(i) == [0, 1]
+            assert d.hit(d.x(21.0), y) is .Block { pick, .. } && pick.i == 2
+            assert d.hit(d.x(40.0), y) is .Block { pick, .. } && pick.i == i
+        }
     }
 }
 
@@ -798,12 +979,15 @@ test "of covers that overlap in their lane the selected one is on top, and names
         let y = d.lane_y(.Covers) + 4.0
         let over = d.hit(d.x(33.5), y)
         assert over is .Block { pick, .. } && pick.i == 2
-        assert d.bare(0).1 - d.bare(0).0 <= 0.0 && close(d.bare(1).0.to_f64(), d.x(30.0).to_f64()) && close(d.bare(1).1.to_f64(), d.x(33.0).to_f64())
+        assert [i ?? 9 for i in d.layers(.Covers)] == [0, 1, 2]
+        // The name of the longest stands where nothing lies on it.
+        let free = d.bare([.Some(1), .Some(2)], d.x(30.0), d.x(40.0))
+        assert close(free.0.to_f64(), d.x(36.0).to_f64()) && close(free.1.to_f64(), d.x(40.0).to_f64())
         d.pick = .Some(vial.desk.Pick { lane: .Covers, i: 0 })
-        over = d.hit(d.x(33.5), y)
-        assert over is .Block { pick, .. } && pick.i == 0
-        assert close(d.bare(0).1.to_f64(), d.x(40.0).to_f64()) && d.bare(2).1 - d.bare(2).0 <= 0.0
-        assert [d.layer(k) ?? 9 for k in 0..4] == [0, 2, 1, 9]
+        // Its end would be under the second one, and the third would be out of reach under it.
+        assert [i ?? 9 for i in d.layers(.Covers)] == [1, 0, 2]
+        assert d.hit(d.x(35.0), y) is .Block { pick, .. } && pick.i == 0
+        assert d.hit(d.x(33.5), y) is .Block { pick, .. } && pick.i == 2
     }
 }
 
@@ -824,7 +1008,7 @@ test "Find secrets hides all it finds in one step, and leaves what is selected s
     provide { lens.Host.Memory } {
         let d = seen()
         send(mut d, .Go(30.0))
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
         let mine = d.edit.clone()
         send(mut d, .Find)
@@ -838,9 +1022,9 @@ test "Find secrets hides all it finds in one step, and leaves what is selected s
         send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
         mine = d.edit.clone()
         d.tick(2.2)
-        assert d.finding is .None && d.edit.covers.len() == 2 && d.edit.covers[1] == mine.covers[0]
-        assert d.edit.covers[0].kind is .Blur && d.edit.covers[0].at.a < 5.1 && d.edit.covers[0].at.b > 8.9
-        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 1 })
+        assert d.finding is .None && d.edit.covers.len() == 2 && d.edit.covers[0] == mine.covers[0]
+        assert d.edit.covers[1].kind is .Blur && d.edit.covers[1].at.a < 5.1 && d.edit.covers[1].at.b > 8.9
+        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 0 })
         assert d.note is .Some(n) && n.text == "Hid secrets in 1 place. It can miss some, so watch it once." && n.offer is .Undo
 
         // A second look finds the same.
@@ -941,14 +1125,14 @@ test "H waits for a box only where the screen shows, and only until something el
     provide { lens.Host.Memory } {
         let d = seen()
         send(mut d, .Go(30.0))
-        send(mut d, .Mark)
-        assert d.marking
+        send(mut d, .Mark(.Blur))
+        assert d.marking == .Some(.Blur)
         send(mut d, .AddScene)
-        assert !d.marking && d.edit.scenes[0].shot == .Full
+        assert d.marking is .None && d.edit.scenes[0].shot == .Full
         d.tick(1.2)
         send(mut d, .Go(d.edit.scenes[0].at.a + 1.0))
-        send(mut d, .Mark)
-        assert !d.marking && d.note is .Some(n) && n.text.starts_with("The camera covers the screen here")
+        send(mut d, .Mark(.Blur))
+        assert d.marking is .None && d.note is .Some(n) && n.text.starts_with("The camera covers the screen here")
     }
 }
 
@@ -957,7 +1141,7 @@ test "a cover drawn while the video is zoomed in lies on what was under the poin
         let d = seen()
         send(mut d, .Go(12.0))
         assert d.window().w > 1.5
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.45, 0.45, 0.55, 0.52)
         let c = d.edit.covers[0]
         assert near(c.x, 0.45) && near(c.y, 0.45) && near(c.w, 0.10) && near(c.h, 0.07)
@@ -969,7 +1153,7 @@ test "the last cover or label that goes away is gone for the host too" {
         let d = seen()
         d.shortcuts = [reel.Label { a: 5.0, b: 6.0, text: "⌘S" }]
         send(mut d, .Go(30.0))
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
         send(mut d, .Choose(.ShowKeys(true)))
         // An export takes along what no tick has shown yet.
@@ -993,7 +1177,7 @@ test "a cover is moved by its middle and pulled by its edges, and never leaves t
     provide { lens.Host.Memory } {
         let d = seen()
         send(mut d, .Go(30.0))
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
         pull_on(mut d, 0.4, 0.4, 0.5, 0.45)
         assert near(d.edit.covers[0].x, 0.3) && near(d.edit.covers[0].y, 0.35) && near(d.edit.covers[0].w, 0.4)
@@ -1008,7 +1192,7 @@ test "a cover is moved by its middle and pulled by its edges, and never leaves t
 test "a press without a drag still hides something" {
     provide { lens.Host.Memory } {
         let d = seen()
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.5, 0.5, 0.5, 0.5)
         assert near(d.edit.covers[0].x, 0.4) && near(d.edit.covers[0].w, 0.2)
         assert !d.playing
@@ -1019,11 +1203,12 @@ test "the lane for covers comes with the first one and goes with the last" {
     provide { lens.Host.Memory } {
         let d = seen()
         let bare = d.room().line.h
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
         assert d.room().line.h == bare
         for i in 0..100 { d.tick(2.0 + i.to_f64() * 0.01) }
         assert d.room().line.h == bare + BLOCK_H + LANE_GAP
+        send(mut d, .Choose(.Lasting(false)))
         drag(mut d, .Covers, 1.0, 21.0)
         assert close(d.edit.covers[0].at.a, 20.0)
         let hidden = d.edit.covers[0]
@@ -1031,7 +1216,7 @@ test "the lane for covers comes with the first one and goes with the last" {
             send(mut d, .Choose(.Cover(kind)))
             assert d.edit.covers[0] == reel.Cover { kind, ..hidden }
         }
-        send(mut d, .Choose(.Throughout))
+        send(mut d, .Choose(.Lasting(true)))
         assert d.edit.covers[0].at == reel.Span { a: 0.0, b: 60.0 }
         send(mut d, .Delete)
         for i in 0..100 { d.tick(4.0 + i.to_f64() * 0.01) }
@@ -1043,7 +1228,7 @@ test "what does not move is not worked out again" {
     provide { lens.Host.Memory } {
         let d = seen()
         lens.Fake.world({ mut w => w.frames.clear() })
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
         send(mut d, .Turn { knob: .Mic, to: 0.5, hold: .Up })
         send(mut d, .Choose(.Mesh(3)))
@@ -1199,7 +1384,7 @@ test "a finished file is offered for the video it shows, and for no other" {
         d.tick(2.0)
         assert d.ship.open && d.next() is .Reveal
         send(mut d, .Ship(.Open(false)))
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
         send(mut d, .Ship(.Open(true)))
         assert d.shipped() is .Ready && d.next() is .Start
@@ -1238,7 +1423,7 @@ test "a voice that cannot be cleaned waits for the hand, and never ends its drag
         let d = seen()
         send(mut d, .Choose(.Clean(true)))
         d.send(false)
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         send(mut d, .Stage { touch: .Down, x: 0.2, y: 0.3 })
         lens.Fake.world({ mut w => w.cleaned.phase = lens.FAILED })
         d.tick(2.0)
@@ -1279,7 +1464,7 @@ test "undo goes past a voice that could not be cleaned" {
 test "Escape while a box is drawn leaves nothing selected that is not there" {
     provide { lens.Host.Memory } {
         let d = seen()
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         send(mut d, .Stage { touch: .Down, x: 0.2, y: 0.3 })
         send(mut d, .Stage { touch: .Move, x: 0.6, y: 0.5 })
         assert d.pick is .Some(_)
@@ -1296,7 +1481,7 @@ test "closing in the middle of a drag keeps the drag and waits for the disk" {
                 send(mut d, .Turn { knob: .Pad, to: 0.1, hold: .Down })
                 send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Move })
             } else {
-                send(mut d, .Mark)
+                send(mut d, .Mark(.Blur))
                 send(mut d, .Stage { touch: .Down, x: 0.2, y: 0.3 })
                 send(mut d, .Stage { touch: .Move, x: 0.6, y: 0.5 })
             }
@@ -1336,7 +1521,7 @@ test "there is a page for captions wherever there is sound, and one for music ev
 test "a loupe is taken hold of where it is held, and its edge stays under the hand" {
     provide { lens.Host.Memory } {
         let d = seen()
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.4, 0.4, 0.6, 0.5)
         send(mut d, .Choose(.Cover(.Loupe)))
         d.tick(2.0)
@@ -1757,7 +1942,7 @@ test "a phone loses its frame, and its zooms know" {
 test "a key while the pointer is held on something changes nothing under it" {
     provide { lens.Host.Memory } {
         let d = desk()
-        send(mut d, .Mark)
+        send(mut d, .Mark(.Blur))
         pull_on(mut d, 0.2, 0.2, 0.4, 0.4)
         send(mut d, .Escape)
         let y = d.lane_y(.Covers) + 5.0

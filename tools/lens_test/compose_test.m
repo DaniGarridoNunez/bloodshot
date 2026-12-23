@@ -356,6 +356,7 @@ static Pixels still(double t, uint32_t w, uint32_t h) {
     return pixels_load(file, 0);
 }
 
+// After a jump a key frame stands in until up to a second of pictures is decoded.
 static Pixels keep_newest(uint32_t w, uint32_t h) {
     __block uint64_t newest = 0;
     __block int quiet = 0;
@@ -363,7 +364,7 @@ static Pixels keep_newest(uint32_t w, uint32_t h) {
         uint64_t b = lens_preview(w, h);
         if (b) newest = b;
         quiet = b || !newest ? 0 : quiet + 1;
-        return quiet > 12;
+        return quiet > 75;
     });
     return newest ? pixels_copy((CVPixelBufferRef)newest) : (Pixels) {};
 }

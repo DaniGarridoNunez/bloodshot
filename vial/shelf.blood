@@ -135,6 +135,15 @@ pub fn catch_up(p: vial.Project) needs { std.sys.Fs } fails { std.sys.IoError } 
     if there { vial.keep(p.dir, p.edit)? } else { vial.save(p)? }
 }
 
+/// Remembers in `left.json` at which output second a video was closed. One that was seen to its end starts over.
+pub fn leave(dir: str, at: f64, length: f64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let t = if at > length - 0.1 { 0.0 } else { at }
+    if t != vial.left(dir) { std.sys.Fs.write_atomic("$dir/left.json", std.json.encode(t))? }
+}
+pub fn left(dir: str) -> f64 needs { std.sys.Fs } {
+    try { std.json.decode<f64>(std.sys.Fs.read_text("$dir/left.json")?)? } catch { _ => 0.0 }
+}
+
 pub fn draft(dir: str, d: vial.Draft) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write_atomic("$dir/draft.json", std.json.encode(d))?
 }
