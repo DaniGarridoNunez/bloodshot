@@ -511,6 +511,8 @@ bottom, and make way for a caption that is there too.
   outside draws a new one, and while everything shows so does one anywhere. The frame settles on the sides
   of windows and on the edges of the picture, ⌘ frees it, and a side that has settled is red. The arrows
   move it by 2 pixels, with ⇧ by 20.
+- A double click puts the frame around the window under the pointer. Its four lines are the ones that end where they
+  meet, so the title bar and the side bar inside of it do not win.
 - Return, Done or going on to something else accepts the crop, Escape leaves it as it was. The document hears of it
   only then, so a visit is one step of undo however often the frame changed. Playing and looking around stay
   in the visit. A camera in its corner, or beside a phone, stays there.
