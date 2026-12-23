@@ -407,8 +407,8 @@ icon, asks for no permission and ends when the agent's program does. Nothing of 
 - Eleven tools. Every time is a second of the recording, which no cut moves. Where a second of the finished video
   is meant, it says so. A place is a share of the picture that `frame` gave, with the second at which it was taken,
   because a model measures in the picture it sees. What goes wrong is said so that the next call is right.
-- It works on the files, and tells names, dates and lengths of recordings and never where they are used from. A
-  covered part is covered in every picture it gives, and `look` does not say where on the screen covers are.
+- The list of recordings gives their names, dates and lengths, and nothing of what is in them. A covered
+  part is covered in every picture it gives, and `look` does not say where on the screen covers are.
 - `server/discover` and the version from 2026-07-28 are answered as well as `initialize` and the four versions
   before it.
 - It cannot record. That needs the screen permission of the program that runs it, and a person who knows.

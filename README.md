@@ -42,7 +42,7 @@ recording, and clips change places when you drag them.
 
 **Export** MP4 up to 4K at 60 frames, GIF or ProRes. Then copy it, share it or show it in the Finder.
 
-**Let an agent do it.** `claude mcp add vial -- /Applications/Vial.app/Contents/MacOS/Vial mcp`, or the same with
+**Let an agent do it.** `claude mcp add vial -- $PWD/build/Vial.app/Contents/MacOS/Vial mcp`, or the same with
 `codex`, lets it look at your recordings, edit and export them. You see each change arrive and can undo it.
 
 Recordings live in `~/Movies/Vial`. They are saved every second, so a crash or an empty battery costs
