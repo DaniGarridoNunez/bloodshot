@@ -73,7 +73,7 @@ x runs 0..1 across the canvas and y runs 0..1 down it. Any other length is a sha
 height. A canvas point `p` is drawn at `(p - c) * zoom + 0.5`, where `c` is `Frame.cx, Frame.cy`.
 The camera bubble is drawn after that, straight on the output, so zooming never moves it. A cover's
 box is in shares of the recorded picture, so it stays on what it hides or lights while zoomed.
-Text is drawn last, at the size of the output, and keeps clear of the camera.
+Text is drawn last, at the size of the output, and keeps clear of the camera, see Captions.
 
 A cover fades outside of its span, never inside, so what it hides is hidden from the first frame. Its
 colour comes from the picture around it. What is under any cover is never read, so it cannot be
@@ -362,6 +362,38 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
   and in Portuguese. "like", "pues" or "alors" are often meant, so they stay.
 - `reel.captions` is in source seconds for the host, `reel.srt` in output seconds for the file.
 
+## Captions
+
+The word being said is in the light and the ones around it are calm. Its time is the one in `words.json`, so a
+corrected word keeps it, and a word that is cut has none. `reel.captions` gives each caption a `reel.Beat` for every
+word: when it is said and where its text begins. `lens.Host.labels` gets them with the text.
+
+- `Edit.lettering` says how they look, `Edit.captions` whether they show. An edit from before there was a choice
+  has no `lettering` and keeps its plate with all words alike. A new one, and an old one without words, begins with
+  `reel.LETTERING`, or with what the last edit had.
+- Three looks. A plate, large words with an edge that come two to four at a time, and a quiet line with a shadow.
+  `Auto` is the large one in a tall video and the plate in every other, and stays `Auto` for as long as the chosen
+  look is the one it gives, so a video that becomes tall changes with it.
+- The light is yellow, because it is the one colour that is seen on the plate, over white and over a dark recording.
+  Beside white light the other words are dimmed. With a colour they stay white, which is easier to read.
+- `lens/mac/ink.m` sets a caption once, into two textures: the words as they look, and for each pixel how much of a
+  letter it is and of which word. A frame only says how much light each word has, so the light costs no layout. It
+  goes from word to word within two frames on each side, and the new word is the brighter one from the first frame
+  that has its time.
+- `lens.Host.caption` tells the editor where the caption at a moment is drawn, so what the hand takes is what is seen.
+
+Where they stand is `Lettering.at`, from 0 at the top to 1 at the bottom, inside of `CaptionStyle.top` and `.bottom`.
+In a tall video these leave out the parts that phones cover with their own buttons and text. A caption never lies over
+the camera if there is another way. `room_for` takes the first of these that has room:
+
+1. where it belongs, in the middle of the picture,
+2. the same place, but narrower and still in the middle,
+3. beside the camera, on the side with more room,
+4. above or below the camera, whichever is nearer.
+
+A camera that takes 60% of the width or more is read over, because there is no beside. Pressed keys stay at the
+bottom, and make way for a caption that is there too.
+
 ## The editor
 
 - Every change is one step of undo, and is in `edit.json` when the hand lets go. When the disk refuses,
@@ -388,6 +420,9 @@ somebody stops it, and it ends by itself when Vial does. `words.json` is saved w
 - A change that shows somewhere else than under the playhead can be looked at. "Cut the pauses" says how many
   went, marks each on the film while it says so, and "See it" beside "Undo" plays the next of them. A control
   of the camera goes to the nearest moment that shows the camera when a scene covers it.
+- A caption is taken on the picture itself, up or down, and settles at the top, in the middle and at the bottom. Its
+  corner makes the letters larger. The outline under the pointer says so, as it does for the camera. How captions look
+  is on the page of the words, and only while they are on.
 - A video opens where it was closed, `left.json`.
 - A recording is called by its day until somebody names it. The folder takes the name when the editor
   closes, and not earlier, because the host reads the movies from it.
@@ -419,7 +454,7 @@ Export, which grows into its panel, shrinks into its ring and opens again with t
 ## Presets
 
 A `reel.Preset` is the look, the pointer, the camera and the motion under a name. Applying one keeps
-what fits this recording alone: everything on the timeline, the sound, the music, the key labels, and of the
+what fits this recording alone: everything on the timeline, the sound, the music, the captions, the key labels, and of the
 camera whether it shows, where it stands, its mirroring and how the face is cropped.
 
 ## Look
