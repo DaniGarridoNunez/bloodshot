@@ -54,10 +54,13 @@ test "what is wrong with a message or a call is said, and the server goes on" {
             "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"record\",\"arguments\":{}}}"
             "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"cut\",\"arguments\":{\"start\":1}}}"
             "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"cut\",\"arguments\":{\"from\":\"1\",\"to\":2}}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"export\",\"arguments\":{\"to\":\"/u/a\\u0000b.mp4\"}}}"
         ])
         assert std.text.contains(all[0], "-32700") && std.text.contains(all[1], "-32601") && std.text.contains(all[2], "-32602")
         assert all[3] == "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"cut knows no “start”. It takes recording, from, to, words, every.\"}],\"isError\":true}}"
         assert std.text.contains(all[4], "Cut 1 s.") && all[4].ends_with("\"isError\":false}}")
+        // macOS ends a program that asks for a file with such a name.
+        assert std.text.contains(all[all.len() - 1], "“to” holds a character that no text has.")
     }
 }
 

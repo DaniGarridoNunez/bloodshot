@@ -185,7 +185,11 @@ fn Tool.read(t: Tool, given: std.json.Cursor) -> Given fails { Refused } {
                     let on = try { if v.kind()? is .Str { v.as_str()? == "true" } else { v.as_bool()? } } catch { std.json.Bad { .. } => fail Refused { why: "“$key” has to be true or false." } }
                     let _ = g.flags.insert(key.clone(), on)
                 }
-                .Text => { let _ = g.texts.insert(key.clone(), try { v.as_str()? } catch { std.json.Bad { .. } => fail Refused { why: "“$key” has to be a text." } }) }
+                .Text => {
+                    let said = try { v.as_str()? } catch { std.json.Bad { .. } => fail Refused { why: "“$key” has to be a text." } }
+                    if std.text.contains(said, "\u{0}") { fail Refused { why: "“$key” holds a character that no text has." } }
+                    let _ = g.texts.insert(key.clone(), said)
+                }
                 .OneOf(all) => {
                     let said = try { std.text.lower(v.as_str()?) } catch { std.json.Bad { .. } => "" }
                     if !all.contains(said) { fail Refused { why: "“$key” has to be one of ${std.text.join(all, ", ")}." } }
