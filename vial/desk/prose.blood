@@ -64,6 +64,8 @@ pub struct Prose {
     /// The one to listen for, empty for the Mac's own.
     pub language: str = ""
     choosing: bool = false
+    /// The recording got longer, so its words are written down once more. Nothing else is to change.
+    again: bool = false
 
     /// The words with their corrections, and whether the video still has them.
     shown: Vec<str> = []
@@ -277,6 +279,7 @@ fn Desk.prosing(mut d: vial.desk.Desk, move m: vial.desk.ProseMsg) needs { lens.
         .Write => {
             d.prose.choosing = false
             d.prose.writing = .Listening(0.0)
+            d.prose.again = false
             lens.Host.hear(d.dir, d.prose.language)
         }
         .Stop => { lens.Host.hear_stop(); d.prose.writing = .Idle }
@@ -338,14 +341,15 @@ priv fn Desk.hear(mut d: vial.desk.Desk, json: str) {
     let lost = other && !d.edit.fixes.is_empty()
     if other { d.edit.fixes = [] }
     d.edit.language = text.language.clone()
-    d.edit.captions = true
+    let again = std.mem.replace(mut d.prose.again, false)
+    if !again { d.edit.captions = true }
     d.prose.told.retain { t => t.text.language != text.language }
     d.prose.told.push(vial.desk.Told { text: text.clone(), json: json.clone() })
     d.read(move text)
     d.keep()
     // A finished export has the old ones in its captions.
     d.ship.made = .None
-    d.look_at(reel.captions(d.edit, d.prose.text.words))
+    if !again { d.look_at(reel.captions(d.edit, d.prose.text.words)) }
     if lost { d.say("Your corrections went with the old words.", .Undo) }
 }
 

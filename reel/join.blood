@@ -59,10 +59,11 @@ pub fn join(take: reel.Take, events: [reel.Event], edit: reel.Edit, next: reel.T
     reel.Joined { take: take.with(next), events: events_of(take, events, next_events, at, f), edit: e }
 }
 
-/// What was said in both, when that is known of both and in one language.
+/// What was said in both, when that is in one language. None when nobody says a word.
 pub fn join_words(first: reel.Transcript, next: reel.Transcript, at: f64) -> Option<reel.Transcript> {
-    if first.language != next.language { return .None }
-    let all = first.clone()
+    if first.words.is_empty() && next.words.is_empty() { return .None }
+    let all = if first.words.is_empty() { reel.Transcript { language: next.language.clone() } } else { first.clone() }
+    if !next.words.is_empty() && next.language != all.language { return .None }
     for w in next.words { all.words.push(reel.Word { a: w.a + at, b: w.b + at, text: w.text.clone(), sure: w.sure }) }
     .Some(all)
 }

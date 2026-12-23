@@ -1,0 +1,255 @@
+/// The plus behind the last clip: another recording comes in there, a new one or one that is there already.
+namespace vial.desk
+
+/// An earlier recording that could come in.
+pub struct Other {
+    pub dir: str
+    pub name: str
+    /// Seconds.
+    pub length: f64
+    /// A small picture of it, RGBA8, `w` wide and `TALL` high. Empty when there is none, and once it was uploaded.
+    pub face: Vec<u8> = []
+    pub w: u32 = 0
+    image: ui.ImageId = ui.ImageId.none()
+}
+
+@derive(Eq, Show)
+pub enum AddMsg {
+    /// Opens the menu of what can come in, or closes it.
+    Menu(bool)
+    /// Something that is recorded now.
+    Record
+    /// This one of `Desk.others`.
+    Other(u64)
+    /// One to be chosen.
+    Browse
+    /// The answer to `Wish.Browse`.
+    This(str)
+    /// Leaves out the one that is on its way.
+    Stop
+}
+
+/// The latest recordings, newest first. A picture that is on show already stays.
+pub fn Desk.shelve(mut d: vial.desk.Desk, move all: Vec<vial.desk.Other>) {
+    for old in d.others {
+        if old.image.is_none() { continue }
+        match all.find_index({ o => o.dir == old.dir }) {
+            .Some(i) => { all[i].image = old.image; all[i].face.clear() }
+            .None => d.spent.push(old.image)
+        }
+    }
+    d.others = move all
+}
+
+/// `Upload.index` of the first of `others`.
+const OTHER: u32 = 4000u32
+
+fn Desk.other_faces(mut d: vial.desk.Desk) -> Vec<vial.desk.Upload> {
+    let out: Vec<vial.desk.Upload> = []
+    for i in 0..d.others.len() {
+        let rgba = std.mem.take(mut d.others[i].face)
+        if rgba.len() > 0 { out.push(vial.desk.Upload { index: OTHER + i.to_u32(), rgba: move rgba, w: d.others[i].w, h: TALL }) }
+    }
+    out
+}
+
+fn Desk.extend(mut d: vial.desk.Desk, move m: vial.desk.AddMsg) needs { lens.Host } {
+    match move m {
+        .Menu(on) => {
+            d.plus = on && d.adding is .None && d.grip is .None && !d.changing
+            if d.plus { d.wishes.push(.Others) }
+        }
+        .Record => d.wishes.push(.More)
+        .Other(i) => d.wishes.push(.Add(d.others[i].dir.clone()))
+        .Browse => d.wishes.push(.Browse)
+        .This(dir) => d.wishes.push(.Add(move dir))
+        .Stop => {
+            d.forgo()
+            if d.own { d.say(KEPT.clone(), .None) }
+        }
+    }
+}
+priv const KEPT: str = "What you recorded is kept on its own."
+
+/// The films of both are being made into one. `own` when the other one was recorded only for this.
+pub fn Desk.expect(mut d: vial.desk.Desk, own: bool) {
+    d.adding = .Some(0.0)
+    d.own = own
+    d.note = .None
+}
+
+fn Desk.forgo(mut d: vial.desk.Desk) needs { lens.Host } {
+    lens.Host.join_stop()
+    d.adding = .None
+}
+
+/// Looks how far that is. The new recording takes the place of this one when no hand is on it.
+fn Desk.gather(mut d: vial.desk.Desk) needs { lens.Host } {
+    if d.adding is .None { return }
+    let j = lens.Job { bytes: 0, phase: lens.IDLE, progress: 0.0 }
+    lens.Host.joined(mut j)
+    d.adding = .Some(j.progress)
+    if j.phase == lens.FAILED { d.refuse(reason()) }
+    let busy = d.changing || d.grip is .Some(_) || d.typing is .Some(_) || d.playing || d.ship.phase is .Working || d.finding is .Some(_) || d.leaving || d.closing || !d.wishes.is_empty()
+    if j.phase == lens.DONE && !busy { d.wishes.push(.Joined) }
+}
+
+/// The other recording does not come in, and this is why.
+pub fn Desk.refuse(mut d: vial.desk.Desk, why: str) {
+    d.adding = .None
+    d.say(if d.own { "$why $KEPT" } else { why.clone() }, .None)
+}
+
+/// Goes on with what lies in `dir` now: with the new recording that has another one behind this one, or with the
+/// same as before. The host has let go of the films. `words` is what was said in all of it, when that is known.
+pub fn Desk.renew(mut d: vial.desk.Desk, take: reel.Take, events: [reel.Event], e: reel.Edit, words: Option<str>) needs { lens.Host } {
+    let n = d.edit.clips.len()
+    let grown = e.clips.len() > n
+    let listening = d.prose.writing is .Listening(_) || d.prose.writing is .Fetching(_)
+    if listening { lens.Host.hear_stop(); d.prose.writing = .Idle }
+    d.adding = .None
+    d.take = take.clone()
+    d.events = std.slice.to_vec(events)
+    d.clicks = [ev.t for ev in events if ev.kind == reel.DOWN]
+    d.shortcuts = reel.labels(events)
+    lens.Host.open(d.dir, take.scale, take.cam_start, take.system, take.mic)
+    for image in d.strip.images { if !image.is_none() { d.spent.push(image) } }
+    d.strip = vial.desk.Strip.start(take)
+    d.sent_any = false
+    d.awake = d.now + OPENS
+    d.face = vial.desk.Face {}
+    d.grades.of = .None
+    d.grades.due = 0
+    d.cleaning = .None
+    d.unclean = false
+    d.masking = .None
+    d.masked = false
+
+    d.begin()
+    d.edit = e.clone()
+    d.slide_from(d.old.clone())
+    d.keep()
+    if grown {
+        let p = vial.desk.Pick { lane: .Clips, i: n }
+        d.pick = .Some(p)
+        d.seek(vial.desk.span(d.edit, p).a)
+        d.reveal()
+    }
+    match words {
+        .Some(json) => { d.prose.told.clear(); d.learn(json) }
+        .None => if listening || grown && d.prose.has() {
+            // Corrections are about words of one language.
+            if d.prose.has() { d.prose.language = d.prose.text.language.clone() }
+            let again = !listening
+            d.prosing(.Write)
+            d.prose.again = again
+        }
+    }
+}
+
+// The plus and its menu.
+
+priv const PLUS: f32 = 24.0
+priv const PLUS_GAP: f32 = 5.0
+priv const ADD_W: f32 = 268.0
+priv const ADD_PAD: f32 = 6.0
+priv const ADD_H: f32 = 32.0
+priv const OTHER_H: f32 = 44.0
+priv const RULE: f32 = 11.0
+/// A recording's picture in its line.
+priv const FACE_W: f32 = 50.0
+priv const FACE_H: f32 = 32.0
+
+/// Its box in the timeline: behind the handle of the film's end.
+fn Desk.plus_at(d: vial.desk.Desk) -> ui.Rect {
+    ui.Rect.new(d.tail() + TAB + PLUS_GAP, d.lane_y(.Clips) + (CLIP_H - PLUS) / 2.0, PLUS, PLUS)
+}
+
+fn draw_plus(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, w: f32) {
+    let r = d.plus_at()
+    if r.x < 0.0 || r.x + r.w > w { return }
+    vial.kit.at(mut v, "plus", 0, r) { mut v =>
+        vial.kit.tool(mut v, "add", vial.kit.Tool { symbol: "plus", label: "Add a recording", keys: "A", side: PLUS, pt: 13.0, on: d.plus, off: d.adding is .Some(_), lean: .Right }, .Add(.Menu(true)))
+    }
+}
+
+fn draw_add(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    if !d.plus { return }
+    v.stack("add", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        // A press anywhere else closes it, and does nothing more.
+        v.stack("out", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
+        v.on_input { move ev => if ev.kind is .Down { .. } { .Send(.Add(.Menu(false))) } else { .Pass } }
+        let n = d.others.len().to_f32()
+        let h = ADD_PAD * 2.0 + ADD_H * 2.0 + RULE + n * OTHER_H + if n > 0.0 { RULE } else { 0.0 }
+        let (line, at) = (d.room().line, d.plus_at())
+        let x = std.num.clamp<f32>(line.x + at.x + at.w - ADD_W, EDGE, d.w - EDGE - ADD_W)
+        vial.kit.at(mut v, "box", 0, ui.Rect.new(x, line.y + at.y - 8.0 - h, ADD_W, h)) { mut v =>
+            v.col("rows", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style {
+                radius: 14.0, squircle: true, bg: .Some(ui.Color.srgb(46, 46, 51, 1.0)), border_w: 0.5, border: .Some(vial.kit.white(0.16)), pad: ui.Insets.all(ADD_PAD)
+                shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, fade_enter: true, transition: .Curve(ui.motion.SWIFT.enter)
+            }) }) { mut v =>
+                line_of(mut v, "record", ADD_H, "Record more", .Record) { mut v => words(mut v, "record.circle", "Record more") }
+                rule(mut v, "r0")
+                for i in 0..d.others.len() {
+                    let o = d.others[i]
+                    line_of(mut v, "other$i", OTHER_H, "${o.name}, ${clock(o.length, false)}", .Other(i)) { mut v => other(o, mut v) }
+                }
+                if n > 0.0 { rule(mut v, "r1") }
+                line_of(mut v, "browse", ADD_H, "Other recording…", .Browse) { mut v => words(mut v, "folder", "Other recording…") }
+            }
+        }
+    }
+}
+
+priv fn line_of(mut v: ui.View<vial.desk.Msg>, key: str, h: f32, label: str, move does: vial.desk.AddMsg, body: |mut ui.View<vial.desk.Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 9.0, align: .Center, style: v.style(ui.Style {
+        radius: 8.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), bg: .Some(vial.kit.white(0.0)), hover_bg: .Some(vial.kit.blood(0.9)), pressed_bg: .Some(vial.kit.blood(0.7)), focus_for: v.scope_id().child(key)
+    }) }) { mut v =>
+        // As a stroke it closes the menu first.
+        v.on_click(.Stroke(std.Box.new(vial.desk.Msg.Add(move does))))
+        v.describe(0u8, label)
+        body(mut v)
+    }
+    vial.kit.ringed(mut v)
+}
+
+priv fn words(mut v: ui.View<vial.desk.Msg>, symbol: str, says: str) {
+    v.system_symbol("s", symbol, 18.0, 14.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(vial.kit.FULL) })
+    v.text("t", says, v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+}
+
+priv fn rule(mut v: ui.View<vial.desk.Msg>, key: str) {
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: RULE }, justify: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(vial.kit.white(0.1)) }) })
+    }
+}
+
+priv fn other(o: vial.desk.Other, mut v: ui.View<vial.desk.Msg>) {
+    v.stack("face", ui.Box { w: .Fixed { pt: FACE_W }, h: .Fixed { pt: FACE_H }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, squircle: true, clip_children: true, bg: .Some(vial.kit.white(0.1)) }) }) { mut v =>
+        if o.image.is_none() {
+            v.row("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol("s", "film", 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: vial.kit.white(vial.kit.HALF) })
+            }
+        } else {
+            // Fills the box, whatever its shape.
+            let k = std.num.max<f32>(FACE_W / o.w.to_f32(), FACE_H / TALL.to_f32())
+            v.image("picture", ui.Size { w: o.w.to_f32() * k, h: TALL.to_f32() * k }, o.image)
+        }
+    }
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+        v.text("name", fitted(mut v, o.name, vial.kit.body(), ADD_W - ADD_PAD * 2.0 - 16.0 - FACE_W - 9.0), v.style(ui.Style { font: vial.kit.body(), color: .Some(vial.kit.white(vial.kit.FULL)) }))
+        v.text("under", clock(o.length, false), v.style(ui.Style { font: vial.kit.small(), color: .Some(vial.kit.white(0.6)) }))
+    }
+}
+
+/// `text` on one line of `room` points, cut with an ellipsis when it is longer. Blood would wrap it.
+priv fn fitted(mut v: ui.View<vial.desk.Msg>, text: str, f: ui.Font, room: f32) -> str {
+    if v.measure_text(text, f) <= room { return text.clone() }
+    let out = ""
+    for c in std.text.chars(text) {
+        let more = "$out${std.text.from_scalar(c)}"
+        if v.measure_text("$more…", f) > room { break }
+        out = more
+    }
+    "${std.text.trim(out)}…"
+}

@@ -10,7 +10,7 @@ priv const BAR_STEP: f32 = 3.5
 /// Width of the time flag.
 priv const FLAG: f32 = 52.0
 /// Width of the handles at the film's start and end.
-priv const TAB: f32 = 10.0
+const TAB: f32 = 10.0
 
 fn draw_line(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     let r = d.room().line
@@ -22,6 +22,7 @@ fn draw_line(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
             lines(d, mut v, r)
             surface(mut v, r)
         }
+        draw_plus(d, mut v, r.w)
         tools(d, mut v, r.w)
         flag(d, mut v, r.w)
     }

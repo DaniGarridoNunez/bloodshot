@@ -98,7 +98,7 @@ pub struct Pull {
 
 /// Controls that say what they are when the pointer rests on them.
 @derive(Copy, Eq, Show)
-pub enum Part { Camera, Mic, Sound, Record, More, Mark, Pause, Restart, Discard, Stop }
+pub enum Part { Return, Camera, Mic, Sound, Record, More, Mark, Pause, Restart, Discard, Stop }
 
 @derive(Eq, Show)
 pub enum Msg {
@@ -290,6 +290,8 @@ pub struct Deck {
     recent: Vec<vial.deck.Past> = []
     reach: Option<vial.deck.Tool> = .None
     pub found: str = ""
+    /// The folder of the recording that the next one goes behind. Empty when it is one of its own.
+    pub adds: str = ""
     pub stage: vial.deck.Stage = .Ready(.Bare)
     /// Why it went wrong, in one sentence.
     pub trouble: str = ""
@@ -411,9 +413,18 @@ pub fn Deck.offer(mut d: vial.deck.Deck, dir: str) {
     if d.stage is .Ready(.Bare) { d.stage = .Ready(.Found) }
 }
 
+/// The next recording goes behind the one in `dir`, which was made of this. The way back is there too.
+pub fn Deck.extend(mut d: vial.deck.Deck, dir: str, source: reel.Source) {
+    d.adds = dir.clone()
+    if source is .Phone { return }
+    d.prefs.source = source
+    d.prefs.phone = 0
+}
+
 /// Gives the screen to the editor.
 pub fn Deck.leave(mut d: vial.deck.Deck) needs { lens.Host } {
     d.stage = .Away
+    d.adds = ""
     sync(mut d)
 }
 
@@ -580,7 +591,8 @@ priv fn go(mut d: vial.deck.Deck) needs { lens.Host } {
 /// What Escape means here.
 priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
     match d.stage {
-        .Ready(.Bare) | .Ready(.Need(lens.SCREEN)) => d.stage = .Hidden
+        .Ready(.Bare) if d.adds != "" => d.wishes.push(.Open(d.adds.clone()))
+        .Ready(.Bare) | .Ready(.Need(lens.SCREEN)) => { d.stage = .Hidden; d.adds = "" }
         .Ready(.Menu { .. }) | .Ready(.Lacks) | .Ready(.Found) | .Screens(_) | .Windows(_) | .Area(_) | .Count { .. } | .Broken { saved: .None } => d.stage = .Ready(.Bare)
         .Ready(.Need(what)) => {
             if what == lens.CAMERA { d.prefs.camera = ""; d.prefs.phone = 0 } else { d.prefs.mic = "" }
@@ -636,7 +648,7 @@ priv fn choose(mut d: vial.deck.Deck, of: vial.deck.Menu, i: u64) needs { lens.H
         .Browse => d.wishes.push(.Browse)
         .Recent(n) => if d.recent[n].gone { d.stage = was } else { d.wishes.push(.Open(d.recent[n].dir.clone())) }
         .Quiet => d.prefs.quiet = !d.prefs.quiet
-        .Hide => d.stage = .Hidden
+        .Hide => { d.stage = .Hidden; d.adds = "" }
         .Quit => d.wishes.push(.Quit)
     }
 }

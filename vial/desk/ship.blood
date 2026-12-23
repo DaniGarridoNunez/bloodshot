@@ -189,7 +189,7 @@ priv fn Ship.failed(mut s: vial.desk.Ship) needs { lens.Host } {
 }
 
 /// Why the host could not do what it was asked last.
-fn reason() -> str needs { lens.Host } {
+pub fn reason() -> str needs { lens.Host } {
     let why: [u8; 512] = [0u8; 512]
     let n = lens.Host.error(mut why)
     std.text.from_utf8_lossy(why[0..n])

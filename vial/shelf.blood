@@ -83,10 +83,13 @@ pub fn stem(dir: str, take: reel.Take) -> str needs { std.sys.Clock } {
     if clean.starts_with(".") { "-$clean" } else { clean }
 }
 
-/// Gives the folder of a recording its name, so that the Finder and Vial agree.
-pub fn follow(dir: str, take: reel.Take) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+/// Gives the folder of a recording its name, so that the Finder and Vial agree. Answers with its path.
+pub fn follow(dir: str, take: reel.Take) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let want = vial.stem(dir, take)
-    if want != vial.deck.title(dir) { std.sys.Fs.rename(dir, unused("${std.text.replace(dir, "/${vial.deck.title(dir)}.vial", "")}/$want", "vial")?)? }
+    if want == vial.deck.title(dir) { return dir.clone() }
+    let to = unused("${std.text.replace(dir, "/${vial.deck.title(dir)}.vial", "")}/$want", "vial")?
+    std.sys.Fs.rename(dir, to)?
+    to
 }
 
 /// The first edit of a recording: its own zooms and camera, and the look somebody chose for every
