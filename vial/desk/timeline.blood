@@ -150,7 +150,9 @@ pub fn shot_look(s: reel.Shot) -> (str, str) {
     }
 }
 
-pub fn cover_look(k: reel.CoverKind) -> (str, str) { if k is .Blur { ("eye.slash", "Hide") } else { ("lightbulb", "Light up") } }
+pub fn cover_look(k: reel.CoverKind) -> (str, str) {
+    match k { .Blur => ("eye.slash", "Hide"), .Light => ("lightbulb", "Light up"), .Loupe => ("plus.magnifyingglass", "Magnify") }
+}
 
 /// A zoom, a camera scene or a cover. Its name stands between the two `bare` ends, where no other lies on it.
 priv fn block(mut v: ui.View<vial.desk.Msg>, p: vial.desk.Pick, r: ui.Rect, bare: (f32, f32), picked: bool, symbol: str, name: str, label: str) {

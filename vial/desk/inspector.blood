@@ -344,10 +344,16 @@ priv fn layout(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, shot: reel.Shot
 }
 
 priv fn about_cover(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>, i: u64) {
-    let hides = d.edit.covers[i].kind is .Blur
-    choose(mut v, "kind", [seg(cover_look(.Blur).0, cover_look(.Blur).1), seg(cover_look(.Light).0, cover_look(.Light).1)], if hides { 0 } else { 1 }, [.Cover(.Blur), .Cover(.Light)])
-    hint(mut v, if hides { "Nobody can read what is under it." } else { "Everything around it steps back." })
-    let at = d.edit.covers[i].at
-    if at.a > 0.0 || at.b < d.take.duration { deed(mut v, "all", "arrow.left.and.right", "For the whole video", .Choose(.Throughout)) }
-    if hides { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking for secrets" }, .Find) }
+    let kinds: [reel.CoverKind; 3] = [.Blur, .Light, .Loupe]
+    let looks = [cover_look(k) for k in kinds]
+    let (at, what): (u64, str) = match d.edit.covers[i].kind {
+        .Blur => (0, "Nobody can read what is under it.")
+        .Light => (1, "Everything around it steps back.")
+        .Loupe => (2, "It comes closer, for words too small to read.")
+    }
+    choose(mut v, "kind", [seg("", name) for (_, name) in looks], at, [.Cover(k) for k in kinds])
+    hint(mut v, what)
+    let span = d.edit.covers[i].at
+    if span.a > 0.0 || span.b < d.take.duration { deed(mut v, "all", "arrow.left.and.right", "For the whole video", .Choose(.Throughout)) }
+    if at == 0 { deed(mut v, "find", "text.magnifyingglass", if d.finding is .None { "Find secrets" } else { "Stop looking for secrets" }, .Find) }
 }

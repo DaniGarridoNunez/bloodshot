@@ -15,10 +15,25 @@ priv fn Desk.window_in(d: vial.desk.Desk, f: reel.Frame) -> ui.Rect {
     ui.Rect.new((c.x - f.cx) * f.zoom + 0.5, (c.y - f.cy) * f.zoom + 0.5, c.w * f.zoom, c.h * f.zoom)
 }
 
-/// Cover `i` in points of the stage.
+/// Cover `i` in points of the stage. A loupe is where it is held, not where it looks.
 fn Desk.framed(d: vial.desk.Desk, i: u64) -> ui.Rect {
     let (r, w, c) = (d.picture(), d.window(), d.edit.covers[i])
-    ui.Rect.new((w.x + c.x * w.w) * r.w, (w.y + c.y * w.h) * r.h, c.w * w.w * r.w, c.h * w.h * r.h)
+    let b = ui.Rect.new((w.x + c.x * w.w) * r.w, (w.y + c.y * w.h) * r.h, c.w * w.w * r.w, c.h * w.h * r.h)
+    if !(c.kind is .Loupe) { return b }
+    let k = enlarged(b, r.w, r.h)
+    let edge = r.h * 0.02
+    ui.Rect.new(held(b.x, b.w, k, edge, r.w - edge), held(b.y, b.h, k, edge, r.h - edge), b.w * k, b.h * k)
+}
+/// How much a loupe enlarges `b` on a stage of this size. This and `held` are `hold` of lens/mac/ink.m.
+priv fn enlarged(b: ui.Rect, w: f32, h: f32) -> f32 {
+    let edge = h * 0.04
+    std.num.clamp<f32>(std.num.min<f32>((w - edge) / std.num.max<f32>(b.w, 1.0), (h - edge) / std.num.max<f32>(b.h, 1.0)), 1.0, 2.0)
+}
+/// Where a loupe starts that shows `long` points from `at` on, `k` times as large. It stays between `lo` and
+/// `hi`, but always over what it shows.
+priv fn held(at: f32, long: f32, k: f32, lo: f32, hi: f32) -> f32 {
+    let spare = long * (k - 1.0)
+    std.num.max<f32>(std.num.min<f32>(std.num.max<f32>(std.num.min<f32>(at - spare / 2.0, hi - long * k), lo), at), at - spare)
 }
 
 /// The selected cover, or the topmost one under a point of the stage, while it shows.
@@ -80,8 +95,11 @@ fn Desk.pull(mut d: vial.desk.Desk, i: u64, b: reel.Cover, x: f32, y: f32, dx: f
     let (dx, dy) = (dx / w.w, dy / w.h)
     d.edit.covers[i] = b
     if x == 0.0 && y == 0.0 { d.edit.shift_cover(i, b.x + dx, b.y + dy); return }
-    let (x0, x1) = pulled(b.x, b.x + b.w, x, dx)
-    let (y0, y1) = pulled(b.y, b.y + b.h, y, dy)
+    // A loupe grows to both sides, so its edge goes further than the edge of what it shows.
+    let r = d.picture()
+    let k = if b.kind is .Loupe { 2.0 / (1.0 + enlarged(ui.Rect.new(0.0, 0.0, b.w * w.w * r.w, b.h * w.h * r.h), r.w, r.h)) } else { 1.0 }
+    let (x0, x1) = pulled(b.x, b.x + b.w, x, dx * k)
+    let (y0, y1) = pulled(b.y, b.y + b.h, y, dy * k)
     d.edit.set_cover(i, x0, y0, x1 - x0, y1 - y0)
 }
 /// One axis: an edge that is pulled past the other one turns the box over.

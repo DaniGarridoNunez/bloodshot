@@ -790,8 +790,11 @@ test "the lane for covers comes with the first one and goes with the last" {
         assert d.room().line.h == bare + BLOCK_H + LANE_GAP
         drag(mut d, .Covers, 1.0, 21.0)
         assert close(d.edit.covers[0].at.a, 20.0)
-        send(mut d, .Choose(.Cover(.Light)))
-        assert d.edit.covers[0].kind is .Light
+        let hidden = d.edit.covers[0]
+        for kind in [reel.CoverKind.Light, reel.CoverKind.Loupe] {
+            send(mut d, .Choose(.Cover(kind)))
+            assert d.edit.covers[0] == reel.Cover { kind, ..hidden }
+        }
         send(mut d, .Choose(.Throughout))
         assert d.edit.covers[0].at == reel.Span { a: 0.0, b: 60.0 }
         send(mut d, .Delete)
@@ -1087,5 +1090,25 @@ test "there is a page for captions wherever there is sound" {
             let d = vial.desk.Desk.open("/t.vial", reel.Take { system, mic, ..take_of() }, [], reel.Edit { clips: [reel.Clip { at: reel.Span { a: 0.0, b: 60.0 } }] })
             assert d.pages().contains(.Words) == (system || mic)
         }
+    }
+}
+
+test "a loupe is taken hold of where it is held, and its edge stays under the hand" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Mark)
+        pull_on(mut d, 0.4, 0.4, 0.6, 0.5)
+        send(mut d, .Choose(.Cover(.Loupe)))
+        d.tick(2.0)
+        let r = d.picture()
+        let (was, words) = (d.framed(0), d.edit.covers[0])
+        let grab = was.x + was.w
+        send(mut d, .Stage { touch: .Down, x: grab / r.w, y: (was.y + was.h / 2.0) / r.h })
+        send(mut d, .Stage { touch: .Move, x: (grab + 30.0) / r.w, y: (was.y + was.h / 2.0) / r.h })
+        send(mut d, .Stage { touch: .Up, x: (grab + 30.0) / r.w, y: (was.y + was.h / 2.0) / r.h })
+        let now = d.framed(0)
+        assert (now.x + now.w - grab - 30.0).abs() < 0.5
+        // It goes on with more words, and loses none at the other end.
+        assert near(d.edit.covers[0].x, words.x) && d.edit.covers[0].w > words.w
     }
 }
