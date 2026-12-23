@@ -141,7 +141,7 @@ priv fn sample(mut v: ui.View<vial.desk.Msg>, look: reel.Letters, lit: Option<u3
     let wide = [v.measure_text(t, font) for t in texts]
     let high = font.size_pt * 1.3
     let (x, y) = ((w - wide[0] - wide[1]) / 2.0, (LOOK_H - high) / 2.0)
-    let calm = if lit == .Some(0xFFFFFF) { vial.kit.rgb(if look is .Plate { 0x9E9E9E } else { 0xC2C2C2 }) } else { vial.kit.white(1.0) }
+    let calm = if lit == .Some(0xFFFFFF) { vial.kit.rgb(match look { .Bold => 0xC2C2C2, .Quiet => 0xDBDBDB, _ => 0x9E9E9E }) } else { vial.kit.white(1.0) }
     if !(look is .Bold | .Quiet) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 7.0, y - 3.0, wide[0] + wide[1] + 14.0, high + 6.0), fill: vial.kit.rgb(0x212124), radius: 5.0 }) }
     // The dark line around large letters, and the shadow behind quiet ones, from copies around them.
     let (far, dark): (f32, ui.Color) = match look { .Bold => (1.6, ui.Color.srgb(13, 13, 14, 1.0)), .Quiet => (1.0, vial.kit.black(0.24)), _ => (0.0, vial.kit.black(0.0)) }

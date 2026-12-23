@@ -500,8 +500,9 @@ static Room room_for(const CaptionStyle *c, simd_float4 cam, simd_float2 size) {
     return r;
 }
 
-// How light the words are that are not being said. Beside a colour they need not step back.
-static double calm_of(const CaptionStyle *c) { return c->rgb != 0xFFFFFF ? 1 : c->letters == LETTERS_PLATE ? 0.62 : 0.76; }
+// How light the words are that are not being said. Beside a colour they need not step back, and with only a shadow
+// behind them they cannot step back far.
+static double calm_of(const CaptionStyle *c) { return c->rgb != 0xFFFFFF ? 1 : (double[]) { 0.62, 0.76, 0.86 }[c->letters]; }
 
 static NSString *words_of(Plan *plan, long k) {
     const Text *t = (const Text *)plan->labels.bytes + k;
