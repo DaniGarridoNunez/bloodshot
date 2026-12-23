@@ -28,11 +28,15 @@ static const float CEILING = 0.875f;
 }
 
 - (instancetype)initWithTrack:(AVAssetTrack *)track channels:(int)count {
-    self = [super init];
-    channels = count;
     AVMutableComposition *all = [AVMutableComposition composition];
     AVMutableCompositionTrack *t = [all addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
     [t insertTimeRange:track.timeRange ofTrack:track atTime:track.timeRange.start error:NULL];
+    return [self initWithSound:all channels:count];
+}
+
+- (instancetype)initWithSound:(AVAsset *)all channels:(int)count {
+    self = [super init];
+    channels = count;
     reader = [AVAssetReader assetReaderWithAsset:all error:NULL];
     output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:all.tracks audioSettings:@{
         AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @(channels), AVLinearPCMBitDepthKey: @32,

@@ -5,9 +5,14 @@ namespace reel
 @derive(Copy, Eq, Show, std.Json)
 pub enum Source {
     Display, Window, Area
-    /// An iPhone or iPad on the cable. Such a take has no pointer and no clicks.
+    /// An iPhone or iPad on the cable.
     Phone
+    /// A film that Vial did not record. Its sound is the take's `mic`, whatever it was.
+    Movie
 }
+
+/// Whether the pointer, the clicks and the keys were recorded too.
+pub fn Source.points(s: reel.Source) -> bool { s != .Phone && s != .Movie }
 
 /// One of the recordings that a take was made of.
 @derive(Copy, Eq, Show, std.Json)

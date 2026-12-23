@@ -483,6 +483,12 @@ test "the camera steps beside a phone, on the side it was on, and stays put wher
     assert e.camera == before
 }
 
+test "a movie shows no pointer of Vial's, and looks as a recording of the Mac does" {
+    let take = reel.Take { source: .Movie, ..take_of(4.0) }
+    let e = reel.Edit.fresh(take, [])
+    assert reel.bake(take, [], e, 60).all({ f => f.cur_alpha == 0.0 }) && e.look == reel.Look {}
+}
+
 test "a zoom on the top of a phone shows its bezel whole" {
     let take = reel.Take { w: 1206, h: 2622, scale: 3.0, source: .Phone, ..take_of(6.0) }
     let e = reel.Edit.fresh(take, [])

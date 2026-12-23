@@ -36,6 +36,8 @@ fn settle(mut s: vial.App) needs { lens.Host, std.sys.Fs, std.sys.Env, std.sys.C
 
 priv fn settle_alone(mut s: vial.App) needs { lens.Host, std.sys.Fs } {
     let .Some(next) = std.mem.replace(mut s.next, .None) else { return }
+    // The other one may have been made of a movie, only for this.
+    defer lens.Host.adopt_stop()
     let path: [u8; 1024] = [0u8; 1024]
     let n = lens.Host.join_dir(mut path)
     let made = std.text.from_utf8_lossy(path[0..n])

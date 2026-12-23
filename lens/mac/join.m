@@ -1,37 +1,22 @@
 // Makes one recording of two. The films of the second go behind those of the first, in a folder of their own
 // on the same disk, and neither of the two is touched. Pictures are copied as they are. Only those of another
 // size are encoded again.
-#import "compose.h"
+#import "join.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/mount.h>
 #include <unistd.h>
 
-enum { RATE = 48000, SCALE = 60000 };
-
 // The files that are made anew here, by whoever calls, or once somebody wants them. The rest belongs to the
 // first recording's edit and goes along.
 static NSString *const anew[] = { @"screen.mov", @"camera.mov", @"cursors.txt", @"events.bin", @"events.part", @"take.json", @"edit.json", @"draft.json", @"words.json", @"voice.m4a", @"mask.mov", @"faces.bin" };
 
-static NSError *because(NSString *why) { return [NSError errorWithDomain:@"vial" code:1 userInfo:@{ NSLocalizedDescriptionKey: why }]; }
+NSError *because(NSString *why) { return [NSError errorWithDomain:@"vial" code:1 userInfo:@{ NSLocalizedDescriptionKey: why }]; }
 static NSError *torn(NSString *folder) { return because([NSString stringWithFormat:@"“%@” can't be read to its end.", folder.lastPathComponent.stringByDeletingPathExtension]); }
-
-// The pictures of one film, one after the other.
-@interface Pictures : NSObject {
-@public
-    double weight;             // What a second of it costs, next to a second that is copied.
-}
-// They get `shift` seconds later. The first one is on screen from `from` on if it begins soon after.
-// `like` is the film that they have to fit into.
-- (instancetype)initWithTrack:(AVAssetTrack *)track shift:(double)shift from:(double)from like:(CMVideoFormatDescriptionRef)like quality:(float)quality;
-// NULL after the last, and when `failed` says why there is no other.
-- (CMSampleBufferRef)next;
-@property(readonly) bool failed;
-@end
 
 @implementation Pictures {
     AVAssetReader *reader;
-    AVAssetReaderTrackOutput *output;
+    AVAssetReaderOutput *output;
     double shift, from;
     bool begun, over;
     _Atomic bool broken;       // The encoder says so on a thread of its own.
@@ -53,11 +38,22 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
     output.alwaysCopiesSampleData = NO;
     [reader addOutput:output];
     broken = !reader || ![reader startReading];
-    if (!same) [self encodeLike:like size:size quality:quality];
+    if (!same) [self encodeLike:like quality:quality];
     return self;
 }
 
-- (void)encodeLike:(CMVideoFormatDescriptionRef)like size:(CMVideoDimensions)size quality:(float)quality {
+- (instancetype)initWithReader:(AVAssetReader *)r output:(AVAssetReaderOutput *)o like:(CMVideoFormatDescriptionRef)like quality:(float)quality {
+    self = [super init];
+    reader = r, output = o;
+    output.alwaysCopiesSampleData = NO;
+    [reader addOutput:output];
+    broken = !reader || ![reader startReading];
+    [self encodeLike:like quality:quality];
+    return self;
+}
+
+- (void)encodeLike:(CMVideoFormatDescriptionRef)like quality:(float)quality {
+    CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(like);
     weight = 20;
     encoded = [NSMutableArray array];
     VTPixelTransferSessionCreate(NULL, &fit);
@@ -120,6 +116,17 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
     return moved;
 }
 
+// White stays white, and what is brighter is pressed together below it.
+- (bool)press:(CVPixelBufferRef)film into:(CVPixelBufferRef)canvas {
+    CVBufferSetAttachments(canvas, (__bridge CFDictionaryRef)@{
+        (id)kCVImageBufferColorPrimariesKey: (id)kCVImageBufferColorPrimaries_ITU_R_709_2,
+        (id)kCVImageBufferTransferFunctionKey: (id)kCVImageBufferTransferFunction_ITU_R_709_2,
+        (id)kCVImageBufferYCbCrMatrixKey: (id)kCVImageBufferYCbCrMatrix_ITU_R_709_2 }, kCVAttachmentMode_ShouldPropagate);
+    CIImage *pressed = [[CIImage imageWithCVPixelBuffer:film] imageByApplyingFilter:@"CIToneMapHeadroom" withInputParameters:@{ @"inputTargetHeadroom": @1 }];
+    CIRenderDestination *to = [[CIRenderDestination alloc] initWithPixelBuffer:canvas];
+    return [[screen startTaskToRender:pressed toDestination:to error:NULL] waitUntilCompletedAndReturnError:NULL] != nil;
+}
+
 - (CMSampleBufferRef)nextEncoded {
     while (!broken) @autoreleasepool {
         @synchronized (encoded) {
@@ -140,7 +147,7 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
         if (from_film) {
             NSMutableArray *into = encoded;
             CVPixelBufferPoolCreatePixelBuffer(NULL, VTCompressionSessionGetPixelBufferPool(encoder), &canvas);
-            bool refused = !canvas || VTPixelTransferSessionTransferImage(fit, from_film, canvas) != noErr ||
+            bool refused = !canvas || (screen ? ![self press:from_film into:canvas] : VTPixelTransferSessionTransferImage(fit, from_film, canvas) != noErr) ||
                 VTCompressionSessionEncodeFrameWithOutputHandler(encoder, canvas, [self place:CMSampleBufferGetPresentationTimeStamp(s)], kCMTimeInvalid, NULL, NULL, ^(OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef out) {
                     if (status != noErr || !out || !CMSampleBufferDataIsReady(out)) self->broken = true;
                     else @synchronized (into) { [into addObject:(__bridge id)out]; }
@@ -155,15 +162,6 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
 
 @end
 
-// One sound track of the two recordings.
-@interface Voices : NSObject {
-@public
-    int channels;
-    int64_t next, end;         // Samples so far, and in all.
-    Tap *tap[2];               // Nil where a recording had none.
-    int64_t at[2], to[2];      // Where each lies.
-}
-@end
 @implementation Voices
 
 // Rises and falls over 5 ms at both ends of each, or there would be a click.
@@ -198,16 +196,18 @@ static NSError *torn(NSString *folder) { return because([NSString stringWithForm
 
 @end
 
+int channels_of(AVAssetTrack *sound) {
+    const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)sound.formatDescriptions.firstObject);
+    return d && d->mChannelsPerFrame == 1 ? 1 : 2;
+}
+
 // The work.
 
-@interface Joining : NSObject {
+@interface Joining : Splice {
 @public
-    NSString *first, *second, *into;
+    NSString *into;
     NSString *room;            // The folder that `into` was made in.
     Join where;
-    _Atomic uint32_t phase;
-    _Atomic double done, whole; // Seconds of film, dear ones counted more.
-    _Atomic bool stop;
 }
 @end
 
@@ -272,14 +272,17 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     for (int kind = TRACK_SYSTEM; kind <= TRACK_MIC; kind++) {
         if (!has[0][kind] && !has[1][kind]) continue;
         Voices *v = [Voices new];
+        // A microphone gives one, a movie that was brought in may have two.
         v->channels = kind == TRACK_SYSTEM ? 2 : 1;
         v->end = llround(where.to * RATE);
+        AVAssetTrack *own[2] = {};
         for (int i = 0; i < 2; i++) {
             NSUInteger n = kind == TRACK_MIC && has[i][TRACK_SYSTEM];
-            if (has[i][kind] && n < heard[i].count) v->tap[i] = [[Tap alloc] initWithTrack:heard[i][n] channels:v->channels];
+            if (has[i][kind] && n < heard[i].count) own[i] = heard[i][n], v->channels = MAX(v->channels, channels_of(own[i]));
             v->at[i] = i ? llround(where.at * RATE) : 0;
             v->to[i] = i ? v->end : llround(where.end * RATE);
         }
+        for (int i = 0; i < 2; i++) if (own[i]) v->tap[i] = [[Tap alloc] initWithTrack:own[i] channels:v->channels];
         [sound addObject:v];
     }
 
@@ -322,6 +325,16 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     }
     return [list writeToFile:[into stringByAppendingPathComponent:@"cursors.txt"] atomically:NO encoding:NSUTF8StringEncoding error:error];
 }
+
+- (void)clear {
+    if (into) [NSFileManager.defaultManager removeItemAtPath:room error:NULL];
+    // Nobody but the owner throws away a recording that was swapped in there.
+    else if (room) rmdir(room.fileSystemRepresentation);
+}
+
+@end
+
+@implementation Splice
 
 - (NSError *)write:(NSString *)path pictures:(NSArray<Pictures *> *)pictures sound:(NSArray<Voices *> *)sound until:(double)end {
     NSError *error;
@@ -391,12 +404,6 @@ static NSArray<AVAssetTrack *> *tracks_of(NSString *path, AVMediaType kind) {
     [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(closed); }];
     dispatch_semaphore_wait(closed, DISPATCH_TIME_FOREVER);
     return writer.status == AVAssetWriterStatusCompleted ? nil : writer.error;
-}
-
-- (void)clear {
-    if (into) [NSFileManager.defaultManager removeItemAtPath:room error:NULL];
-    // Nobody but the owner throws away a recording that was swapped in there.
-    else if (room) rmdir(room.fileSystemRepresentation);
 }
 
 @end

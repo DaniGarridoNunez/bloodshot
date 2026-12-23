@@ -1,0 +1,44 @@
+namespace vial
+
+priv fn a_film_made() -> lens.Adopted needs { lens.Fake, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/tmp/x/movie.vial")?
+    std.sys.Fs.write_atomic("/tmp/x/movie.vial/screen.mov", "film")?
+    lens.Fake.world({ mut w => { w.made = "/tmp/x/movie.vial"; w.calls.clear() } })
+    lens.Adopted { seconds: 6.5, phase: lens.DONE, progress: 1.0, w: 1920, h: 1080, sound: 1 }
+}
+
+test "a movie is told from a recording by its ending" {
+    for path in ["/m/Launch.mp4", "/m/IMG_0001.MOV", "/m/a.b.m4v"] { assert a_film(path) }
+    for path in ["/m/Launch.vial", "/m/mp4", "/m/song.mp3"] { assert !a_film(path) }
+}
+
+test "a movie becomes a recording of its own, named after its file, with everything that a movie has" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        fetch("/m/Launch day.mp4")
+        lens.Fake.world({ mut w => assert w.calls == ["adopt /m/Launch day.mp4 ${vial.movies()}"] })
+        assert std.sys.Fs.exists(vial.movies())?
+        let kept = vial.Settings {}
+        kept.look.pad = 0.2
+        let .Some(p) = keep_film("Launch day.mp4", a_film_made()?, kept) else { assert false; return }
+        assert p.dir == "${vial.movies()}/Launch day.vial" && std.sys.Fs.read_text("${p.dir}/screen.mov")? == "film"
+        let q = vial.load(p.dir)?
+        assert q.take == p.take && q.edit == p.edit && !q.lost && q.events.is_empty()
+        assert q.take.name == "Launch day" && q.take.source == .Movie && q.take.w == 1920 && q.take.h == 1080 && q.take.duration == 6.5
+        assert q.take.mic && !q.take.system && q.take.cam_w == 0 && q.edit.look.pad == 0.2 && q.edit.zooms.is_empty()
+        assert [r.dir.clone() for r in vial.recent()] == [p.dir.clone()]
+        // What the host made is let go of, and a second one goes beside the first.
+        lens.Fake.world({ mut w => assert w.calls == ["adopt_stop"] })
+        let .Some(again) = keep_film("Launch day.mp4", a_film_made()?, kept) else { assert false; return }
+        assert again.dir == "${vial.movies()}/Launch day (2).vial"
+    }
+}
+
+test "a movie that can't be kept leaves nothing in the list" {
+    provide { std.sys.MemFs(), std.sys.Env.Empty, std.sys.Clock.Fixed, lens.Host.Memory } {
+        let a = a_film_made()?
+        // Its folder is gone, so nothing can be written there.
+        lens.Fake.world({ mut w => w.made = "/gone/movie.vial" })
+        assert keep_film("Launch.mov", a, vial.Settings {}) is .None && vial.recent().is_empty()
+        lens.Fake.world({ mut w => assert w.calls == ["adopt_stop"] })
+    }
+}

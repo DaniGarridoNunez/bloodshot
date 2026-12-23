@@ -76,6 +76,7 @@ one second at most.
     scripts/test_app.sh           # records a clock with the real app and reads every exported frame
     scripts/test_edit.sh          # cuts, covers and a crop, read back from the finished file
     scripts/test_join.sh          # records more, moves it to the front, read back from the finished file
+    scripts/test_bring.sh         # opens movies from elsewhere, cuts, adds and exports them, read back from the file
     scripts/test_safety.sh        # quits and kills it while it records
     scripts/test_compose.sh       # picture, sound, preview and export
     scripts/test_music.sh         # a song under the voice, read back from the finished file

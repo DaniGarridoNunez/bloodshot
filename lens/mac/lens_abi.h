@@ -508,6 +508,25 @@ _Static_assert(offsetof(Join, system_b) == 52, "Join.system_b: offset");
 _Static_assert(offsetof(Join, mic_b) == 56, "Join.mic_b: offset");
 _Static_assert(offsetof(Join, zero) == 60, "Join.zero: offset");
 
+typedef struct Adopted {
+    double seconds;
+    uint32_t phase;
+    float progress;
+    uint32_t w;
+    uint32_t h;
+    uint32_t sound;
+    uint32_t zero;
+} Adopted;
+_Static_assert(sizeof(Adopted) == 32, "Adopted: size");
+_Static_assert(_Alignof(Adopted) == 8, "Adopted: align");
+_Static_assert(offsetof(Adopted, seconds) == 0, "Adopted.seconds: offset");
+_Static_assert(offsetof(Adopted, phase) == 8, "Adopted.phase: offset");
+_Static_assert(offsetof(Adopted, progress) == 12, "Adopted.progress: offset");
+_Static_assert(offsetof(Adopted, w) == 16, "Adopted.w: offset");
+_Static_assert(offsetof(Adopted, h) == 20, "Adopted.h: offset");
+_Static_assert(offsetof(Adopted, sound) == 24, "Adopted.sound: offset");
+_Static_assert(offsetof(Adopted, zero) == 28, "Adopted.zero: offset");
+
 typedef struct Heard {
     uint32_t phase;
     float progress;

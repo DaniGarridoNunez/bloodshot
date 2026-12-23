@@ -41,6 +41,8 @@ pub enum Stage {
     Tape { shot: vial.deck.Shot, ask: Option<vial.deck.Ask> }
     /// Stopped, files still being closed.
     Closing(vial.deck.Shot)
+    /// The movie `Deck.film` is being made a recording. This much of it is one.
+    Opening(f32)
     /// It went wrong, as `Deck.trouble` says. `saved` when there is a recording to open all the same.
     Broken { saved: Option<vial.deck.Shot> }
 }
@@ -239,6 +241,8 @@ pub enum Wish {
     Draft(vial.deck.Done)
     /// Open this in the editor.
     Edit(vial.deck.Done)
+    /// The movie of this name is a recording now. Keep it and open it in the editor.
+    Brought(str, lens.Adopted)
     /// Let the person choose an earlier recording.
     Browse
     Open(str)
@@ -298,6 +302,8 @@ pub struct Deck {
     pub stage: vial.deck.Stage = .Ready(.Bare)
     /// Why it went wrong, in one sentence.
     pub trouble: str = ""
+    /// The name of the movie that is being opened.
+    film: str = ""
 
     /// Seconds, as of the last tick.
     now: f64 = 0.0
@@ -403,13 +409,19 @@ pub fn Deck.new(prefs: vial.deck.Prefs) -> vial.deck.Deck needs { lens.Host } {
 
 /// Whether a recording is on its way, going on, or not yet in the editor.
 pub fn Deck.busy(d: vial.deck.Deck) -> bool {
-    match d.stage { .Count { .. } | .Folder(_) | .Tape { .. } | .Closing(_) | .Broken { saved: .Some(_) } => true, _ => false }
+    match d.stage { .Count { .. } | .Folder(_) | .Tape { .. } | .Closing(_) | .Opening(_) | .Broken { saved: .Some(_) } => true, _ => false }
 }
 
 /// Says what went wrong elsewhere, in the bar.
 pub fn Deck.complain(mut d: vial.deck.Deck, why: str) {
     d.trouble = why.clone()
     d.stage = .Broken { saved: .None }
+}
+
+/// The movie of this name is being made a recording, and is opened then.
+pub fn Deck.fetch(mut d: vial.deck.Deck, film: str) {
+    d.film = film.clone()
+    d.stage = .Opening(0.0)
 }
 
 /// Offers a recording that was cut short, once, before anything else.
@@ -421,7 +433,7 @@ pub fn Deck.offer(mut d: vial.deck.Deck, dir: str) {
 /// The next recording goes behind the one in `dir`, which was made of this. The way back is there too.
 pub fn Deck.extend(mut d: vial.deck.Deck, dir: str, source: reel.Source) {
     d.adds = dir.clone()
-    if source is .Phone { return }
+    if !source.points() { return }
     d.prefs.source = source
     d.prefs.phone = 0
 }
@@ -446,6 +458,7 @@ pub fn Deck.update(mut d: vial.deck.Deck, move m: vial.deck.Msg, mut c: ui.Cmds<
                 .Tape { .. } => { d.leaving = true; stop(mut d) }
                 .Closing(_) => d.leaving = true
                 .Broken { saved: .Some(shot) } => { d.leaving = true; finish(mut d, shot) }
+                .Opening(_) => { lens.Host.adopt_stop(); d.wishes.push(.Quit) }
                 _ => if d.dropping { d.leaving = true } else { d.wishes.push(.Quit) }
             }
         }
@@ -604,6 +617,7 @@ priv fn back(mut d: vial.deck.Deck) needs { lens.Host } {
             d.stage = .Ready(.Bare)
         }
         .Tape { shot, ask: .Some(_) } => d.stage = .Tape { shot, ask: .None }
+        .Opening(_) => { lens.Host.adopt_stop(); d.stage = .Ready(.Bare) }
         .Broken { saved: .Some(_) } => go(mut d)
         _ => {}
     }
@@ -692,7 +706,7 @@ priv fn roll(mut d: vial.deck.Deck, shot: vial.deck.Shot, move dir: Option<str>)
             d.drafted = .None
             let c = lens.Capture { id: shot.id, kind: lens.DISPLAY, system: if d.prefs.system { 1 } else { 0 }, quiet: if d.prefs.quiet { 1 } else { 0 }, bare: if d.prefs.bare { 1 } else { 0 }, mic: if d.prefs.mic != "" { 1 } else { 0 } }
             lens.Host.rec_start(match shot.source {
-                .Display => c
+                .Display | .Movie => c
                 .Window => lens.Capture { kind: lens.WINDOW, ..c }
                 .Area => lens.Capture { kind: lens.AREA, x: shot.at.x - shot.home.x, y: shot.at.y - shot.home.y, w: shot.at.w, h: shot.at.h, ..c }
                 .Phone => lens.Capture { kind: lens.PHONE, ..c }
@@ -765,6 +779,7 @@ pub fn Deck.tick(mut d: vial.deck.Deck, now: f64) needs { lens.Host } {
         .Count { shot, since: .None } => d.stage = .Count { shot, since: .Some(now) }
         .Count { shot, since: .Some(t) } => if now - t >= 3.0 * STEP && (d.waits_for() is .None || now - t >= PATIENCE) { fetch(mut d, shot) }
         .Tape { .. } | .Closing(_) => follow(mut d)
+        .Opening(_) => watch(mut d)
         _ => {}
     }
     if d.hint is .Some(h) {
@@ -807,6 +822,19 @@ priv fn follow(mut d: vial.deck.Deck) needs { lens.Host } {
     }
 }
 
+/// Follows a movie until it is a recording.
+priv fn watch(mut d: vial.deck.Deck) needs { lens.Host } {
+    let a = lens.nothing()
+    lens.Host.adopted(mut a)
+    d.stage = .Opening(a.progress)
+    if a.phase == lens.FAILED {
+        let why: [u8; 400] = [0u8; 400]
+        let n = lens.Host.error(mut why)
+        d.complain(lens.text(why[0..n]))
+    }
+    if a.phase == lens.DONE { d.stage = .Away; d.wishes.push(.Brought(d.film.clone(), a)) }
+}
+
 /// Notices displays, windows and devices that came or went, and permissions.
 priv fn look(mut d: vial.deck.Deck) needs { lens.Host } {
     let choosing = d.stage is .Screens(_) || d.stage is .Windows(_) || d.stage is .Area(_)
@@ -846,7 +874,7 @@ priv fn greet(mut d: vial.deck.Deck) needs { lens.Host } {
 
 /// Runs exactly the devices that should run.
 priv fn sync(mut d: vial.deck.Deck) needs { lens.Host } {
-    let idle = d.stage is .Away || d.stage is .Hidden || d.stage is .Broken { .. }
+    let idle = d.stage is .Away || d.stage is .Hidden || d.stage is .Broken { .. } || d.stage is .Opening(_)
     let camera = if !idle && d.on(lens.CAMERA) { d.prefs.camera.clone() } else { "" }
     if camera != d.camera {
         if camera == "" { lens.Host.cam_close() } else { lens.Host.cam_open(camera) }
@@ -868,7 +896,7 @@ pub fn Deck.beat(d: vial.deck.Deck) -> u64 {
     if d.stage is .Away || d.stage is .Hidden { return 0 }
     if d.stage is .Count { .. } || d.held is .Some(_) || !d.settled() || d.shows_bubble() || d.waves() { return 16 }
     if d.reads() && d.read.moves() { return 16 }
-    if d.stage is .Tape { .. } || d.stage is .Closing(_) || d.mic != "" { return 33 }
+    if d.stage is .Tape { .. } || d.stage is .Closing(_) || d.stage is .Opening(_) || d.mic != "" { return 33 }
     if d.stage is .Ready(.Menu { .. }) || (d.hint is .Some(_) && !d.hinted()) { return 60 }
     // The caret blinks.
     if d.typing { return 250 }

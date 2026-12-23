@@ -167,6 +167,8 @@ pub enum Wish {
     Browse
     /// Put this recording behind the open one. Answered with `Desk.expect`, or with `Desk.refuse`.
     Add(str)
+    /// The movie of this name is a recording now, which goes behind the open one.
+    Brought(str, lens.Adopted)
     /// The films of both are one. Answered with `Desk.renew`.
     Joined
     /// Close the editor and bring the bar back.
@@ -322,6 +324,8 @@ pub struct Desk {
     /// How far another recording is on its way in, 0 to 1, and whether it was recorded only for this.
     pub adding: Option<f32> = .None
     pub own: bool = false
+    /// The name of the movie that has to become a recording first. Empty when there is none.
+    film: str = ""
     /// Pictures that something else has replaced, and until when they are kept.
     spent: Vec<(f64, ui.ImageId)> = []
 
@@ -791,9 +795,9 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
 
 /// The video has the shape of a phone, and may lie in the frame of one.
 fn Desk.phone(d: vial.desk.Desk) -> bool { d.take.source == .Phone }
-/// Nobody can tell what a finger did on a phone, so everything that goes by the pointer is left out when
-/// nothing else was recorded.
-fn Desk.pointed(d: vial.desk.Desk) -> bool { !d.phone() || d.take.parts.any({ p => p.source != .Phone }) }
+/// Nobody can tell what a hand did on a phone or in a movie, so everything that goes by the pointer is left out
+/// when nothing else was recorded.
+fn Desk.pointed(d: vial.desk.Desk) -> bool { d.take.source.points() || d.take.parts.any({ p => p.source.points() }) }
 
 /// The picture is shown without its zoom so that a point can be chosen on all of it.
 fn Desk.aiming(d: vial.desk.Desk) -> bool {

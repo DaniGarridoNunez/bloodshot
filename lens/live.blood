@@ -84,6 +84,10 @@ pub extern service Mac {
     fn joined(mut out: lens.Job) = "lens_joined"
     fn join_dir(mut out: [u8]) -> u64 = "lens_join_dir"
     fn swap(made: [u8], dir: [u8]) -> bool = "lens_swap"
+    fn adopt(path: [u8], near: [u8]) = "lens_adopt"
+    fn adopt_stop() = "lens_adopt_stop"
+    fn adopted(mut out: lens.Adopted) = "lens_adopted"
+    fn adopt_dir(mut out: [u8]) -> u64 = "lens_adopt_dir"
     fn share(path: [u8]) = "lens_share"
     fn tray(state: u32, seconds: u32) = "lens_tray"
     fn tray_took() -> u32 = "lens_tray_took"
@@ -177,6 +181,10 @@ pub layer Host.Live: Host needs { Mac } {
     fn joined(mut out: lens.Job) { Mac.joined(mut out) }
     fn join_dir(mut out: [u8]) -> u64 { Mac.join_dir(mut out) }
     fn swap(made: str, dir: str) -> bool { Mac.swap(made, dir) }
+    fn adopt(path: str, near: str) { Mac.adopt(path, near) }
+    fn adopt_stop() { Mac.adopt_stop() }
+    fn adopted(mut out: lens.Adopted) { Mac.adopted(mut out) }
+    fn adopt_dir(mut out: [u8]) -> u64 { Mac.adopt_dir(mut out) }
     fn share(path: str) { Mac.share(path) }
     fn tray(state: u32, seconds: u32) { Mac.tray(state, seconds) }
     fn tray_took() -> u32 { Mac.tray_took() }

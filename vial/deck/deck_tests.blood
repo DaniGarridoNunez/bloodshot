@@ -85,6 +85,11 @@ fn phase(p: u32, why: str) needs { lens.Fake } {
     lens.Fake.world({ mut w => w.rec.phase = p; w.error = why.clone() })
 }
 
+/// How far the movie is that is being opened.
+fn a_movie(phase: u32, progress: f32) needs { lens.Fake } {
+    lens.Fake.world({ mut w => w.adopted = lens.Adopted { phase, progress, ..lens.nothing() } })
+}
+
 /// The folders of the recordings the app was asked to open.
 priv fn opened(d: Deck) -> Vec<str> {
     let out: Vec<str> = []
@@ -846,5 +851,40 @@ test "the bar for more of a recording has a way back, until it is put aside" {
         d.extend("/r/One.vial", .Display)
         more(mut d, "Hide This Bar")
         assert d.stage == .Hidden && d.adds == ""
+    }
+}
+
+test "a movie shows how much of it is a recording, holds no device meanwhile, and goes to the app" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs { camera: "cam", mic: "mic" })
+        a_movie(lens.WORKING, 0.42)
+        d.fetch("Launch day.mov")
+        d.tick(2.0)
+        assert d.notice() is .Some(n) && n.text == "Opening “Launch day.mov”" && n.share == .Some(0.42) && n.back == "Cancel" && n.go == ""
+        assert d.busy() && wins(d) == [.Bar] && calls().contains("cam_close") && calls().contains("mic_close") && d.beat() > 0
+        // The keys of the idle bar do nothing now.
+        did(mut d, [.Go, .Browse, .Toggle, .Open(.More)])
+        assert d.stage == .Opening(0.42) && d.wishes.is_empty()
+        a_movie(lens.DONE, 1.0)
+        d.tick(3.0)
+        d.tick(3.1)
+        assert d.wishes.len() == 1 && d.wishes[0] is .Brought(film, a) && film == "Launch day.mov" && a.phase == lens.DONE
+    }
+}
+
+test "a movie that is of no use says why, and Escape or quitting leaves nothing of one behind" {
+    provide { lens.Host.Memory } {
+        let d = a_deck(Prefs {})
+        d.fetch("Song.mp4")
+        lens.Fake.world({ mut w => { w.adopted.phase = lens.FAILED; w.error = "There is no picture in “Song.mp4”, only sound." } })
+        d.tick(2.0)
+        assert d.notice() is .Some(n) && n.text == "There is no picture in “Song.mp4”, only sound." && n.go == "OK" && !d.busy()
+        for stays in [true, false] {
+            d.fetch("Launch.mov")
+            lens.Fake.world({ mut w => { w.adopted.phase = lens.WORKING; w.calls.clear() } })
+            did(mut d, [if stays { Msg.Back } else { Msg.Quit }])
+            assert calls().contains("adopt_stop")
+            assert if stays { d.stage == .Ready(.Bare) && d.wishes.is_empty() } else { d.wishes.len() == 1 && d.wishes[0] is .Quit }
+        }
     }
 }
