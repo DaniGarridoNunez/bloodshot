@@ -19,7 +19,7 @@ priv fn send(mut d: vial.desk.Desk, move m: vial.desk.Msg) needs { lens.Host } {
 
 /// Presses at one output second of a lane, moves to another in steps and lets go.
 priv fn drag(mut d: vial.desk.Desk, lane: vial.desk.Lane, from: f64, to: f64) needs { lens.Host } {
-    let y = lane_y(lane) + 5.0
+    let y = d.lane_y(lane) + 5.0
     let (x0, x1) = (d.axis.x(from), d.axis.x(to))
     send(mut d, .Line { touch: .Move, x: x0, y })
     send(mut d, .Line { touch: .Down, x: x0, y })
@@ -80,7 +80,7 @@ test "a dragged edge settles on a click close by" {
 test "a drag that comes back changes nothing" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         let x = d.axis.x(12.0)
         send(mut d, .Line { touch: .Move, x, y })
         send(mut d, .Line { touch: .Down, x, y })
@@ -95,7 +95,7 @@ test "Escape in the middle of a drag puts everything back" {
     provide { lens.Host.Memory } {
         let d = desk()
         let before = d.edit.clone()
-        let y = lane_y(.Clips) + 5.0
+        let y = d.lane_y(.Clips) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(0.0) + 1.0, y })
         send(mut d, .Line { touch: .Down, x: d.axis.x(0.0) + 1.0, y })
         send(mut d, .Line { touch: .Move, x: d.axis.x(9.0), y })
@@ -126,7 +126,7 @@ test "trimming the start keeps the playhead on its moment and closes the gap" {
 test "while an end is trimmed the picture shows the last frame that is kept" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Clips) + 5.0
+        let y = d.lane_y(.Clips) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(60.0) - 2.0, y })
         send(mut d, .Line { touch: .Down, x: d.axis.x(60.0) - 2.0, y })
         send(mut d, .Line { touch: .Move, x: d.axis.x(40.0), y })
@@ -138,7 +138,7 @@ test "while an end is trimmed the picture shows the last frame that is kept" {
 test "clicking the empty zoom lane adds a zoom exactly where the outline was" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(40.0), y })
         let .Some(g) = d.hover.ghost else { assert false; return }
         click(mut d, .Zooms, 40.0)
@@ -247,7 +247,7 @@ test "a drag held against the edge carries the timeline along" {
     provide { lens.Host.Memory } {
         let d = desk()
         send(mut d, .Scale { by: 8.0, x: 0.0 })
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
         send(mut d, .Line { touch: .Down, x: d.axis.x(12.0), y })
         send(mut d, .Line { touch: .Move, x: d.line_w() - 4.0, y })
@@ -264,7 +264,7 @@ test "a drag held against the edge carries the timeline along" {
 test "the pointer says when it would pull an edge" {
     provide { lens.Host.Memory } {
         let d = desk()
-        let y = lane_y(.Zooms) + 5.0
+        let y = d.lane_y(.Zooms) + 5.0
         send(mut d, .Line { touch: .Move, x: d.axis.x(12.0), y })
         assert d.cursor() is .Default
         send(mut d, .Line { touch: .Move, x: d.axis.x(14.0) - 2.0, y })
@@ -538,4 +538,116 @@ test "sizes read like Finder's" {
     assert weight(1.24e9) == "1.2 GB"
     assert weight(2.0e6) == "2 MB"
     assert weight(340e3) == "340 KB"
+}
+
+/// A desk that has shown its first picture, so that it knows where the recording lies.
+priv fn seen() -> vial.desk.Desk needs { lens.Host } {
+    let d = desk()
+    d.tick(1.1)
+    d
+}
+/// Drags on the picture between two points of the recording.
+priv fn pull_on(mut d: vial.desk.Desk, x0: f32, y0: f32, x1: f32, y1: f32) needs { lens.Host } {
+    let w = d.window()
+    let (ax, ay, bx, by) = (w.x + x0 * w.w, w.y + y0 * w.h, w.x + x1 * w.w, w.y + y1 * w.h)
+    send(mut d, .Stage { touch: .Move, x: ax, y: ay })
+    send(mut d, .Stage { touch: .Down, x: ax, y: ay })
+    for i in 1..11 { send(mut d, .Stage { touch: .Move, x: ax + (bx - ax) * i.to_f32() / 10.0, y: ay + (by - ay) * i.to_f32() / 10.0 }) }
+    send(mut d, .Stage { touch: .Up, x: bx, y: by })
+}
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.002 }
+
+test "H and a drag hide a part of the recording from the playhead on, in one step" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        let before = d.edit.clone()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        // Drawn from the lower right to the upper left.
+        pull_on(mut d, 0.6, 0.5, 0.2, 0.3)
+        assert d.edit.covers.len() == 1
+        let c = d.edit.covers[0]
+        assert near(c.x, 0.2) && near(c.y, 0.3) && near(c.w, 0.4) && near(c.h, 0.2)
+        assert close(c.at.a, 30.0) && c.at.b > 32.0
+        assert d.pick == .Some(vial.desk.Pick { lane: .Covers, i: 0 }) && !d.marking
+        d.tick(1.2)
+        lens.Fake.world({ mut w => assert w.veils.len() == 1 && w.veils[0].kind == lens.VEIL_HIDE })
+        send(mut d, .Undo)
+        assert d.edit == before
+    }
+}
+
+test "a cover drawn while the video is zoomed in lies on what was under the pointer" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(12.0))
+        assert d.window().w > 1.5
+        send(mut d, .Mark)
+        pull_on(mut d, 0.45, 0.45, 0.55, 0.52)
+        let c = d.edit.covers[0]
+        assert near(c.x, 0.45) && near(c.y, 0.45) && near(c.w, 0.10) && near(c.h, 0.07)
+    }
+}
+
+test "a cover is moved by its middle and pulled by its edges, and never leaves the picture" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Go(30.0))
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        pull_on(mut d, 0.4, 0.4, 0.5, 0.45)
+        assert near(d.edit.covers[0].x, 0.3) && near(d.edit.covers[0].y, 0.35) && near(d.edit.covers[0].w, 0.4)
+        pull_on(mut d, 0.7, 0.45, 0.8, 0.9)
+        assert near(d.edit.covers[0].x, 0.3) && near(d.edit.covers[0].w, 0.5) && near(d.edit.covers[0].h, 0.2)
+        pull_on(mut d, 0.5, 0.45, 1.5, 0.45)
+        assert near(d.edit.covers[0].x + d.edit.covers[0].w, 1.0) && near(d.edit.covers[0].w, 0.5)
+        assert d.edit.covers.len() == 1
+    }
+}
+
+test "a press without a drag still hides something" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        send(mut d, .Mark)
+        pull_on(mut d, 0.5, 0.5, 0.5, 0.5)
+        assert near(d.edit.covers[0].x, 0.4) && near(d.edit.covers[0].w, 0.2)
+        assert !d.playing
+    }
+}
+
+test "the lane for covers comes with the first one and goes with the last" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        let bare = d.room().line.h
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        assert d.room().line.h == bare
+        for i in 0..100 { d.tick(2.0 + i.to_f64() * 0.01) }
+        assert d.room().line.h == bare + BLOCK_H + LANE_GAP
+        drag(mut d, .Covers, 1.0, 21.0)
+        assert close(d.edit.covers[0].at.a, 20.0)
+        send(mut d, .Choose(.Cover(.Light)))
+        assert d.edit.covers[0].kind is .Light
+        send(mut d, .Choose(.Throughout))
+        assert d.edit.covers[0].at == reel.Span { a: 0.0, b: 60.0 }
+        send(mut d, .Delete)
+        for i in 0..100 { d.tick(4.0 + i.to_f64() * 0.01) }
+        assert d.edit.covers.is_empty() && d.room().line.h == bare
+    }
+}
+
+test "what does not move is not worked out again" {
+    provide { lens.Host.Memory } {
+        let d = seen()
+        lens.Fake.world({ mut w => w.frames.clear() })
+        send(mut d, .Mark)
+        pull_on(mut d, 0.2, 0.3, 0.6, 0.5)
+        send(mut d, .Turn { knob: .Mic, to: 0.5, hold: .Up })
+        send(mut d, .Choose(.Mesh(3)))
+        d.tick(1.2)
+        lens.Fake.world({ mut w => assert w.frames.is_empty() })
+        send(mut d, .Turn { knob: .Pad, to: 0.2, hold: .Up })
+        d.tick(1.3)
+        lens.Fake.world({ mut w => assert !w.frames.is_empty() })
+    }
 }

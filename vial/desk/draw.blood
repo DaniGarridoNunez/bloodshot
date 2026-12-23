@@ -23,6 +23,7 @@ fn keys(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
     stroke(mut v, .Char { ch: 's' }, none, .Split)
     stroke(mut v, .Char { ch: 'z' }, none, .AddZoom)
     stroke(mut v, .Char { ch: 'c' }, none, .AddScene)
+    stroke(mut v, .Char { ch: 'h' }, none, .Mark)
     stroke(mut v, .Char { ch: 'f' }, none, .Fit)
     let head = d.axis.x(d.at)
     stroke(mut v, .Char { ch: '=' }, cmd, .Scale { by: 1.5, x: head })

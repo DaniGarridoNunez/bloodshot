@@ -132,6 +132,9 @@ pub enum Choice {
     /// Follow the pointer, or hold the middle of the picture.
     Follow(bool)
     Shot(reel.Shot)
+    Cover(reel.CoverKind)
+    /// The selected cover stays from the first second to the last.
+    Throughout
     Speed(f64)
 }
 
@@ -162,6 +165,12 @@ pub fn Desk.choose(mut d: vial.desk.Desk, c: vial.desk.Choice) {
             d.edit.set_zoom(i, z.level, if on { .Follow } else { d.gaze(z) })
         }
         .Shot(s) => d.edit.set_scene(i, s)
+        .Cover(k) => d.edit.covers[i].kind = k
+        .Throughout => {
+            i = d.edit.resize_cover(d.take, i, .Start, 0.0)
+            i = d.edit.resize_cover(d.take, i, .End, d.take.duration)
+            d.pick = .Some(vial.desk.Pick { lane: .Covers, i })
+        }
         .Speed(x) => d.edit.set_speed(i, x)
     }
 }

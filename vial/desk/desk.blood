@@ -48,6 +48,8 @@ pub enum Msg {
     Split
     AddZoom
     AddScene
+    /// Waits for a box on the picture, or no longer.
+    Mark
     Delete
     Undo
     Redo
@@ -139,6 +141,10 @@ pub struct Desk {
     hover: vial.desk.Hover = vial.desk.Hover {}
     /// What a press on the picture would take hold of, while the pointer is over it.
     near: Option<vial.desk.Held> = .None
+    /// The next press on the picture begins a cover.
+    marking: bool = false
+    /// How much of the lane for covers is there, 0 to 1.
+    deep: vial.desk.Spring = vial.desk.Spring {}
     /// Where a block would snap, in output seconds.
     snap: Option<f64> = .None
     clicks: Vec<f64>
@@ -168,6 +174,7 @@ pub fn Desk.open(dir: str, take: reel.Take, events: [reel.Event], e: reel.Edit) 
     vial.desk.Desk {
         dir: dir.clone(), take: take.clone(), events: std.slice.to_vec(events), edit: e.clone(), old: e.clone(), sent: e.clone()
         ship: vial.desk.Ship {}
+        deep: vial.desk.Spring { x: if e.covers.is_empty() { 0.0 } else { 1.0 } }
         axis: vial.desk.Axis.whole(e.duration(), 1360.0 - EDGE * 2.0)
         clicks: [ev.t for ev in events if ev.kind == reel.DOWN]
         strip: vial.desk.Strip.start(take)
@@ -184,8 +191,12 @@ pub fn Desk.pane(d: vial.desk.Desk) -> vial.kit.Pane<()> {
     }
 }
 
-fn Desk.room(d: vial.desk.Desk) -> vial.desk.Room { vial.desk.Room.of(d.w, d.h, d.take.cam_w > 0) }
+fn Desk.room(d: vial.desk.Desk) -> vial.desk.Room { d.room_with(d.deep.x.to_f32()) }
+priv fn Desk.room_with(d: vial.desk.Desk, covers: f32) -> vial.desk.Room { vial.desk.Room.of(d.w, d.h, covers + if d.take.cam_w > 0 { 1.0 } else { 0.0 }) }
 fn Desk.picture(d: vial.desk.Desk) -> ui.Rect { vial.desk.fit(d.room().stage, reel.aspect(d.take, d.edit.look)) }
+/// How much of the lane for covers there should be. It waits for the first box to be let go, so that
+/// the picture holds still under the hand.
+fn Desk.depth(d: vial.desk.Desk) -> f64 { if d.edit.covers.is_empty() { 0.0 } else if d.grip is .Some(_) { d.deep.x.round() } else { 1.0 } }
 
 // Changing the document.
 
@@ -256,6 +267,7 @@ fn Desk.delete(mut d: vial.desk.Desk) {
         .Clips => { let _ = d.edit.remove_clip(p.i) }
         .Zooms => d.edit.remove_zoom(p.i)
         .Scenes => d.edit.remove_scene(p.i)
+        .Covers => d.edit.remove_cover(p.i)
     }
     d.slide_from(d.old.clone())
     d.pick = .None
@@ -288,6 +300,7 @@ priv fn shorter(seconds: f64) -> str {
 
 fn Desk.escape(mut d: vial.desk.Desk) {
     if d.grip is .Some(_) { d.cancel() }
+    else if d.marking { d.marking = false }
     else if d.menu is .Some(_) { d.menu = .None }
     else if d.ship.open { d.ship.open = false }
     else { d.pick = .None }
@@ -341,6 +354,12 @@ pub fn Desk.update(mut d: vial.desk.Desk, move m: vial.desk.Msg, mut c: ui.Cmds<
         }
         .AddZoom => d.add(.Zooms, d.at)
         .AddScene => if d.take.cam_w > 0 { d.add(.Scenes, d.at) }
+        .Mark => {
+            if d.playing { d.play(false) }
+            d.marking = !d.marking && d.grip is .None
+            d.pick = .None
+            d.note = .None
+        }
         .Delete => d.delete()
         .Undo => d.travel(true)
         .Redo => d.travel(false)
@@ -387,18 +406,29 @@ priv fn Desk.shown(d: vial.desk.Desk, flat: bool) -> reel.Edit {
     e
 }
 
+/// All of `e` that `reel.bake` looks at.
+priv fn moves(e: reel.Edit) -> reel.Edit {
+    reel.Edit { clips: e.clips.clone(), zooms: e.zooms.clone(), scenes: e.scenes.clone(), pointer: e.pointer, camera: e.camera, motion: e.motion, look: reel.Look { aspect: e.look.aspect, pad: e.look.pad } }
+}
+
 /// Hands the host whatever changed since the last time.
 fn Desk.send(mut d: vial.desk.Desk, flat: bool) needs { lens.Host } {
     let all = !d.sent_any
     let e = d.shown(flat)
     if all || e != d.sent {
-        d.frames = reel.bake(d.take, d.events, e, FPS)
-        lens.Host.frames(d.frames, FPS)
+        if all || moves(e) != moves(d.sent) {
+            d.frames = reel.bake(d.take, d.events, e, FPS)
+            lens.Host.frames(d.frames, FPS)
+        }
         if all || e.look != d.sent.look || e.pointer != d.sent.pointer || e.camera != d.sent.camera || e.motion != d.sent.motion {
             if all || e.look.backdrop != d.sent.look.backdrop {
                 lens.Host.backdrop(if e.look.backdrop is .Image(path) { path.clone() } else { "" })
             }
             lens.Host.style(reel.style(d.take, e))
+        }
+        if all || e.covers != d.sent.covers {
+            let veils = [lens.Veil { a: c.at.a, b: c.at.b, x: c.x, y: c.y, w: c.w, h: c.h, kind: if c.kind is .Blur { lens.VEIL_HIDE } else { lens.VEIL_LIGHT } } for c in e.covers]
+            lens.Host.veils(veils)
         }
         if all || e.clips != d.sent.clips || e.sound != d.sent.sound {
             let cuts = [lens.Cut { a: c.at.a, b: c.at.b, speed: c.speed } for c in e.clips]
@@ -419,7 +449,7 @@ fn Desk.stale(d: vial.desk.Desk) -> bool { d.sought || !d.sent_any || d.shown(d.
 
 /// Milliseconds the desk would like between two `tick`s, 0 for none.
 pub fn Desk.beat(d: vial.desk.Desk) -> u64 {
-    if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.stale() || d.crowding() != 0.0 { 8 }
+    if d.playing || d.now < d.awake || d.glide.goal is .Some(_) || d.slide.free || d.deep.x != d.depth() || d.stale() || d.crowding() != 0.0 { 8 }
     else if d.painted < d.swatches.len() || d.strip.waiting(d.now) || d.ship.phase is .Working || d.note is .Some(_) { 60 }
     else { 0 }
 }
@@ -449,7 +479,8 @@ pub fn Desk.tick(mut d: vial.desk.Desk, now: f64) needs { lens.Host } {
 
 /// New pictures to bind this turn.
 pub fn Desk.textures(mut d: vial.desk.Desk) -> Vec<vial.kit.Texture<()>> needs { lens.Host } {
-    let r = d.picture()
+    // While the lane for covers comes in, the picture is stretched rather than made anew in every size.
+    let r = vial.desk.fit(d.room_with(d.depth().to_f32()).stage, d.aspect())
     let px: f32 = d.scale
     let buffer = lens.Host.preview((r.w * px).to_u32() & ~1u32, (r.h * px).to_u32() & ~1u32)
     if buffer == 0 { return [] }

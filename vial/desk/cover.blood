@@ -1,0 +1,135 @@
+/// Hiding and lighting up a part of the picture. A box is drawn, moved and pulled where it is seen:
+/// it belongs to the recording, so it goes along when the video zooms.
+namespace vial.desk
+
+/// Points around an edge that take hold of it.
+priv const RIM: f32 = 8.0
+
+/// Where the recorded picture lies on the stage at the playhead, in shares of the stage. Zoomed in, it
+/// is larger than the stage.
+fn Desk.window(d: vial.desk.Desk) -> ui.Rect {
+    if d.frame() is .Some(f) { d.window_in(f) } else { d.card() }
+}
+priv fn Desk.window_in(d: vial.desk.Desk, f: reel.Frame) -> ui.Rect {
+    let c = d.card()
+    ui.Rect.new((c.x - f.cx) * f.zoom + 0.5, (c.y - f.cy) * f.zoom + 0.5, c.w * f.zoom, c.h * f.zoom)
+}
+
+/// Cover `i` in points of the stage.
+fn Desk.framed(d: vial.desk.Desk, i: u64) -> ui.Rect {
+    let (r, w, c) = (d.picture(), d.window(), d.edit.covers[i])
+    ui.Rect.new((w.x + c.x * w.w) * r.w, (w.y + c.y * w.h) * r.h, c.w * w.w * r.w, c.h * w.h * r.h)
+}
+
+/// The selected cover, or the topmost one under a point of the stage, while it shows.
+fn Desk.box_at(d: vial.desk.Desk, x: f32, y: f32) -> Option<vial.desk.Held> {
+    if d.playing { return .None }
+    let r = d.picture()
+    let (px, py) = (x * r.w, y * r.h)
+    let now = d.edit.to_src(d.at)
+    if d.pick is .Some(p) && p.lane is .Covers && d.shows(p.i, now) {
+        if edges(d.framed(p.i), px, py) is .Some((sx, sy)) { return .Some(.Box { i: p.i, x: sx, y: sy }) }
+    }
+    for back in 0..d.edit.covers.len() {
+        let i = d.edit.covers.len() - 1 - back
+        let b = d.framed(i)
+        if d.shows(i, now) && px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h { return .Some(.Box { i, x: 0.0, y: 0.0 }) }
+    }
+    .None
+}
+priv fn Desk.shows(d: vial.desk.Desk, i: u64, now: f64) -> bool { now >= d.edit.covers[i].at.a && now < d.edit.covers[i].at.b }
+
+/// Which sides of `b` a hand at `x, y` has: -1 and 1 for the first and the last, 0 for neither, which
+/// is the whole box. Half of a small box stays free to be moved.
+priv fn edges(b: ui.Rect, x: f32, y: f32) -> Option<(f32, f32)> {
+    if x < b.x - RIM || x > b.x + b.w + RIM || y < b.y - RIM || y > b.y + b.h + RIM { return .None }
+    .Some((side(x - b.x, b.w), side(y - b.y, b.h)))
+}
+priv fn side(at: f32, long: f32) -> f32 {
+    let grab = std.num.min<f32>(RIM, long / 4.0)
+    if at < grab { -1.0 } else if at > long - grab { 1.0 } else { 0.0 }
+}
+
+/// Puts a new cover under a press on the stage, for the hand to pull open. Returns which one it is.
+fn Desk.mark(mut d: vial.desk.Desk, x: f32, y: f32) -> Option<u64> {
+    let s = d.edit.to_src(d.at)
+    let .Some(i) = d.edit.add_cover(d.take, s, .Blur) else { return .None }
+    i = d.edit.move_cover(d.take, i, s)
+    let w = d.window()
+    d.edit.set_cover(i, (x - w.x) / w.w, (y - w.y) / w.h, 0.0, 0.0)
+    .Some(i)
+}
+
+/// A press with no pull: a box of a useful size around it.
+fn Desk.plump(mut d: vial.desk.Desk, i: u64) {
+    let c = d.edit.covers[i]
+    d.edit.covers[i] = reel.Cover { w: 0.2, h: 0.1, ..c }
+    d.edit.shift_cover(i, c.x - 0.1, c.y - 0.05)
+}
+
+/// The hand has pulled by `dx, dy` of the stage since it took cover `i`, which was `b` then.
+fn Desk.pull(mut d: vial.desk.Desk, i: u64, b: reel.Cover, x: f32, y: f32, dx: f32, dy: f32) {
+    let w = d.window()
+    let (dx, dy) = (dx / w.w, dy / w.h)
+    d.edit.covers[i] = b
+    if x == 0.0 && y == 0.0 { d.edit.shift_cover(i, b.x + dx, b.y + dy); return }
+    let (x0, x1) = pulled(b.x, b.x + b.w, x, dx)
+    let (y0, y1) = pulled(b.y, b.y + b.h, y, dy)
+    d.edit.set_cover(i, x0, y0, x1 - x0, y1 - y0)
+}
+/// One axis: an edge that is pulled past the other one turns the box over.
+priv fn pulled(a: f32, b: f32, side: f32, by: f32) -> (f32, f32) {
+    let (a, b) = (if side < 0.0 { a + by } else { a }, if side > 0.0 { b + by } else { b })
+    if a < b { (a, b) } else { (b, a) }
+}
+
+/// The first output second at which cover `i` is all in view, for one that is picked on the timeline.
+fn Desk.best_look(d: vial.desk.Desk, i: u64) -> Option<f64> {
+    let c = d.edit.covers[i]
+    let s = vial.desk.span(d.edit, vial.desk.Pick { lane: .Covers, i })
+    let last = std.num.min<u64>((s.b * FPS.to_f64()).to_u64(), d.frames.len())
+    let k = (s.a * FPS.to_f64()).ceil().to_u64()
+    while k < last {
+        let w = d.window_in(d.frames[k])
+        let (x, y) = (w.x + c.x * w.w, w.y + c.y * w.h)
+        if x >= 0.0 && y >= 0.0 && x + c.w * w.w <= 1.0 && y + c.h * w.h <= 1.0 { return .Some(k.to_f64() / FPS.to_f64()) }
+        k += 6
+    }
+    .None
+}
+
+/// The frame of the cover in hand, and of one the pointer is over.
+fn draw_boxes(d: vial.desk.Desk, mut v: ui.View<vial.desk.Msg>) {
+    if d.playing { return }
+    let r = d.picture()
+    if d.marking && d.grip is .None {
+        // The picture steps back, as it does for a screenshot, to say that it waits for a box.
+        v.rect("wait", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(vial.kit.black(0.35)), fade_enter: true }) })
+        return
+    }
+    if d.near is .Some(.Box { i, .. }) && d.pick != .Some(vial.desk.Pick { lane: .Covers, i }) && i < d.edit.covers.len() { frame(mut v, 0, d.framed(i), corner(d, r), 0.6) }
+    if d.pick is .Some(p) && p.lane is .Covers && d.shows(p.i, d.edit.to_src(d.at)) {
+        let b = d.framed(p.i)
+        frame(mut v, 1, b, corner(d, r), 0.95)
+        for k in 0..4 {
+            let (x, y) = (b.x + if k % 2 == 0 { 0.0 } else { b.w }, b.y + if k < 2 { 0.0 } else { b.h })
+            vial.kit.at(mut v, "grip", k, ui.Rect.new(x - 5.0, y - 5.0, 10.0, 10.0)) { mut v =>
+                v.rect("d", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(vial.kit.white(1.0)), shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.5 }) })
+            }
+        }
+    }
+}
+
+/// How round the host draws a cover, in points. See `lay_covers` in lens/mac/ink.m.
+priv fn corner(d: vial.desk.Desk, r: ui.Rect) -> f32 { 0.012 * d.window().h * r.h }
+
+priv fn frame(mut v: ui.View<vial.desk.Msg>, k: u64, b: ui.Rect, radius: f32, ink: f32) {
+    let round = std.num.min<f32>(radius, std.num.min<f32>(b.w, b.h) / 2.0)
+    vial.kit.at(mut v, "frame", k, ui.Rect.new(b.x - 3.0, b.y - 3.0, b.w + 6.0, b.h + 6.0)) { mut v =>
+        // A dark line around it, or it would be lost on a white window.
+        v.rect("dark", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: round + 3.0, border_w: 1.0, border: .Some(vial.kit.black(0.45 * ink)) }) })
+        v.stack("in", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets.all(1.0) }) }) { mut v =>
+            v.rect("d", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: round + 2.0, border_w: 2.0, border: .Some(vial.kit.white(ink)) }) })
+        }
+    }
+}
